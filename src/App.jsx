@@ -80,13 +80,15 @@ export default function App() {
     try {
       const created = await api.clients.create(c);
       setClients(prev => [created, ...prev]);
-    } catch (err) { toast("Erreur : " + err.message); }
+      return created;
+    } catch (err) { toast("Erreur : " + err.message); return c; }
   };
   const updateClient = async (c) => {
     try {
       const updated = await api.clients.update(c);
       setClients(prev => prev.map(x => x.id === updated.id ? updated : x));
-    } catch (err) { toast("Erreur : " + err.message); }
+      return updated;
+    } catch (err) { toast("Erreur : " + err.message); return c; }
   };
   const deleteClient = async (id) => {
     try {
@@ -99,13 +101,15 @@ export default function App() {
     try {
       const created = await api.templates.create(tpl);
       setTemplates(prev => [created, ...prev]);
-    } catch (err) { toast("Erreur : " + err.message); }
+      return created;
+    } catch (err) { toast("Erreur : " + err.message); return tpl; }
   };
   const updateTemplate = async (tpl) => {
     try {
       const updated = await api.templates.update(tpl);
       setTemplates(prev => prev.map(x => x.id === updated.id ? updated : x));
-    } catch (err) { toast("Erreur : " + err.message); }
+      return updated;
+    } catch (err) { toast("Erreur : " + err.message); return tpl; }
   };
   const deleteTemplate = async (id) => {
     try {
