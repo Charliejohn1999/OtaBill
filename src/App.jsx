@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { LIGHT, DARK } from "./data/theme";
-import { INIT_TEMPLATES, INIT_DEVIS, INIT_FACTURES } from "./data/mock";
+import { INIT_DEVIS, INIT_FACTURES } from "./data/mock";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { useClients } from "./hooks/useClients";
+import { useTemplates } from "./hooks/useTemplates";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoginPage } from "./pages/LoginPage";
@@ -48,7 +49,15 @@ export default function App() {
     updateClient,
     deleteClient,
   } = useClients();
-  const [templates, setTemplates] = usePersistedState("otabill_templates", INIT_TEMPLATES);
+  const {
+    templates,
+    templatesLoading,
+    templatesSaving,
+    templatesError,
+    addTemplate,
+    updateTemplate,
+    deleteTemplate,
+  } = useTemplates();
   const [devis, setDevis] = usePersistedState("otabill_devis", INIT_DEVIS);
   const [factures, setFactures] = usePersistedState("otabill_factures", INIT_FACTURES);
 
@@ -61,10 +70,6 @@ export default function App() {
   const toast = (m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 2600); };
   const [title, sub] = TITLES[route.view] || ["", ""];
 
-  const addTemplate = (t) => setTemplates(prev => [t, ...prev]);
-  const updateTemplate = (t) => setTemplates(prev => prev.map(x => x.id === t.id ? t : x));
-  const deleteTemplate = (id) => setTemplates(prev => prev.filter(x => x.id !== id));
-
   const saveDevis = (d) => setDevis(prev => { const idx = prev.findIndex(x => x.id === d.id); return idx >= 0 ? prev.map(x => x.id === d.id ? d : x) : [d, ...prev]; });
   const deleteDevis = (id) => setDevis(prev => prev.filter(x => x.id !== id));
 
@@ -76,8 +81,8 @@ export default function App() {
       case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} templates={templates} />;
       case "clients": return <Clients go={go} clients={clients} clientsLoading={clientsLoading} clientsSaving={clientsSaving} clientsError={clientsError} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} clientsSaving={clientsSaving} clientsError={clientsError} devis={devis} factures={factures} templates={templates} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "templates": return <Templates go={go} templates={templates} onAdd={addTemplate} onDelete={deleteTemplate} toast={toast} />;
-      case "template": return <TemplateDetail id={route.id} go={go} templates={templates} onUpdate={updateTemplate} onDelete={deleteTemplate} toast={toast} />;
+      case "templates": return <Templates go={go} templates={templates} templatesLoading={templatesLoading} templatesSaving={templatesSaving} templatesError={templatesError} onAdd={addTemplate} onDelete={deleteTemplate} toast={toast} />;
+      case "template": return <TemplateDetail id={route.id} go={go} templates={templates} templatesSaving={templatesSaving} templatesError={templatesError} onUpdate={updateTemplate} onDelete={deleteTemplate} toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} templates={templates} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} templates={templates} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} templates={templates} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
