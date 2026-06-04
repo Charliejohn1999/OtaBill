@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ChevronLeft, Check, Lock, Trash2, Save, FileDown, ShieldCheck } from "lucide-react";
-import { Btn, Card, ConfirmModal, selStyle } from "../components/primitives";
+import { Btn, Card, selStyle } from "../components/primitives";
+import { ConfirmModal } from "../modals/ConfirmModal";
 import { EUR, lineTotal, tplTotal, nextSeqId, today } from "../utils";
 
 export function DevisEditor({ go, toast, prefill, id, clients, templates, devis, onSave, onDelete }) {

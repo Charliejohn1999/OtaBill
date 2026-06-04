@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Badge, Btn, Card, ConfirmModal } from "../components/primitives";
+import { Badge, Btn, Card } from "../components/primitives";
+import { ConfirmModal } from "../modals/ConfirmModal";
 import { EUR } from "../utils";
 
 export function DocList({ kind, go, devis, factures, clients, templates, onDeleteDevis, onDeleteFacture, toast }) {

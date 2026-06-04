@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ChevronLeft, Trash2, AlertCircle, Save, FileDown } from "lucide-react";
-import { Badge, Btn, Card, ConfirmModal, InputField, selStyle } from "../components/primitives";
+import { Badge, Btn, Card, InputField, selStyle } from "../components/primitives";
+import { ConfirmModal } from "../modals/ConfirmModal";
 import { EUR, nextSeqId, today } from "../utils";
 
 export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete }) {
