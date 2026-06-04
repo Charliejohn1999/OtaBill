@@ -69,7 +69,7 @@ function drawClientBlock(doc, client, y) {
 }
 
 function drawLinesTable(doc, lines, y) {
-  const table = autoTable(doc, {
+  autoTable(doc, {
     startY: y,
     margin: { left: 20, right: 20 },
     head: [["Prestation", "Unité", "Qté", "P.U. HT", "Total HT"]],
@@ -108,7 +108,7 @@ function drawLinesTable(doc, lines, y) {
     },
   });
 
-  return table.finalY;
+  return doc.lastAutoTable.finalY;
 }
 
 function drawOptionsSection(doc, options, y) {
