@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   LayoutDashboard, Users, LayoutTemplate, FileText, ReceiptText, Sparkles,
   Search, Bell, Moon, Sun, Plus, ChevronRight, ChevronLeft, MoreHorizontal,
@@ -140,8 +140,13 @@ const ICONS = ["🌐", "🔄", "🛠️", "📈", "🔐", "📊", "🎨", "📦"
 
 const lineTotal = (l) => l.qty * l.price;
 const tplTotal = (t) => t.lines.reduce((s, l) => s + lineTotal(l), 0);
-const EUR = (n) => n.toLocaleString("fr-FR") + " €";
-const uid = () => Math.random().toString(36).slice(2, 10);
+const EUR = (n) => (typeof n === "number" && !isNaN(n) ? n : 0).toLocaleString("fr-FR") + " €";
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+function nextSeqId(prefix, existing) {
+  const nums = existing.map(d => { const m = d.id.match(/(\d+)$/); return m ? parseInt(m[1], 10) : 0; });
+  const max = nums.length > 0 ? Math.max(...nums) : 0;
+  return prefix + String(max + 1).padStart(4, "0");
+}
 const today = () => {
   const d = new Date();
   const months = ["jan.", "fév.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
@@ -598,10 +603,10 @@ function ClientModal({ onClose, onSave, initial }) {
 }
 
 function ClientDetail({ id, go, clients, devis, factures, templates, onUpdate, onDelete, toast }) {
-  const c = clients.find(x => x.id === id);
-  if (!c) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Client introuvable</div>;
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const c = clients.find(x => x.id === id);
+  if (!c) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Client introuvable</div>;
   const cd = devis.filter(d => d.clientId === c.id);
   const cf = factures.filter(f => f.clientId === c.id);
   const ca = cf.filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
@@ -814,10 +819,10 @@ function TemplateModal({ onClose, onSave, initial }) {
 }
 
 function TemplateDetail({ id, go, templates, onUpdate, onDelete, toast }) {
-  const t = templates.find(x => x.id === id);
-  if (!t) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Modèle introuvable</div>;
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const t = templates.find(x => x.id === id);
+  if (!t) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Modèle introuvable</div>;
 
   return (
     <div className="p-5 md:p-8 max-w-[820px] mx-auto w-full">
@@ -956,7 +961,7 @@ function DevisEditor({ go, toast, prefill, id, clients, templates, devis, onSave
   const base = tpl ? tplTotal(tpl) : 0;
   const optTotal = (tpl?.options || []).reduce((s, o, i) => s + (opts[i] ? o.price : 0), 0);
   const total = base + optTotal;
-  const nextId = "D-2026-" + String(devis.length + 15).padStart(4, "0");
+  const nextId = nextSeqId("D-2026-", devis);
 
   const save = () => {
     const d = {
@@ -1085,9 +1090,15 @@ function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDele
   const srcDevis = devis.find(d => d.id === src);
   const displayClient = mode === "convert" && srcDevis ? clients.find(c => c.id === srcDevis.clientId)?.name : clients.find(c => c.id === clientId)?.name;
   const displayAmount = mode === "convert" && srcDevis ? srcDevis.amount : amount;
-  const nextId = "F-2026-" + String(factures.length + 12).padStart(4, "0");
+  const nextId = nextSeqId("F-2026-", factures);
+  const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
+  const srcAlreadyConverted = mode === "convert" && src && alreadyConverted(src);
+  const canSave = existing
+    ? true
+    : mode === "convert" ? (srcDevis && !srcAlreadyConverted && displayAmount > 0) : (displayAmount > 0);
 
   const save = () => {
+    if (!canSave) return;
     const f = {
       id: existing?.id || nextId,
       clientId: mode === "convert" && srcDevis ? srcDevis.clientId : clientId,
@@ -1123,13 +1134,25 @@ function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDele
         )}
 
         {mode === "convert" && !existing && (
-          <label className="flex flex-col gap-1.5 mb-5">
-            <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Devis source (statut accepté)</span>
-            <select value={src} onChange={e => setSrc(e.target.value)} className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
-              {acceptedDevis.length === 0 && <option>Aucun devis accepté</option>}
-              {acceptedDevis.map(d => <option key={d.id} value={d.id}>{d.id} — {clients.find(c => c.id === d.clientId)?.name} · {EUR(d.amount)}</option>)}
-            </select>
-          </label>
+          <div className="mb-5">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Devis source (statut accepté)</span>
+              <select value={src} onChange={e => setSrc(e.target.value)} className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
+                {acceptedDevis.length === 0 && <option>Aucun devis accepté</option>}
+                {acceptedDevis.map(d => <option key={d.id} value={d.id} disabled={alreadyConverted(d.id)}>{d.id} — {clients.find(c => c.id === d.clientId)?.name} · {EUR(d.amount)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}</option>)}
+              </select>
+            </label>
+            {srcAlreadyConverted && (
+              <div className="flex items-center gap-2 mt-2 px-3 py-2 rounded-xl text-[13px]" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+                <AlertCircle size={14} /> Ce devis a déjà été converti en facture.
+              </div>
+            )}
+            {acceptedDevis.length === 0 && (
+              <div className="flex items-center gap-2 mt-2 px-3 py-2 rounded-xl text-[13px]" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+                <AlertCircle size={14} /> Aucun devis avec le statut « accepté ».
+              </div>
+            )}
+          </div>
         )}
 
         {mode === "manual" && !existing && (
@@ -1167,7 +1190,7 @@ function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDele
         <div className="flex justify-end gap-2">
           {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
           <Btn variant="soft" icon={FileDown} onClick={() => toast("PDF généré (simulé)")}>Générer le PDF</Btn>
-          <Btn icon={Save} onClick={save}>{existing ? "Mettre à jour" : "Créer la facture"}</Btn>
+          <Btn icon={Save} onClick={save} disabled={!canSave}>{existing ? "Mettre à jour" : "Créer la facture"}</Btn>
         </div>
       </Card>
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.id}" ?`}
