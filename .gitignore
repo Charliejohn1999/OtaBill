@@ -1,4 +1,10 @@
-node_modules
-dist
+node_modules/
+dist/
 .env
 .env.local
+.npm-cache/
+npm-debug.log
+
+backend/node_modules/
+backend/dist/
+backend/.env
