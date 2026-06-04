@@ -8,6 +8,8 @@ type FactureBody = {
   number: string;
   status: string;
   amount: number;
+  date?: string | null;
+  due?: string | null;
   clientId: string;
   devisId?: string | null;
 };
@@ -20,6 +22,8 @@ const factureBodySchema = {
     number: { type: "string", minLength: 1 },
     status: { type: "string", minLength: 1 },
     amount: { type: "number" },
+    date: { type: ["string", "null"] },
+    due: { type: ["string", "null"] },
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
   },
@@ -47,9 +51,32 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/", { schema: { body: factureBodySchema } }, async (request, reply) => {
+    const body = request.body as FactureBody;
+
+    if (body.amount <= 0) {
+      return reply.code(400).send({ error: "Amount must be greater than 0" });
+    }
+
+    if (body.devisId) {
+      const existing = await app.prisma.facture.findUnique({
+        where: { devisId: body.devisId },
+      });
+      if (existing) {
+        return reply.code(409).send({ error: "This devis has already been converted to a facture" });
+      }
+    }
+
     try {
       const facture = await app.prisma.facture.create({
-        data: request.body as FactureBody,
+        data: {
+          number: body.number,
+          status: body.status,
+          amount: body.amount,
+          date: body.date,
+          due: body.due,
+          clientId: body.clientId,
+          devisId: body.devisId,
+        },
         include: includeRelations,
       });
       return created(reply, serializeFactureWithRelations(facture));
@@ -67,10 +94,24 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.put<{ Params: IdParams }>("/:id", { schema: { body: factureBodySchema } }, async (request, reply) => {
+    const body = request.body as FactureBody;
+
+    if (body.amount <= 0) {
+      return reply.code(400).send({ error: "Amount must be greater than 0" });
+    }
+
     try {
       const facture = await app.prisma.facture.update({
         where: { id: request.params.id },
-        data: request.body as FactureBody,
+        data: {
+          number: body.number,
+          status: body.status,
+          amount: body.amount,
+          date: body.date,
+          due: body.due,
+          clientId: body.clientId,
+          devisId: body.devisId,
+        },
         include: includeRelations,
       });
       return serializeFactureWithRelations(facture);

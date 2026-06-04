@@ -5,10 +5,12 @@ type IdParams = { id: string };
 
 type ClientBody = {
   name: string;
+  type?: string | null;
   contact?: string | null;
   email?: string | null;
   phone?: string | null;
   city?: string | null;
+  color?: string | null;
 };
 
 const clientBodySchema = {
@@ -17,10 +19,12 @@ const clientBodySchema = {
   additionalProperties: false,
   properties: {
     name: { type: "string", minLength: 1 },
+    type: { type: ["string", "null"] },
     contact: { type: ["string", "null"] },
     email: { type: ["string", "null"] },
     phone: { type: ["string", "null"] },
     city: { type: ["string", "null"] },
+    color: { type: ["string", "null"] },
   },
 };
 
