@@ -8,19 +8,38 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
 import { EUR } from "../utils";
 
-export function Clients({ go, clients, devis, factures, onAdd, onDelete, toast }) {
+export function Clients({ go, clients, clientsLoading, clientsSaving, clientsError, devis, factures, onAdd, onDelete, toast }) {
   const [modal, setModal] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const clientDevis = (cId) => devis.filter(d => d.clientId === cId);
   const clientFactures = (cId) => factures.filter(f => f.clientId === cId);
   const clientCA = (cId) => clientFactures(cId).filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
 
+  const handleAdd = async (client) => {
+    const saved = await onAdd(client);
+    setModal(false);
+    toast("Client " + saved.name + " créé");
+  };
+
+  const handleDelete = async () => {
+    const client = clients.find(x => x.id === confirm);
+    await onDelete(confirm);
+    setConfirm(null);
+    toast("Client " + (client?.name || "") + " supprimé");
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-[1180px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="text-sm" style={{ color: "var(--muted)" }}>{clients.length} clients · {devis.length} devis liés</div>
-        <Btn icon={Plus} onClick={() => setModal(true)}>Nouveau client</Btn>
+        <div className="text-sm" style={{ color: "var(--muted)" }}>{clientsLoading ? "Chargement des clients…" : `${clients.length} clients · ${devis.length} devis liés`}</div>
+        <Btn icon={Plus} onClick={() => setModal(true)} disabled={clientsSaving}>Nouveau client</Btn>
       </div>
+
+      {clientsError && (
+        <div className="mb-4 px-3 py-2 rounded-xl text-[13px]" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+          {clientsError}
+        </div>
+      )}
 
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {clients.map((c) => (
@@ -53,14 +72,14 @@ export function Clients({ go, clients, devis, factures, onAdd, onDelete, toast }
         ))}
       </div>
 
-      {modal && <ClientModal onClose={() => setModal(false)} onSave={(c) => { onAdd(c); setModal(false); toast("Client " + c.name + " créé"); }} />}
+      {modal && <ClientModal onClose={() => setModal(false)} onSave={handleAdd} saving={clientsSaving} />}
       {confirm && <ConfirmModal title="Supprimer le client" message="Ce client et ses documents associés seront conservés, mais le client ne sera plus accessible."
-        onCancel={() => setConfirm(null)} onConfirm={() => { const c = clients.find(x => x.id === confirm); onDelete(confirm); setConfirm(null); toast("Client " + (c?.name || "") + " supprimé"); }} />}
+        onCancel={() => setConfirm(null)} onConfirm={handleDelete} />}
     </div>
   );
 }
 
-export function ClientDetail({ id, go, clients, devis, factures, templates, onUpdate, onDelete, toast }) {
+export function ClientDetail({ id, go, clients, clientsSaving, clientsError, devis, factures, templates, onUpdate, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const c = clients.find(x => x.id === id);
@@ -70,9 +89,26 @@ export function ClientDetail({ id, go, clients, devis, factures, templates, onUp
   const ca = cf.filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
   const tplName = (tId) => templates.find(t => t.id === tId)?.name || "—";
 
+  const handleUpdate = async (client) => {
+    await onUpdate(client);
+    setEditing(false);
+    toast("Client mis à jour");
+  };
+
+  const handleDelete = async () => {
+    await onDelete(c.id);
+    go("clients");
+    toast("Client supprimé");
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-[1000px] mx-auto w-full">
       <button onClick={() => go("clients")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Clients</button>
+      {clientsError && (
+        <div className="mb-4 px-3 py-2 rounded-xl text-[13px]" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+          {clientsError}
+        </div>
+      )}
       <Card className="mb-4">
         <div className="flex flex-wrap items-center gap-4">
           <div className="grid place-items-center w-14 h-14 rounded-2xl font-bold text-white text-lg" style={{ background: c.color }}>
@@ -87,8 +123,8 @@ export function ClientDetail({ id, go, clients, devis, factures, templates, onUp
             </div>
           </div>
           <div className="flex gap-2">
-            <Btn variant="ghost" icon={Pencil} size="sm" onClick={() => setEditing(true)}>Modifier</Btn>
-            <Btn variant="danger" icon={Trash2} size="sm" onClick={() => setConfirm(true)}>Supprimer</Btn>
+            <Btn variant="ghost" icon={Pencil} size="sm" onClick={() => setEditing(true)} disabled={clientsSaving}>Modifier</Btn>
+            <Btn variant="danger" icon={Trash2} size="sm" onClick={() => setConfirm(true)} disabled={clientsSaving}>Supprimer</Btn>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-4 mt-5 pt-5" style={{ borderTop: "1px solid var(--border2)" }}>
@@ -130,9 +166,9 @@ export function ClientDetail({ id, go, clients, devis, factures, templates, onUp
         </Card>
       </div>
 
-      {editing && <ClientModal initial={c} onClose={() => setEditing(false)} onSave={(updated) => { onUpdate(updated); setEditing(false); toast("Client mis à jour"); }} />}
+      {editing && <ClientModal initial={c} onClose={() => setEditing(false)} onSave={handleUpdate} saving={clientsSaving} />}
       {confirm && <ConfirmModal title="Supprimer le client" message={`Supprimer "${c.name}" ? Cette action est irréversible.`}
-        onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(c.id); go("clients"); toast("Client supprimé"); }} />}
+        onCancel={() => setConfirm(false)} onConfirm={handleDelete} />}
     </div>
   );
 }
