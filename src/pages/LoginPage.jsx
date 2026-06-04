@@ -1,11 +1,7 @@
 import React, { useState } from "react";
 import { ReceiptText, Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun } from "lucide-react";
 import { LIGHT, DARK } from "../data/theme";
-
-const MOCK_USERS = [
-  { email: "charles@otarie.studio", password: "otabill2026", name: "Charles Sarfati", initials: "CS", company: "Otarie Studio · EI" },
-  { email: "demo@otabill.com", password: "demo", name: "Utilisateur Demo", initials: "UD", company: "Demo Corp" },
-];
+import { api, setToken } from "../utils/api";
 
 export function LoginPage({ onLogin, dark, setDark }) {
   const [email, setEmail] = useState("");
@@ -15,19 +11,19 @@ export function LoginPage({ onLogin, dark, setDark }) {
   const [showPassword, setShowPassword] = useState(false);
   const t = dark ? DARK : LIGHT;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     setLoading(true);
-    setTimeout(() => {
-      const user = MOCK_USERS.find(u => u.email === email && u.password === password);
-      if (user) {
-        onLogin(user);
-      } else {
-        setError("Email ou mot de passe incorrect.");
-        setLoading(false);
-      }
-    }, 600);
+    try {
+      const { token, user } = await api.auth.login(email, password);
+      setToken(token);
+      onLogin(user);
+    } catch (err) {
+      setError(err.message || "Email ou mot de passe incorrect.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -60,7 +56,7 @@ export function LoginPage({ onLogin, dark, setDark }) {
                 <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Email</span>
                 <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
                   <Mail size={15} style={{ color: "var(--faint)" }} />
-                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="charles@otarie.studio"
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="votre@email.com"
                     className="bg-transparent outline-none text-sm flex-1 w-full" style={{ color: "var(--text)" }} required />
                 </div>
               </label>
@@ -86,21 +82,6 @@ export function LoginPage({ onLogin, dark, setDark }) {
                 {loading ? <><Loader2 size={16} className="animate-spin" /> Connexion…</> : "Se connecter"}
               </button>
             </form>
-            <div className="flex items-center gap-3 my-4">
-              <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-              <span className="text-[11px]" style={{ color: "var(--faint)" }}>ou</span>
-              <div className="flex-1 h-px" style={{ background: "var(--border)" }} />
-            </div>
-            <button onClick={() => { setEmail("demo@otabill.com"); setPassword("demo"); }}
-              className="w-full px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
-              style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
-              Utiliser le compte démo
-            </button>
-          </div>
-          <div className="text-center mt-5 text-[12px]" style={{ color: "var(--faint)" }}>
-            <span style={{ color: "var(--muted)" }}>Comptes disponibles :</span><br />
-            charles@otarie.studio / otabill2026<br />
-            demo@otabill.com / demo
           </div>
         </div>
       </div>
