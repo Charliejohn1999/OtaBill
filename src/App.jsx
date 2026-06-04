@@ -1,10 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { LIGHT, DARK } from "./data/theme";
-import { INIT_DEVIS, INIT_FACTURES } from "./data/mock";
-import { usePersistedState } from "./hooks/usePersistedState";
-import { useClients } from "./hooks/useClients";
-import { useTemplates } from "./hooks/useTemplates";
+import { api } from "./utils/api";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoginPage } from "./pages/LoginPage";
@@ -38,28 +35,37 @@ export default function App() {
   });
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
+  const [loading, setLoading] = useState(true);
   const t = dark ? DARK : LIGHT;
 
-  const {
-    clients,
-    clientsLoading,
-    clientsSaving,
-    clientsError,
-    addClient,
-    updateClient,
-    deleteClient,
-  } = useClients();
-  const {
-    templates,
-    templatesLoading,
-    templatesSaving,
-    templatesError,
-    addTemplate,
-    updateTemplate,
-    deleteTemplate,
-  } = useTemplates();
-  const [devis, setDevis] = usePersistedState("otabill_devis", INIT_DEVIS);
-  const [factures, setFactures] = usePersistedState("otabill_factures", INIT_FACTURES);
+  const [clients, setClients] = useState([]);
+  const [templates, setTemplates] = useState([]);
+  const [devis, setDevis] = useState([]);
+  const [factures, setFactures] = useState([]);
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [c, tpl, d, f] = await Promise.all([
+        api.clients.list(),
+        api.templates.list(),
+        api.devis.list(),
+        api.factures.list(),
+      ]);
+      setClients(c);
+      setTemplates(tpl);
+      setDevis(d);
+      setFactures(f);
+    } catch (err) {
+      console.error("Failed to load data:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) loadAll();
+    else setLoading(false);
+  }, [user, loadAll]);
 
   const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); };
   const logout = () => { setUser(null); localStorage.removeItem("otabill_user"); setRoute({ view: "dashboard", id: null, prefill: null }); };
@@ -70,19 +76,103 @@ export default function App() {
   const toast = (m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 2600); };
   const [title, sub] = TITLES[route.view] || ["", ""];
 
-  const saveDevis = (d) => setDevis(prev => { const idx = prev.findIndex(x => x.id === d.id); return idx >= 0 ? prev.map(x => x.id === d.id ? d : x) : [d, ...prev]; });
-  const deleteDevis = (id) => setDevis(prev => prev.filter(x => x.id !== id));
+  const addClient = async (c) => {
+    try {
+      const created = await api.clients.create(c);
+      setClients(prev => [created, ...prev]);
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const updateClient = async (c) => {
+    try {
+      const updated = await api.clients.update(c);
+      setClients(prev => prev.map(x => x.id === updated.id ? updated : x));
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const deleteClient = async (id) => {
+    try {
+      await api.clients.remove(id);
+      setClients(prev => prev.filter(x => x.id !== id));
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
 
-  const saveFacture = (f) => setFactures(prev => { const idx = prev.findIndex(x => x.id === f.id); return idx >= 0 ? prev.map(x => x.id === f.id ? f : x) : [f, ...prev]; });
-  const deleteFacture = (id) => setFactures(prev => prev.filter(x => x.id !== id));
+  const addTemplate = async (tpl) => {
+    try {
+      const created = await api.templates.create(tpl);
+      setTemplates(prev => [created, ...prev]);
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const updateTemplate = async (tpl) => {
+    try {
+      const updated = await api.templates.update(tpl);
+      setTemplates(prev => prev.map(x => x.id === updated.id ? updated : x));
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const deleteTemplate = async (id) => {
+    try {
+      await api.templates.remove(id);
+      setTemplates(prev => prev.filter(x => x.id !== id));
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+
+  const saveDevis = async (d) => {
+    try {
+      const isNew = !devis.find(x => x.id === d.id);
+      if (isNew) {
+        const created = await api.devis.create(d);
+        setDevis(prev => [created, ...prev]);
+      } else {
+        const existing = devis.find(x => x.id === d.id);
+        const updated = await api.devis.update({ ...d, _dbId: existing._dbId });
+        setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
+      }
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const deleteDevis = async (id) => {
+    try {
+      const d = devis.find(x => x.id === id);
+      if (d) await api.devis.remove(d._dbId);
+      setDevis(prev => prev.filter(x => x.id !== id));
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+
+  const saveFacture = async (f) => {
+    try {
+      const isNew = !factures.find(x => x.id === f.id);
+      if (isNew) {
+        const devisObj = f.fromDevis ? devis.find(d => d.id === f.fromDevis) : null;
+        const created = await api.factures.create(f, devisObj?._dbId || null);
+        setFactures(prev => [created, ...prev]);
+      } else {
+        const existing = factures.find(x => x.id === f.id);
+        const updated = await api.factures.update({ ...f, _dbId: existing._dbId, _devisDbId: existing._devisDbId });
+        setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      }
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const deleteFacture = async (id) => {
+    try {
+      const f = factures.find(x => x.id === id);
+      if (f) await api.factures.remove(f._dbId);
+      setFactures(prev => prev.filter(x => x.id !== id));
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+
+  if (loading) {
+    return (
+      <div style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}
+        className="flex items-center justify-center">
+        <div className="text-sm" style={{ color: "var(--muted)" }}>Chargement...</div>
+      </div>
+    );
+  }
 
   const page = () => {
     switch (route.view) {
       case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} templates={templates} />;
-      case "clients": return <Clients go={go} clients={clients} clientsLoading={clientsLoading} clientsSaving={clientsSaving} clientsError={clientsError} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
-      case "client": return <ClientDetail id={route.id} go={go} clients={clients} clientsSaving={clientsSaving} clientsError={clientsError} devis={devis} factures={factures} templates={templates} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "templates": return <Templates go={go} templates={templates} templatesLoading={templatesLoading} templatesSaving={templatesSaving} templatesError={templatesError} onAdd={addTemplate} onDelete={deleteTemplate} toast={toast} />;
-      case "template": return <TemplateDetail id={route.id} go={go} templates={templates} templatesSaving={templatesSaving} templatesError={templatesError} onUpdate={updateTemplate} onDelete={deleteTemplate} toast={toast} />;
+      case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
+      case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} templates={templates} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
+      case "templates": return <Templates go={go} templates={templates} onAdd={addTemplate} onDelete={deleteTemplate} toast={toast} />;
+      case "template": return <TemplateDetail id={route.id} go={go} templates={templates} onUpdate={updateTemplate} onDelete={deleteTemplate} toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} templates={templates} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} templates={templates} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} templates={templates} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;

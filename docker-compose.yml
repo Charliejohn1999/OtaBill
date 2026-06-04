@@ -34,7 +34,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3001
       DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD:-otabill}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8080}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
 

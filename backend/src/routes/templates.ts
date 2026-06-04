@@ -14,8 +14,13 @@ type TemplateLineInput = {
 
 type TemplateBody = {
   name: string;
+  icon?: string | null;
+  tag?: string | null;
   description?: string | null;
   options?: Prisma.InputJsonValue;
+  payment?: string | null;
+  legal?: string | null;
+  custom?: boolean;
   lines?: TemplateLineInput[];
 };
 
@@ -37,8 +42,13 @@ const templateBodySchema = {
   additionalProperties: false,
   properties: {
     name: { type: "string", minLength: 1 },
+    icon: { type: ["string", "null"] },
+    tag: { type: ["string", "null"] },
     description: { type: ["string", "null"] },
     options: {},
+    payment: { type: ["string", "null"] },
+    legal: { type: ["string", "null"] },
+    custom: { type: "boolean" },
     lines: {
       type: "array",
       items: templateLineInputSchema,
@@ -66,8 +76,13 @@ export const templateRoutes: FastifyPluginAsync = async (app) => {
     const template = await app.prisma.template.create({
       data: {
         name: body.name,
+        icon: body.icon,
+        tag: body.tag,
         description: body.description,
         options: body.options ?? [],
+        payment: body.payment,
+        legal: body.legal,
+        custom: body.custom ?? false,
         lines: body.lines?.length
           ? {
               create: body.lines.map((line) => ({
@@ -105,8 +120,13 @@ export const templateRoutes: FastifyPluginAsync = async (app) => {
           where: { id: request.params.id },
           data: {
             name: body.name,
+            icon: body.icon,
+            tag: body.tag,
             description: body.description,
             options: body.options ?? [],
+            payment: body.payment,
+            legal: body.legal,
+            custom: body.custom ?? false,
             lines: body.lines
               ? {
                   create: body.lines.map((line) => ({
