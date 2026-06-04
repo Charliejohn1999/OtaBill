@@ -7,15 +7,36 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { TemplateModal } from "../modals/TemplateModal";
 import { EUR, lineTotal, tplTotal } from "../utils";
 
-export function Templates({ go, templates, onAdd, onDelete, toast }) {
+export function Templates({ go, templates, templatesLoading, templatesSaving, templatesError, onAdd, onDelete, toast }) {
   const [modal, setModal] = useState(false);
   const [confirm, setConfirm] = useState(null);
+
+  const handleAdd = async (template) => {
+    const saved = await onAdd(template);
+    setModal(false);
+    toast("Modèle \"" + saved.name + "\" créé");
+  };
+
+  const handleDelete = async () => {
+    const template = templates.find(x => x.id === confirm);
+    await onDelete(confirm);
+    setConfirm(null);
+    toast("Modèle \"" + (template?.name || "") + "\" supprimé");
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-[1180px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="text-sm" style={{ color: "var(--muted)" }}>{templates.length} modèles · Les montants des devis proviennent de ces modèles.</div>
-        <Btn icon={Plus} onClick={() => setModal(true)}>Créer un modèle</Btn>
+        <div className="text-sm" style={{ color: "var(--muted)" }}>{templatesLoading ? "Chargement des modèles…" : `${templates.length} modèles · Les montants des devis proviennent de ces modèles.`}</div>
+        <Btn icon={Plus} onClick={() => setModal(true)} disabled={templatesSaving}>Créer un modèle</Btn>
       </div>
+
+      {templatesError && (
+        <div className="mb-4 px-3 py-2 rounded-xl text-[13px]" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+          {templatesError}
+        </div>
+      )}
+
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {templates.map((t) => (
           <Card key={t.id} className="flex flex-col">
@@ -23,7 +44,7 @@ export function Templates({ go, templates, onAdd, onDelete, toast }) {
               <div className="grid place-items-center w-11 h-11 rounded-xl text-xl" style={{ background: "var(--surface2)" }}>{t.icon}</div>
               <div className="flex items-center gap-1">
                 <span className="text-[10px] font-semibold px-2 py-1 rounded-md" style={{ background: t.custom ? "var(--accent-soft)" : "var(--surface2)", color: t.custom ? "var(--accent-text)" : "var(--faint)" }}>{t.tag}</span>
-                <button onClick={() => setConfirm(t.id)}><Trash2 size={14} style={{ color: "var(--faint)" }} /></button>
+                <button disabled={templatesSaving} onClick={() => setConfirm(t.id)}><Trash2 size={14} style={{ color: "var(--faint)" }} /></button>
               </div>
             </div>
             <div className="font-semibold mt-3" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>{t.name}</div>
@@ -38,22 +59,39 @@ export function Templates({ go, templates, onAdd, onDelete, toast }) {
           </Card>
         ))}
       </div>
-      {modal && <TemplateModal onClose={() => setModal(false)} onSave={(t) => { onAdd(t); setModal(false); toast("Modèle \"" + t.name + "\" créé"); }} />}
+      {modal && <TemplateModal onClose={() => setModal(false)} onSave={handleAdd} saving={templatesSaving} />}
       {confirm && <ConfirmModal title="Supprimer le modèle" message="Ce modèle ne sera plus utilisable pour les futurs devis."
-        onCancel={() => setConfirm(null)} onConfirm={() => { const t = templates.find(x => x.id === confirm); onDelete(confirm); setConfirm(null); toast("Modèle supprimé"); }} />}
+        onCancel={() => setConfirm(null)} onConfirm={handleDelete} />}
     </div>
   );
 }
 
-export function TemplateDetail({ id, go, templates, onUpdate, onDelete, toast }) {
+export function TemplateDetail({ id, go, templates, templatesSaving, templatesError, onUpdate, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const t = templates.find(x => x.id === id);
   if (!t) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Modèle introuvable</div>;
 
+  const handleUpdate = async (template) => {
+    await onUpdate(template);
+    setEditing(false);
+    toast("Modèle mis à jour");
+  };
+
+  const handleDelete = async () => {
+    await onDelete(t.id);
+    go("templates");
+    toast("Modèle supprimé");
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-[820px] mx-auto w-full">
       <button onClick={() => go("templates")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Modèles</button>
+      {templatesError && (
+        <div className="mb-4 px-3 py-2 rounded-xl text-[13px]" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+          {templatesError}
+        </div>
+      )}
       <Card>
         <div className="flex items-start gap-4">
           <div className="grid place-items-center w-14 h-14 rounded-2xl text-2xl" style={{ background: "var(--surface2)" }}>{t.icon}</div>
@@ -62,8 +100,8 @@ export function TemplateDetail({ id, go, templates, onUpdate, onDelete, toast })
             <div className="text-[13px] mt-1" style={{ color: "var(--muted)" }}>{t.desc}</div>
           </div>
           <div className="flex gap-2">
-            <Btn variant="ghost" icon={Pencil} size="sm" onClick={() => setEditing(true)}>Modifier</Btn>
-            <Btn variant="danger" icon={Trash2} size="sm" onClick={() => setConfirm(true)}>Supprimer</Btn>
+            <Btn variant="ghost" icon={Pencil} size="sm" onClick={() => setEditing(true)} disabled={templatesSaving}>Modifier</Btn>
+            <Btn variant="danger" icon={Trash2} size="sm" onClick={() => setConfirm(true)} disabled={templatesSaving}>Supprimer</Btn>
           </div>
         </div>
 
@@ -114,9 +152,9 @@ export function TemplateDetail({ id, go, templates, onUpdate, onDelete, toast })
         </div>
       </Card>
 
-      {editing && <TemplateModal initial={t} onClose={() => setEditing(false)} onSave={(updated) => { onUpdate(updated); setEditing(false); toast("Modèle mis à jour"); }} />}
+      {editing && <TemplateModal initial={t} onClose={() => setEditing(false)} onSave={handleUpdate} saving={templatesSaving} />}
       {confirm && <ConfirmModal title="Supprimer le modèle" message={`Supprimer "${t.name}" ?`}
-        onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(t.id); go("templates"); toast("Modèle supprimé"); }} />}
+        onCancel={() => setConfirm(false)} onConfirm={handleDelete} />}
     </div>
   );
 }
