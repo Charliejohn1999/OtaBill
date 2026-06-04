@@ -1,5 +1,5 @@
-import { jsPDF } from "jspdf";
-import "jspdf-autotable";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
 
 const ACCENT = [91, 87, 224];
 const ACCENT_SOFT = [236, 236, 251];
@@ -69,7 +69,7 @@ function drawClientBlock(doc, client, y) {
 }
 
 function drawLinesTable(doc, lines, y) {
-  doc.autoTable({
+  autoTable(doc, {
     startY: y,
     margin: { left: 20, right: 20 },
     head: [["Prestation", "Unité", "Qté", "P.U. HT", "Total HT"]],
@@ -108,7 +108,7 @@ function drawLinesTable(doc, lines, y) {
     },
   });
 
-  return doc.lastAutoTable.finalY;
+  return doc.previousAutoTable.finalY;
 }
 
 function drawOptionsSection(doc, options, y) {
