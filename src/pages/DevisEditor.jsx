@@ -3,6 +3,7 @@ import { ChevronLeft, Check, Lock, Trash2, Save, FileDown, ShieldCheck } from "l
 import { Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { EUR, lineTotal, tplTotal, nextSeqId, today } from "../utils";
+import { generateDevisPdf } from "../utils/generatePdf";
 
 export function DevisEditor({ go, toast, prefill, id, clients, templates, devis, onSave, onDelete }) {
   const existing = id && devis.find(d => d.id === id);
@@ -125,7 +126,21 @@ export function DevisEditor({ go, toast, prefill, id, clients, templates, devis,
             <div className="mt-2 text-[11px] flex items-center gap-1.5" style={{ color: "var(--faint)" }}><ShieldCheck size={13} /> Calculé à partir des prix du modèle.</div>
             <div className="flex flex-col gap-2 mt-4">
               <Btn icon={Save} onClick={save}>{existing ? "Mettre à jour" : "Enregistrer le devis"}</Btn>
-              <Btn variant="soft" icon={FileDown} onClick={() => toast("PDF généré (simulé)")}>Générer le PDF</Btn>
+              <Btn variant="soft" icon={FileDown} onClick={() => {
+                const client = clients.find(c => c.id === clientId);
+                generateDevisPdf({
+                  docId: existing?.id || nextId,
+                  date: existing?.date || today(),
+                  client,
+                  template: tpl,
+                  lines,
+                  selectedOptions: Object.entries(opts).filter(([, v]) => v).map(([k]) => Number(k)),
+                  base,
+                  optTotal,
+                  total,
+                });
+                toast("PDF téléchargé");
+              }}>Générer le PDF</Btn>
               {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
             </div>
           </Card>

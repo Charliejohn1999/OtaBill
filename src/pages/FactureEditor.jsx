@@ -3,8 +3,9 @@ import { ChevronLeft, Trash2, AlertCircle, Save, FileDown } from "lucide-react";
 import { Badge, Btn, Card, InputField, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { EUR, nextSeqId, today } from "../utils";
+import { generateFacturePdf } from "../utils/generatePdf";
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete }) {
+export function FactureEditor({ go, toast, id, clients, devis, factures, templates, onSave, onDelete }) {
   const existing = id && factures.find(x => x.id === id);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
   const [mode, setMode] = useState(existing?.fromDevis ? "convert" : "manual");
@@ -116,7 +117,26 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
         <div className="flex justify-end gap-2">
           {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
-          <Btn variant="soft" icon={FileDown} onClick={() => toast("PDF généré (simulé)")}>Générer le PDF</Btn>
+          <Btn variant="soft" icon={FileDown} onClick={() => {
+            const fId = existing?.id || nextId;
+            const fDate = existing?.date || today();
+            const cl = mode === "convert" && srcDevis
+              ? clients.find(c => c.id === srcDevis.clientId)
+              : clients.find(c => c.id === clientId);
+            const tpl = srcDevis ? (templates || []).find(t => t.id === srcDevis.tplId) : null;
+            const fLines = tpl ? tpl.lines : null;
+            generateFacturePdf({
+              docId: fId,
+              date: fDate,
+              client: cl || { name: "—", contact: "", email: "", phone: "", city: "" },
+              amount: displayAmount,
+              status,
+              fromDevis: mode === "convert" ? src : "",
+              lines: fLines,
+              template: tpl,
+            });
+            toast("PDF téléchargé");
+          }}>Générer le PDF</Btn>
           <Btn icon={Save} onClick={save} disabled={!canSave}>{existing ? "Mettre à jour" : "Créer la facture"}</Btn>
         </div>
       </Card>

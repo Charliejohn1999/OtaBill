@@ -77,8 +77,8 @@ export default function App() {
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} templates={templates} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} templates={templates} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
       case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} templates={templates} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} toast={toast} />;
-      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
-      case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
+      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} templates={templates} onSave={saveFacture} onDelete={deleteFacture} />;
+      case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} templates={templates} onSave={saveFacture} onDelete={deleteFacture} />;
       case "assistant": return <Assistant go={go} templates={templates} />;
       default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} templates={templates} />;
     }
