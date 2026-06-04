@@ -11,6 +11,11 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-otabill} -d ${POSTGRES_DB:-otabill}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   adminer:
     image: adminer:latest
@@ -48,14 +53,6 @@ services:
       - backend
     ports:
       - "${FRONTEND_PORT:-8080}:80"
-    adminer:
-  image: adminer:latest
-  container_name: otabill-adminer
-  restart: unless-stopped
-  depends_on:
-    - postgres
-  ports:
-    - "8081:8080"
 
 volumes:
   postgres_data:
