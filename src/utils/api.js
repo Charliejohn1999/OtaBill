@@ -178,6 +178,10 @@ export const api = {
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
   },
 
+  ai: {
+    draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }) }).then((data) => data.draft),
+  },
+
   settings: {
     documents: {
       get: () => request("/settings/documents").then(normalizeDocumentSettings),
