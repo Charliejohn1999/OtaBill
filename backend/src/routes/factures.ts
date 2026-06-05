@@ -16,11 +16,21 @@ type FactureBody = {
   amount: number;
   date?: string | null;
   due?: string | null;
+  dueDate?: string | null;
+  paidAt?: string | null;
+  paymentMethod?: string | null;
   payment?: string | null;
   legal?: string | null;
   clientId: string;
   devisId?: string | null;
   lines?: LineInput[];
+};
+
+type FactureStatusBody = {
+  status: string;
+  paidAt?: string | null;
+  paymentMethod?: string | null;
+  dueDate?: string | null;
 };
 
 const lineInputSchema = {
@@ -44,11 +54,26 @@ const factureBodySchema = {
     amount: { type: "number" },
     date: { type: ["string", "null"] },
     due: { type: ["string", "null"] },
+    dueDate: { type: ["string", "null"] },
+    paidAt: { type: ["string", "null"] },
+    paymentMethod: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
     lines: { type: "array", items: lineInputSchema },
+  },
+};
+
+const factureStatusBodySchema = {
+  type: "object",
+  required: ["status"],
+  additionalProperties: false,
+  properties: {
+    status: { type: "string", minLength: 1 },
+    paidAt: { type: ["string", "null"] },
+    paymentMethod: { type: ["string", "null"] },
+    dueDate: { type: ["string", "null"] },
   },
 };
 
@@ -62,6 +87,12 @@ async function nextNumber(prisma: any, userId: string, prefix: string): Promise<
   });
   const lastNum = latest ? parseInt(latest.number.slice(fullPrefix.length), 10) || 0 : 0;
   return fullPrefix + String(lastNum + 1).padStart(4, "0");
+}
+
+function parseNullableDate(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 const includeRelations = {
@@ -101,8 +132,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     }
 
     if (body.devisId) {
-      const existing = await app.prisma.facture.findUnique({
-        where: { devisId: body.devisId },
+      const existing = await app.prisma.facture.findFirst({
+        where: { devisId: body.devisId, userId },
       });
       if (existing) {
         return reply.code(409).send({ error: "This devis has already been converted to a facture" });
@@ -118,6 +149,9 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
           amount: body.amount,
           date: body.date,
           due: body.due,
+          dueDate: parseNullableDate(body.dueDate),
+          paidAt: parseNullableDate(body.paidAt),
+          paymentMethod: body.paymentMethod,
           payment: body.payment,
           legal: body.legal,
           clientId: body.clientId,
@@ -151,6 +185,33 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     return facture ? serializeFactureWithRelations(facture) : notFound(reply, "Facture");
   });
 
+  app.patch<{ Params: IdParams }>("/:id/status", { schema: { body: factureStatusBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const body = request.body as FactureStatusBody;
+
+    try {
+      const existing = await app.prisma.facture.findFirst({
+        where: { id: request.params.id, userId },
+      });
+      if (!existing) return notFound(reply, "Facture");
+
+      const facture = await app.prisma.facture.update({
+        where: { id: request.params.id },
+        data: {
+          status: body.status,
+          ...("paidAt" in body ? { paidAt: parseNullableDate(body.paidAt) } : {}),
+          ...("paymentMethod" in body ? { paymentMethod: body.paymentMethod } : {}),
+          ...("dueDate" in body ? { dueDate: parseNullableDate(body.dueDate) } : {}),
+        },
+        include: includeRelations,
+      });
+
+      return serializeFactureWithRelations(facture);
+    } catch (error) {
+      return prismaError(reply, error);
+    }
+  });
+
   app.put<{ Params: IdParams }>("/:id", { schema: { body: factureBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
@@ -166,8 +227,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       if (!existing) return notFound(reply, "Facture");
 
       if (body.devisId && body.devisId !== existing.devisId) {
-        const conflict = await app.prisma.facture.findUnique({
-          where: { devisId: body.devisId },
+        const conflict = await app.prisma.facture.findFirst({
+          where: { devisId: body.devisId, userId },
         });
         if (conflict) {
           return reply.code(409).send({ error: "This devis has already been converted to a facture" });
@@ -186,6 +247,9 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             amount: body.amount,
             date: body.date,
             due: body.due,
+            dueDate: parseNullableDate(body.dueDate),
+            paidAt: parseNullableDate(body.paidAt),
+            paymentMethod: body.paymentMethod,
             payment: body.payment,
             legal: body.legal,
             clientId: body.clientId,

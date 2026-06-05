@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Badge, Btn, Card } from "../components/primitives";
+import { InvoiceQuickActions } from "../components/InvoiceQuickActions";
 import { getDashboardStats, getStoredDashboardUser } from "../utils/dashboardStats";
 
 const CARD_ICONS = {
@@ -84,29 +85,36 @@ function EmptyActions() {
   );
 }
 
-function MovementRow({ movement, go }) {
+function MovementRow({ movement, go, clients, onUpdateFactureStatus, toast }) {
   return (
-    <button onClick={() => go(movement.route, movement.id)} className="w-full grid items-center gap-3 px-4 py-3 text-left text-sm" style={{ gridTemplateColumns: "1fr auto", borderTop: "1px solid var(--border2)" }}>
-      <span className="min-w-0">
-        <span className="flex items-center gap-2 min-w-0">
-          <span className="font-mono text-[13px] font-semibold truncate" style={{ color: "var(--accent-text)" }}>{movement.number}</span>
-          <span className="text-[11px] px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--surface2)", color: "var(--muted)" }}>{movement.kind}</span>
+    <div className="px-4 py-3" style={{ borderTop: "1px solid var(--border2)" }}>
+      <div className="w-full grid items-center gap-3 text-left text-sm" style={{ gridTemplateColumns: "1fr auto" }}>
+        <button onClick={() => go(movement.route, movement.id)} className="min-w-0 text-left">
+          <span className="flex items-center gap-2 min-w-0">
+            <span className="font-mono text-[13px] font-semibold truncate" style={{ color: "var(--accent-text)" }}>{movement.number}</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full shrink-0" style={{ background: "var(--surface2)", color: "var(--muted)" }}>{movement.kind}</span>
+          </span>
+          <span className="mt-1 grid gap-1 sm:flex sm:items-center sm:gap-2 min-w-0 text-xs" style={{ color: "var(--muted)" }}>
+            <span className="truncate">{movement.client}</span>
+            <span className="hidden sm:inline" style={{ color: "var(--faint)" }}>·</span>
+            <span>{movement.date}</span>
+          </span>
+        </button>
+        <span className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
+          <span className="font-mono font-semibold" style={{ color: "var(--text)" }}>{movement.amount}</span>
+          <Badge kind={movement.status}>{movement.status}</Badge>
         </span>
-        <span className="mt-1 grid gap-1 sm:flex sm:items-center sm:gap-2 min-w-0 text-xs" style={{ color: "var(--muted)" }}>
-          <span className="truncate">{movement.client}</span>
-          <span className="hidden sm:inline" style={{ color: "var(--faint)" }}>·</span>
-          <span>{movement.date}</span>
-        </span>
-      </span>
-      <span className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
-        <span className="font-mono font-semibold" style={{ color: "var(--text)" }}>{movement.amount}</span>
-        <Badge kind={movement.status}>{movement.status}</Badge>
-      </span>
-    </button>
+      </div>
+      {movement.invoice && (
+        <div className="mt-3 flex justify-end">
+          <InvoiceQuickActions invoice={movement.invoice} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />
+        </div>
+      )}
+    </div>
   );
 }
 
-export function Dashboard({ go, clients, devis, factures }) {
+export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus, toast }) {
   const dashboard = getDashboardStats({ clients, devis, factures, user: getStoredDashboardUser(), go });
 
   return (
@@ -178,7 +186,7 @@ export function Dashboard({ go, clients, devis, factures }) {
           </div>
           <div>
             {dashboard.movements.length > 0
-              ? dashboard.movements.map((movement) => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} go={go} />)
+              ? dashboard.movements.map((movement) => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} go={go} clients={clients} onUpdateFactureStatus={onUpdateFactureStatus} toast={toast} />)
               : <div className="px-5 py-10 text-sm text-center" style={{ color: "var(--faint)" }}>Aucun mouvement pour le moment.</div>}
           </div>
         </Card>

@@ -5,11 +5,11 @@ const EURO_FORMATTER = new Intl.NumberFormat("fr-FR", {
 });
 
 const STATUS = {
-  PAID: new Set(["payé", "paye", "paid", "réglée", "reglee"]),
+  PAID: new Set(["payé", "payée", "paye", "paid", "réglée", "reglee"]),
   DRAFT: new Set(["brouillon", "draft"]),
-  SENT: new Set(["envoyé", "envoye", "sent"]),
+  SENT: new Set(["envoyé", "envoyée", "envoye", "sent"]),
   ACCEPTED: new Set(["accepté", "accepte", "accepted"]),
-  OVERDUE: new Set(["retard", "overdue"]),
+  OVERDUE: new Set(["retard", "en retard", "overdue"]),
 };
 
 const FRENCH_MONTHS = {
@@ -142,6 +142,13 @@ function isOverdueInvoice(invoice, now) {
   return Boolean(dueDate && startOfDay(dueDate) < startOfDay(now));
 }
 
+function getInvoiceStatus(invoice, now) {
+  if (isPaid(invoice)) return "payée";
+  if (isOverdueInvoice(invoice, now)) return "en retard";
+  if (isDraft(invoice)) return "brouillon";
+  return "envoyée";
+}
+
 function sumAmounts(docs) {
   return docs.reduce((total, doc) => total + toMoneyNumber(doc?.amount), 0);
 }
@@ -155,7 +162,7 @@ function getDocDate(doc) {
 }
 
 function getMovementStatus(doc, kind, now) {
-  if (kind === "Facture" && isOverdueInvoice(doc, now)) return "retard";
+  if (kind === "Facture") return getInvoiceStatus(doc, now);
   return safeText(doc?.status, "brouillon");
 }
 
@@ -180,7 +187,7 @@ function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, sett
       label: `Relancer ${safeText(invoice.number, "la facture")}`,
       detail: `${findClientName(clients, invoice.clientId)} · ${formatEUR(invoice.amount)}`,
       tone: "red",
-      onClick: () => go("facture-edit", invoice.id),
+      onClick: () => go("factures"),
     });
   }
 
@@ -260,6 +267,7 @@ function makeMovements({ devis, factures, clients, now }) {
       status: getMovementStatus(doc, kind, now),
       date: safeText(doc?.date),
       route: kind === "Devis" ? "devis-edit" : "facture-edit",
+      invoice: kind === "Facture" ? doc : null,
     }));
 }
 
