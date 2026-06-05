@@ -195,14 +195,14 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
-      const data: Record<string, unknown> = { status: body.status };
-      if ("paidAt" in body) data.paidAt = parseNullableDate(body.paidAt);
-      if ("paymentMethod" in body) data.paymentMethod = body.paymentMethod;
-      if ("dueDate" in body) data.dueDate = parseNullableDate(body.dueDate);
-
       const facture = await app.prisma.facture.update({
         where: { id: request.params.id },
-        data,
+        data: {
+          status: body.status,
+          ...("paidAt" in body ? { paidAt: parseNullableDate(body.paidAt) } : {}),
+          ...("paymentMethod" in body ? { paymentMethod: body.paymentMethod } : {}),
+          ...("dueDate" in body ? { dueDate: parseNullableDate(body.dueDate) } : {}),
+        },
         include: includeRelations,
       });
 
