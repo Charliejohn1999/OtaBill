@@ -84,6 +84,18 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     }
   };
 
+  const confirmDelete = async () => {
+    if (!existing?.id) return;
+    try {
+      await onDelete(existing.id);
+      setConfirm(false);
+      toast("Facture supprimée");
+      go("factures");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Suppression impossible"));
+    }
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-[1180px] mx-auto w-full">
       <button onClick={() => go("factures")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Factures</button>
@@ -276,7 +288,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       </div>
 
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`}
-        onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(existing.id); go("factures"); toast("Facture supprimée"); }} />}
+        onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
     </div>
   );
