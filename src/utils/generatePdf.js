@@ -9,7 +9,11 @@ const BORDER = [224, 224, 224];
 const WHITE = [255, 255, 255];
 const BG_LIGHT = [248, 249, 250];
 
-const eur = (n) => (typeof n === "number" && !isNaN(n) ? n : 0).toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const _fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function formatCurrencyPdf(amount) {
+  const n = typeof amount === "number" && isFinite(amount) ? amount : 0;
+  return _fmt.format(n).replace(/[  ]/g, " ");
+}
 
 function getUser() {
   try {
@@ -138,8 +142,8 @@ function drawLinesTable(doc, lines, y) {
       l.description ? l.label + "\n" + l.description : l.label,
       "unité",
       String(l.qty),
-      eur(l.price),
-      eur(l.qty * l.price),
+      formatCurrencyPdf(l.price),
+      formatCurrencyPdf(l.qty * l.price),
     ]),
     styles: {
       fontSize: 8,
@@ -212,7 +216,7 @@ function drawTotalBar(doc, total, y) {
   doc.setTextColor(...WHITE);
   doc.text("Total HT", barX + 6, y + 8);
   doc.setFontSize(11);
-  doc.text(eur(total), barX + barW - 6, y + 8, { align: "right" });
+  doc.text(formatCurrencyPdf(total), barX + barW - 6, y + 8, { align: "right" });
 
   y += barH + 4;
   doc.setFont("helvetica", "italic");
