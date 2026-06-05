@@ -19,10 +19,25 @@ export function onAuthError(cb) {
   _onAuthError = cb;
 }
 
+function hasContentType(headers) {
+  return Object.keys(headers).some((key) => key.toLowerCase() === "content-type");
+}
+
+function removeContentType(headers) {
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === "content-type") delete headers[key];
+  }
+}
+
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (options.body !== undefined && options.body !== null && !headers["Content-Type"]) {
+  const hasBody = options.body !== undefined && options.body !== null;
+
+  if (hasBody && !hasContentType(headers)) {
     headers["Content-Type"] = "application/json";
+  }
+  if (!hasBody) {
+    removeContentType(headers);
   }
   if (_token) headers["Authorization"] = "Bearer " + _token;
 
