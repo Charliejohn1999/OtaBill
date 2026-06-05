@@ -142,7 +142,7 @@ export function ClientDetail({ id, go, clients, clientsSaving, clientsError, dev
             <button key={d.id} onClick={() => go("devis-edit", d.id)} className="w-full flex items-center gap-3 px-5 py-3 text-left" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
               <div className="flex-1 min-w-0">
                 <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>{d.lines?.length || 0} ligne{(d.lines?.length || 0) > 1 ? "s" : ""}</div>
-                <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{d.id} · {d.date}</div>
+                <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{d.number} · {d.date}</div>
               </div>
               <span className="text-sm font-mono font-medium" style={{ color: "var(--text)" }}>{EUR(d.amount)}</span>
               <Badge kind={d.status}>{d.status}</Badge>
@@ -155,7 +155,7 @@ export function ClientDetail({ id, go, clients, clientsSaving, clientsError, dev
             <button key={f.id} onClick={() => go("facture-edit", f.id)} className="w-full flex items-center gap-3 px-5 py-3 text-left" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
               <div className="flex-1 min-w-0">
                 <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Facture</div>
-                <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{f.id} · {f.date}</div>
+                <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{f.number} · {f.date}</div>
               </div>
               <span className="text-sm font-mono font-medium" style={{ color: "var(--text)" }}>{EUR(f.amount)}</span>
               <Badge kind={f.status}>{f.status}</Badge>

@@ -34,9 +34,9 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         {rows.map((d, i) => (
           <div key={d.id} className="w-full grid items-center px-5 py-3.5 text-left text-sm"
             style={{ gridTemplateColumns: "1.2fr 1.6fr 0.8fr 0.8fr 0.8fr auto auto", borderTop: i ? "1px solid var(--border2)" : "none" }}>
-            <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="font-mono text-[13px] font-medium text-left" style={{ color: "var(--accent-text)" }}>{d.id}</button>
+            <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="font-mono text-[13px] font-medium text-left" style={{ color: "var(--accent-text)" }}>{d.number}</button>
             <span className="truncate pr-2" style={{ color: "var(--text)" }}>{clientName(d.clientId)}</span>
-            <span className="truncate pr-2 text-[13px]" style={{ color: "var(--muted)" }}>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevis || "Manuel")}</span>
+            <span className="truncate pr-2 text-[13px]" style={{ color: "var(--muted)" }}>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
             <span className="text-[13px]" style={{ color: "var(--muted)" }}>{d.date}</span>
             <span className="font-mono font-medium text-right" style={{ color: "var(--text)" }}>{EUR(d.amount)}</span>
             <span className="flex justify-end"><Badge kind={d.status}>{d.status}</Badge></span>

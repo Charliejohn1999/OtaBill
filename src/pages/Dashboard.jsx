@@ -83,7 +83,7 @@ export function Dashboard({ go, t, clients, devis, factures }) {
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-[13px] font-medium truncate" style={{ color: "var(--text)" }}>{d.displayName}</div>
-                  <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{d.id}</div>
+                  <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{d.number}</div>
                 </div>
                 <Badge kind={d.status}>{d.status}</Badge>
               </button>
