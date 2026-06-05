@@ -15,8 +15,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     if (prefill?.lines?.length) return prefill.lines.map(l => ({ ...l }));
     return [emptyLine()];
   });
-  const [payment, setPayment] = useState(existing?.payment || "Paiement à réception par virement.");
-  const [legal, setLegal] = useState(existing?.legal || "TVA non applicable, art. 293 B du CGI.");
+  const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
+  const [payment, setPayment] = useState(existing?.payment || userProfile.paymentTerms || "Paiement à réception par virement.");
+  const [legal, setLegal] = useState(existing?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   const [status, setStatus] = useState(existing?.status || "brouillon");
   const [confirm, setConfirm] = useState(false);
 

@@ -1,6 +1,6 @@
 import React from "react";
 import {
-  LayoutDashboard, Users, FileText, ReceiptText, Sparkles, LogOut
+  LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut
 } from "lucide-react";
 
 export const NAV = [
@@ -8,12 +8,13 @@ export const NAV = [
   { id: "clients", label: "Clients", icon: Users },
   { id: "devis", label: "Devis", icon: FileText },
   { id: "factures", label: "Factures", icon: ReceiptText },
+  { id: "settings", label: "Paramètres", icon: Settings },
   { id: "assistant", label: "Assistant IA", icon: Sparkles, badge: "IA" },
 ];
 
 export function Sidebar({ view, go, user, onLogout }) {
   const root = view.split("-")[0] === "devis" ? "devis" : view.split("-")[0] === "facture" ? "factures" : view;
-  const norm = { client: "clients", clients: "clients", facture: "factures", factures: "factures", devis: "devis", dashboard: "dashboard", assistant: "assistant" };
+  const norm = { client: "clients", clients: "clients", facture: "factures", factures: "factures", devis: "devis", dashboard: "dashboard", settings: "settings", assistant: "assistant" };
   const active = norm[view.split("-")[0]] || norm[view] || root;
   return (
     <aside className="hidden md:flex flex-col w-[244px] shrink-0 h-full px-3 py-4"

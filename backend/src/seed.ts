@@ -19,6 +19,8 @@ async function main() {
         email: "charles@otarie.studio", passwordHash: hash1, name: "Charles Sarfati", initials: "CS",
         company: "SARFATI Charles-Henri EI", address: "42 avenue de cour, 1007 Lausanne, Suisse",
         phone: "06 12 34 56 78", bankName: "BNP Paribas", iban: "FR76 3000 4009 6400 0007 6591 344", bic: "BNPAFRPPXXX",
+        postalCode: "1007", city: "Lausanne", country: "Suisse", siret: "123 456 789 00012",
+        paymentTerms: "Paiement à réception par virement bancaire.", legalMentions: "TVA non applicable, art. 293 B du CGI.",
       },
     }),
     prisma.user.create({
