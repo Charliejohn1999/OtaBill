@@ -15,7 +15,11 @@ async function main() {
 
   const [admin, demo] = await Promise.all([
     prisma.user.create({
-      data: { email: "charles@otarie.studio", passwordHash: hash1, name: "Charles Sarfati", initials: "CS", company: "Otarie Studio · EI" },
+      data: {
+        email: "charles@otarie.studio", passwordHash: hash1, name: "Charles Sarfati", initials: "CS",
+        company: "SARFATI Charles-Henri EI", address: "42 avenue de cour, 1007 Lausanne, Suisse",
+        phone: "06 12 34 56 78", bankName: "BNP Paribas", iban: "FR76 3000 4009 6400 0007 6591 344", bic: "BNPAFRPPXXX",
+      },
     }),
     prisma.user.create({
       data: { email: "demo@otabill.com", passwordHash: hash2, name: "Utilisateur Demo", initials: "UD", company: "Demo Corp" },
@@ -40,7 +44,7 @@ async function main() {
       data: {
         number: "D-2026-0014", clientId: c1.id, amount: 2750, status: "accepté", date: "28 mai 2026",
         payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.",
-        selectedOptions: [], userId: admin.id,
+        userId: admin.id,
         lines: {
           create: [
             { label: "Audit & nouvelle arborescence", quantity: 1, unitPrice: 300 },
@@ -57,7 +61,7 @@ async function main() {
       data: {
         number: "D-2026-0013", clientId: c4.id, amount: 1120, status: "envoyé", date: "24 mai 2026",
         payment: "30% à la commande, solde à la livraison.", legal: "TVA non applicable, art. 293 B du CGI.",
-        selectedOptions: [], userId: admin.id,
+        userId: admin.id,
         lines: {
           create: [
             { label: "Maquette UI/UX (page d'accueil)", quantity: 1, unitPrice: 350 },
@@ -72,7 +76,7 @@ async function main() {
       data: {
         number: "D-2026-0012", clientId: c2.id, amount: 1000, status: "envoyé", date: "21 mai 2026",
         payment: "Audit à la commande, suivi facturé mensuellement.", legal: "TVA non applicable, art. 293 B du CGI.",
-        selectedOptions: [], userId: admin.id,
+        userId: admin.id,
         lines: {
           create: [
             { label: "Audit SEO technique & sémantique", quantity: 1, unitPrice: 450 },
@@ -86,7 +90,7 @@ async function main() {
       data: {
         number: "D-2026-0011", clientId: c6.id, amount: 1120, status: "brouillon", date: "19 mai 2026",
         payment: "30% à la commande, solde à la livraison.", legal: "TVA non applicable, art. 293 B du CGI.",
-        selectedOptions: [], userId: admin.id,
+        userId: admin.id,
         lines: {
           create: [
             { label: "Maquette UI/UX (page d'accueil)", quantity: 1, unitPrice: 350 },
@@ -101,7 +105,7 @@ async function main() {
       data: {
         number: "D-2026-0010", clientId: c3.id, amount: 180, status: "refusé", date: "12 mai 2026",
         payment: "Prélèvement mensuel, sans engagement.", legal: "TVA non applicable, art. 293 B du CGI.",
-        selectedOptions: [], userId: admin.id,
+        userId: admin.id,
         lines: {
           create: [
             { label: "Mises à jour cœur + extensions", quantity: 1, unitPrice: 90 },
@@ -115,7 +119,7 @@ async function main() {
       data: {
         number: "D-2026-0009", clientId: c1.id, amount: 1600, status: "accepté", date: "06 mai 2026",
         payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.",
-        selectedOptions: [], userId: admin.id,
+        userId: admin.id,
         lines: {
           create: [
             { label: "Espace pro + gestion des accès", quantity: 1, unitPrice: 900 },
