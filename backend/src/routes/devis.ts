@@ -29,8 +29,8 @@ const lineInputSchema = {
   properties: {
     label: { type: "string", minLength: 1 },
     description: { type: ["string", "null"] },
-    quantity: { type: "number" },
-    unitPrice: { type: "number" },
+    quantity: { type: "number", exclusiveMinimum: 0 },
+    unitPrice: { type: "number", minimum: 0 },
   },
 };
 
@@ -81,9 +81,11 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.post("/", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
-    if (body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be greater than 0" });
+    if (!Number.isFinite(body.amount) || body.amount <= 0) {
+      return reply.code(400).send({ error: "Amount must be a positive number" });
     }
+    const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
+    if (!client) return reply.code(400).send({ error: "Client not found" });
     try {
       const number = await nextNumber(app.prisma.devis, userId, "D");
       const devis = await app.prisma.devis.create({
@@ -128,8 +130,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: IdParams }>("/:id", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
-    if (body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be greater than 0" });
+    if (!Number.isFinite(body.amount) || body.amount <= 0) {
+      return reply.code(400).send({ error: "Amount must be a positive number" });
     }
     try {
       const existing = await app.prisma.devis.findFirst({
@@ -139,11 +141,11 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
 
       const devis = await app.prisma.$transaction(async (tx) => {
         if (body.lines) {
-          await tx.devisLine.deleteMany({ where: { devisId: request.params.id } });
+          await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
         }
 
         return tx.devis.update({
-          where: { id: request.params.id },
+          where: { id: existing.id },
           data: {
             status: body.status,
             amount: body.amount,
@@ -181,7 +183,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Devis");
 
-      await app.prisma.devis.delete({ where: { id: request.params.id } });
+      await app.prisma.devis.delete({ where: { id: existing.id } });
       return reply.code(204).send();
     } catch (error) {
       return prismaError(reply, error);

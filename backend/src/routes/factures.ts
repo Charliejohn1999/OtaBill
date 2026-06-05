@@ -41,8 +41,8 @@ const lineInputSchema = {
   properties: {
     label: { type: "string", minLength: 1 },
     description: { type: ["string", "null"] },
-    quantity: { type: "number" },
-    unitPrice: { type: "number" },
+    quantity: { type: "number", exclusiveMinimum: 0 },
+    unitPrice: { type: "number", minimum: 0 },
   },
 };
 
@@ -129,9 +129,11 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
 
-    if (body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be greater than 0" });
+    if (!Number.isFinite(body.amount) || body.amount <= 0) {
+      return reply.code(400).send({ error: "Amount must be a positive number" });
     }
+    const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
+    if (!client) return reply.code(400).send({ error: "Client not found" });
 
     if (body.devisId) {
       const existing = await app.prisma.facture.findFirst({
@@ -199,7 +201,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       if (!existing) return notFound(reply, "Facture");
 
       const facture = await app.prisma.facture.update({
-        where: { id: request.params.id },
+        where: { id: existing.id },
         data: {
           status: body.status,
           ...("paidAt" in body ? { paidAt: parseNullableDate(body.paidAt) } : {}),
@@ -219,8 +221,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
 
-    if (body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be greater than 0" });
+    if (!Number.isFinite(body.amount) || body.amount <= 0) {
+      return reply.code(400).send({ error: "Amount must be a positive number" });
     }
 
     try {
@@ -240,11 +242,11 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
 
       const facture = await app.prisma.$transaction(async (tx) => {
         if (body.lines) {
-          await tx.factureLine.deleteMany({ where: { factureId: request.params.id } });
+          await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
         }
 
         return tx.facture.update({
-          where: { id: request.params.id },
+          where: { id: existing.id },
           data: {
             status: body.status,
             amount: body.amount,
@@ -287,7 +289,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
-      await app.prisma.facture.delete({ where: { id: request.params.id } });
+      await app.prisma.facture.delete({ where: { id: existing.id } });
       return reply.code(204).send();
     } catch (error) {
       return prismaError(reply, error);

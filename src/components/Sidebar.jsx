@@ -24,8 +24,8 @@ export function Sidebar({ view, go, user, onLogout }) {
           <ReceiptText size={18} color="#fff" />
         </div>
         <div className="leading-tight">
-          <div style={{ fontFamily: "var(--display)", fontWeight: 700, color: "var(--text)" }}>Otarie<span style={{ color: "var(--accent)" }}>Bill</span></div>
-          <div className="text-[11px]" style={{ color: "var(--faint)" }}>Devis & factures IA</div>
+          <div style={{ fontFamily: "var(--display)", fontWeight: 700, color: "var(--text)" }}>Ota<span style={{ color: "var(--accent)" }}>Bill</span></div>
+          <div className="text-[11px]" style={{ color: "var(--faint)" }}>Devis & factures</div>
         </div>
       </div>
       <nav className="flex flex-col gap-1 flex-1">
@@ -43,10 +43,10 @@ export function Sidebar({ view, go, user, onLogout }) {
         })}
       </nav>
       <div className="px-2.5 py-3 rounded-xl flex items-center gap-2.5" style={{ background: "var(--surface2)" }}>
-        <div className="grid place-items-center w-8 h-8 rounded-full text-xs font-bold" style={{ background: "var(--accent)", color: "#fff" }}>{user?.initials || "CS"}</div>
+        <div className="grid place-items-center w-8 h-8 rounded-full text-xs font-bold" style={{ background: "var(--accent)", color: "#fff" }}>{user?.initials || "?"}</div>
         <div className="leading-tight flex-1 min-w-0">
-          <div className="text-[13px] font-medium truncate" style={{ color: "var(--text)" }}>{user?.name || "Charles Sarfati"}</div>
-          <div className="text-[11px] truncate" style={{ color: "var(--faint)" }}>{user?.company || "Otarie Studio · EI"}</div>
+          <div className="text-[13px] font-medium truncate" style={{ color: "var(--text)" }}>{user?.name || "Utilisateur"}</div>
+          <div className="text-[11px] truncate" style={{ color: "var(--faint)" }}>{user?.company || ""}</div>
         </div>
         <button onClick={onLogout} title="Déconnexion">
           <LogOut size={15} style={{ color: "var(--faint)" }} />

@@ -1,3 +1,4 @@
+import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
 import type { FastifyPluginAsync } from "fastify";
 
@@ -108,8 +109,15 @@ function userPayload(user: any) {
 }
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
+  await app.register(rateLimit, {
+    max: 10,
+    timeWindow: "1 minute",
+    keyGenerator: (request) => request.ip,
+  });
+
   app.post<{ Body: LoginBody }>("/login", { schema: { body: loginSchema } }, async (request, reply) => {
-    const { email, password } = request.body;
+    const { email: rawEmail, password } = request.body;
+    const email = rawEmail.toLowerCase().trim();
 
     const user = await app.prisma.user.findUnique({ where: { email } });
     if (!user) {
@@ -126,7 +134,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post<{ Body: RegisterBody }>("/register", { schema: { body: registerSchema } }, async (request, reply) => {
-    const { email, password, name, initials, company, address, phone, bankName, iban, bic } = request.body;
+    const { email: rawEmail, password, name, initials, company, address, phone, bankName, iban, bic } = request.body;
+    const email = rawEmail.toLowerCase().trim();
 
     const existing = await app.prisma.user.findUnique({ where: { email } });
     if (existing) {

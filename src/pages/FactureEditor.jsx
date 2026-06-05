@@ -149,7 +149,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                     </div>
                     <span className="font-mono text-xs" style={{ color: "var(--faint)" }}>{l.qty} ×</span>
                     <span className="font-mono w-20 text-right" style={{ color: "var(--faint)" }}>{EUR(l.price)}</span>
-                    <span className="font-mono font-medium w-20 text-right" style={{ color: "var(--text)" }}>{EUR(l.qty * l.price)}</span>
+                    <span className="font-mono font-medium w-20 text-right" style={{ color: "var(--text)" }}>{EUR((Number(l.qty) || 0) * (Number(l.price) || 0))}</span>
                   </div>
                 ))}
               </div>

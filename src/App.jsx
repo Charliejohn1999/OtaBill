@@ -159,9 +159,14 @@ export default function App() {
     } catch (err) { toast("Erreur : " + err.message); }
   };
   const updateFactureStatus = async (id, data) => {
-    const updated = await api.factures.updateStatus(id, data);
-    setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
-    return updated;
+    try {
+      const updated = await api.factures.updateStatus(id, data);
+      setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      return updated;
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Mise à jour du statut impossible"));
+      throw err;
+    }
   };
   const updateDocumentSettings = async (data) => {
     const updated = await api.settings.documents.update(data);
