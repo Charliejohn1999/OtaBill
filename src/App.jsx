@@ -5,6 +5,7 @@ import { api, setToken, getToken, onAuthError } from "./utils/api";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoginPage } from "./pages/LoginPage";
+import { RegisterPage } from "./pages/RegisterPage";
 import { Dashboard } from "./pages/Dashboard";
 import { Clients, ClientDetail } from "./pages/Clients";
 import { Templates, TemplateDetail } from "./pages/Templates";
@@ -34,6 +35,7 @@ export default function App() {
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [authView, setAuthView] = useState("login");
   const t = dark ? DARK : LIGHT;
 
   const [clients, setClients] = useState([]);
@@ -91,7 +93,12 @@ export default function App() {
   const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); loadAll(); };
   const logout = doLogout;
 
-  if (!user) return <LoginPage onLogin={login} dark={dark} setDark={setDark} />;
+  if (!user) {
+    if (authView === "register") {
+      return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
+    }
+    return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
+  }
 
   const go = (view, id = null, prefill = null) => { setRoute({ view, id, prefill }); window.scrollTo(0, 0); };
   const toast = (m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 2600); };

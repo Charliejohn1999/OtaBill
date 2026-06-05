@@ -3,7 +3,7 @@ import { ReceiptText, Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun } from "l
 import { LIGHT, DARK } from "../data/theme";
 import { api, setToken } from "../utils/api";
 
-export function LoginPage({ onLogin, dark, setDark }) {
+export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -82,6 +82,11 @@ export function LoginPage({ onLogin, dark, setDark }) {
                 {loading ? <><Loader2 size={16} className="animate-spin" /> Connexion…</> : "Se connecter"}
               </button>
             </form>
+          </div>
+          <div className="text-center mt-4">
+            <button onClick={onGoRegister} className="text-sm" style={{ color: "var(--accent)" }}>
+              Pas encore de compte ? S'inscrire
+            </button>
           </div>
         </div>
       </div>

@@ -152,6 +152,7 @@ function toApiFacture(f, devisDbId) {
 export const api = {
   auth: {
     login: (email, password) => request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    register: (data) => request("/auth/register", { method: "POST", body: JSON.stringify(data) }),
     me: () => request("/auth/me"),
   },
 

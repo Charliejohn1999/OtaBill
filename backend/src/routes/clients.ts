@@ -29,23 +29,37 @@ const clientBodySchema = {
 };
 
 export const clientRoutes: FastifyPluginAsync = async (app) => {
-  app.get("/", async () => {
-    return app.prisma.client.findMany({ orderBy: { createdAt: "desc" } });
+  app.get("/", async (request) => {
+    const { userId } = request.user;
+    return app.prisma.client.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+    });
   });
 
   app.post("/", { schema: { body: clientBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
     const body = request.body as ClientBody;
-    const client = await app.prisma.client.create({ data: body });
+    const client = await app.prisma.client.create({ data: { ...body, userId } });
     return created(reply, client);
   });
 
   app.get<{ Params: IdParams }>("/:id", async (request, reply) => {
-    const client = await app.prisma.client.findUnique({ where: { id: request.params.id } });
+    const { userId } = request.user;
+    const client = await app.prisma.client.findFirst({
+      where: { id: request.params.id, userId },
+    });
     return client ?? notFound(reply, "Client");
   });
 
   app.put<{ Params: IdParams }>("/:id", { schema: { body: clientBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
     try {
+      const existing = await app.prisma.client.findFirst({
+        where: { id: request.params.id, userId },
+      });
+      if (!existing) return notFound(reply, "Client");
+
       const client = await app.prisma.client.update({
         where: { id: request.params.id },
         data: request.body as ClientBody,
@@ -57,7 +71,13 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {
+    const { userId } = request.user;
     try {
+      const existing = await app.prisma.client.findFirst({
+        where: { id: request.params.id, userId },
+      });
+      if (!existing) return notFound(reply, "Client");
+
       await app.prisma.client.delete({ where: { id: request.params.id } });
       return reply.code(204).send();
     } catch (error) {

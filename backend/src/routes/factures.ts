@@ -42,8 +42,10 @@ function serializeFactureWithRelations<T extends Parameters<typeof serializeFact
 }
 
 export const factureRoutes: FastifyPluginAsync = async (app) => {
-  app.get("/", async () => {
+  app.get("/", async (request) => {
+    const { userId } = request.user;
     const factures = await app.prisma.facture.findMany({
+      where: { userId },
       include: includeRelations,
       orderBy: { createdAt: "desc" },
     });
@@ -51,6 +53,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post("/", { schema: { body: factureBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
     const body = request.body as FactureBody;
 
     if (body.amount <= 0) {
@@ -76,6 +79,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
           due: body.due,
           clientId: body.clientId,
           devisId: body.devisId,
+          userId,
         },
         include: includeRelations,
       });
@@ -86,14 +90,16 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.get<{ Params: IdParams }>("/:id", async (request, reply) => {
-    const facture = await app.prisma.facture.findUnique({
-      where: { id: request.params.id },
+    const { userId } = request.user;
+    const facture = await app.prisma.facture.findFirst({
+      where: { id: request.params.id, userId },
       include: includeRelations,
     });
     return facture ? serializeFactureWithRelations(facture) : notFound(reply, "Facture");
   });
 
   app.put<{ Params: IdParams }>("/:id", { schema: { body: factureBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
     const body = request.body as FactureBody;
 
     if (body.amount <= 0) {
@@ -101,6 +107,11 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     }
 
     try {
+      const existing = await app.prisma.facture.findFirst({
+        where: { id: request.params.id, userId },
+      });
+      if (!existing) return notFound(reply, "Facture");
+
       const facture = await app.prisma.facture.update({
         where: { id: request.params.id },
         data: {
@@ -121,7 +132,13 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {
+    const { userId } = request.user;
     try {
+      const existing = await app.prisma.facture.findFirst({
+        where: { id: request.params.id, userId },
+      });
+      if (!existing) return notFound(reply, "Facture");
+
       await app.prisma.facture.delete({ where: { id: request.params.id } });
       return reply.code(204).send();
     } catch (error) {
