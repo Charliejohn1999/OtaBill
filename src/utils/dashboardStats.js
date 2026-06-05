@@ -292,7 +292,7 @@ export function getDashboardStats({ clients = [], devis = [], factures = [], use
   const settingsIncomplete = hasIncompleteCompanySettings(user);
 
   return {
-    userName: safeText(user?.name, "Charlie").split(" ")[0] || "Charlie",
+    userName: safeText(user?.name, "").split(" ")[0] || "there",
     motivation: makeMotivation({ overdueInvoices, sentQuotes, unpaidInvoices }),
     paidRatio,
     cards: [

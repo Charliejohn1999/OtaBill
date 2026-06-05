@@ -1,4 +1,4 @@
-export const lineTotal = (l) => l.qty * l.price;
+export const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.price) || 0);
 export const EUR = (n) => (typeof n === "number" && !isNaN(n) ? n : 0).toLocaleString("fr-FR") + " €";
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 

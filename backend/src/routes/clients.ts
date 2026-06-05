@@ -61,7 +61,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       if (!existing) return notFound(reply, "Client");
 
       const client = await app.prisma.client.update({
-        where: { id: request.params.id },
+        where: { id: existing.id },
         data: request.body as ClientBody,
       });
       return client;
@@ -78,7 +78,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Client");
 
-      await app.prisma.client.delete({ where: { id: request.params.id } });
+      await app.prisma.client.delete({ where: { id: existing.id } });
       return reply.code(204).send();
     } catch (error) {
       return prismaError(reply, error);
