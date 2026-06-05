@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ChevronLeft, Trash2, Save, FileDown, Plus } from "lucide-react";
 import { Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
-import { EUR, nextSeqId, today } from "../utils";
+import { EUR, today } from "../utils";
 import { generateDevisPdf } from "../utils/generatePdf";
 
 const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
@@ -27,13 +27,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const addLine = () => setLines(prev => [...prev, emptyLine()]);
 
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
-  const nextId = nextSeqId("D-2026-", devis);
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
 
-  const save = () => {
+  const save = async () => {
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
     const d = {
-      id: existing?.id || nextId,
+      id: existing?.id || null,
       clientId,
       amount: total,
       status,
@@ -42,8 +41,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       legal,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
-    onSave(d);
-    toast(existing ? "Devis mis à jour" : "Devis " + d.id + " créé");
+    const result = await onSave(d);
+    toast(existing ? "Devis mis à jour" : "Devis " + (result?.number || "") + " créé");
     go("devis");
   };
 
@@ -134,7 +133,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
             </div>
             <div className="text-[13px] flex flex-col gap-1.5" style={{ color: "var(--muted)" }}>
               <div className="flex justify-between"><span>Client</span><span style={{ color: "var(--text)" }}>{clients.find(c => c.id === clientId)?.name}</span></div>
-              <div className="flex justify-between"><span>Numéro</span><span className="font-mono" style={{ color: "var(--text)" }}>{existing?.id || nextId}</span></div>
+              <div className="flex justify-between"><span>Numéro</span><span className="font-mono" style={{ color: "var(--text)" }}>{existing?.number || "Attribué à la création"}</span></div>
               <div className="flex justify-between"><span>Lignes</span><span style={{ color: "var(--text)" }}>{validLines.length}</span></div>
             </div>
             <div className="flex justify-between items-baseline px-4 py-3 rounded-xl mt-4" style={{ background: "var(--accent)" }}>
@@ -143,12 +142,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
             </div>
             <div className="flex flex-col gap-2 mt-4">
               <Btn icon={Save} onClick={save}>{existing ? "Mettre à jour" : "Enregistrer le devis"}</Btn>
-              <Btn variant="soft" icon={FileDown} onClick={() => {
+              {existing && <Btn variant="soft" icon={FileDown} onClick={() => {
                 if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
                 const client = clients.find(c => c.id === clientId);
                 generateDevisPdf({
-                  docId: existing?.id || nextId,
-                  date: existing?.date || today(),
+                  docId: existing.number,
+                  date: existing.date || today(),
                   client,
                   lines: validLines,
                   total,
@@ -156,13 +155,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   legal,
                 });
                 toast("PDF téléchargé");
-              }}>Générer le PDF</Btn>
+              }}>Générer le PDF</Btn>}
               {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
             </div>
           </Card>
         </div>
       </div>
-      {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.id}" ?`}
+      {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.number}" ?`}
         onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(existing.id); go("devis"); toast("Devis supprimé"); }} />}
     </div>
   );

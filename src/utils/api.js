@@ -71,8 +71,8 @@ function mapLine(l) {
 
 function mapDevis(d) {
   return {
-    id: d.number,
-    _dbId: d.id,
+    id: d.id,
+    number: d.number,
     clientId: d.clientId,
     amount: d.amount,
     status: d.status,
@@ -85,15 +85,12 @@ function mapDevis(d) {
 
 function toApiDevis(d) {
   return {
-    number: d.id,
     status: d.status,
     amount: d.amount,
     date: d.date || null,
     payment: d.payment || null,
     legal: d.legal || null,
-    selectedOptions: [],
     clientId: d.clientId,
-    templateId: null,
     lines: (d.lines || []).map((l) => ({
       label: l.label,
       description: l.description || null,
@@ -105,11 +102,11 @@ function toApiDevis(d) {
 
 function mapFacture(f) {
   return {
-    id: f.number,
-    _dbId: f.id,
+    id: f.id,
+    number: f.number,
     clientId: f.clientId,
-    fromDevis: f.devis?.number || "",
-    _devisDbId: f.devisId || null,
+    fromDevis: f.devisId || null,
+    fromDevisNumber: f.devis?.number || "",
     amount: f.amount,
     status: f.status,
     date: f.date || "",
@@ -120,9 +117,8 @@ function mapFacture(f) {
   };
 }
 
-function toApiFacture(f, devisDbId) {
+function toApiFacture(f) {
   return {
-    number: f.id,
     status: f.status,
     amount: f.amount,
     date: f.date || null,
@@ -130,7 +126,7 @@ function toApiFacture(f, devisDbId) {
     payment: f.payment || null,
     legal: f.legal || null,
     clientId: f.clientId,
-    devisId: devisDbId || null,
+    devisId: f.fromDevis || null,
     lines: (f.lines || []).map((l) => ({
       label: l.label,
       description: l.description || null,
@@ -157,14 +153,14 @@ export const api = {
   devis: {
     list: () => request("/devis").then((data) => data.map(mapDevis)),
     create: (d) => request("/devis", { method: "POST", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
-    update: (d) => request(`/devis/${d._dbId}`, { method: "PUT", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
-    remove: (dbId) => request(`/devis/${dbId}`, { method: "DELETE" }),
+    update: (d) => request(`/devis/${d.id}`, { method: "PUT", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
+    remove: (id) => request(`/devis/${id}`, { method: "DELETE" }),
   },
 
   factures: {
     list: () => request("/factures").then((data) => data.map(mapFacture)),
-    create: (f, devisDbId) => request("/factures", { method: "POST", body: JSON.stringify(toApiFacture(f, devisDbId)) }).then(mapFacture),
-    update: (f) => request(`/factures/${f._dbId}`, { method: "PUT", body: JSON.stringify(toApiFacture(f, f._devisDbId)) }).then(mapFacture),
-    remove: (dbId) => request(`/factures/${dbId}`, { method: "DELETE" }),
+    create: (f) => request("/factures", { method: "POST", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
+    update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
+    remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
   },
 };

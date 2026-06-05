@@ -1,4 +1,3 @@
-import type { Prisma } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis } from "../utils/serialization.js";
@@ -13,15 +12,12 @@ type LineInput = {
 };
 
 type DevisBody = {
-  number: string;
   status: string;
   amount: number;
   date?: string | null;
   payment?: string | null;
   legal?: string | null;
-  selectedOptions?: Prisma.InputJsonValue;
   clientId: string;
-  templateId?: string | null;
   lines?: LineInput[];
 };
 
@@ -39,18 +35,15 @@ const lineInputSchema = {
 
 const devisBodySchema = {
   type: "object",
-  required: ["number", "status", "amount", "clientId"],
+  required: ["status", "amount", "clientId"],
   additionalProperties: false,
   properties: {
-    number: { type: "string", minLength: 1 },
     status: { type: "string", minLength: 1 },
     amount: { type: "number" },
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
-    selectedOptions: {},
     clientId: { type: "string", minLength: 1 },
-    templateId: { type: ["string", "null"] },
     lines: { type: "array", items: lineInputSchema },
   },
 };
@@ -58,12 +51,19 @@ const devisBodySchema = {
 const includeRelations = {
   client: true,
   lines: { orderBy: { id: "asc" as const } },
-  template: {
-    include: {
-      lines: { orderBy: { id: "asc" as const } },
-    },
-  },
 };
+
+async function nextNumber(prisma: any, userId: string, prefix: string): Promise<string> {
+  const year = new Date().getFullYear();
+  const fullPrefix = `${prefix}-${year}-`;
+  const latest = await prisma.findFirst({
+    where: { userId, number: { startsWith: fullPrefix } },
+    orderBy: { number: "desc" },
+    select: { number: true },
+  });
+  const lastNum = latest ? parseInt(latest.number.slice(fullPrefix.length), 10) || 0 : 0;
+  return fullPrefix + String(lastNum + 1).padStart(4, "0");
+}
 
 export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.get("/", async (request) => {
@@ -83,17 +83,17 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(400).send({ error: "Amount must be greater than 0" });
     }
     try {
+      const number = await nextNumber(app.prisma.devis, userId, "D");
       const devis = await app.prisma.devis.create({
         data: {
-          number: body.number,
+          number,
           status: body.status,
           amount: body.amount,
           date: body.date,
           payment: body.payment,
           legal: body.legal,
-          selectedOptions: body.selectedOptions ?? [],
+          selectedOptions: [],
           clientId: body.clientId,
-          templateId: body.templateId || null,
           userId,
           lines: body.lines?.length
             ? {
@@ -143,15 +143,12 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
         return tx.devis.update({
           where: { id: request.params.id },
           data: {
-            number: body.number,
             status: body.status,
             amount: body.amount,
             date: body.date,
             payment: body.payment,
             legal: body.legal,
-            selectedOptions: body.selectedOptions ?? [],
             clientId: body.clientId,
-            templateId: body.templateId || null,
             lines: body.lines
               ? {
                   create: body.lines.map((l) => ({

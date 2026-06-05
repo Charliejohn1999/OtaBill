@@ -121,43 +121,38 @@ export default function App() {
 
   const saveDevis = async (d) => {
     try {
-      const isNew = !devis.find(x => x.id === d.id);
-      if (isNew) {
+      if (d.id) {
+        const updated = await api.devis.update(d);
+        setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
+      } else {
         const created = await api.devis.create(d);
         setDevis(prev => [created, ...prev]);
-      } else {
-        const existing = devis.find(x => x.id === d.id);
-        const updated = await api.devis.update({ ...d, _dbId: existing._dbId });
-        setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
+        return created;
       }
     } catch (err) { toast("Erreur : " + err.message); }
   };
   const deleteDevis = async (id) => {
     try {
-      const d = devis.find(x => x.id === id);
-      if (d) await api.devis.remove(d._dbId);
+      await api.devis.remove(id);
       setDevis(prev => prev.filter(x => x.id !== id));
     } catch (err) { toast("Erreur : " + err.message); }
   };
 
   const saveFacture = async (f) => {
     try {
-      const isNew = !factures.find(x => x.id === f.id);
-      if (isNew) {
-        const devisObj = f.fromDevis ? devis.find(d => d.id === f.fromDevis) : null;
-        const created = await api.factures.create(f, devisObj?._dbId || null);
-        setFactures(prev => [created, ...prev]);
-      } else {
-        const existing = factures.find(x => x.id === f.id);
-        const updated = await api.factures.update({ ...f, _dbId: existing._dbId, _devisDbId: existing._devisDbId });
+      if (f.id) {
+        const updated = await api.factures.update(f);
         setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      } else {
+        const created = await api.factures.create(f);
+        setFactures(prev => [created, ...prev]);
+        return created;
       }
     } catch (err) { toast("Erreur : " + err.message); }
   };
   const deleteFacture = async (id) => {
     try {
-      const f = factures.find(x => x.id === id);
-      if (f) await api.factures.remove(f._dbId);
+      await api.factures.remove(id);
       setFactures(prev => prev.filter(x => x.id !== id));
     } catch (err) { toast("Erreur : " + err.message); }
   };

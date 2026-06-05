@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { ChevronLeft, Trash2, AlertCircle, Save, FileDown, Plus } from "lucide-react";
 import { Badge, Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
-import { EUR, nextSeqId, today } from "../utils";
+import { EUR, today } from "../utils";
 import { generateFacturePdf } from "../utils/generatePdf";
 
 const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
@@ -23,7 +23,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [confirm, setConfirm] = useState(false);
 
   const srcDevis = devis.find(d => d.id === src);
-  const nextId = nextSeqId("F-2026-", factures);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
   const srcAlreadyConverted = mode === "convert" && src && alreadyConverted(src);
 
@@ -52,12 +51,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     }
   };
 
-  const save = () => {
+  const save = async () => {
     if (!canSave) return;
     const f = {
-      id: existing?.id || nextId,
+      id: existing?.id || null,
       clientId: effectiveClient,
-      fromDevis: mode === "convert" ? src : "",
+      fromDevis: mode === "convert" ? src : null,
       amount: total,
       status,
       date: existing?.date || today(),
@@ -66,8 +65,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       legal,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
-    onSave(f);
-    toast(existing ? "Facture mise à jour" : "Facture " + f.id + " créée");
+    const result = await onSave(f);
+    toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée");
     go("factures");
   };
 
@@ -95,7 +94,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                     <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Devis source (statut accepté)</span>
                     <select value={src} onChange={e => setSrc(e.target.value)} className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
                       {acceptedDevis.length === 0 && <option>Aucun devis accepté</option>}
-                      {acceptedDevis.map(d => <option key={d.id} value={d.id} disabled={alreadyConverted(d.id)}>{d.id} — {clients.find(c => c.id === d.clientId)?.name} · {EUR(d.amount)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}</option>)}
+                      {acceptedDevis.map(d => <option key={d.id} value={d.id} disabled={alreadyConverted(d.id)}>{d.number} — {clients.find(c => c.id === d.clientId)?.name} · {EUR(d.amount)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}</option>)}
                     </select>
                   </label>
                   {srcAlreadyConverted && (
@@ -213,8 +212,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
             </div>
             <div className="text-[13px] flex flex-col gap-1.5" style={{ color: "var(--muted)" }}>
               <div className="flex justify-between"><span>Client</span><span style={{ color: "var(--text)" }}>{clients.find(c => c.id === effectiveClient)?.name || "—"}</span></div>
-              <div className="flex justify-between"><span>Numéro</span><span className="font-mono" style={{ color: "var(--text)" }}>{existing?.id || nextId}</span></div>
-              {mode === "convert" && src && <div className="flex justify-between"><span>Devis source</span><span className="font-mono" style={{ color: "var(--text)" }}>{src}</span></div>}
+              <div className="flex justify-between"><span>Numéro</span><span className="font-mono" style={{ color: "var(--text)" }}>{existing?.number || "Attribué à la création"}</span></div>
+              {mode === "convert" && srcDevis && <div className="flex justify-between"><span>Devis source</span><span className="font-mono" style={{ color: "var(--text)" }}>{srcDevis.number}</span></div>}
               <div className="flex justify-between"><span>Lignes</span><span style={{ color: "var(--text)" }}>{validLines.length}</span></div>
             </div>
 
@@ -232,29 +231,29 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
             <div className="flex flex-col gap-2 mt-4">
               <Btn icon={Save} onClick={save} disabled={!canSave}>{existing ? "Mettre à jour" : "Créer la facture"}</Btn>
-              <Btn variant="soft" icon={FileDown} onClick={() => {
+              {existing && <Btn variant="soft" icon={FileDown} onClick={() => {
                 if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
                 const cl = clients.find(c => c.id === effectiveClient);
                 generateFacturePdf({
-                  docId: existing?.id || nextId,
-                  date: existing?.date || today(),
+                  docId: existing.number,
+                  date: existing.date || today(),
                   client: cl || { name: "—", contact: "", email: "", phone: "", city: "" },
                   amount: total,
                   status,
-                  fromDevis: mode === "convert" ? src : "",
+                  fromDevis: srcDevis?.number || existing.fromDevisNumber || "",
                   lines: validLines,
                   payment,
                   legal,
                 });
                 toast("PDF téléchargé");
-              }}>Générer le PDF</Btn>
+              }}>Générer le PDF</Btn>}
               {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
             </div>
           </Card>
         </div>
       </div>
 
-      {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.id}" ?`}
+      {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`}
         onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(existing.id); go("factures"); toast("Facture supprimée"); }} />}
     </div>
   );

@@ -12,7 +12,6 @@ type LineInput = {
 };
 
 type FactureBody = {
-  number: string;
   status: string;
   amount: number;
   date?: string | null;
@@ -38,10 +37,9 @@ const lineInputSchema = {
 
 const factureBodySchema = {
   type: "object",
-  required: ["number", "status", "amount", "clientId"],
+  required: ["status", "amount", "clientId"],
   additionalProperties: false,
   properties: {
-    number: { type: "string", minLength: 1 },
     status: { type: "string", minLength: 1 },
     amount: { type: "number" },
     date: { type: ["string", "null"] },
@@ -53,6 +51,18 @@ const factureBodySchema = {
     lines: { type: "array", items: lineInputSchema },
   },
 };
+
+async function nextNumber(prisma: any, userId: string, prefix: string): Promise<string> {
+  const year = new Date().getFullYear();
+  const fullPrefix = `${prefix}-${year}-`;
+  const latest = await prisma.findFirst({
+    where: { userId, number: { startsWith: fullPrefix } },
+    orderBy: { number: "desc" },
+    select: { number: true },
+  });
+  const lastNum = latest ? parseInt(latest.number.slice(fullPrefix.length), 10) || 0 : 0;
+  return fullPrefix + String(lastNum + 1).padStart(4, "0");
+}
 
 const includeRelations = {
   client: true,
@@ -100,9 +110,10 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     }
 
     try {
+      const number = await nextNumber(app.prisma.facture, userId, "F");
       const facture = await app.prisma.facture.create({
         data: {
-          number: body.number,
+          number,
           status: body.status,
           amount: body.amount,
           date: body.date,
@@ -154,6 +165,15 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
+      if (body.devisId && body.devisId !== existing.devisId) {
+        const conflict = await app.prisma.facture.findUnique({
+          where: { devisId: body.devisId },
+        });
+        if (conflict) {
+          return reply.code(409).send({ error: "This devis has already been converted to a facture" });
+        }
+      }
+
       const facture = await app.prisma.$transaction(async (tx) => {
         if (body.lines) {
           await tx.factureLine.deleteMany({ where: { factureId: request.params.id } });
@@ -162,7 +182,6 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
         return tx.facture.update({
           where: { id: request.params.id },
           data: {
-            number: body.number,
             status: body.status,
             amount: body.amount,
             date: body.date,
