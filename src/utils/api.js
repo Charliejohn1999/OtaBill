@@ -180,6 +180,10 @@ export const api = {
 
   ai: {
     draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }) }).then((data) => data.draft),
+    listDrafts: () => request("/ai/drafts"),
+    getDraft: (id) => request(`/ai/drafts/${id}`),
+    markDraftUsed: (id, devisId = null) => request(`/ai/drafts/${id}/use`, { method: "PATCH", body: JSON.stringify({ devisId }) }),
+    deleteDraft: (id) => request(`/ai/drafts/${id}`, { method: "DELETE" }),
   },
 
   settings: {
