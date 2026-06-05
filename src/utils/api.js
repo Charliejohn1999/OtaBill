@@ -60,41 +60,12 @@ function toApiClient(c) {
   };
 }
 
-function mapTemplateLine(l) {
-  return { label: l.label, unit: l.unit || "", qty: Number(l.quantity), price: Number(l.unitPrice) };
-}
-
-function mapTemplate(t) {
+function mapLine(l) {
   return {
-    id: t.id,
-    name: t.name,
-    icon: t.icon || "📦",
-    tag: t.tag || "",
-    desc: t.description || "",
-    lines: (t.lines || []).map(mapTemplateLine),
-    options: t.options || [],
-    payment: t.payment || "",
-    legal: t.legal || "",
-    custom: t.custom || false,
-  };
-}
-
-function toApiTemplate(t) {
-  return {
-    name: t.name,
-    icon: t.icon || null,
-    tag: t.tag || null,
-    description: t.desc || null,
-    options: t.options || [],
-    payment: t.payment || null,
-    legal: t.legal || null,
-    custom: t.custom || false,
-    lines: (t.lines || []).map((l) => ({
-      label: l.label,
-      unit: l.unit || null,
-      quantity: Number(l.qty),
-      unitPrice: Number(l.price),
-    })),
+    label: l.label,
+    description: l.description || "",
+    qty: Number(l.quantity),
+    price: Number(l.unitPrice),
   };
 }
 
@@ -103,23 +74,32 @@ function mapDevis(d) {
     id: d.number,
     _dbId: d.id,
     clientId: d.clientId,
-    tplId: d.templateId,
     amount: d.amount,
     status: d.status,
     date: d.date || "",
-    selectedOptions: d.selectedOptions || [],
+    payment: d.payment || "",
+    legal: d.legal || "",
+    lines: (d.lines || []).map(mapLine),
   };
 }
 
-function toApiDevis(d, clientId, templateId) {
+function toApiDevis(d) {
   return {
     number: d.id,
     status: d.status,
     amount: d.amount,
     date: d.date || null,
-    selectedOptions: d.selectedOptions || [],
-    clientId: clientId || d.clientId,
-    templateId: templateId || d.tplId,
+    payment: d.payment || null,
+    legal: d.legal || null,
+    selectedOptions: [],
+    clientId: d.clientId,
+    templateId: null,
+    lines: (d.lines || []).map((l) => ({
+      label: l.label,
+      description: l.description || null,
+      quantity: Number(l.qty),
+      unitPrice: Number(l.price),
+    })),
   };
 }
 
@@ -134,6 +114,9 @@ function mapFacture(f) {
     status: f.status,
     date: f.date || "",
     due: f.due || "",
+    payment: f.payment || "",
+    legal: f.legal || "",
+    lines: (f.lines || []).map(mapLine),
   };
 }
 
@@ -144,8 +127,16 @@ function toApiFacture(f, devisDbId) {
     amount: f.amount,
     date: f.date || null,
     due: f.due || null,
+    payment: f.payment || null,
+    legal: f.legal || null,
     clientId: f.clientId,
     devisId: devisDbId || null,
+    lines: (f.lines || []).map((l) => ({
+      label: l.label,
+      description: l.description || null,
+      quantity: Number(l.qty),
+      unitPrice: Number(l.price),
+    })),
   };
 }
 
@@ -161,13 +152,6 @@ export const api = {
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
-  },
-
-  templates: {
-    list: () => request("/templates").then((data) => data.map(mapTemplate)),
-    create: (t) => request("/templates", { method: "POST", body: JSON.stringify(toApiTemplate(t)) }).then(mapTemplate),
-    update: (t) => request(`/templates/${t.id}`, { method: "PUT", body: JSON.stringify(toApiTemplate(t)) }).then(mapTemplate),
-    remove: (id) => request(`/templates/${id}`, { method: "DELETE" }),
   },
 
   devis: {

@@ -79,7 +79,7 @@ export function Clients({ go, clients, clientsLoading, clientsSaving, clientsErr
   );
 }
 
-export function ClientDetail({ id, go, clients, clientsSaving, clientsError, devis, factures, templates, onUpdate, onDelete, toast }) {
+export function ClientDetail({ id, go, clients, clientsSaving, clientsError, devis, factures, onUpdate, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const c = clients.find(x => x.id === id);
@@ -87,8 +87,6 @@ export function ClientDetail({ id, go, clients, clientsSaving, clientsError, dev
   const cd = devis.filter(d => d.clientId === c.id);
   const cf = factures.filter(f => f.clientId === c.id);
   const ca = cf.filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
-  const tplName = (tId) => templates.find(t => t.id === tId)?.name || "—";
-
   const handleUpdate = async (client) => {
     await onUpdate(client);
     setEditing(false);
@@ -143,7 +141,7 @@ export function ClientDetail({ id, go, clients, clientsSaving, clientsError, dev
           {cd.length ? cd.map((d, i) => (
             <button key={d.id} onClick={() => go("devis-edit", d.id)} className="w-full flex items-center gap-3 px-5 py-3 text-left" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
               <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>{tplName(d.tplId)}</div>
+                <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>{d.lines?.length || 0} ligne{(d.lines?.length || 0) > 1 ? "s" : ""}</div>
                 <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{d.id} · {d.date}</div>
               </div>
               <span className="text-sm font-mono font-medium" style={{ color: "var(--text)" }}>{EUR(d.amount)}</span>

@@ -35,118 +35,161 @@ async function main() {
 
   const [c1, c2, c3, c4, c5, c6] = clients;
 
-  const templates = await Promise.all([
-    prisma.template.create({
-      data: {
-        name: "Site vitrine", icon: "🌐", tag: "Création",
-        description: "Site 5 pages responsive, design sur-mesure, formulaire de contact et mise en ligne.",
-        options: [],
-        payment: "30% à la commande, solde à la livraison.",
-        legal: "TVA non applicable, art. 293 B du CGI.",
-        userId: admin.id,
-        lines: {
-          create: [
-            { label: "Maquette UI/UX (page d'accueil)", unit: "forfait", quantity: 1, unitPrice: 350 },
-            { label: "Intégration responsive — 5 pages", unit: "page", quantity: 5, unitPrice: 100 },
-            { label: "Formulaire de contact + anti-spam", unit: "forfait", quantity: 1, unitPrice: 150 },
-            { label: "Mise en ligne & configuration DNS", unit: "forfait", quantity: 1, unitPrice: 120 },
-          ],
-        },
-      },
-    }),
-    prisma.template.create({
-      data: {
-        name: "Refonte WordPress", icon: "🔄", tag: "Création",
-        description: "Audit, refonte design Elementor, migration de contenu et optimisation des performances.",
-        options: [
-          { label: "Espace adhérent sécurisé + gestion des accès", price: 900 },
-          { label: "Bannière / pop-up promotionnelle", price: 400 },
-          { label: "Newsletter Brevo (config + template)", price: 600 },
-        ],
-        payment: "Paiement à réception par virement.",
-        legal: "TVA non applicable, art. 293 B du CGI.",
-        userId: admin.id,
-        lines: {
-          create: [
-            { label: "Audit & nouvelle arborescence", unit: "forfait", quantity: 1, unitPrice: 300 },
-            { label: "Template Elementor sur-mesure", unit: "template", quantity: 1, unitPrice: 150 },
-            { label: "Refonte des pages", unit: "page", quantity: 6, unitPrice: 100 },
-            { label: "Migration du contenu existant", unit: "forfait", quantity: 1, unitPrice: 250 },
-          ],
-        },
-      },
-    }),
-    prisma.template.create({
-      data: {
-        name: "Maintenance", icon: "🛠️", tag: "Récurrent",
-        description: "Forfait mensuel : mises à jour, sauvegardes, supervision sécurité et support prioritaire.",
-        options: [],
-        payment: "Prélèvement mensuel, sans engagement.",
-        legal: "TVA non applicable, art. 293 B du CGI.",
-        userId: admin.id,
-        lines: {
-          create: [
-            { label: "Mises à jour cœur + extensions", unit: "mois", quantity: 1, unitPrice: 90 },
-            { label: "Sauvegardes quotidiennes hors-site", unit: "mois", quantity: 1, unitPrice: 40 },
-            { label: "Supervision sécurité & uptime", unit: "mois", quantity: 1, unitPrice: 50 },
-          ],
-        },
-      },
-    }),
-    prisma.template.create({
-      data: {
-        name: "SEO", icon: "📈", tag: "Récurrent",
-        description: "Audit SEO complet, optimisation on-page et suivi mensuel des positions.",
-        options: [],
-        payment: "Audit à la commande, suivi facturé mensuellement.",
-        legal: "TVA non applicable, art. 293 B du CGI.",
-        userId: admin.id,
-        lines: {
-          create: [
-            { label: "Audit SEO technique & sémantique", unit: "forfait", quantity: 1, unitPrice: 450 },
-            { label: "Optimisation on-page", unit: "page", quantity: 5, unitPrice: 80 },
-            { label: "Rapport de positionnement mensuel", unit: "mois", quantity: 1, unitPrice: 150 },
-          ],
-        },
-      },
-    }),
-    prisma.template.create({
-      data: {
-        name: "Espace pro CPTS", icon: "🔐", tag: "Personnalisé",
-        description: "Modèle créé sur-mesure : espace professionnel de santé avec agenda et documents partagés.",
-        options: [],
-        payment: "Paiement à réception par virement.",
-        legal: "TVA non applicable, art. 293 B du CGI.",
-        custom: true,
-        userId: admin.id,
-        lines: {
-          create: [
-            { label: "Espace pro + gestion des accès", unit: "forfait", quantity: 1, unitPrice: 900 },
-            { label: "Template agenda (MEC)", unit: "forfait", quantity: 1, unitPrice: 300 },
-            { label: "Boutons / CTA personnalisés", unit: "forfait", quantity: 1, unitPrice: 400 },
-          ],
-        },
-      },
-    }),
-  ]);
-
-  const [t1, t2, t3, t4, t5] = templates;
-
   const devisArr = await Promise.all([
-    prisma.devis.create({ data: { number: "D-2026-0014", clientId: c1.id, templateId: t2.id, amount: 2750, status: "accepté", date: "28 mai 2026", selectedOptions: [], userId: admin.id } }),
-    prisma.devis.create({ data: { number: "D-2026-0013", clientId: c4.id, templateId: t1.id, amount: 1120, status: "envoyé", date: "24 mai 2026", selectedOptions: [], userId: admin.id } }),
-    prisma.devis.create({ data: { number: "D-2026-0012", clientId: c2.id, templateId: t4.id, amount: 1000, status: "envoyé", date: "21 mai 2026", selectedOptions: [], userId: admin.id } }),
-    prisma.devis.create({ data: { number: "D-2026-0011", clientId: c6.id, templateId: t1.id, amount: 1120, status: "brouillon", date: "19 mai 2026", selectedOptions: [], userId: admin.id } }),
-    prisma.devis.create({ data: { number: "D-2026-0010", clientId: c3.id, templateId: t3.id, amount: 180, status: "refusé", date: "12 mai 2026", selectedOptions: [], userId: admin.id } }),
-    prisma.devis.create({ data: { number: "D-2026-0009", clientId: c1.id, templateId: t5.id, amount: 1600, status: "accepté", date: "06 mai 2026", selectedOptions: [], userId: admin.id } }),
+    prisma.devis.create({
+      data: {
+        number: "D-2026-0014", clientId: c1.id, amount: 2750, status: "accepté", date: "28 mai 2026",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.",
+        selectedOptions: [], userId: admin.id,
+        lines: {
+          create: [
+            { label: "Audit & nouvelle arborescence", quantity: 1, unitPrice: 300 },
+            { label: "Template Elementor sur-mesure", quantity: 1, unitPrice: 150 },
+            { label: "Refonte des pages", description: "6 pages complètes", quantity: 6, unitPrice: 100 },
+            { label: "Migration du contenu existant", quantity: 1, unitPrice: 250 },
+            { label: "Espace adhérent sécurisé", quantity: 1, unitPrice: 900 },
+            { label: "Bannière promotionnelle", quantity: 1, unitPrice: 400 },
+          ],
+        },
+      },
+    }),
+    prisma.devis.create({
+      data: {
+        number: "D-2026-0013", clientId: c4.id, amount: 1120, status: "envoyé", date: "24 mai 2026",
+        payment: "30% à la commande, solde à la livraison.", legal: "TVA non applicable, art. 293 B du CGI.",
+        selectedOptions: [], userId: admin.id,
+        lines: {
+          create: [
+            { label: "Maquette UI/UX (page d'accueil)", quantity: 1, unitPrice: 350 },
+            { label: "Intégration responsive", description: "5 pages", quantity: 5, unitPrice: 100 },
+            { label: "Formulaire de contact + anti-spam", quantity: 1, unitPrice: 150 },
+            { label: "Mise en ligne & configuration DNS", quantity: 1, unitPrice: 120 },
+          ],
+        },
+      },
+    }),
+    prisma.devis.create({
+      data: {
+        number: "D-2026-0012", clientId: c2.id, amount: 1000, status: "envoyé", date: "21 mai 2026",
+        payment: "Audit à la commande, suivi facturé mensuellement.", legal: "TVA non applicable, art. 293 B du CGI.",
+        selectedOptions: [], userId: admin.id,
+        lines: {
+          create: [
+            { label: "Audit SEO technique & sémantique", quantity: 1, unitPrice: 450 },
+            { label: "Optimisation on-page", description: "5 pages ciblées", quantity: 5, unitPrice: 80 },
+            { label: "Rapport de positionnement mensuel", quantity: 1, unitPrice: 150 },
+          ],
+        },
+      },
+    }),
+    prisma.devis.create({
+      data: {
+        number: "D-2026-0011", clientId: c6.id, amount: 1120, status: "brouillon", date: "19 mai 2026",
+        payment: "30% à la commande, solde à la livraison.", legal: "TVA non applicable, art. 293 B du CGI.",
+        selectedOptions: [], userId: admin.id,
+        lines: {
+          create: [
+            { label: "Maquette UI/UX (page d'accueil)", quantity: 1, unitPrice: 350 },
+            { label: "Intégration responsive", description: "5 pages", quantity: 5, unitPrice: 100 },
+            { label: "Formulaire de contact + anti-spam", quantity: 1, unitPrice: 150 },
+            { label: "Mise en ligne & configuration DNS", quantity: 1, unitPrice: 120 },
+          ],
+        },
+      },
+    }),
+    prisma.devis.create({
+      data: {
+        number: "D-2026-0010", clientId: c3.id, amount: 180, status: "refusé", date: "12 mai 2026",
+        payment: "Prélèvement mensuel, sans engagement.", legal: "TVA non applicable, art. 293 B du CGI.",
+        selectedOptions: [], userId: admin.id,
+        lines: {
+          create: [
+            { label: "Mises à jour cœur + extensions", quantity: 1, unitPrice: 90 },
+            { label: "Sauvegardes quotidiennes hors-site", quantity: 1, unitPrice: 40 },
+            { label: "Supervision sécurité & uptime", quantity: 1, unitPrice: 50 },
+          ],
+        },
+      },
+    }),
+    prisma.devis.create({
+      data: {
+        number: "D-2026-0009", clientId: c1.id, amount: 1600, status: "accepté", date: "06 mai 2026",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.",
+        selectedOptions: [], userId: admin.id,
+        lines: {
+          create: [
+            { label: "Espace pro + gestion des accès", quantity: 1, unitPrice: 900 },
+            { label: "Template agenda (MEC)", quantity: 1, unitPrice: 300 },
+            { label: "Boutons / CTA personnalisés", quantity: 1, unitPrice: 400 },
+          ],
+        },
+      },
+    }),
   ]);
 
   await Promise.all([
-    prisma.facture.create({ data: { number: "F-2026-0011", clientId: c1.id, devisId: devisArr[0].id, amount: 2750, status: "impayé", date: "29 mai 2026", due: "À réception", userId: admin.id } }),
-    prisma.facture.create({ data: { number: "F-2026-0010", clientId: c4.id, amount: 1450, status: "payé", date: "20 mai 2026", due: "Réglée", userId: admin.id } }),
-    prisma.facture.create({ data: { number: "F-2026-0009", clientId: c1.id, devisId: devisArr[5].id, amount: 1600, status: "impayé", date: "08 mai 2026", due: "En retard", userId: admin.id } }),
-    prisma.facture.create({ data: { number: "F-2026-0008", clientId: c2.id, amount: 800, status: "payé", date: "02 mai 2026", due: "Réglée", userId: admin.id } }),
-    prisma.facture.create({ data: { number: "F-2026-0007", clientId: c5.id, amount: 1200, status: "impayé", date: "28 avr. 2026", due: "À réception", userId: admin.id } }),
+    prisma.facture.create({
+      data: {
+        number: "F-2026-0011", clientId: c1.id, devisId: devisArr[0].id, amount: 2750, status: "impayé", date: "29 mai 2026", due: "À réception",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.", userId: admin.id,
+        lines: {
+          create: [
+            { label: "Audit & nouvelle arborescence", quantity: 1, unitPrice: 300 },
+            { label: "Template Elementor sur-mesure", quantity: 1, unitPrice: 150 },
+            { label: "Refonte des pages", description: "6 pages complètes", quantity: 6, unitPrice: 100 },
+            { label: "Migration du contenu existant", quantity: 1, unitPrice: 250 },
+            { label: "Espace adhérent sécurisé", quantity: 1, unitPrice: 900 },
+            { label: "Bannière promotionnelle", quantity: 1, unitPrice: 400 },
+          ],
+        },
+      },
+    }),
+    prisma.facture.create({
+      data: {
+        number: "F-2026-0010", clientId: c4.id, amount: 1450, status: "payé", date: "20 mai 2026", due: "Réglée",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.", userId: admin.id,
+        lines: {
+          create: [
+            { label: "Forfait site vitrine complet", quantity: 1, unitPrice: 1450 },
+          ],
+        },
+      },
+    }),
+    prisma.facture.create({
+      data: {
+        number: "F-2026-0009", clientId: c1.id, devisId: devisArr[5].id, amount: 1600, status: "impayé", date: "08 mai 2026", due: "En retard",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.", userId: admin.id,
+        lines: {
+          create: [
+            { label: "Espace pro + gestion des accès", quantity: 1, unitPrice: 900 },
+            { label: "Template agenda (MEC)", quantity: 1, unitPrice: 300 },
+            { label: "Boutons / CTA personnalisés", quantity: 1, unitPrice: 400 },
+          ],
+        },
+      },
+    }),
+    prisma.facture.create({
+      data: {
+        number: "F-2026-0008", clientId: c2.id, amount: 800, status: "payé", date: "02 mai 2026", due: "Réglée",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.", userId: admin.id,
+        lines: {
+          create: [
+            { label: "Forfait maintenance trimestriel", quantity: 1, unitPrice: 800 },
+          ],
+        },
+      },
+    }),
+    prisma.facture.create({
+      data: {
+        number: "F-2026-0007", clientId: c5.id, amount: 1200, status: "impayé", date: "28 avr. 2026", due: "À réception",
+        payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.", userId: admin.id,
+        lines: {
+          create: [
+            { label: "Réparation site + mise à jour", quantity: 1, unitPrice: 1200 },
+          ],
+        },
+      },
+    }),
   ]);
 
   console.log("Seed completed successfully.");

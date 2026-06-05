@@ -1,67 +1,18 @@
 import React, { useState, useEffect, useRef } from "react";
-import { Sparkles, Wand2, ShieldCheck, ArrowRight, Pencil, CornerDownLeft } from "lucide-react";
-import { Btn } from "../components/primitives";
-import { EUR, lineTotal, tplTotal } from "../utils";
+import { Sparkles, CornerDownLeft } from "lucide-react";
 
-function AssistantRecap({ go, templates }) {
-  const AI_RECAP = { clientId: "c1", tplId: "t2", tplName: "Refonte WordPress", options: [0] };
-  const t = templates.find(x => x.id === AI_RECAP.tplId);
-  if (!t) return null;
-  const optTotal = AI_RECAP.options.reduce((s, i) => s + (t.options?.[i]?.price || 0), 0);
-  const total = tplTotal(t) + optTotal;
-  return (
-    <div className="rounded-2xl overflow-hidden mt-3" style={{ border: "1px solid var(--accent)", background: "var(--surface)" }}>
-      <div className="px-4 py-2.5 flex items-center gap-2 text-[13px] font-medium" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-        <Wand2 size={15} /> Devis prérempli — récapitulatif avant validation
-      </div>
-      <div className="p-4">
-        <div className="grid grid-cols-2 gap-3 text-[13px] mb-3">
-          <div><div className="text-[11px]" style={{ color: "var(--faint)" }}>Client identifié</div><div className="font-medium" style={{ color: "var(--text)" }}>CPTS Montreuil</div></div>
-          <div><div className="text-[11px]" style={{ color: "var(--faint)" }}>Modèle adapté</div><div className="font-medium" style={{ color: "var(--text)" }}>{AI_RECAP.tplName}</div></div>
-        </div>
-        <div className="rounded-xl overflow-hidden mb-3" style={{ border: "1px solid var(--border)" }}>
-          {t.lines.map((l, i) => (
-            <div key={i} className="flex justify-between px-3 py-2 text-[13px]" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
-              <span style={{ color: "var(--text)" }}>{l.label}</span>
-              <span className="font-mono" style={{ color: "var(--muted)" }}>{EUR(lineTotal(l))}</span>
-            </div>
-          ))}
-          {AI_RECAP.options.map(i => t.options?.[i] && (
-            <div key={i} className="flex justify-between px-3 py-2 text-[13px]" style={{ borderTop: "1px solid var(--border2)", background: "var(--accent-soft)" }}>
-              <span style={{ color: "var(--accent-text)" }}>+ {t.options[i].label} <span className="text-[10px]">(option proposée)</span></span>
-              <span className="font-mono" style={{ color: "var(--accent-text)" }}>{EUR(t.options[i].price)}</span>
-            </div>
-          ))}
-          <div className="flex justify-between px-3 py-2.5" style={{ borderTop: "1px solid var(--border)", background: "var(--surface2)" }}>
-            <span className="text-sm font-medium" style={{ color: "var(--text)" }}>Total HT</span>
-            <span className="font-mono font-semibold" style={{ color: "var(--text)" }}>{EUR(total)}</span>
-          </div>
-        </div>
-        <div className="flex items-start gap-2 p-2.5 rounded-xl mb-3 text-[12px]" style={{ background: "var(--green-soft)", color: "var(--green)" }}>
-          <ShieldCheck size={15} className="shrink-0 mt-0.5" />
-          <span>Tous les montants proviennent de vos modèles enregistrés. <b>L'IA n'a calculé ni inventé aucun prix</b> et n'a ajouté aucune ligne sans proposition.</span>
-        </div>
-        <div className="flex gap-2">
-          <Btn icon={ArrowRight} onClick={() => go("devis-new", null, { tplId: "t2", clientId: "c1", options: [0] })}>Valider & ouvrir le devis</Btn>
-          <Btn variant="ghost" icon={Pencil} onClick={() => go("devis-new", null, { tplId: "t2", clientId: "c1", options: [0] })}>Modifier les options</Btn>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function Assistant({ go, templates }) {
+export function Assistant({ go }) {
   const [msgs, setMsgs] = useState([
-    { who: "ai", text: "Bonjour Charles 👋 Décrivez la prestation en langage naturel — j'identifie le client, le bon modèle et je préremplis le devis. Je ne touche jamais aux prix : ils viennent de vos modèles." },
+    { who: "ai", text: "Bonjour 👋 Décrivez la prestation en langage naturel — je vous aiderai à préremplir votre devis. Décrivez le client, les prestations et les montants souhaités." },
   ]);
   const [input, setInput] = useState("");
   const endRef = useRef(null);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
 
   const SUGGEST = [
-    "Créer un devis pour la CPTS pour une refonte WordPress avec espace adhérent.",
-    "Devis maintenance mensuelle pour le Cabinet Lemoine.",
-    "Site vitrine 5 pages pour le Studio Yoga Mandala.",
+    "Créer un devis pour une refonte de site WordPress, 6 pages, avec espace adhérent.",
+    "Devis maintenance mensuelle : mises à jour, sauvegardes, supervision.",
+    "Site vitrine 5 pages responsive avec formulaire de contact.",
   ];
 
   const send = (text) => {
@@ -71,10 +22,7 @@ export function Assistant({ go, templates }) {
     setTimeout(() => {
       setMsgs(m => [...m, {
         who: "ai",
-        text: /refonte|cpts|adhérent/i.test(text)
-          ? "J'ai analysé votre demande. Voici ce que je propose — à vérifier puis valider :"
-          : "Bien reçu. J'ai préparé un brouillon basé sur le modèle correspondant. Validez le récapitulatif pour ouvrir le formulaire prérempli.",
-        recap: true,
+        text: "Bien reçu ! Pour créer ce devis, rendez-vous dans Devis → Nouveau devis. Vous pourrez y saisir le client, ajouter vos lignes de prestation avec les montants, et personnaliser les conditions. L'assistant IA sera bientôt capable de préremplir directement le formulaire.",
       }]);
     }, 550);
   };
@@ -92,7 +40,6 @@ export function Assistant({ go, templates }) {
                   : { background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)", borderBottomLeftRadius: 4 }}>
                 {m.text}
               </div>
-              {m.recap && <AssistantRecap go={go} templates={templates} />}
             </div>
           </div>
         ))}
