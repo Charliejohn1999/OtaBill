@@ -25,7 +25,7 @@ export function Btn({ children, variant = "primary", size = "md", icon: Ico, onC
   const base = "inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all active:scale-[.98] select-none cursor-pointer whitespace-nowrap";
   const sizes = { sm: "text-sm px-3 py-1.5", md: "text-sm px-3.5 py-2.5", lg: "text-[15px] px-5 py-3" };
   const variants = {
-    primary: { background: "var(--accent)", color: "#fff", boxShadow: "var(--shadow)" },
+    primary: { background: "var(--accent)", color: "#fff", boxShadow: "0 1px 2px rgba(91,87,224,.3)" },
     soft: { background: "var(--accent-soft)", color: "var(--accent-text)" },
     ghost: { background: "transparent", color: "var(--muted)", border: "1px solid var(--border)" },
     danger: { background: "var(--red-soft)", color: "var(--red)" },
@@ -52,6 +52,28 @@ export function IconBtn({ icon: Ico, onClick, active }) {
       className="grid place-items-center w-9 h-9 rounded-xl transition-colors"
       style={{ color: active ? "var(--accent-text)" : "var(--muted)", background: active ? "var(--accent-soft)" : "transparent", border: "1px solid var(--border)" }}>
       <Ico size={17} />
+    </button>
+  );
+}
+
+export function Switch({ checked, onChange, id }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      id={id}
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="relative shrink-0 inline-flex h-[22px] w-[40px] items-center rounded-full transition-colors duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      style={{
+        background: checked ? "var(--accent)" : "var(--border)",
+        focusOutlineColor: "var(--accent)",
+      }}
+    >
+      <span
+        className="inline-block h-[16px] w-[16px] rounded-full bg-white shadow-sm transition-transform duration-200"
+        style={{ transform: checked ? "translateX(20px)" : "translateX(3px)" }}
+      />
     </button>
   );
 }
