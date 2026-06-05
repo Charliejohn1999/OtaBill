@@ -1,67 +1,172 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Sparkles, CornerDownLeft } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { Sparkles, Loader2, Wand2, ArrowRight } from "lucide-react";
+import { Btn, Card } from "../components/primitives";
+import { EUR } from "../utils";
+import { api } from "../utils/api";
+
+const EXAMPLES = [
+  "Site vitrine 5 pages responsive avec formulaire de contact et mise en ligne.",
+  "Maintenance mensuelle WordPress : mises à jour, sauvegardes, sécurité, 2h de support.",
+  "Refonte d'une landing page SaaS avec design Figma, intégration React et tracking analytics.",
+];
+
+function toPrefill(draft) {
+  return {
+    aiDraftTitle: draft.title,
+    aiDraftSummary: draft.summary,
+    lines: (draft.lines || []).map((line) => ({
+      label: line.label || "Prestation",
+      description: line.description || "",
+      qty: Number(line.quantity) || 1,
+      price: Number(line.unitPrice) || 0,
+    })),
+    payment: draft.paymentTerms || "",
+    legal: draft.legalMentions || "",
+  };
+}
 
 export function Assistant({ go }) {
-  const [msgs, setMsgs] = useState([
-    { who: "ai", text: "Bonjour 👋 Décrivez la prestation en langage naturel — je vous aiderai à préremplir votre devis. Décrivez le client, les prestations et les montants souhaités." },
-  ]);
-  const [input, setInput] = useState("");
-  const endRef = useRef(null);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [msgs]);
+  const [description, setDescription] = useState("");
+  const [draft, setDraft] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
-  const SUGGEST = [
-    "Créer un devis pour une refonte de site WordPress, 6 pages, avec espace adhérent.",
-    "Devis maintenance mensuelle : mises à jour, sauvegardes, supervision.",
-    "Site vitrine 5 pages responsive avec formulaire de contact.",
-  ];
+  const total = useMemo(() => {
+    return (draft?.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), 0);
+  }, [draft]);
 
-  const send = (text) => {
-    if (!text.trim()) return;
-    setMsgs(m => [...m, { who: "me", text }]);
-    setInput("");
-    setTimeout(() => {
-      setMsgs(m => [...m, {
-        who: "ai",
-        text: "Bien reçu ! Pour créer ce devis, rendez-vous dans Devis → Nouveau devis. Vous pourrez y saisir le client, ajouter vos lignes de prestation avec les montants, et personnaliser les conditions. L'assistant IA sera bientôt capable de préremplir directement le formulaire.",
-      }]);
-    }, 550);
+  const generate = async (text = description) => {
+    const clean = text.trim();
+    if (clean.length < 10) {
+      setError("Décris la mission en quelques mots de plus.");
+      return;
+    }
+
+    setDescription(clean);
+    setLoading(true);
+    setError("");
+    setDraft(null);
+    try {
+      const generated = await api.ai.draftDevis(clean);
+      setDraft(generated);
+    } catch (err) {
+      setError(err.message || "Impossible de générer le brouillon.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const useDraft = () => {
+    if (!draft) return;
+    go("devis-new", null, toPrefill(draft));
   };
 
   return (
-    <div className="flex flex-col h-full max-w-[760px] mx-auto w-full">
-      <div className="flex-1 overflow-y-auto px-5 md:px-2 py-6">
-        {msgs.map((m, i) => (
-          <div key={i} className={`flex gap-3 mb-5 ${m.who === "me" ? "flex-row-reverse" : ""}`}>
-            {m.who === "ai" && <div className="grid place-items-center w-8 h-8 rounded-xl shrink-0" style={{ background: "var(--accent)" }}><Sparkles size={16} color="#fff" /></div>}
-            <div className={`max-w-[78%] ${m.who === "me" ? "items-end" : ""}`}>
-              <div className="px-4 py-2.5 rounded-2xl text-[14px] leading-relaxed"
-                style={m.who === "me"
-                  ? { background: "var(--accent)", color: "#fff", borderBottomRightRadius: 4 }
-                  : { background: "var(--surface)", color: "var(--text)", border: "1px solid var(--border)", borderBottomLeftRadius: 4 }}>
-                {m.text}
-              </div>
-            </div>
+    <div className="max-w-[920px] mx-auto w-full p-5 md:p-8 flex flex-col gap-5">
+      <Card>
+        <div className="flex items-start gap-3 mb-4">
+          <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent)" }}>
+            <Sparkles size={18} color="#fff" />
           </div>
-        ))}
-        <div ref={endRef} />
-      </div>
-      <div className="px-5 md:px-2 pb-5">
-        <div className="flex flex-wrap gap-2 mb-3">
-          {SUGGEST.map((s, i) => (
-            <button key={i} onClick={() => send(s)} className="text-[12px] px-3 py-1.5 rounded-full text-left transition-colors"
-              style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--muted)" }}>{s}</button>
+          <div>
+            <h2 className="text-lg font-bold" style={{ color: "var(--text)" }}>Générer un brouillon de devis</h2>
+            <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
+              Décris la mission, je prépare des lignes de devis. Tu valides tout avant sauvegarde.
+            </p>
+          </div>
+        </div>
+
+        <label className="flex flex-col gap-2">
+          <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Décris la mission</span>
+          <textarea
+            value={description}
+            onChange={e => setDescription(e.target.value)}
+            rows={6}
+            placeholder="Ex : création d'un site vitrine pour une photographe, 5 pages, galerie, formulaire de contact, optimisation mobile et mise en ligne."
+            className="px-4 py-3 rounded-xl text-sm outline-none resize-none"
+            style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
+          />
+        </label>
+
+        <div className="flex flex-wrap gap-2 mt-3">
+          {EXAMPLES.map((example) => (
+            <button
+              key={example}
+              type="button"
+              onClick={() => generate(example)}
+              disabled={loading}
+              className="text-[12px] px-3 py-1.5 rounded-full text-left transition-colors"
+              style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)", opacity: loading ? 0.6 : 1 }}
+            >
+              {example}
+            </button>
           ))}
         </div>
-        <div className="flex items-end gap-2 p-2 rounded-2xl" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow)" }}>
-          <textarea value={input} onChange={e => setInput(e.target.value)} rows={1}
-            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-            placeholder="Décrivez le devis à créer…" className="flex-1 bg-transparent outline-none text-sm resize-none px-2 py-2" style={{ color: "var(--text)" }} />
-          <button onClick={() => send(input)} className="grid place-items-center w-9 h-9 rounded-xl shrink-0" style={{ background: "var(--accent)" }}>
-            <CornerDownLeft size={16} color="#fff" />
-          </button>
+
+        {error && (
+          <div className="mt-4 px-3 py-2 rounded-xl text-sm" style={{ background: "var(--red-soft)", color: "var(--red)" }}>
+            {error}
+          </div>
+        )}
+
+        <div className="flex justify-end mt-4">
+          <Btn onClick={() => generate()} disabled={loading} icon={loading ? Loader2 : Wand2}>
+            {loading ? "Génération..." : "Générer un brouillon"}
+          </Btn>
         </div>
-        <div className="text-center text-[11px] mt-2" style={{ color: "var(--faint)" }}>L'IA comprend la demande et préremplit — la validation reste 100 % manuelle.</div>
-      </div>
+      </Card>
+
+      {draft && (
+        <Card>
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide mb-1" style={{ color: "var(--faint)" }}>Brouillon généré</div>
+              <h3 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{draft.title}</h3>
+              <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>{draft.summary}</p>
+            </div>
+            <div className="px-4 py-3 rounded-xl text-right" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+              <div className="text-xs font-medium">Total estimé HT</div>
+              <div className="font-mono text-xl font-semibold">{EUR(total)}</div>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-xl" style={{ border: "1px solid var(--border)" }}>
+            {(draft.lines || []).map((line, index) => {
+              const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
+              return (
+                <div key={`${line.label}-${index}`} className="grid md:grid-cols-[1fr_90px_120px_120px] gap-2 px-4 py-3 text-sm" style={{ borderTop: index ? "1px solid var(--border2)" : "none" }}>
+                  <div>
+                    <div className="font-medium" style={{ color: "var(--text)" }}>{line.label}</div>
+                    {line.description && <div className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>{line.description}</div>}
+                  </div>
+                  <div className="font-mono md:text-right" style={{ color: "var(--muted)" }}>x {line.quantity}</div>
+                  <div className="font-mono md:text-right" style={{ color: "var(--muted)" }}>{EUR(line.unitPrice)}</div>
+                  <div className="font-mono font-semibold md:text-right" style={{ color: "var(--text)" }}>{EUR(lineTotal)}</div>
+                </div>
+              );
+            })}
+          </div>
+
+          {(draft.paymentTerms || draft.legalMentions) && (
+            <div className="grid md:grid-cols-2 gap-3 mt-4">
+              {draft.paymentTerms && (
+                <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
+                  <span className="font-medium" style={{ color: "var(--text)" }}>Paiement : </span>{draft.paymentTerms}
+                </div>
+              )}
+              {draft.legalMentions && (
+                <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
+                  <span className="font-medium" style={{ color: "var(--text)" }}>Mentions : </span>{draft.legalMentions}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end mt-4">
+            <Btn onClick={useDraft} icon={ArrowRight}>Utiliser ce brouillon</Btn>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }
