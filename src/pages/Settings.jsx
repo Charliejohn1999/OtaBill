@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Save, Loader2 } from "lucide-react";
 import { Btn, Card } from "../components/primitives";
 import { api } from "../utils/api";
+import { normalizeDocumentSettings } from "../utils/documentSettings";
 
 function Field({ label, value, onChange, placeholder, type = "text", half }) {
   return (
@@ -19,7 +20,7 @@ function Field({ label, value, onChange, placeholder, type = "text", half }) {
   );
 }
 
-function TextArea({ label, value, onChange, placeholder, rows = 3 }) {
+function TextArea({ label, value, onChange, placeholder, rows = 3, help }) {
   return (
     <label className="w-full" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>{label}</span>
@@ -31,6 +32,7 @@ function TextArea({ label, value, onChange, placeholder, rows = 3 }) {
         className="px-3 py-2 rounded-lg text-sm outline-none resize-none"
         style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
       />
+      {help && <span className="text-[11px]" style={{ color: "var(--muted)" }}>{help}</span>}
     </label>
   );
 }
@@ -44,10 +46,50 @@ function Section({ title, children }) {
   );
 }
 
-export function Settings({ user, onUserUpdate, toast }) {
+function Toggle({ label, checked, onChange, help, half }) {
+  return (
+    <div className={half ? "flex-1 min-w-[220px]" : "w-full"}>
+      <button
+        type="button"
+        aria-pressed={checked}
+        onClick={() => onChange(!checked)}
+        className="w-full px-3 py-2 rounded-lg text-left transition"
+        style={{ background: "var(--bg)", border: "1px solid var(--border)", color: "var(--text)" }}
+      >
+        <span className="flex items-center justify-between gap-3">
+          <span className="text-sm font-medium">{label}</span>
+          <span
+            className="relative shrink-0 inline-flex h-6 w-11 items-center rounded-full transition"
+            style={{ background: checked ? "var(--primary)" : "var(--border)" }}
+          >
+            <span
+              className="inline-block h-5 w-5 rounded-full bg-white shadow transition"
+              style={{ transform: checked ? "translateX(21px)" : "translateX(2px)" }}
+            />
+          </span>
+        </span>
+      </button>
+      {help && <p className="text-[11px] mt-1 px-1" style={{ color: "var(--muted)" }}>{help}</p>}
+    </div>
+  );
+}
+
+function MiniGroup({ title, children }) {
+  return (
+    <div className="w-full pt-2">
+      <h4 className="text-xs font-semibold mb-2" style={{ color: "var(--muted)" }}>{title}</h4>
+      <div className="flex flex-wrap gap-3">{children}</div>
+    </div>
+  );
+}
+
+export function Settings({ user, documentSettings, onDocumentSettingsUpdate, onUserUpdate, toast }) {
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [docForm, setDocForm] = useState(normalizeDocumentSettings(documentSettings));
+  const [docSaving, setDocSaving] = useState(false);
+  const [docDirty, setDocDirty] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -74,9 +116,19 @@ export function Settings({ user, onUserUpdate, toast }) {
     }
   }, [user]);
 
+  useEffect(() => {
+    setDocForm(normalizeDocumentSettings(documentSettings));
+    setDocDirty(false);
+  }, [documentSettings]);
+
   const set = (key) => (val) => {
     setForm(prev => ({ ...prev, [key]: val }));
     setDirty(true);
+  };
+
+  const setDoc = (key) => (val) => {
+    setDocForm(prev => normalizeDocumentSettings({ ...prev, [key]: val }));
+    setDocDirty(true);
   };
 
   const save = async () => {
@@ -95,13 +147,27 @@ export function Settings({ user, onUserUpdate, toast }) {
     }
   };
 
+  const saveDocumentSettings = async () => {
+    setDocSaving(true);
+    try {
+      const updated = await onDocumentSettingsUpdate(normalizeDocumentSettings(docForm));
+      setDocForm(normalizeDocumentSettings(updated));
+      setDocDirty(false);
+      toast("Réglages PDF enregistrés");
+    } catch (err) {
+      toast("Erreur PDF : " + err.message);
+    } finally {
+      setDocSaving(false);
+    }
+  };
+
   return (
     <div className="max-w-3xl mx-auto p-6 pb-24 flex flex-col gap-5" style={{ animation: "slideUp .25s ease" }}>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold" style={{ color: "var(--text)" }}>Paramètres société</h2>
           <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
-            Ces informations apparaissent sur vos devis et factures.
+            Ces informations servent à préparer vos devis, factures et PDF.
           </p>
         </div>
         <Btn onClick={save} disabled={!dirty || saving}>
@@ -137,8 +203,8 @@ export function Settings({ user, onUserUpdate, toast }) {
         <TextArea label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Paiement à réception par virement bancaire." />
       </Section>
 
-      <Section title="Préférences PDF">
-        <TextArea label="Mentions légales par défaut" value={form.legalMentions} onChange={set("legalMentions")} placeholder="TVA non applicable, art. 293 B du CGI." />
+      <Section title="Préférences générales">
+        <TextArea label="Mentions légales historiques" value={form.legalMentions} onChange={set("legalMentions")} placeholder="TVA non applicable, art. 293 B du CGI." help="Conservé pour les anciens documents. Les nouveaux réglages PDF ci-dessous pilotent l'affichage." />
         <div className="flex-1 min-w-[200px]">
           <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Devise par défaut</span>
           <select
@@ -152,6 +218,55 @@ export function Settings({ user, onUserUpdate, toast }) {
             <option value="USD">USD ($)</option>
             <option value="GBP">GBP (£)</option>
           </select>
+        </div>
+      </Section>
+
+      <Section title="Documents & PDF">
+        <MiniGroup title="Affichage du document">
+          <Toggle label="Afficher le titre" checked={docForm.showDocumentTitle} onChange={setDoc("showDocumentTitle")} half />
+          <Toggle label="Afficher la référence devis sur les factures" checked={docForm.showSourceQuoteRef} onChange={setDoc("showSourceQuoteRef")} help="Uniquement quand la facture vient d'un devis." half />
+          <TextArea label="Notes d'entête" value={docForm.headerNotes} onChange={setDoc("headerNotes")} placeholder="Message court à afficher au-dessus des lignes." rows={2} />
+        </MiniGroup>
+
+        <MiniGroup title="Mentions et textes">
+          <Toggle label="Afficher la mention de TVA" checked={docForm.showVatMention} onChange={setDoc("showVatMention")} half />
+          <TextArea label="Mention de TVA" value={docForm.vatMention} onChange={setDoc("vatMention")} placeholder="TVA non applicable, art. 293 B du CGI" rows={2} />
+          <Toggle label="Afficher Bon pour accord sur les devis" checked={docForm.showApprovalMention} onChange={setDoc("showApprovalMention")} help="Jamais affiché sur les factures." half />
+          <TextArea label="Texte Bon pour accord" value={docForm.approvalMention} onChange={setDoc("approvalMention")} placeholder="Bon pour accord" rows={2} />
+          <Toggle label="Afficher la mention AGA" checked={docForm.showAgaMention} onChange={setDoc("showAgaMention")} half />
+          <TextArea label="Mention AGA" value={docForm.agaMention} onChange={setDoc("agaMention")} placeholder="Membre d'une association agréée..." rows={2} />
+          <TextArea label="Conditions générales de vente" value={docForm.termsAndConditions} onChange={setDoc("termsAndConditions")} placeholder="Conditions applicables aux devis et factures." />
+          <TextArea label="Mention médiateur" value={docForm.mediatorMention} onChange={setDoc("mediatorMention")} placeholder="Coordonnées du médiateur de la consommation." rows={2} />
+          <TextArea label="Notes de pied de page" value={docForm.footerNotes} onChange={setDoc("footerNotes")} placeholder="Note complémentaire affichée en bas du contenu." rows={2} />
+        </MiniGroup>
+
+        <MiniGroup title="Coordonnées visibles">
+          <Toggle label="Email" checked={docForm.showEmail} onChange={setDoc("showEmail")} half />
+          <Toggle label="Téléphone" checked={docForm.showPhone} onChange={setDoc("showPhone")} half />
+          <Toggle label="Adresse" checked={docForm.showAddress} onChange={setDoc("showAddress")} half />
+          <Toggle label="SIRET" checked={docForm.showSiret} onChange={setDoc("showSiret")} half />
+          <Toggle label="TVA intracommunautaire" checked={docForm.showVatNumber} onChange={setDoc("showVatNumber")} half />
+          <Toggle label="IBAN autorisé" checked={docForm.showIban} onChange={setDoc("showIban")} half />
+          <Toggle label="BIC autorisé" checked={docForm.showBic} onChange={setDoc("showBic")} half />
+        </MiniGroup>
+
+        <MiniGroup title="Coordonnées bancaires par document">
+          <Toggle label="IBAN sur les devis" checked={docForm.showIbanOnQuotes} onChange={setDoc("showIbanOnQuotes")} half />
+          <Toggle label="IBAN sur les factures" checked={docForm.showIbanOnInvoices} onChange={setDoc("showIbanOnInvoices")} half />
+          <Toggle label="BIC sur les devis" checked={docForm.showBicOnQuotes} onChange={setDoc("showBicOnQuotes")} half />
+          <Toggle label="BIC sur les factures" checked={docForm.showBicOnInvoices} onChange={setDoc("showBicOnInvoices")} half />
+        </MiniGroup>
+
+        <MiniGroup title="Pied de page">
+          <Toggle label="Afficher le pied de page OtaBill" checked={docForm.showFooter} onChange={setDoc("showFooter")} help="Désactivé, aucun branding n'est ajouté au PDF." half />
+          <TextArea label="Texte du pied de page" value={docForm.footerText} onChange={setDoc("footerText")} placeholder="Document généré avec OtaBill" rows={2} />
+        </MiniGroup>
+
+        <div className="w-full flex justify-end pt-2">
+          <Btn onClick={saveDocumentSettings} disabled={!docDirty || docSaving || !onDocumentSettingsUpdate}>
+            {docSaving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+            Enregistrer les réglages PDF
+          </Btn>
         </div>
       </Section>
     </div>

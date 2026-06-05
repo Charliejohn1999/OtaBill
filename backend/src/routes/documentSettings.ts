@@ -1,0 +1,113 @@
+import type { FastifyPluginAsync } from "fastify";
+
+type DocumentSettingsBody = {
+  showDocumentTitle?: boolean;
+  termsAndConditions?: string | null;
+  headerNotes?: string | null;
+  footerNotes?: string | null;
+  mediatorMention?: string | null;
+  showVatMention?: boolean;
+  vatMention?: string | null;
+  showAgaMention?: boolean;
+  agaMention?: string | null;
+  showApprovalMention?: boolean;
+  approvalMention?: string | null;
+  showSourceQuoteRef?: boolean;
+  showEmail?: boolean;
+  showPhone?: boolean;
+  showAddress?: boolean;
+  showIban?: boolean;
+  showBic?: boolean;
+  showSiret?: boolean;
+  showVatNumber?: boolean;
+  showIbanOnQuotes?: boolean;
+  showIbanOnInvoices?: boolean;
+  showBicOnQuotes?: boolean;
+  showBicOnInvoices?: boolean;
+  showFooter?: boolean;
+  footerText?: string | null;
+};
+
+const documentSettingsSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    showDocumentTitle: { type: "boolean" },
+    termsAndConditions: { type: ["string", "null"] },
+    headerNotes: { type: ["string", "null"] },
+    footerNotes: { type: ["string", "null"] },
+    mediatorMention: { type: ["string", "null"] },
+    showVatMention: { type: "boolean" },
+    vatMention: { type: ["string", "null"] },
+    showAgaMention: { type: "boolean" },
+    agaMention: { type: ["string", "null"] },
+    showApprovalMention: { type: "boolean" },
+    approvalMention: { type: ["string", "null"] },
+    showSourceQuoteRef: { type: "boolean" },
+    showEmail: { type: "boolean" },
+    showPhone: { type: "boolean" },
+    showAddress: { type: "boolean" },
+    showIban: { type: "boolean" },
+    showBic: { type: "boolean" },
+    showSiret: { type: "boolean" },
+    showVatNumber: { type: "boolean" },
+    showIbanOnQuotes: { type: "boolean" },
+    showIbanOnInvoices: { type: "boolean" },
+    showBicOnQuotes: { type: "boolean" },
+    showBicOnInvoices: { type: "boolean" },
+    showFooter: { type: "boolean" },
+    footerText: { type: ["string", "null"] },
+  },
+};
+
+function sanitize(body: DocumentSettingsBody) {
+  return {
+    ...(body.showDocumentTitle !== undefined && { showDocumentTitle: body.showDocumentTitle }),
+    ...(body.termsAndConditions !== undefined && { termsAndConditions: body.termsAndConditions }),
+    ...(body.headerNotes !== undefined && { headerNotes: body.headerNotes }),
+    ...(body.footerNotes !== undefined && { footerNotes: body.footerNotes }),
+    ...(body.mediatorMention !== undefined && { mediatorMention: body.mediatorMention }),
+    ...(body.showVatMention !== undefined && { showVatMention: body.showVatMention }),
+    ...(body.vatMention !== undefined && { vatMention: body.vatMention }),
+    ...(body.showAgaMention !== undefined && { showAgaMention: body.showAgaMention }),
+    ...(body.agaMention !== undefined && { agaMention: body.agaMention }),
+    ...(body.showApprovalMention !== undefined && { showApprovalMention: body.showApprovalMention }),
+    ...(body.approvalMention !== undefined && { approvalMention: body.approvalMention }),
+    ...(body.showSourceQuoteRef !== undefined && { showSourceQuoteRef: body.showSourceQuoteRef }),
+    ...(body.showEmail !== undefined && { showEmail: body.showEmail }),
+    ...(body.showPhone !== undefined && { showPhone: body.showPhone }),
+    ...(body.showAddress !== undefined && { showAddress: body.showAddress }),
+    ...(body.showIban !== undefined && { showIban: body.showIban }),
+    ...(body.showBic !== undefined && { showBic: body.showBic }),
+    ...(body.showSiret !== undefined && { showSiret: body.showSiret }),
+    ...(body.showVatNumber !== undefined && { showVatNumber: body.showVatNumber }),
+    ...(body.showIbanOnQuotes !== undefined && { showIbanOnQuotes: body.showIbanOnQuotes }),
+    ...(body.showIbanOnInvoices !== undefined && { showIbanOnInvoices: body.showIbanOnInvoices }),
+    ...(body.showBicOnQuotes !== undefined && { showBicOnQuotes: body.showBicOnQuotes }),
+    ...(body.showBicOnInvoices !== undefined && { showBicOnInvoices: body.showBicOnInvoices }),
+    ...(body.showFooter !== undefined && { showFooter: body.showFooter }),
+    ...(body.footerText !== undefined && { footerText: body.footerText }),
+  };
+}
+
+export const documentSettingsRoutes: FastifyPluginAsync = async (app) => {
+  app.get("/documents", async (request) => {
+    const { userId } = request.user;
+    return app.prisma.documentSettings.upsert({
+      where: { userId },
+      create: { userId },
+      update: {},
+    });
+  });
+
+  app.put<{ Body: DocumentSettingsBody }>("/documents", { schema: { body: documentSettingsSchema } }, async (request) => {
+    const { userId } = request.user;
+    const data = sanitize(request.body);
+
+    return app.prisma.documentSettings.upsert({
+      where: { userId },
+      create: { userId, ...data },
+      update: data,
+    });
+  });
+};

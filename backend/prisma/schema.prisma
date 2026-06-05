@@ -8,30 +8,64 @@ datasource db {
 }
 
 model User {
-  id           String     @id @default(cuid())
-  email        String     @unique
-  passwordHash String
-  name         String
-  initials     String
-  company      String?
-  address      String?
-  phone        String?
-  bankName     String?
-  iban         String?
-  bic          String?
-  postalCode   String?
-  city         String?
-  country      String?
-  vatNumber    String?
-  siret        String?
-  paymentTerms  String?
-  legalMentions String?
-  defaultCurrency String? @default("EUR")
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  clients      Client[]
-  devis        Devis[]
-  factures     Facture[]
+  id               String            @id @default(cuid())
+  email            String            @unique
+  passwordHash     String
+  name             String
+  initials         String
+  company          String?
+  address          String?
+  phone            String?
+  bankName         String?
+  iban             String?
+  bic              String?
+  postalCode       String?
+  city             String?
+  country          String?
+  vatNumber        String?
+  siret            String?
+  paymentTerms     String?
+  legalMentions    String?
+  defaultCurrency  String?           @default("EUR")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  clients          Client[]
+  devis            Devis[]
+  factures         Facture[]
+  documentSettings DocumentSettings?
+}
+
+model DocumentSettings {
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  showDocumentTitle     Boolean  @default(true)
+  termsAndConditions    String?  @db.Text
+  headerNotes           String?  @db.Text
+  footerNotes           String?  @db.Text
+  mediatorMention       String?  @db.Text
+  showVatMention        Boolean  @default(true)
+  vatMention            String?  @default("TVA non applicable, art. 293 B du CGI") @db.Text
+  showAgaMention        Boolean  @default(false)
+  agaMention            String?  @db.Text
+  showApprovalMention   Boolean  @default(true)
+  approvalMention       String?  @default("Bon pour accord") @db.Text
+  showSourceQuoteRef    Boolean  @default(true)
+  showEmail             Boolean  @default(true)
+  showPhone             Boolean  @default(true)
+  showAddress           Boolean  @default(true)
+  showIban              Boolean  @default(true)
+  showBic               Boolean  @default(true)
+  showSiret             Boolean  @default(true)
+  showVatNumber         Boolean  @default(true)
+  showIbanOnQuotes      Boolean  @default(false)
+  showIbanOnInvoices    Boolean  @default(true)
+  showBicOnQuotes       Boolean  @default(false)
+  showBicOnInvoices     Boolean  @default(true)
+  showFooter            Boolean  @default(true)
+  footerText            String?  @default("Document généré avec OtaBill") @db.Text
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 }
 
 model Client {

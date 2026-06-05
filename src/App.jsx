@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { LIGHT, DARK } from "./data/theme";
 import { api, setToken, getToken, onAuthError } from "./utils/api";
+import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoginPage } from "./pages/LoginPage";
@@ -40,6 +41,7 @@ export default function App() {
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
   const [factures, setFactures] = useState([]);
+  const [documentSettings, setDocumentSettings] = useState(() => getCachedDocumentSettings());
 
   const doLogout = useCallback(() => {
     setToken(null);
@@ -54,14 +56,16 @@ export default function App() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [c, d, f] = await Promise.all([
+      const [c, d, f, ds] = await Promise.all([
         api.clients.list(),
         api.devis.list(),
         api.factures.list(),
+        api.settings.documents.get(),
       ]);
       setClients(c);
       setDevis(d);
       setFactures(f);
+      setDocumentSettings(cacheDocumentSettings(ds));
     } catch (err) {
       console.error("Failed to load data:", err);
     } finally {
@@ -159,6 +163,11 @@ export default function App() {
     setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
     return updated;
   };
+  const updateDocumentSettings = async (data) => {
+    const updated = await api.settings.documents.update(data);
+    setDocumentSettings(cacheDocumentSettings(updated));
+    return updated;
+  };
   const deleteFacture = async (id) => {
     try {
       await api.factures.remove(id);
@@ -186,7 +195,7 @@ export default function App() {
       case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
-      case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;
+      case "settings": return <Settings user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;
       case "assistant": return <Assistant go={go} />;
       default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
