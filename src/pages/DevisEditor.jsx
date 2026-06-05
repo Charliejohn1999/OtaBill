@@ -5,6 +5,8 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { EUR, today } from "../utils";
 import { previewDevisPdf } from "../utils/generatePdf";
+import { DocPdfSettings } from "../components/DocPdfSettings";
+import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
 
 const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
 
@@ -22,6 +24,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [status, setStatus] = useState(existing?.status || "brouillon");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+  const globalDocSettings = getCachedDocumentSettings();
+  const [pdfSettings, setPdfSettings] = useState(() => {
+    return normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings);
+  });
 
   const updateLine = (i, field, value) => {
     setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: value } : l));
@@ -42,6 +48,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       date: existing?.date || today(),
       payment,
       legal,
+      pdfSettings,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
     try {
@@ -128,6 +135,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
               </label>
             </div>
           </Card>
+
+          <DocPdfSettings
+            settings={pdfSettings}
+            onChange={setPdfSettings}
+            globalSettings={globalDocSettings}
+            docType="devis"
+          />
         </div>
 
         <div className="flex flex-col gap-4 lg:sticky lg:top-20 h-fit">
@@ -160,6 +174,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   total,
                   payment,
                   legal,
+                  pdfSettings,
                 });
                 setPdfPreview({ url, name: existing.number + ".pdf" });
               }}>Aperçu PDF</Btn>}

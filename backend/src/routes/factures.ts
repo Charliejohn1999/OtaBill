@@ -24,6 +24,7 @@ type FactureBody = {
   clientId: string;
   devisId?: string | null;
   lines?: LineInput[];
+  pdfSettings?: any;
 };
 
 type FactureStatusBody = {
@@ -62,6 +63,7 @@ const factureBodySchema = {
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
     lines: { type: "array", items: lineInputSchema },
+    pdfSettings: { type: ["object", "null"] },
   },
 };
 
@@ -157,6 +159,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
           clientId: body.clientId,
           devisId: body.devisId,
           userId,
+          pdfSettings: body.pdfSettings ?? null,
           lines: body.lines?.length
             ? {
                 create: body.lines.map((l) => ({
@@ -254,6 +257,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             legal: body.legal,
             clientId: body.clientId,
             devisId: body.devisId,
+            pdfSettings: body.pdfSettings,
             lines: body.lines
               ? {
                   create: body.lines.map((l) => ({

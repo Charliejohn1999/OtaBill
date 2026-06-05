@@ -19,6 +19,7 @@ type DevisBody = {
   legal?: string | null;
   clientId: string;
   lines?: LineInput[];
+  pdfSettings?: any;
 };
 
 const lineInputSchema = {
@@ -45,6 +46,7 @@ const devisBodySchema = {
     legal: { type: ["string", "null"] },
     clientId: { type: "string", minLength: 1 },
     lines: { type: "array", items: lineInputSchema },
+    pdfSettings: { type: ["object", "null"] },
   },
 };
 
@@ -94,6 +96,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
           legal: body.legal,
           clientId: body.clientId,
           userId,
+          pdfSettings: body.pdfSettings ?? null,
           lines: body.lines?.length
             ? {
                 create: body.lines.map((l) => ({
@@ -148,6 +151,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             payment: body.payment,
             legal: body.legal,
             clientId: body.clientId,
+            pdfSettings: body.pdfSettings,
             lines: body.lines
               ? {
                   create: body.lines.map((l) => ({

@@ -65,3 +65,10 @@ export function cacheDocumentSettings(settings) {
   localStorage.setItem(DOCUMENT_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
   return normalized;
 }
+
+export function resolveDocumentPdfSettings(docSettings, globalSettings) {
+  if (docSettings && typeof docSettings === "object" && Object.keys(docSettings).length > 0) {
+    return normalizeDocumentSettings(docSettings);
+  }
+  return normalizeDocumentSettings(globalSettings);
+}

@@ -5,6 +5,8 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { EUR, today } from "../utils";
 import { previewFacturePdf } from "../utils/generatePdf";
+import { DocPdfSettings } from "../components/DocPdfSettings";
+import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
 
 const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
 
@@ -24,6 +26,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [status, setStatus] = useState(existing?.status || "impayé");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+  const globalDocSettings = getCachedDocumentSettings();
+  const [pdfSettings, setPdfSettings] = useState(() => {
+    return normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings);
+  });
 
   const srcDevis = devis.find(d => d.id === src);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
@@ -66,6 +72,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       due: status === "payé" ? "Réglée" : "À réception",
       payment,
       legal,
+      pdfSettings,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
     try {
@@ -209,6 +216,13 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
               </label>
             </div>
           </Card>
+
+          <DocPdfSettings
+            settings={pdfSettings}
+            onChange={setPdfSettings}
+            globalSettings={globalDocSettings}
+            docType="facture"
+          />
         </div>
 
         <div className="flex flex-col gap-4 lg:sticky lg:top-20 h-fit">
@@ -251,6 +265,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   lines: validLines,
                   payment,
                   legal,
+                  pdfSettings,
                 });
                 setPdfPreview({ url, name: existing.number + ".pdf" });
               }}>Aperçu PDF</Btn>}
