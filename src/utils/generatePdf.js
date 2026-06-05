@@ -1,5 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { getCachedDocumentSettings } from "./documentSettings";
 
 const BLUE = [66, 133, 244];
 const BLUE_LIGHT = [232, 240, 254];
@@ -8,17 +9,41 @@ const MUTED = [117, 117, 117];
 const BORDER = [224, 224, 224];
 const WHITE = [255, 255, 255];
 const BG_LIGHT = [248, 249, 250];
+const PAGE_BOTTOM = 276;
 
 const _fmt = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function toNumber(value) {
+  if (typeof value === "string") {
+    const normalized = value.trim().replace(",", ".");
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 function formatCurrencyPdf(amount) {
-  const n = typeof amount === "number" && isFinite(amount) ? amount : 0;
-  return _fmt.format(n).replace(/[  ]/g, " ");
+  return _fmt.format(toNumber(amount)).replace(/[\u00a0\u202f]/g, " ");
+}
+
+function cleanText(value) {
+  if (value === null || value === undefined) return "";
+  const text = String(value).trim();
+  if (!text || text === "undefined" || text === "null" || text === "NaN") return "";
+  return text;
 }
 
 function getUser() {
   try {
     return JSON.parse(localStorage.getItem("otabill_user") || "{}");
-  } catch { return {}; }
+  } catch {
+    return {};
+  }
+}
+
+function getSettings() {
+  return getCachedDocumentSettings();
 }
 
 function drawDecoCircles(doc) {
@@ -35,115 +60,134 @@ function drawDecoCircles(doc) {
   doc.circle(185, 290, 5, "F");
 }
 
-function drawHeader(doc, docType, docNumber) {
+function ensureSpace(doc, y, needed = 24) {
+  if (y + needed <= PAGE_BOTTOM) return y;
+  doc.addPage();
   drawDecoCircles(doc);
-
-  doc.setFontSize(28);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...BLUE);
-  doc.text(docType, 190, 25, { align: "right" });
-
-  doc.setFontSize(10);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...MUTED);
-  doc.text(docNumber, 190, 33, { align: "right" });
+  return 20;
 }
 
-function drawInfoBlock(doc, client, date, y) {
-  const user = getUser();
-  const companyName = user.company || "Entreprise";
-  const userName = user.name || "Nom";
-  const userEmail = user.email || "";
+function drawHeader(doc, docType, docNumber, settings) {
+  drawDecoCircles(doc);
 
+  const number = cleanText(docNumber);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...BLUE);
+
+  if (settings.showDocumentTitle) {
+    doc.setFontSize(28);
+    doc.text(docType, 190, 25, { align: "right" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(...MUTED);
+    doc.text(number, 190, 33, { align: "right" });
+  } else {
+    doc.setFontSize(15);
+    doc.text(number, 190, 27, { align: "right" });
+  }
+}
+
+function drawLabeledBox(doc, title, lines, x, y, width, height) {
+  doc.setFillColor(...BG_LIGHT);
+  doc.roundedRect(x, y, width, height, 2, 2, "F");
+
+  doc.setFontSize(7);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...BLUE);
+  doc.text(title, x + 5, y + 7);
+
+  let ly = y + 14;
+  lines.forEach((item, index) => {
+    if (!item) return;
+    const split = doc.splitTextToSize(item, width - 10);
+    doc.setFontSize(index === 0 ? 9.5 : 8);
+    doc.setFont("helvetica", index === 0 ? "bold" : "normal");
+    doc.setTextColor(index === 0 ? TEXT[0] : MUTED[0], index === 0 ? TEXT[1] : MUTED[1], index === 0 ? TEXT[2] : MUTED[2]);
+    split.forEach(line => {
+      doc.text(line, x + 5, ly);
+      ly += index === 0 ? 5 : 4.2;
+    });
+  });
+}
+
+function buildEmitterLines(user, settings) {
+  const lines = [cleanText(user.company) || "Entreprise", cleanText(user.name)].filter(Boolean);
+  if (settings.showEmail && cleanText(user.email)) lines.push(cleanText(user.email));
+  if (settings.showPhone && cleanText(user.phone)) lines.push(cleanText(user.phone));
+  if (settings.showAddress) {
+    if (cleanText(user.address)) lines.push(cleanText(user.address));
+    const cityLine = [cleanText(user.postalCode), cleanText(user.city)].filter(Boolean).join(" ");
+    if (cityLine) lines.push(cityLine);
+    if (cleanText(user.country)) lines.push(cleanText(user.country));
+  }
+  if (settings.showSiret && cleanText(user.siret)) lines.push("SIRET : " + cleanText(user.siret));
+  if (settings.showVatNumber && cleanText(user.vatNumber)) lines.push("TVA : " + cleanText(user.vatNumber));
+  return lines;
+}
+
+function buildClientLines(client) {
+  const safeClient = client || {};
+  return [
+    cleanText(safeClient.name) || "Client",
+    cleanText(safeClient.contact),
+    cleanText(safeClient.email),
+    cleanText(safeClient.phone),
+    cleanText(safeClient.city),
+  ].filter(Boolean);
+}
+
+function drawInfoBlock(doc, client, date, y, settings) {
+  const user = getUser();
+  const emitterLines = buildEmitterLines(user, settings);
+  const clientLines = buildClientLines(client);
   const leftX = 20;
   const rightX = 115;
+  const boxH = Math.max(52, Math.max(emitterLines.length, clientLines.length) * 4.8 + 24);
 
-  let emitterLines = 3;
-  if (userEmail) emitterLines++;
-  if (user.phone) emitterLines++;
-  if (user.address) emitterLines++;
-  if (user.postalCode || user.city) emitterLines++;
-  if (user.country) emitterLines++;
-  if (user.siret) emitterLines++;
-  if (user.vatNumber) emitterLines++;
-  const boxH = Math.max(52, emitterLines * 4.5 + 22);
+  drawLabeledBox(doc, "ÉMETTEUR", emitterLines, leftX, y, 82, boxH);
+  drawLabeledBox(doc, "CLIENT", clientLines, rightX, y, 75, boxH);
 
-  doc.setFillColor(...BG_LIGHT);
-  doc.roundedRect(leftX, y, 82, boxH, 2, 2, "F");
-  doc.roundedRect(rightX, y, 75, boxH, 2, 2, "F");
-
+  let nextY = y + boxH + 6;
   doc.setFontSize(7);
   doc.setFont("helvetica", "bold");
   doc.setTextColor(...BLUE);
-  doc.text("ÉMETTEUR", leftX + 5, y + 7);
-
-  doc.setFontSize(9.5);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...TEXT);
-  doc.text(companyName, leftX + 5, y + 14);
-
-  doc.setFontSize(8);
+  doc.text("Date d'émission", leftX + 5, y + boxH - 11);
   doc.setFont("helvetica", "normal");
-  doc.setTextColor(...MUTED);
-  const userAddress = user.address || "";
-  let ly = y + 20;
-  doc.text(userName, leftX + 5, ly); ly += 4.5;
-  if (userEmail) { doc.text(userEmail, leftX + 5, ly); ly += 4.5; }
-  if (user.phone) { doc.text(user.phone, leftX + 5, ly); ly += 4.5; }
-  if (userAddress) {
-    const addrLines = doc.splitTextToSize(userAddress, 72);
-    addrLines.forEach(line => { doc.text(line, leftX + 5, ly); ly += 4; });
-  }
-  const cityLine = [user.postalCode, user.city].filter(Boolean).join(" ");
-  if (cityLine) { doc.text(cityLine, leftX + 5, ly); ly += 4; }
-  if (user.country) { doc.text(user.country, leftX + 5, ly); ly += 4; }
-  if (user.siret) { doc.text("SIRET : " + user.siret, leftX + 5, ly); ly += 4; }
-  if (user.vatNumber) { doc.text("TVA : " + user.vatNumber, leftX + 5, ly); ly += 4; }
-
-  ly += 3;
-  doc.setFontSize(7);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...BLUE);
-  doc.text("Date d'émission", leftX + 5, ly);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...TEXT);
   doc.setFontSize(8);
-  doc.text(date || "—", leftX + 5, ly + 5);
-
-  doc.setFontSize(7);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...BLUE);
-  doc.text("CLIENT", rightX + 5, y + 7);
-
-  doc.setFontSize(9.5);
-  doc.setFont("helvetica", "bold");
   doc.setTextColor(...TEXT);
-  doc.text(client.name || "—", rightX + 5, y + 14);
+  doc.text(cleanText(date) || "-", leftX + 5, y + boxH - 6);
 
-  doc.setFontSize(8);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...MUTED);
-  let ry = y + 20;
-  if (client.contact) { doc.text(client.contact, rightX + 5, ry); ry += 4.5; }
-  if (client.email) { doc.text(client.email, rightX + 5, ry); ry += 4.5; }
-  if (client.phone) { doc.text(client.phone, rightX + 5, ry); ry += 4.5; }
-  if (client.city) { doc.text(client.city, rightX + 5, ry); ry += 4.5; }
+  nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY, { compact: true });
+  return nextY;
+}
 
-  return y + boxH + 6;
+function normalizedLines(lines = []) {
+  return (Array.isArray(lines) ? lines : []).map(line => {
+    const qty = toNumber(line?.qty ?? line?.quantity ?? 0);
+    const price = toNumber(line?.price ?? line?.unitPrice ?? 0);
+    return {
+      label: cleanText(line?.label) || "Prestation",
+      description: cleanText(line?.description),
+      qty,
+      price,
+      amount: qty * price,
+    };
+  });
 }
 
 function drawLinesTable(doc, lines, y) {
+  const rows = normalizedLines(lines);
   autoTable(doc, {
     startY: y,
     margin: { left: 20, right: 20 },
     head: [["#", "Désignation et description", "Unité", "Quantité", "Prix unitaire", "Montant HT"]],
-    body: lines.map((l, i) => [
+    body: rows.map((l, i) => [
       String(i + 1),
       l.description ? l.label + "\n" + l.description : l.label,
       "unité",
-      String(l.qty),
+      String(l.qty || 0),
       formatCurrencyPdf(l.price),
-      formatCurrencyPdf(l.qty * l.price),
+      formatCurrencyPdf(l.amount),
     ]),
     styles: {
       fontSize: 8,
@@ -168,42 +212,18 @@ function drawLinesTable(doc, lines, y) {
       5: { cellWidth: 28, halign: "right", fontStyle: "bold" },
     },
     alternateRowStyles: { fillColor: [245, 248, 255] },
-    didParseCell(data) {
-      if (data.section === "body" && data.column.index === 1) {
-        const raw = data.cell.text.join("\n");
-        const parts = raw.split("\n");
-        if (parts.length > 1) {
-          data.cell.styles.textColor = TEXT;
-        }
-      }
-    },
-    didDrawCell(data) {
-      if (data.section === "body" && data.column.index === 1) {
-        const raw = data.cell.raw;
-        if (typeof raw === "string") {
-          const parts = raw.split("\n");
-          if (parts.length > 1) {
-            const x = data.cell.x + 4;
-            const baseY = data.cell.y + 4;
-            doc.setFont("helvetica", "bold");
-            doc.setFontSize(8);
-            doc.setTextColor(...TEXT);
-            doc.text(parts[0], x, baseY + 3);
-            doc.setFont("helvetica", "normal");
-            doc.setFontSize(7);
-            doc.setTextColor(...MUTED);
-            doc.text(parts.slice(1).join("\n"), x, baseY + 7.5);
-          }
-        }
-      }
-    },
   });
 
   return doc.lastAutoTable.finalY;
 }
 
-function drawTotalBar(doc, total, y) {
-  y += 2;
+function getVatMention(settings, fallbackLegal) {
+  if (!settings.showVatMention) return "";
+  return cleanText(settings.vatMention) || cleanText(fallbackLegal) || "TVA non applicable, art. 293 B du CGI";
+}
+
+function drawTotalBar(doc, total, y, settings, fallbackLegal) {
+  y = ensureSpace(doc, y + 2, 26);
   const barX = 20;
   const barW = 170;
   const barH = 12;
@@ -219,29 +239,84 @@ function drawTotalBar(doc, total, y) {
   doc.text(formatCurrencyPdf(total), barX + barW - 6, y + 8, { align: "right" });
 
   y += barH + 4;
-  doc.setFont("helvetica", "italic");
-  doc.setFontSize(7.5);
-  doc.setTextColor(...MUTED);
-  const user = getUser();
-  doc.text(user.legalMentions || "TVA non applicable, art. 293 B du CGI", 20, y);
+  const vatMention = getVatMention(settings, fallbackLegal);
+  if (vatMention) {
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(7.5);
+    doc.setTextColor(...MUTED);
+    const lines = doc.splitTextToSize(vatMention, 170);
+    doc.text(lines, 20, y);
+    y += lines.length * 3.6 + 4;
+  }
 
-  return y + 8;
+  return y;
 }
 
-function drawPaymentAndSignature(doc, payment, legal, y) {
-  if (y > 230) {
-    doc.addPage();
-    drawDecoCircles(doc);
-    y = 20;
+function drawMetaRows(doc, rows, y) {
+  const visibleRows = rows.filter(row => cleanText(row.value));
+  if (!visibleRows.length) return y;
+  y = ensureSpace(doc, y, visibleRows.length * 5 + 4);
+  doc.setFontSize(7.5);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(...MUTED);
+  visibleRows.forEach(row => {
+    doc.text(row.label + " : " + cleanText(row.value), 20, y);
+    y += 4.5;
+  });
+  return y + 2;
+}
+
+function drawTextPanel(doc, title, text, y, options = {}) {
+  const content = cleanText(text);
+  if (!content) return y;
+  const lines = doc.splitTextToSize(content, 166);
+  const height = lines.length * 3.7 + (options.compact ? 12 : 16);
+  y = ensureSpace(doc, y, height);
+
+  if (!options.compact) {
+    doc.setFillColor(...BLUE_LIGHT);
+    doc.roundedRect(20, y, 170, height, 2, 2, "F");
   }
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.setTextColor(...BLUE);
+  doc.text(title, 24, y + 6);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.2);
+  doc.setTextColor(...TEXT);
+  doc.text(lines, 24, y + 11);
+  return y + height + 4;
+}
+
+function bankRowsForDocument(user, settings, docKind) {
+  const showIbanForDoc = docKind === "facture" ? settings.showIbanOnInvoices : settings.showIbanOnQuotes;
+  const showBicForDoc = docKind === "facture" ? settings.showBicOnInvoices : settings.showBicOnQuotes;
+  const iban = settings.showIban && showIbanForDoc ? cleanText(user.iban) : "";
+  const bic = settings.showBic && showBicForDoc ? cleanText(user.bic) : "";
+  const bankName = cleanText(user.bankName);
+  const rows = [];
+
+  if (bankName && (iban || bic || (!cleanText(user.iban) && !cleanText(user.bic)))) rows.push("Banque : " + bankName);
+  if (iban) rows.push("IBAN : " + iban);
+  if (bic) rows.push("BIC : " + bic);
+  return rows;
+}
+
+function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
+  y = ensureSpace(doc, y, 34);
 
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.3);
   doc.line(20, y, 190, y);
   y += 6;
 
+  const user = getUser();
   const leftX = 20;
   const rightX = 112;
+  const paymentText = cleanText(payment) || cleanText(user.paymentTerms) || "Paiement à réception par virement bancaire.";
+  const payLines = doc.splitTextToSize(paymentText, 80);
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
@@ -252,126 +327,115 @@ function drawPaymentAndSignature(doc, payment, legal, y) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(...TEXT);
-
-  const user = getUser();
-  const paymentText = payment || user.paymentTerms || "Paiement à réception par virement bancaire.";
-  const payLines = doc.splitTextToSize(paymentText, 80);
   doc.text(payLines, leftX, y);
-  let payY = y + payLines.length * 3.5 + 2;
+  let payY = y + payLines.length * 3.5 + 3;
 
-  const bankName = user.bankName;
-  const iban = user.iban;
-  const bic = user.bic;
-
-  if (bankName || iban || bic) {
+  const bankRows = bankRowsForDocument(user, settings, docKind);
+  if (bankRows.length) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7);
     doc.setTextColor(...BLUE);
-    doc.text("RIB", leftX, payY);
+    doc.text("Coordonnées bancaires", leftX, payY);
     payY += 4;
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7);
     doc.setTextColor(...TEXT);
-    if (bankName) { doc.text("Banque : " + bankName, leftX, payY); payY += 3.8; }
-    if (iban) { doc.text("IBAN : " + iban, leftX, payY); payY += 3.8; }
-    if (bic) { doc.text("BIC : " + bic, leftX, payY); payY += 3.8; }
+    bankRows.forEach(row => {
+      doc.text(row, leftX, payY);
+      payY += 3.8;
+    });
   }
 
-  const sigY = y - 5;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(...BLUE);
-  doc.text("Bon pour accord", rightX, sigY);
+  let rightY = y - 5;
+  if (docKind === "devis" && settings.showApprovalMention && cleanText(settings.approvalMention)) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(...BLUE);
+    doc.text(cleanText(settings.approvalMention), rightX, rightY);
 
-  doc.setDrawColor(...BORDER);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(rightX, sigY + 3, 78, 34, 2, 2, "S");
+    doc.setDrawColor(...BORDER);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(rightX, rightY + 3, 78, 34, 2, 2, "S");
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(...MUTED);
-  doc.text("Signé le : ____________________", rightX + 4, sigY + 11);
-  doc.text("À : ____________________________", rightX + 4, sigY + 19);
-
-  if (legal) {
-    const footerY = Math.max(payY, sigY + 42) + 4;
-    doc.setFont("helvetica", "italic");
-    doc.setFontSize(6.5);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
     doc.setTextColor(...MUTED);
-    const legalLines = doc.splitTextToSize(legal, 170);
-    doc.text(legalLines, 20, footerY);
+    doc.text("Signé le : ____________________", rightX + 4, rightY + 11);
+    doc.text("À : ____________________________", rightX + 4, rightY + 19);
+    rightY += 40;
   }
 
-  return Math.max(payY, sigY + 40) + 12;
+  y = Math.max(payY, rightY) + 7;
+  y = drawTextPanel(doc, "Conditions générales de vente", settings.termsAndConditions, y);
+  y = drawTextPanel(doc, "Mention médiateur", settings.mediatorMention, y);
+  if (settings.showAgaMention) y = drawTextPanel(doc, "Mention AGA", settings.agaMention, y);
+  y = drawTextPanel(doc, "Notes", settings.footerNotes, y);
+
+  return y;
 }
 
-function drawPageFooter(doc) {
-  const user = getUser();
-  const company = user.company || "OtaBill";
+function drawPageFooter(doc, settings) {
+  if (!settings.showFooter) return;
+
+  const footerText = cleanText(settings.footerText);
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
     doc.setFontSize(6.5);
     doc.setTextColor(...MUTED);
-    doc.text(
-      company + " — Document généré automatiquement",
-      105, 289,
-      { align: "center" }
-    );
-    if (pageCount > 1) {
-      doc.text("Page " + i + " / " + pageCount, 190, 289, { align: "right" });
-    }
+    if (footerText) doc.text(footerText, 105, 289, { align: "center" });
+    if (pageCount > 1) doc.text("Page " + i + " / " + pageCount, 190, 289, { align: "right" });
   }
 }
 
+function totalFromLines(lines, fallback) {
+  const rows = normalizedLines(lines);
+  if (rows.length > 0) return rows.reduce((sum, line) => sum + line.amount, 0);
+  return toNumber(fallback);
+}
+
 function buildDevisDoc({ docId, date, client, lines, total, payment, legal }) {
+  const settings = getSettings();
   const doc = new jsPDF();
-  drawHeader(doc, "Devis", docId);
-  let y = drawInfoBlock(doc, client || {}, date, 42);
-  y = drawLinesTable(doc, lines, y);
-  y = drawTotalBar(doc, total, y);
-  y = drawPaymentAndSignature(doc, payment, legal, y);
-  drawPageFooter(doc);
+  const rowData = normalizedLines(lines);
+  drawHeader(doc, "Devis", docId, settings);
+  let y = drawInfoBlock(doc, client || {}, date, 42, settings);
+  y = drawLinesTable(doc, rowData, y);
+  y = drawTotalBar(doc, total ?? totalFromLines(rowData, 0), y, settings, legal);
+  y = drawPaymentAndNotes(doc, { docKind: "devis", payment, settings }, y);
+  drawPageFooter(doc, settings);
   return doc;
 }
 
 function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal }) {
+  const settings = getSettings();
   const doc = new jsPDF();
-  drawHeader(doc, "Facture", docId);
-  let y = drawInfoBlock(doc, client || {}, date, 42);
+  const rowData = normalizedLines(lines);
+  drawHeader(doc, "Facture", docId, settings);
+  let y = drawInfoBlock(doc, client || {}, date, 42, settings);
 
-  if (lines && lines.length > 0) {
-    y = drawLinesTable(doc, lines, y);
+  if (rowData.length > 0) {
+    y = drawLinesTable(doc, rowData, y);
   }
 
-  const total = lines && lines.length > 0
-    ? lines.reduce((s, l) => s + l.qty * l.price, 0)
-    : amount;
-
-  y = drawTotalBar(doc, total, y);
-
-  if (fromDevis || status) {
-    if (y > 250) { doc.addPage(); drawDecoCircles(doc); y = 20; }
-    doc.setFontSize(7.5);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(...MUTED);
-    if (fromDevis) { doc.text("Devis d'origine : " + fromDevis, 20, y); y += 4.5; }
-    doc.text("Statut : " + (status === "payé" ? "Réglée" : "À régler"), 20, y); y += 4.5;
-    y += 2;
-  }
-
-  y = drawPaymentAndSignature(doc, payment || "Paiement à réception par virement bancaire.", legal, y);
-  drawPageFooter(doc);
+  const total = totalFromLines(rowData, amount);
+  y = drawTotalBar(doc, total, y, settings, legal);
+  y = drawMetaRows(doc, [
+    { label: "Référence devis", value: settings.showSourceQuoteRef ? fromDevis : "" },
+    { label: "Statut", value: status === "payé" ? "Réglée" : "À régler" },
+  ], y);
+  y = drawPaymentAndNotes(doc, { docKind: "facture", payment, settings }, y);
+  drawPageFooter(doc, settings);
   return doc;
 }
 
 export function generateDevisPdf(params) {
-  buildDevisDoc(params).save(params.docId + ".pdf");
+  buildDevisDoc(params).save(cleanText(params.docId) + ".pdf");
 }
 
 export function generateFacturePdf(params) {
-  buildFactureDoc(params).save(params.docId + ".pdf");
+  buildFactureDoc(params).save(cleanText(params.docId) + ".pdf");
 }
 
 export function previewDevisPdf(params) {
