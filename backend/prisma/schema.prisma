@@ -33,6 +33,7 @@ model User {
   devis            Devis[]
   factures         Facture[]
   documentSettings DocumentSettings?
+  aiDrafts         AiDraft[]
 }
 
 model DocumentSettings {
@@ -68,6 +69,24 @@ model DocumentSettings {
   updatedAt             DateTime @updatedAt
 }
 
+model AiDraft {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt      String    @db.Text
+  result      Json
+  title       String
+  totalAmount Decimal   @db.Decimal(12, 2)
+  status      String    @default("draft")
+  usedAt      DateTime?
+  devisId     String?
+  devis       Devis?    @relation(fields: [devisId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, status, createdAt])
+  @@index([devisId])
+}
+
 model Client {
   id        String    @id @default(cuid())
   name      String
@@ -101,6 +120,7 @@ model Devis {
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines     DevisLine[]
   facture   Facture?
+  aiDrafts  AiDraft[]
   pdfSettings Json?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
