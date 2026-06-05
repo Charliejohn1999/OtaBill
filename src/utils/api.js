@@ -1,3 +1,5 @@
+import { normalizeDocumentSettings } from "./documentSettings";
+
 const API = import.meta.env.VITE_API_URL || "/api";
 
 let _token = localStorage.getItem("otabill_token") || null;
@@ -170,5 +172,12 @@ export const api = {
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     updateStatus: (id, data) => request(`/factures/${id}/status`, { method: "PATCH", body: JSON.stringify(data) }).then(mapFacture),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
+  },
+
+  settings: {
+    documents: {
+      get: () => request("/settings/documents").then(normalizeDocumentSettings),
+      update: (data) => request("/settings/documents", { method: "PUT", body: JSON.stringify(normalizeDocumentSettings(data)) }).then(normalizeDocumentSettings),
+    },
   },
 };
