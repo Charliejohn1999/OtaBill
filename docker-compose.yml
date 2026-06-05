@@ -17,6 +17,15 @@ services:
       timeout: 5s
       retries: 10
 
+  ollama:
+    image: ollama/ollama:latest
+    container_name: otabill-ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
   backend:
     build:
       context: ./backend
@@ -25,6 +34,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      ollama:
+        condition: service_started
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
@@ -33,6 +44,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-https://otabill.com}
       JWT_SECRET: ${JWT_SECRET}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-otabill2026}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
 
@@ -49,3 +62,4 @@ services:
 
 volumes:
   postgres_data:
+  ollama_data:
