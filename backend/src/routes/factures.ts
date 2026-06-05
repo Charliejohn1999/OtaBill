@@ -286,10 +286,14 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     try {
       const existing = await app.prisma.facture.findFirst({
         where: { id: request.params.id, userId },
+        select: { id: true },
       });
       if (!existing) return notFound(reply, "Facture");
 
-      await app.prisma.facture.delete({ where: { id: existing.id } });
+      await app.prisma.$transaction(async (tx) => {
+        await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
+        await tx.facture.delete({ where: { id: existing.id } });
+      });
       return reply.code(204).send();
     } catch (error) {
       return prismaError(reply, error);
