@@ -1,11 +1,25 @@
+import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
 async function main() {
+  const existingUsers = await prisma.user.count();
+  if (existingUsers === 0) {
+    const hash1 = await bcrypt.hash(process.env.ADMIN_PASSWORD || "otabill2026", 12);
+    const hash2 = await bcrypt.hash("demo123456", 12);
+    await prisma.user.createMany({
+      data: [
+        { email: "charles@otarie.studio", passwordHash: hash1, name: "Charles Sarfati", initials: "CS", company: "Otarie Studio · EI" },
+        { email: "demo@otabill.com", passwordHash: hash2, name: "Utilisateur Demo", initials: "UD", company: "Demo Corp" },
+      ],
+    });
+    console.log("Users seeded.");
+  }
+
   const existing = await prisma.client.count();
   if (existing > 0) {
-    console.log("Database already seeded, skipping.");
+    console.log("Data already seeded, skipping.");
     return;
   }
 

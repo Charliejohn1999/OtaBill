@@ -4,7 +4,7 @@ import { Btn, InputField, selStyle } from "../components/primitives";
 import { uid } from "../utils";
 import { ICONS } from "../data/mock";
 
-export function TemplateModal({ onClose, onSave, initial }) {
+export function TemplateModal({ onClose, onSave, initial, saving = false }) {
   const [name, setName] = useState(initial?.name || "");
   const [desc, setDesc] = useState(initial?.desc || "");
   const [tag, setTag] = useState(initial?.tag || "Création");
@@ -21,9 +21,9 @@ export function TemplateModal({ onClose, onSave, initial }) {
   const addOption = () => setOptions(os => [...os, { label: "", price: 0 }]);
   const removeOption = (i) => setOptions(os => os.filter((_, j) => j !== i));
 
-  const save = () => {
+  const save = async () => {
     if (!name.trim() || lines.length === 0) return;
-    onSave({
+    await onSave({
       id: initial?.id || "t" + uid(), name: name.trim(), desc: desc.trim(), tag, icon,
       payment: payment.trim(), legal: legal.trim(),
       lines: lines.filter(l => l.label.trim()),
@@ -97,7 +97,7 @@ export function TemplateModal({ onClose, onSave, initial }) {
 
         <div className="flex justify-end gap-2">
           <Btn variant="ghost" onClick={onClose}>Annuler</Btn>
-          <Btn icon={Check} onClick={save} disabled={!name.trim()}>Enregistrer</Btn>
+          <Btn icon={Check} onClick={save} disabled={!name.trim() || saving}>Enregistrer</Btn>
         </div>
       </div>
     </div>

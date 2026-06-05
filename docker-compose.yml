@@ -6,9 +6,9 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-otabill}
       POSTGRES_USER: ${POSTGRES_USER:-otabill}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-otabill}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -26,13 +26,15 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      NODE_ENV: ${NODE_ENV:-production}
+      NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD:-otabill}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://otabill.com}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-otabill2026}
     ports:
-      - "${BACKEND_PORT:-3001}:3001"
+      - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
 
   frontend:
     build:

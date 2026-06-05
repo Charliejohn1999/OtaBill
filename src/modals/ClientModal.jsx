@@ -4,7 +4,7 @@ import { Btn, InputField } from "../components/primitives";
 import { uid } from "../utils";
 import { COLORS } from "../data/mock";
 
-export function ClientModal({ onClose, onSave, initial }) {
+export function ClientModal({ onClose, onSave, initial, saving = false }) {
   const [name, setName] = useState(initial?.name || "");
   const [contact, setContact] = useState(initial?.contact || "");
   const [phone, setPhone] = useState(initial?.phone || "");
@@ -12,9 +12,9 @@ export function ClientModal({ onClose, onSave, initial }) {
   const [city, setCity] = useState(initial?.city || "");
   const [type, setType] = useState(initial?.type || "");
 
-  const save = () => {
+  const save = async () => {
     if (!name.trim()) return;
-    onSave({
+    await onSave({
       id: initial?.id || "c" + uid(),
       name: name.trim(), contact: contact.trim(), phone: phone.trim(),
       email: email.trim(), city: city.trim(), type: type.trim(),
@@ -40,7 +40,7 @@ export function ClientModal({ onClose, onSave, initial }) {
         </div>
         <div className="flex justify-end gap-2 mt-6">
           <Btn variant="ghost" onClick={onClose}>Annuler</Btn>
-          <Btn icon={Check} onClick={save} disabled={!name.trim()}>Enregistrer</Btn>
+          <Btn icon={Check} onClick={save} disabled={!name.trim() || saving}>Enregistrer</Btn>
         </div>
       </div>
     </div>
