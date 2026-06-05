@@ -71,9 +71,14 @@ function drawInfoBlock(doc, client, date, y) {
   doc.setFontSize(8);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(...MUTED);
+  const userAddress = user.address || "";
   let ly = y + 20;
   doc.text(userName, leftX + 5, ly); ly += 4.5;
   if (userEmail) { doc.text(userEmail, leftX + 5, ly); ly += 4.5; }
+  if (userAddress) {
+    const addrLines = doc.splitTextToSize(userAddress, 72);
+    addrLines.forEach(line => { doc.text(line, leftX + 5, ly); ly += 4; });
+  }
 
   ly += 3;
   doc.setFontSize(7);
@@ -232,24 +237,25 @@ function drawPaymentAndSignature(doc, payment, legal, y) {
   doc.text(payLines, leftX, y);
   let payY = y + payLines.length * 3.5 + 2;
 
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7);
-  doc.setTextColor(...BLUE);
-  doc.text("RIB", leftX, payY);
-  payY += 4;
+  const user = getUser();
+  const bankName = user.bankName;
+  const iban = user.iban;
+  const bic = user.bic;
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(...TEXT);
-  const bankDetails = [
-    "Banque : BNP Paribas",
-    "IBAN : FR76 3000 4009 6400 0007 6591 344",
-    "BIC : BNPAFRPPXXX",
-  ];
-  bankDetails.forEach(line => {
-    doc.text(line, leftX, payY);
-    payY += 3.8;
-  });
+  if (bankName || iban || bic) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(...BLUE);
+    doc.text("RIB", leftX, payY);
+    payY += 4;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.setTextColor(...TEXT);
+    if (bankName) { doc.text("Banque : " + bankName, leftX, payY); payY += 3.8; }
+    if (iban) { doc.text("IBAN : " + iban, leftX, payY); payY += 3.8; }
+    if (bic) { doc.text("BIC : " + bic, leftX, payY); payY += 3.8; }
+  }
 
   const sigY = y - 5;
   doc.setFont("helvetica", "bold");

@@ -65,9 +65,13 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       legal,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
-    const result = await onSave(f);
-    toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée");
-    go("factures");
+    try {
+      const result = await onSave(f);
+      toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée");
+      go("factures");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Échec de la sauvegarde"));
+    }
   };
 
   return (

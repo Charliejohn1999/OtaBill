@@ -41,9 +41,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       legal,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
-    const result = await onSave(d);
-    toast(existing ? "Devis mis à jour" : "Devis " + (result?.number || "") + " créé");
-    go("devis");
+    try {
+      const result = await onSave(d);
+      toast(existing ? "Devis mis à jour" : "Devis " + (result?.number || "") + " créé");
+      go("devis");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Échec de la sauvegarde"));
+    }
   };
 
   if (clients.length === 0) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Créez d'abord un client.</div>;

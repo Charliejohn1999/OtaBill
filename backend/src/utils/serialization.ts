@@ -5,21 +5,6 @@ export function moneyToNumber(value: Prisma.Decimal | number | string | null | u
   return Number(value);
 }
 
-export function serializeTemplateLine<T extends { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }>(line: T) {
-  return {
-    ...line,
-    quantity: moneyToNumber(line.quantity),
-    unitPrice: moneyToNumber(line.unitPrice),
-  };
-}
-
-export function serializeTemplate<T extends { lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> }>(template: T) {
-  return {
-    ...template,
-    lines: template.lines?.map(serializeTemplateLine),
-  };
-}
-
 export function serializeLine<T extends { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }>(line: T) {
   return {
     ...line,

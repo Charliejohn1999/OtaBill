@@ -92,7 +92,6 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
           date: body.date,
           payment: body.payment,
           legal: body.legal,
-          selectedOptions: [],
           clientId: body.clientId,
           userId,
           lines: body.lines?.length
