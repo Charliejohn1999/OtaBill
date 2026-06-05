@@ -9,6 +9,26 @@ docker compose up --build
 - Frontend: http://localhost:8080
 - API via frontend host: http://localhost:8080/api
 - API direct backend: http://localhost:3001/api
+- Ollama direct: http://localhost:11434
 - Healthcheck: http://localhost:8080/health
 
 The React frontend still uses `localStorage` in Phase 1. The Fastify API and PostgreSQL database run independently and are ready for the next migration phase.
+
+## Ollama + Hermes 3
+
+The AI assistant uses the backend endpoint `POST /api/ai/draft-devis`, which calls the registered `draft_devis` tool. The tool asks Ollama/Hermes 3 for JSON only, validates the JSON with Zod, and returns a draft to the frontend. It never creates a quote in the database.
+
+Environment variables:
+
+```bash
+OLLAMA_BASE_URL=http://ollama:11434
+OLLAMA_MODEL=hermes3
+```
+
+After the containers are running, pull the model once:
+
+```bash
+docker exec -it otabill-ollama ollama pull hermes3
+```
+
+On CPU-only machines, the first response can be slow while the model loads, and each generation may take several seconds or more depending on RAM and processor speed.
