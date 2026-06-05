@@ -81,6 +81,7 @@ function mapDevis(d) {
     date: d.date || "",
     payment: d.payment || "",
     legal: d.legal || "",
+    pdfSettings: d.pdfSettings || null,
     lines: (d.lines || []).map(mapLine),
   };
 }
@@ -92,6 +93,7 @@ function toApiDevis(d) {
     date: d.date || null,
     payment: d.payment || null,
     legal: d.legal || null,
+    pdfSettings: d.pdfSettings || null,
     clientId: d.clientId,
     lines: (d.lines || []).map((l) => ({
       label: l.label,
@@ -118,6 +120,7 @@ function mapFacture(f) {
     paymentMethod: f.paymentMethod || "",
     payment: f.payment || "",
     legal: f.legal || "",
+    pdfSettings: f.pdfSettings || null,
     lines: (f.lines || []).map(mapLine),
   };
 }
@@ -134,6 +137,7 @@ function toApiFacture(f) {
     payment: f.payment || null,
     legal: f.legal || null,
     clientId: f.clientId,
+    pdfSettings: f.pdfSettings || null,
     devisId: f.fromDevis || null,
     lines: (f.lines || []).map((l) => ({
       label: l.label,

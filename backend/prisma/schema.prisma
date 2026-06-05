@@ -101,6 +101,7 @@ model Devis {
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines     DevisLine[]
   facture   Facture?
+  pdfSettings Json?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
@@ -139,6 +140,7 @@ model Facture {
   devis         Devis?        @relation(fields: [devisId], references: [id], onDelete: SetNull)
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines         FactureLine[]
+  pdfSettings   Json?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 

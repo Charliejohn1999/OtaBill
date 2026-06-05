@@ -1,6 +1,6 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
-import { getCachedDocumentSettings } from "./documentSettings";
+import { getCachedDocumentSettings, normalizeDocumentSettings } from "./documentSettings";
 
 const BLUE = [66, 133, 244];
 const BLUE_LIGHT = [232, 240, 254];
@@ -395,8 +395,9 @@ function totalFromLines(lines, fallback) {
   return toNumber(fallback);
 }
 
-function buildDevisDoc({ docId, date, client, lines, total, payment, legal }) {
-  const settings = getSettings();
+function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfSettings }) {
+  const settings = pdfSettings && typeof pdfSettings === "object" && Object.keys(pdfSettings).length > 0
+    ? normalizeDocumentSettings(pdfSettings) : getSettings();
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
   drawHeader(doc, "Devis", docId, settings);
@@ -408,8 +409,9 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal }) {
   return doc;
 }
 
-function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal }) {
-  const settings = getSettings();
+function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal, pdfSettings }) {
+  const settings = pdfSettings && typeof pdfSettings === "object" && Object.keys(pdfSettings).length > 0
+    ? normalizeDocumentSettings(pdfSettings) : getSettings();
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
   drawHeader(doc, "Facture", docId, settings);
