@@ -54,9 +54,19 @@ function drawInfoBlock(doc, client, date, y) {
   const leftX = 20;
   const rightX = 115;
 
+  let emitterLines = 3;
+  if (userEmail) emitterLines++;
+  if (user.phone) emitterLines++;
+  if (user.address) emitterLines++;
+  if (user.postalCode || user.city) emitterLines++;
+  if (user.country) emitterLines++;
+  if (user.siret) emitterLines++;
+  if (user.vatNumber) emitterLines++;
+  const boxH = Math.max(52, emitterLines * 4.5 + 22);
+
   doc.setFillColor(...BG_LIGHT);
-  doc.roundedRect(leftX, y, 82, 52, 2, 2, "F");
-  doc.roundedRect(rightX, y, 75, 52, 2, 2, "F");
+  doc.roundedRect(leftX, y, 82, boxH, 2, 2, "F");
+  doc.roundedRect(rightX, y, 75, boxH, 2, 2, "F");
 
   doc.setFontSize(7);
   doc.setFont("helvetica", "bold");
@@ -75,10 +85,16 @@ function drawInfoBlock(doc, client, date, y) {
   let ly = y + 20;
   doc.text(userName, leftX + 5, ly); ly += 4.5;
   if (userEmail) { doc.text(userEmail, leftX + 5, ly); ly += 4.5; }
+  if (user.phone) { doc.text(user.phone, leftX + 5, ly); ly += 4.5; }
   if (userAddress) {
     const addrLines = doc.splitTextToSize(userAddress, 72);
     addrLines.forEach(line => { doc.text(line, leftX + 5, ly); ly += 4; });
   }
+  const cityLine = [user.postalCode, user.city].filter(Boolean).join(" ");
+  if (cityLine) { doc.text(cityLine, leftX + 5, ly); ly += 4; }
+  if (user.country) { doc.text(user.country, leftX + 5, ly); ly += 4; }
+  if (user.siret) { doc.text("SIRET : " + user.siret, leftX + 5, ly); ly += 4; }
+  if (user.vatNumber) { doc.text("TVA : " + user.vatNumber, leftX + 5, ly); ly += 4; }
 
   ly += 3;
   doc.setFontSize(7);
@@ -109,7 +125,7 @@ function drawInfoBlock(doc, client, date, y) {
   if (client.phone) { doc.text(client.phone, rightX + 5, ry); ry += 4.5; }
   if (client.city) { doc.text(client.city, rightX + 5, ry); ry += 4.5; }
 
-  return y + 58;
+  return y + boxH + 6;
 }
 
 function drawLinesTable(doc, lines, y) {
@@ -202,7 +218,8 @@ function drawTotalBar(doc, total, y) {
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7.5);
   doc.setTextColor(...MUTED);
-  doc.text("TVA non applicable, art. 293 B du CGI", 20, y);
+  const user = getUser();
+  doc.text(user.legalMentions || "TVA non applicable, art. 293 B du CGI", 20, y);
 
   return y + 8;
 }
@@ -232,12 +249,12 @@ function drawPaymentAndSignature(doc, payment, legal, y) {
   doc.setFontSize(7.5);
   doc.setTextColor(...TEXT);
 
-  const paymentText = payment || "Paiement à réception par virement bancaire.";
+  const user = getUser();
+  const paymentText = payment || user.paymentTerms || "Paiement à réception par virement bancaire.";
   const payLines = doc.splitTextToSize(paymentText, 80);
   doc.text(payLines, leftX, y);
   let payY = y + payLines.length * 3.5 + 2;
 
-  const user = getUser();
   const bankName = user.bankName;
   const iban = user.iban;
   const bic = user.bic;

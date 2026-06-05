@@ -19,6 +19,14 @@ model User {
   bankName     String?
   iban         String?
   bic          String?
+  postalCode   String?
+  city         String?
+  country      String?
+  vatNumber    String?
+  siret        String?
+  paymentTerms  String?
+  legalMentions String?
+  defaultCurrency String? @default("EUR")
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
   clients      Client[]

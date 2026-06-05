@@ -23,6 +23,14 @@ type ProfileBody = {
   bankName?: string;
   iban?: string;
   bic?: string;
+  postalCode?: string;
+  city?: string;
+  country?: string;
+  vatNumber?: string;
+  siret?: string;
+  paymentTerms?: string;
+  legalMentions?: string;
+  defaultCurrency?: string;
 };
 
 const loginSchema = {
@@ -65,6 +73,14 @@ const profileSchema = {
     bankName: { type: ["string", "null"] },
     iban: { type: ["string", "null"] },
     bic: { type: ["string", "null"] },
+    postalCode: { type: ["string", "null"] },
+    city: { type: ["string", "null"] },
+    country: { type: ["string", "null"] },
+    vatNumber: { type: ["string", "null"] },
+    siret: { type: ["string", "null"] },
+    paymentTerms: { type: ["string", "null"] },
+    legalMentions: { type: ["string", "null"] },
+    defaultCurrency: { type: ["string", "null"] },
   },
 };
 
@@ -80,6 +96,14 @@ function userPayload(user: any) {
     bankName: user.bankName || null,
     iban: user.iban || null,
     bic: user.bic || null,
+    postalCode: user.postalCode || null,
+    city: user.city || null,
+    country: user.country || null,
+    vatNumber: user.vatNumber || null,
+    siret: user.siret || null,
+    paymentTerms: user.paymentTerms || null,
+    legalMentions: user.legalMentions || null,
+    defaultCurrency: user.defaultCurrency || "EUR",
   };
 }
 
@@ -144,6 +168,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         ...(body.bankName !== undefined && { bankName: body.bankName }),
         ...(body.iban !== undefined && { iban: body.iban }),
         ...(body.bic !== undefined && { bic: body.bic }),
+        ...(body.postalCode !== undefined && { postalCode: body.postalCode }),
+        ...(body.city !== undefined && { city: body.city }),
+        ...(body.country !== undefined && { country: body.country }),
+        ...(body.vatNumber !== undefined && { vatNumber: body.vatNumber }),
+        ...(body.siret !== undefined && { siret: body.siret }),
+        ...(body.paymentTerms !== undefined && { paymentTerms: body.paymentTerms }),
+        ...(body.legalMentions !== undefined && { legalMentions: body.legalMentions }),
+        ...(body.defaultCurrency !== undefined && { defaultCurrency: body.defaultCurrency }),
       },
     });
 
