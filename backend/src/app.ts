@@ -1,8 +1,16 @@
 import cors from "@fastify/cors";
+import jwt from "@fastify/jwt";
 import Fastify from "fastify";
 import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
+import { authRoutes } from "./routes/auth.js";
 import { registerRoutes } from "./routes/index.js";
+
+function parseCorsOrigin(origin: string): string | string[] | boolean {
+  if (origin === "*") return true;
+  if (origin.includes(",")) return origin.split(",").map((o) => o.trim());
+  return origin;
+}
 
 export function buildApp() {
   const app = Fastify({
@@ -10,10 +18,36 @@ export function buildApp() {
   });
 
   app.register(cors, {
-    origin: config.corsOrigin === "*" ? true : config.corsOrigin,
+    origin: parseCorsOrigin(config.corsOrigin),
+  });
+
+  app.register(jwt, {
+    secret: config.jwtSecret,
+    sign: { expiresIn: "7d" },
+  });
+
+  app.decorate("authenticate", async function (request: any, reply: any) {
+    try {
+      await request.jwtVerify();
+    } catch {
+      reply.code(401).send({ error: "Non authentifié." });
+    }
   });
 
   app.register(prismaPlugin);
+
+  app.register(authRoutes, { prefix: "/api/auth" });
+
+  app.addHook("onRequest", async (request, reply) => {
+    const url = request.url;
+    if (url === "/health" || url.startsWith("/api/auth/")) {
+      return;
+    }
+    if (url.startsWith("/api/")) {
+      await app.authenticate(request, reply);
+    }
+  });
+
   app.register(registerRoutes);
 
   app.get("/health", async () => ({ status: "ok" }));

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { LIGHT, DARK } from "./data/theme";
-import { api } from "./utils/api";
+import { api, setToken, getToken, onAuthError } from "./utils/api";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoginPage } from "./pages/LoginPage";
@@ -30,9 +30,7 @@ const TITLES = {
 
 export default function App() {
   const [dark, setDark] = useState(false);
-  const [user, setUser] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("otabill_user")); } catch { return null; }
-  });
+  const [user, setUser] = useState(null);
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -42,6 +40,17 @@ export default function App() {
   const [templates, setTemplates] = useState([]);
   const [devis, setDevis] = useState([]);
   const [factures, setFactures] = useState([]);
+
+  const doLogout = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    localStorage.removeItem("otabill_user");
+    setRoute({ view: "dashboard", id: null, prefill: null });
+  }, []);
+
+  useEffect(() => {
+    onAuthError(doLogout);
+  }, [doLogout]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -63,12 +72,24 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) loadAll();
-    else setLoading(false);
-  }, [user, loadAll]);
+    const token = getToken();
+    if (token) {
+      api.auth.me().then((u) => {
+        setUser(u);
+        localStorage.setItem("otabill_user", JSON.stringify(u));
+        loadAll();
+      }).catch(() => {
+        setToken(null);
+        localStorage.removeItem("otabill_user");
+        setLoading(false);
+      });
+    } else {
+      setLoading(false);
+    }
+  }, [loadAll]);
 
-  const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); };
-  const logout = () => { setUser(null); localStorage.removeItem("otabill_user"); setRoute({ view: "dashboard", id: null, prefill: null }); };
+  const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); loadAll(); };
+  const logout = doLogout;
 
   if (!user) return <LoginPage onLogin={login} dark={dark} setDark={setDark} />;
 

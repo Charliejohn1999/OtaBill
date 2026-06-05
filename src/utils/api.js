@@ -1,10 +1,34 @@
 const API = import.meta.env.VITE_API_URL || "/api";
 
+let _token = localStorage.getItem("otabill_token") || null;
+let _onAuthError = null;
+
+export function setToken(token) {
+  _token = token;
+  if (token) localStorage.setItem("otabill_token", token);
+  else localStorage.removeItem("otabill_token");
+}
+
+export function getToken() {
+  return _token;
+}
+
+export function onAuthError(cb) {
+  _onAuthError = cb;
+}
+
 async function request(path, options = {}) {
-  const res = await fetch(API + path, {
-    headers: { "Content-Type": "application/json", ...options.headers },
-    ...options,
-  });
+  const headers = { "Content-Type": "application/json", ...options.headers };
+  if (_token) headers["Authorization"] = "Bearer " + _token;
+
+  const res = await fetch(API + path, { ...options, headers });
+
+  if (res.status === 401) {
+    setToken(null);
+    if (_onAuthError) _onAuthError();
+    throw new Error("Session expirée.");
+  }
+
   if (res.status === 204) return null;
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -126,6 +150,11 @@ function toApiFacture(f, devisDbId) {
 }
 
 export const api = {
+  auth: {
+    login: (email, password) => request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+    me: () => request("/auth/me"),
+  },
+
   clients: {
     list: () => request("/clients").then((data) => data.map(mapClient)),
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
