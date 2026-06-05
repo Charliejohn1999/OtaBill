@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { ChevronLeft, Trash2, AlertCircle, Save, FileDown, Plus } from "lucide-react";
+import { ChevronLeft, Trash2, AlertCircle, Save, Eye, Plus } from "lucide-react";
 import { Badge, Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
+import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { EUR, today } from "../utils";
-import { generateFacturePdf } from "../utils/generatePdf";
+import { previewFacturePdf } from "../utils/generatePdf";
 
 const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
 
@@ -22,6 +23,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [legal, setLegal] = useState(existing?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   const [status, setStatus] = useState(existing?.status || "impayé");
   const [confirm, setConfirm] = useState(false);
+  const [pdfPreview, setPdfPreview] = useState(null);
 
   const srcDevis = devis.find(d => d.id === src);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
@@ -236,10 +238,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
             <div className="flex flex-col gap-2 mt-4">
               <Btn icon={Save} onClick={save} disabled={!canSave}>{existing ? "Mettre à jour" : "Créer la facture"}</Btn>
-              {existing && <Btn variant="soft" icon={FileDown} onClick={() => {
+              {existing && <Btn variant="soft" icon={Eye} onClick={() => {
                 if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
                 const cl = clients.find(c => c.id === effectiveClient);
-                generateFacturePdf({
+                const url = previewFacturePdf({
                   docId: existing.number,
                   date: existing.date || today(),
                   client: cl || { name: "—", contact: "", email: "", phone: "", city: "" },
@@ -250,8 +252,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   payment,
                   legal,
                 });
-                toast("PDF téléchargé");
-              }}>Générer le PDF</Btn>}
+                setPdfPreview({ url, name: existing.number + ".pdf" });
+              }}>Aperçu PDF</Btn>}
               {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
             </div>
           </Card>
@@ -260,6 +262,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`}
         onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(existing.id); go("factures"); toast("Facture supprimée"); }} />}
+      {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
     </div>
   );
 }

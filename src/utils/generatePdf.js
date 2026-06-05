@@ -325,22 +325,19 @@ function drawPageFooter(doc) {
   }
 }
 
-export function generateDevisPdf({ docId, date, client, lines, total, payment, legal }) {
+function buildDevisDoc({ docId, date, client, lines, total, payment, legal }) {
   const doc = new jsPDF();
-
   drawHeader(doc, "Devis", docId);
   let y = drawInfoBlock(doc, client || {}, date, 42);
   y = drawLinesTable(doc, lines, y);
   y = drawTotalBar(doc, total, y);
   y = drawPaymentAndSignature(doc, payment, legal, y);
-
   drawPageFooter(doc);
-  doc.save(docId + ".pdf");
+  return doc;
 }
 
-export function generateFacturePdf({ docId, date, client, amount, status, fromDevis, lines, payment, legal }) {
+function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal }) {
   const doc = new jsPDF();
-
   drawHeader(doc, "Facture", docId);
   let y = drawInfoBlock(doc, client || {}, date, 42);
 
@@ -365,7 +362,24 @@ export function generateFacturePdf({ docId, date, client, amount, status, fromDe
   }
 
   y = drawPaymentAndSignature(doc, payment || "Paiement à réception par virement bancaire.", legal, y);
-
   drawPageFooter(doc);
-  doc.save(docId + ".pdf");
+  return doc;
+}
+
+export function generateDevisPdf(params) {
+  buildDevisDoc(params).save(params.docId + ".pdf");
+}
+
+export function generateFacturePdf(params) {
+  buildFactureDoc(params).save(params.docId + ".pdf");
+}
+
+export function previewDevisPdf(params) {
+  const doc = buildDevisDoc(params);
+  return URL.createObjectURL(doc.output("blob"));
+}
+
+export function previewFacturePdf(params) {
+  const doc = buildFactureDoc(params);
+  return URL.createObjectURL(doc.output("blob"));
 }
