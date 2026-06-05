@@ -29,8 +29,8 @@ const lineInputSchema = {
   properties: {
     label: { type: "string", minLength: 1 },
     description: { type: ["string", "null"] },
-    quantity: { type: "number" },
-    unitPrice: { type: "number" },
+    quantity: { type: "number", exclusiveMinimum: 0 },
+    unitPrice: { type: "number", minimum: 0 },
   },
 };
 

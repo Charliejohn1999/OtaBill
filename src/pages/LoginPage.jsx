@@ -46,7 +46,7 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
               <ReceiptText size={26} color="#fff" />
             </div>
             <div className="text-2xl font-bold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>
-              Otarie<span style={{ color: "var(--accent)" }}>Bill</span>
+              Ota<span style={{ color: "var(--accent)" }}>Bill</span>
             </div>
             <div className="text-sm mt-1" style={{ color: "var(--faint)" }}>Connectez-vous à votre espace</div>
           </div>

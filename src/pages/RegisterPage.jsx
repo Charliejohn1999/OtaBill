@@ -85,7 +85,7 @@ export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
               <ReceiptText size={26} color="#fff" />
             </div>
             <div className="text-2xl font-bold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>
-              Otarie<span style={{ color: "var(--accent)" }}>Bill</span>
+              Ota<span style={{ color: "var(--accent)" }}>Bill</span>
             </div>
             <div className="text-sm mt-1" style={{ color: "var(--faint)" }}>Créez votre compte</div>
           </div>
