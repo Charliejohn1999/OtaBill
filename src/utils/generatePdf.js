@@ -2,7 +2,6 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
 const ACCENT = [91, 87, 224];
-const ACCENT_SOFT = [236, 236, 251];
 const TEXT = [27, 26, 24];
 const MUTED = [110, 106, 99];
 const BORDER = [232, 230, 225];
@@ -72,14 +71,16 @@ function drawLinesTable(doc, lines, y) {
   autoTable(doc, {
     startY: y,
     margin: { left: 20, right: 20 },
-    head: [["Prestation", "Unité", "Qté", "P.U. HT", "Total HT"]],
-    body: lines.map(l => [
-      l.label,
-      l.unit || "—",
-      String(l.qty),
-      eur(l.price),
-      eur(l.qty * l.price),
-    ]),
+    head: [["Prestation", "Qté", "P.U. HT", "Total HT"]],
+    body: lines.map(l => {
+      const label = l.description ? l.label + "\n" + l.description : l.label;
+      return [
+        label,
+        String(l.qty),
+        eur(l.price),
+        eur(l.qty * l.price),
+      ];
+    }),
     styles: {
       fontSize: 8.5,
       cellPadding: { top: 4, bottom: 4, left: 5, right: 5 },
@@ -95,15 +96,21 @@ function drawLinesTable(doc, lines, y) {
     },
     columnStyles: {
       0: { cellWidth: "auto" },
-      1: { cellWidth: 22, halign: "center" },
-      2: { cellWidth: 16, halign: "center" },
-      3: { cellWidth: 28, halign: "right", font: "helvetica" },
-      4: { cellWidth: 30, halign: "right", fontStyle: "bold" },
+      1: { cellWidth: 18, halign: "center" },
+      2: { cellWidth: 28, halign: "right", font: "helvetica" },
+      3: { cellWidth: 30, halign: "right", fontStyle: "bold" },
     },
     alternateRowStyles: { fillColor: [252, 252, 250] },
     didParseCell(data) {
-      if (data.section === "body" && data.column.index >= 3) {
+      if (data.section === "body" && data.column.index >= 2) {
         data.cell.styles.font = "helvetica";
+      }
+      if (data.section === "body" && data.column.index === 0) {
+        const text = data.cell.text.join("\n");
+        const parts = text.split("\n");
+        if (parts.length > 1) {
+          data.cell.styles.textColor = TEXT;
+        }
       }
     },
   });
@@ -111,58 +118,13 @@ function drawLinesTable(doc, lines, y) {
   return doc.lastAutoTable.finalY;
 }
 
-function drawOptionsSection(doc, options, y) {
-  if (!options || options.length === 0) return y;
-
-  y += 4;
-  doc.setFontSize(7);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(...MUTED);
-  doc.text("OPTIONS SÉLECTIONNÉES", 20, y);
-  y += 5;
-
-  options.forEach((o) => {
-    doc.setFillColor(...ACCENT_SOFT);
-    doc.roundedRect(20, y - 3, 170, 9, 1.5, 1.5, "F");
-    doc.setFontSize(8.5);
-    doc.setFont("helvetica", "normal");
-    doc.setTextColor(...ACCENT);
-    doc.text("+ " + o.label, 25, y + 2.5);
-    doc.setFont("helvetica", "bold");
-    doc.text(eur(o.price), 185, y + 2.5, { align: "right" });
-    y += 12;
-  });
-
-  return y;
-}
-
-function drawTotals(doc, base, optTotal, total, y) {
+function drawTotals(doc, total, y) {
   y += 4;
   const x = 120;
   const w = 70;
 
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.3);
-  doc.line(x, y, x + w, y);
-
-  y += 7;
-  doc.setFontSize(8.5);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(...MUTED);
-  doc.text("Sous-total prestations", x, y);
-  doc.setTextColor(...TEXT);
-  doc.text(eur(base), x + w, y, { align: "right" });
-
-  if (optTotal > 0) {
-    y += 7;
-    doc.setTextColor(...MUTED);
-    doc.text("Options", x, y);
-    doc.setTextColor(...TEXT);
-    doc.text("+ " + eur(optTotal), x + w, y, { align: "right" });
-  }
-
-  y += 4;
-  doc.setDrawColor(...BORDER);
   doc.line(x, y, x + w, y);
 
   y += 3;
@@ -235,23 +197,20 @@ function drawPageFooter(doc) {
   }
 }
 
-export function generateDevisPdf({ docId, date, client, template, lines, selectedOptions, base, optTotal, total }) {
+export function generateDevisPdf({ docId, date, client, lines, total, payment, legal }) {
   const doc = new jsPDF();
 
   drawHeader(doc, "DEVIS", docId, date);
   let y = drawClientBlock(doc, client, 52);
   y = drawLinesTable(doc, lines, y);
-
-  const opts = (template.options || []).filter((_, i) => (selectedOptions || []).includes(i));
-  y = drawOptionsSection(doc, opts, y);
-  y = drawTotals(doc, base, optTotal, total, y);
-  y = drawFooterInfo(doc, template.payment, template.legal, y);
+  y = drawTotals(doc, total, y);
+  y = drawFooterInfo(doc, payment, legal, y);
 
   drawPageFooter(doc);
   doc.save(docId + ".pdf");
 }
 
-export function generateFacturePdf({ docId, date, client, amount, status, fromDevis, lines, template }) {
+export function generateFacturePdf({ docId, date, client, amount, status, fromDevis, lines, payment, legal }) {
   const doc = new jsPDF();
 
   drawHeader(doc, "FACTURE", docId, date);
@@ -261,10 +220,11 @@ export function generateFacturePdf({ docId, date, client, amount, status, fromDe
     y = drawLinesTable(doc, lines, y);
   }
 
-  const hasLines = lines && lines.length > 0;
-  const base = hasLines ? lines.reduce((s, l) => s + l.qty * l.price, 0) : amount;
+  const total = lines && lines.length > 0
+    ? lines.reduce((s, l) => s + l.qty * l.price, 0)
+    : amount;
 
-  y = drawTotals(doc, base, 0, amount, y);
+  y = drawTotals(doc, total, y);
 
   const infos = [];
   if (fromDevis) infos.push("Devis d'origine : " + fromDevis);
@@ -286,9 +246,7 @@ export function generateFacturePdf({ docId, date, client, amount, status, fromDe
   });
   y += 3;
 
-  const payment = template?.payment || "Paiement à réception par virement.";
-  const legal = template?.legal || "TVA non applicable, art. 293 B du CGI.";
-  y = drawFooterInfo(doc, payment, legal, y);
+  y = drawFooterInfo(doc, payment || "Paiement à réception par virement.", legal || "TVA non applicable, art. 293 B du CGI.", y);
 
   drawPageFooter(doc);
   doc.save(docId + ".pdf");

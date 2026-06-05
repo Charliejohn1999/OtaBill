@@ -21,7 +21,7 @@ function Stat({ label, value, icon: Ico, trend, tint, sub }) {
   );
 }
 
-export function Dashboard({ go, t, clients, devis, factures, templates }) {
+export function Dashboard({ go, t, clients, devis, factures }) {
   const totalCA = factures.filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
   const unpaid = factures.filter(f => f.status === "impayé");
   const unpaidTotal = unpaid.reduce((s, f) => s + f.amount, 0);

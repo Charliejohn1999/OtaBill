@@ -20,16 +20,26 @@ export function serializeTemplate<T extends { lines?: Array<{ quantity: Prisma.D
   };
 }
 
-export function serializeDevis<T extends { amount: Prisma.Decimal }>(devis: T) {
+export function serializeLine<T extends { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }>(line: T) {
   return {
-    ...devis,
-    amount: moneyToNumber(devis.amount),
+    ...line,
+    quantity: moneyToNumber(line.quantity),
+    unitPrice: moneyToNumber(line.unitPrice),
   };
 }
 
-export function serializeFacture<T extends { amount: Prisma.Decimal }>(facture: T) {
+export function serializeDevis<T extends { amount: Prisma.Decimal; lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> }>(devis: T) {
+  return {
+    ...devis,
+    amount: moneyToNumber(devis.amount),
+    lines: devis.lines?.map(serializeLine),
+  };
+}
+
+export function serializeFacture<T extends { amount: Prisma.Decimal; lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> }>(facture: T) {
   return {
     ...facture,
     amount: moneyToNumber(facture.amount),
+    lines: facture.lines?.map(serializeLine),
   };
 }

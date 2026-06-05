@@ -4,14 +4,36 @@ import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 
 type IdParams = { id: string };
 
+type LineInput = {
+  label: string;
+  description?: string | null;
+  quantity: number;
+  unitPrice: number;
+};
+
 type FactureBody = {
   number: string;
   status: string;
   amount: number;
   date?: string | null;
   due?: string | null;
+  payment?: string | null;
+  legal?: string | null;
   clientId: string;
   devisId?: string | null;
+  lines?: LineInput[];
+};
+
+const lineInputSchema = {
+  type: "object",
+  required: ["label", "quantity", "unitPrice"],
+  additionalProperties: false,
+  properties: {
+    label: { type: "string", minLength: 1 },
+    description: { type: ["string", "null"] },
+    quantity: { type: "number" },
+    unitPrice: { type: "number" },
+  },
 };
 
 const factureBodySchema = {
@@ -24,14 +46,22 @@ const factureBodySchema = {
     amount: { type: "number" },
     date: { type: ["string", "null"] },
     due: { type: ["string", "null"] },
+    payment: { type: ["string", "null"] },
+    legal: { type: ["string", "null"] },
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
+    lines: { type: "array", items: lineInputSchema },
   },
 };
 
 const includeRelations = {
   client: true,
-  devis: true,
+  lines: { orderBy: { id: "asc" as const } },
+  devis: {
+    include: {
+      lines: { orderBy: { id: "asc" as const } },
+    },
+  },
 };
 
 function serializeFactureWithRelations<T extends Parameters<typeof serializeFacture>[0] & { devis?: Parameters<typeof serializeDevis>[0] | null }>(facture: T) {
@@ -77,9 +107,21 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
           amount: body.amount,
           date: body.date,
           due: body.due,
+          payment: body.payment,
+          legal: body.legal,
           clientId: body.clientId,
           devisId: body.devisId,
           userId,
+          lines: body.lines?.length
+            ? {
+                create: body.lines.map((l) => ({
+                  label: l.label,
+                  description: l.description,
+                  quantity: l.quantity,
+                  unitPrice: l.unitPrice,
+                })),
+              }
+            : undefined,
         },
         include: includeRelations,
       });
@@ -112,19 +154,38 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
-      const facture = await app.prisma.facture.update({
-        where: { id: request.params.id },
-        data: {
-          number: body.number,
-          status: body.status,
-          amount: body.amount,
-          date: body.date,
-          due: body.due,
-          clientId: body.clientId,
-          devisId: body.devisId,
-        },
-        include: includeRelations,
+      const facture = await app.prisma.$transaction(async (tx) => {
+        if (body.lines) {
+          await tx.factureLine.deleteMany({ where: { factureId: request.params.id } });
+        }
+
+        return tx.facture.update({
+          where: { id: request.params.id },
+          data: {
+            number: body.number,
+            status: body.status,
+            amount: body.amount,
+            date: body.date,
+            due: body.due,
+            payment: body.payment,
+            legal: body.legal,
+            clientId: body.clientId,
+            devisId: body.devisId,
+            lines: body.lines
+              ? {
+                  create: body.lines.map((l) => ({
+                    label: l.label,
+                    description: l.description,
+                    quantity: l.quantity,
+                    unitPrice: l.unitPrice,
+                  })),
+                }
+              : undefined,
+          },
+          include: includeRelations,
+        });
       });
+
       return serializeFactureWithRelations(facture);
     } catch (error) {
       return prismaError(reply, error);
