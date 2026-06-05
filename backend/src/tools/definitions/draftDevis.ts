@@ -34,8 +34,8 @@ const draftDevisSchema = z.object({
   lines: z.array(draftLineSchema)
     .min(1, "Le brouillon doit contenir au moins une ligne")
     .max(8, "Le brouillon ne peut pas dépasser 8 lignes"),
-  paymentTerms: z.string().trim().default(""),
-  legalMentions: z.string().trim().default(""),
+  paymentTerms: z.string().trim(),
+  legalMentions: z.string().trim(),
 }).strict();
 
 type DraftDevis = z.infer<typeof draftDevisSchema>;
@@ -164,6 +164,7 @@ Règles métier :
 - quantity doit être > 0.
 - unitPrice doit être >= 0.
 - Les montants sont en euros HT.
+- paymentTerms et legalMentions doivent toujours être présents comme strings, même vides.
 - Si un budget est donné, répartis les lignes pour que la somme quantity * unitPrice totalise environ ce budget.
 - Si le budget est 3500 €, le total des lignes doit être proche de 3500 €.
 - Si aucun budget n'est donné, propose une estimation réaliste.`;
