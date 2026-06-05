@@ -40,14 +40,16 @@ const TEXT_FIELDS = new Set([
 ]);
 
 export function normalizeDocumentSettings(settings = {}) {
-  const normalized = { ...DEFAULT_DOCUMENT_SETTINGS, ...settings };
+  const source = settings || {};
+  return Object.fromEntries(
+    Object.entries(DEFAULT_DOCUMENT_SETTINGS).map(([key, defaultValue]) => {
+      const hasValue = Object.prototype.hasOwnProperty.call(source, key);
+      const value = hasValue ? source[key] : defaultValue;
 
-  for (const key of Object.keys(DEFAULT_DOCUMENT_SETTINGS)) {
-    if (TEXT_FIELDS.has(key)) normalized[key] = normalized[key] || "";
-    else normalized[key] = Boolean(normalized[key]);
-  }
-
-  return normalized;
+      if (TEXT_FIELDS.has(key)) return [key, value == null ? "" : String(value)];
+      return [key, typeof value === "boolean" ? value : Boolean(value)];
+    })
+  );
 }
 
 export function getCachedDocumentSettings() {
