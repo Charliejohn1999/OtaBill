@@ -12,6 +12,7 @@ const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
 
 export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed }) {
   const existing = id && devis.find(d => d.id === id);
+  const isAiPrefill = Boolean(prefill?.aiDraftId);
   const [clientId, setClientId] = useState(prefill?.clientId || existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(l => ({ ...l }));
@@ -39,6 +40,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
 
   const save = async () => {
+    if (!clientId) { toast("Sélectionnez un client avant d'enregistrer le devis."); return; }
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
     const d = {
       id: existing?.id || null,
@@ -53,13 +55,26 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     };
     try {
       const result = await onSave(d);
-      if (!existing && prefill?.aiDraftId && result?.id && onAiDraftUsed) {
+      if (!result?.id) throw new Error("Le devis n'a pas pu être enregistré.");
+      if (!existing && prefill?.aiDraftId && onAiDraftUsed) {
         try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch { /* Le devis est créé, l'historique pourra être relancé plus tard. */ }
       }
-      toast(existing ? "Devis mis à jour" : "Devis " + (result?.number || "") + " créé");
+      toast(existing ? "Devis mis à jour" : "Devis enregistré avec succès");
       go("devis");
     } catch (err) {
       toast("Erreur : " + (err.message || "Échec de la sauvegarde"));
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!existing?.id) return;
+    try {
+      await onDelete(existing.id);
+      setConfirm(false);
+      toast("Devis supprimé");
+      go("devis");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Suppression impossible"));
     }
   };
 
@@ -68,6 +83,11 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   return (
     <div className="p-5 md:p-8 max-w-[1180px] mx-auto w-full">
       <button onClick={() => go("devis")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Devis</button>
+      {isAiPrefill && !existing && (
+        <div className="mb-4 rounded-xl px-4 py-3 text-sm" style={{ background: "var(--accent-soft)", color: "var(--accent-text)", border: "1px solid var(--accent)" }}>
+          <span className="font-semibold">Brouillon IA</span> — sélectionnez un client puis cliquez sur Enregistrer le devis.
+        </div>
+      )}
       <div className="grid lg:grid-cols-[1fr_360px] gap-5">
         <div className="flex flex-col gap-4">
           <Card>
@@ -75,6 +95,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
             <label className="flex flex-col gap-1.5">
               <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Client</span>
               <select value={clientId} onChange={e => setClientId(e.target.value)} className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
+                <option value="">Sélectionner un client</option>
                 {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
@@ -156,7 +177,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
               </select>
             </div>
             <div className="text-[13px] flex flex-col gap-1.5" style={{ color: "var(--muted)" }}>
-              <div className="flex justify-between"><span>Client</span><span style={{ color: "var(--text)" }}>{clients.find(c => c.id === clientId)?.name}</span></div>
+              <div className="flex justify-between"><span>Client</span><span style={{ color: "var(--text)" }}>{clients.find(c => c.id === clientId)?.name || "—"}</span></div>
               <div className="flex justify-between"><span>Numéro</span><span className="font-mono" style={{ color: "var(--text)" }}>{existing?.number || "Attribué à la création"}</span></div>
               <div className="flex justify-between"><span>Lignes</span><span style={{ color: "var(--text)" }}>{validLines.length}</span></div>
             </div>
@@ -187,7 +208,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
         </div>
       </div>
       {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.number}" ?`}
-        onCancel={() => setConfirm(false)} onConfirm={() => { onDelete(existing.id); go("devis"); toast("Devis supprimé"); }} />}
+        onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
     </div>
   );

@@ -224,6 +224,10 @@ export function Assistant({ go }) {
               </div>
             </div>
 
+            <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+              Ce brouillon IA n'est pas encore enregistré.
+            </div>
+
             {activeDraft.prompt && (
               <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
                 <span className="font-medium" style={{ color: "var(--text)" }}>Prompt : </span>{activeDraft.prompt}
@@ -264,7 +268,7 @@ export function Assistant({ go }) {
 
             <div className="flex flex-wrap justify-end gap-2 mt-4">
               <Btn variant="ghost" onClick={deleteDraft} icon={Trash2}>Supprimer de l'historique</Btn>
-              <Btn onClick={useDraft} icon={ArrowRight}>Utiliser ce brouillon</Btn>
+              <Btn onClick={useDraft} icon={ArrowRight}>Utiliser ce brouillon dans un nouveau devis</Btn>
             </div>
           </Card>
         )}

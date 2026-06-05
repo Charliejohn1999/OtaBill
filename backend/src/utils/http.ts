@@ -19,8 +19,8 @@ export function prismaError(reply: FastifyReply, error: unknown) {
       return reply.code(409).send({ error: "Unique constraint violation" });
     }
 
-    if (error.code === "P2003") {
-      return reply.code(400).send({ error: "Invalid relation reference" });
+    if (error.code === "P2003" || error.code === "P2014") {
+      return reply.code(409).send({ error: "Impossible de modifier ce document car il est encore lié à une autre donnée." });
     }
   }
 

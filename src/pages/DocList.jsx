@@ -18,6 +18,17 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
   const clientName = (id) => clients.find(c => c.id === id)?.name || "—";
   const [confirm, setConfirm] = useState(null);
 
+  const confirmDelete = async () => {
+    if (!confirm) return;
+    try {
+      await (isDevis ? onDeleteDevis : onDeleteFacture)(confirm);
+      setConfirm(null);
+      toast(isDevis ? "Devis supprimé" : "Facture supprimée");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Suppression impossible"));
+    }
+  };
+
   return (
     <div className="p-5 md:p-8 max-w-[1220px] mx-auto w-full">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -54,7 +65,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         })}
       </Card>
       {confirm && <ConfirmModal title={`Supprimer ${isDevis ? "le devis" : "la facture"}`} message="Cette action est irréversible."
-        onCancel={() => setConfirm(null)} onConfirm={() => { (isDevis ? onDeleteDevis : onDeleteFacture)(confirm); setConfirm(null); toast("Document supprimé"); }} />}
+        onCancel={() => setConfirm(null)} onConfirm={confirmDelete} />}
     </div>
   );
 }

@@ -33,7 +33,10 @@ async function request(path, options = {}) {
 
   if (res.status === 204) return null;
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) {
+    const message = data.error && data.error !== "Bad Request" ? data.error : data.message || data.error || `HTTP ${res.status}`;
+    throw new Error(message);
+  }
   return data;
 }
 
