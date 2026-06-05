@@ -10,7 +10,7 @@ import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/d
 
 const emptyLine = () => ({ label: "", description: "", qty: 1, price: 0 });
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed }) {
   const existing = id && devis.find(d => d.id === id);
   const [clientId, setClientId] = useState(prefill?.clientId || existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
@@ -53,6 +53,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     };
     try {
       const result = await onSave(d);
+      if (!existing && prefill?.aiDraftId && result?.id && onAiDraftUsed) {
+        try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch { /* Le devis est créé, l'historique pourra être relancé plus tard. */ }
+      }
       toast(existing ? "Devis mis à jour" : "Devis " + (result?.number || "") + " créé");
       go("devis");
     } catch (err) {
