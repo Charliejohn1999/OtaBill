@@ -20,7 +20,10 @@ export function onAuthError(cb) {
 }
 
 async function request(path, options = {}) {
-  const headers = { "Content-Type": "application/json", ...options.headers };
+  const headers = { ...(options.headers || {}) };
+  if (options.body !== undefined && options.body !== null && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
   if (_token) headers["Authorization"] = "Bearer " + _token;
 
   const res = await fetch(API + path, { ...options, headers });
