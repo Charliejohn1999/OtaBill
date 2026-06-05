@@ -180,10 +180,23 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     try {
       const existing = await app.prisma.devis.findFirst({
         where: { id: request.params.id, userId },
+        include: { facture: { select: { id: true, number: true } } },
       });
       if (!existing) return notFound(reply, "Devis");
 
-      await app.prisma.devis.delete({ where: { id: existing.id } });
+      if (existing.facture) {
+        return reply.code(409).send({
+          error: "Impossible de supprimer ce devis car une facture lui est associée.",
+        });
+      }
+
+      await app.prisma.$transaction(async (tx) => {
+        await tx.aiDraft.updateMany({
+          where: { devisId: existing.id, userId },
+          data: { devisId: null },
+        });
+        await tx.devis.delete({ where: { id: existing.id } });
+      });
       return reply.code(204).send();
     } catch (error) {
       return prismaError(reply, error);
