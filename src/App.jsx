@@ -126,6 +126,7 @@ export default function App() {
       if (d.id) {
         const updated = await api.devis.update(d);
         setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
+        return updated;
       } else {
         const created = await api.devis.create(d);
         setDevis(prev => [created, ...prev]);
@@ -145,12 +146,18 @@ export default function App() {
       if (f.id) {
         const updated = await api.factures.update(f);
         setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+        return updated;
       } else {
         const created = await api.factures.create(f);
         setFactures(prev => [created, ...prev]);
         return created;
       }
     } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const updateFactureStatus = async (id, data) => {
+    const updated = await api.factures.updateStatus(id, data);
+    setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+    return updated;
   };
   const deleteFacture = async (id) => {
     try {
@@ -170,18 +177,18 @@ export default function App() {
 
   const page = () => {
     switch (route.view) {
-      case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} />;
+      case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} toast={toast} />;
+      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
-      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} toast={toast} />;
+      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;
       case "assistant": return <Assistant go={go} />;
-      default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} />;
+      default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
 
