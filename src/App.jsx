@@ -131,18 +131,22 @@ export default function App() {
         const updated = await api.devis.update(d);
         setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
         return updated;
-      } else {
-        const created = await api.devis.create(d);
-        setDevis(prev => [created, ...prev]);
-        return created;
       }
-    } catch (err) { toast("Erreur : " + err.message); }
+
+      const created = await api.devis.create(d);
+      setDevis(prev => [created, ...prev]);
+      return created;
+    } catch (err) {
+      throw err;
+    }
   };
   const deleteDevis = async (id) => {
     try {
       await api.devis.remove(id);
       setDevis(prev => prev.filter(x => x.id !== id));
-    } catch (err) { toast("Erreur : " + err.message); }
+    } catch (err) {
+      throw err;
+    }
   };
 
   const saveFacture = async (f) => {
@@ -181,7 +185,9 @@ export default function App() {
     try {
       await api.factures.remove(id);
       setFactures(prev => prev.filter(x => x.id !== id));
-    } catch (err) { toast("Erreur : " + err.message); }
+    } catch (err) {
+      throw err;
+    }
   };
 
   if (loading) {
