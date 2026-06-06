@@ -1,12 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
 
 type DocumentSettingsBody = {
-  pdfTheme?: string | null;
-  primaryColor?: string | null;
-  pdfTypography?: string | null;
-  pdfMargin?: string | null;
-  tableStyle?: string | null;
-  footerStyle?: string | null;
+  pdfTheme?: string;
+  primaryColor?: string;
+  pdfTypography?: string;
+  pdfMargin?: string;
+  tableStyle?: string;
+  footerStyle?: string;
   showLogo?: boolean;
   showDocumentTitle?: boolean;
   termsAndConditions?: string | null;
@@ -39,12 +39,12 @@ const documentSettingsSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    pdfTheme: { type: ["string", "null"], enum: ["minimal", "modern", "professional", "premium", null] },
-    primaryColor: { type: ["string", "null"], pattern: "^#[0-9A-Fa-f]{6}$" },
-    pdfTypography: { type: ["string", "null"], enum: ["sans", "serif", "mono", null] },
-    pdfMargin: { type: ["string", "null"], enum: ["compact", "comfortable", "spacious", null] },
-    tableStyle: { type: ["string", "null"], enum: ["simple", "striped", "bordered", null] },
-    footerStyle: { type: ["string", "null"], enum: ["discreet", "band", "signature", null] },
+    pdfTheme: { type: "string", enum: ["minimal", "modern", "professional", "premium"] },
+    primaryColor: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
+    pdfTypography: { type: "string", enum: ["sans", "serif", "mono"] },
+    pdfMargin: { type: "string", enum: ["compact", "comfortable", "spacious"] },
+    tableStyle: { type: "string", enum: ["simple", "striped", "bordered"] },
+    footerStyle: { type: "string", enum: ["discreet", "band", "signature"] },
     showLogo: { type: "boolean" },
     showDocumentTitle: { type: "boolean" },
     termsAndConditions: { type: ["string", "null"] },
