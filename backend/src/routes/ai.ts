@@ -34,17 +34,19 @@ function toNumber(value: unknown) {
 }
 
 function serializeDraft(draft: any) {
+  const intent = draft.intent || "draft_devis";
   return {
     id: draft.id,
+    intent,
     prompt: draft.prompt,
     result: draft.result,
     title: draft.title,
-    totalAmount: toNumber(draft.totalAmount),
+    totalAmount: intent === "draft_devis" ? toNumber(draft.totalAmount) : null,
     status: draft.status,
     createdAt: draft.createdAt,
     usedAt: draft.usedAt,
     devisId: draft.devisId,
-    lineCount: Array.isArray(draft.result?.lines) ? draft.result.lines.length : 0,
+    lineCount: intent === "draft_devis" && Array.isArray(draft.result?.lines) ? draft.result.lines.length : 0,
   };
 }
 
@@ -88,6 +90,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       const draft = await app.prisma.aiDraft.create({
         data: {
           userId,
+          intent: "draft_devis",
           prompt,
           result: generated,
           title: generated.title || "Brouillon IA",
@@ -110,6 +113,9 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       });
 
       if (!existing) return reply.code(404).send({ error: "Brouillon IA introuvable" });
+      if ((existing as any).intent && (existing as any).intent !== "draft_devis") {
+        return reply.code(400).send({ error: "Ce brouillon IA n'est pas un brouillon de devis" });
+      }
 
       let devisId = request.body?.devisId || null;
       if (devisId) {
