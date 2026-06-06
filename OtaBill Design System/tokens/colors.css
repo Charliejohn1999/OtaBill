@@ -1,0 +1,167 @@
+/* ===========================================================================
+   OtaBill — Color tokens
+   Primitive ramps (raw hues) + semantic aliases. Light is the default theme;
+   dark overrides live at the bottom under [data-theme="dark"] / .dark.
+   Reference SEMANTIC tokens in product work, not the raw ramps.
+   =========================================================================== */
+
+:root {
+  /* ---- Primitive: OtaBill Teal (primary) -------------------------------- */
+  --teal-50:  #ECFAF6;
+  --teal-100: #D2F2EB;
+  --teal-200: #A6E7DA;
+  --teal-300: #6BD6C2;
+  --teal-400: #2DBBA4;
+  --teal-500: #0E9C8A;   /* brand primary */
+  --teal-600: #0B8377;
+  --teal-700: #0A6A61;
+  --teal-800: #0A554E;
+  --teal-900: #093E39;
+
+  /* ---- Primitive: Neutral (cool-tinted slate) --------------------------- */
+  --gray-0:   #FFFFFF;
+  --gray-25:  #FBFCFD;
+  --gray-50:  #F6F8FA;
+  --gray-100: #EEF1F4;
+  --gray-150: #E5E9ED;
+  --gray-200: #DCE1E7;
+  --gray-300: #C3CAD2;
+  --gray-400: #9AA3AE;
+  --gray-500: #6B7480;
+  --gray-600: #4E5762;
+  --gray-700: #3A424C;
+  --gray-800: #272D35;
+  --gray-900: #181C22;
+  --gray-950: #0E1116;
+
+  /* ---- Primitive: Otarie IA accent (warm sunset) ------------------------ */
+  --coral-300: #FFC2A3;
+  --coral-400: #FF9E6B;
+  --coral-500: #FF7A5C;
+  --pink-500:  #FF5470;
+  --pink-600:  #ED3F63;
+
+  /* ---- Primitive: Semantic hues ----------------------------------------- */
+  --green-100: #D6F3E4; --green-500: #1FA463; --green-600: #178A53; --green-700: #0F6B40;
+  --amber-100: #FCEFC7; --amber-500: #F0A413; --amber-600: #D08407; --amber-700: #9C6206;
+  --red-100:   #FBE0DF; --red-500:   #E5484D; --red-600:   #CB2F38; --red-700:   #A31E2A;
+  --blue-100:  #DCE8FE; --blue-500:  #3B82F6; --blue-600:  #2563EB; --blue-700:  #1D4FCB;
+  --violet-500:#7C6BF5; --sky-500:#22B8E6; --lime-500:#7BC043; --magenta-500:#D957A8;
+
+  /* =====================================================================
+     SEMANTIC ALIASES — use these
+     ===================================================================== */
+
+  /* Brand */
+  --brand:            var(--teal-500);
+  --brand-hover:      var(--teal-600);
+  --brand-active:     var(--teal-700);
+  --brand-subtle:     var(--teal-50);
+  --brand-subtle-2:   var(--teal-100);
+  --brand-border:     var(--teal-200);
+  --brand-fg:         var(--teal-700);
+  --on-brand:         #FFFFFF;
+
+  /* Otarie IA / AI surfaces */
+  --ai-from:          var(--coral-400);
+  --ai-to:            var(--pink-500);
+  --ai-grad:          linear-gradient(135deg, var(--coral-400) 0%, var(--pink-500) 100%);
+  --ai-grad-soft:     linear-gradient(135deg, #FFF1EA 0%, #FFE9EE 100%); /* @kind color */
+  --ai-glow:          0 0 0 1px rgba(255,122,92,.18), 0 8px 28px -8px rgba(255,84,112,.45);
+  --ai-fg:            var(--pink-600);
+
+  /* Surfaces */
+  --bg-app:           #F7F9FB;   /* page canvas */
+  --bg-subtle:        var(--gray-50);
+  --surface:          #FFFFFF;   /* default card / panel */
+  --surface-raised:   #FFFFFF;
+  --surface-sunken:   var(--gray-50);
+  --surface-hover:    var(--gray-50);
+  --surface-active:   var(--gray-100);
+  --surface-inverse:  var(--gray-900);
+  --overlay:          rgba(16, 21, 28, 0.45);
+
+  /* Text */
+  --text-strong:      var(--gray-900);
+  --text-body:        var(--gray-800);
+  --text-muted:       var(--gray-500);
+  --text-subtle:      var(--gray-400);
+  --text-on-inverse:  #FFFFFF;
+  --text-link:        var(--teal-600);
+
+  /* Borders & dividers */
+  --border:           var(--gray-150);
+  --border-strong:    var(--gray-200);
+  --border-subtle:    var(--gray-100);
+  --divider:          var(--gray-100);
+  --ring:             rgba(14, 156, 138, 0.35);   /* focus ring */
+
+  /* Semantic status */
+  --success:    var(--green-500);  --success-fg: var(--green-700);  --success-subtle: var(--green-100);
+  --warning:    var(--amber-500);  --warning-fg: var(--amber-700);  --warning-subtle: var(--amber-100);
+  --danger:     var(--red-500);    --danger-fg:  var(--red-700);    --danger-subtle:  var(--red-100);
+  --info:       var(--blue-600);   --info-fg:    var(--blue-700);   --info-subtle:    var(--blue-100);
+
+  /* Data-viz categorical (revenue, quotes, invoices, payments…) */
+  --chart-1: var(--teal-500);
+  --chart-2: var(--coral-400);
+  --chart-3: var(--blue-600);
+  --chart-4: var(--amber-500);
+  --chart-5: var(--violet-500);
+  --chart-6: var(--sky-500);
+  --chart-grid:  var(--gray-150);
+  --chart-axis:  var(--gray-400);
+  --chart-track: var(--gray-100);
+}
+
+/* ======================================================================
+   DARK THEME
+   ====================================================================== */
+[data-theme="dark"], .dark {
+  --teal-500: #1FC2A8;   /* brightened for contrast on dark */
+
+  --brand:          #20C7AC;
+  --brand-hover:    #38D3BA;
+  --brand-active:   #14A78F;
+  --brand-subtle:   rgba(31, 194, 168, 0.14);
+  --brand-subtle-2: rgba(31, 194, 168, 0.22);
+  --brand-border:   rgba(31, 194, 168, 0.32);
+  --brand-fg:       #46D9C0;
+  --on-brand:       #04201C;
+
+  --ai-grad-soft:   linear-gradient(135deg, rgba(255,122,92,.16) 0%, rgba(255,84,112,.16) 100%); /* @kind color */
+  --ai-glow:        0 0 0 1px rgba(255,122,92,.22), 0 10px 34px -10px rgba(255,84,112,.55);
+  --ai-fg:          #FF9985;
+
+  --bg-app:         #0B0E12;
+  --bg-subtle:      #0E1217;
+  --surface:        #14191F;
+  --surface-raised: #181E25;
+  --surface-sunken: #0E1217;
+  --surface-hover:  #1B2128;
+  --surface-active: #222932;
+  --surface-inverse:#F6F8FA;
+  --overlay:        rgba(2, 4, 7, 0.62);
+
+  --text-strong:    #F3F6F9;
+  --text-body:      #DBE1E8;
+  --text-muted:     #8A93A0;
+  --text-subtle:    #626C78;
+  --text-on-inverse:#14191F;
+  --text-link:      #46D9C0;
+
+  --border:         #262D36;
+  --border-strong:  #323A45;
+  --border-subtle:  #1C222A;
+  --divider:        #1C222A;
+  --ring:           rgba(32, 199, 172, 0.45);
+
+  --success-subtle: rgba(31,164,99,.18);
+  --warning-subtle: rgba(240,164,19,.18);
+  --danger-subtle:  rgba(229,72,77,.18);
+  --info-subtle:    rgba(37,99,235,.20);
+
+  --chart-grid:  #242B34;
+  --chart-axis:  #5A6470;
+  --chart-track: #20272F;
+}

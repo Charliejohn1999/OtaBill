@@ -1,0 +1,51 @@
+<!-- @dsCard group="Brand" viewport="700x260" name="Otarie IA — Mascot" subtitle="The AI presence orb: idle, thinking, generating" -->
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/>
+<link rel="stylesheet" href="../../styles.css"/>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="../../_ds_bundle.js"></script>
+<style>
+  body{ margin:0; background:var(--surface); padding:26px; font-family:var(--font-sans); }
+  .row{ display:flex; align-items:center; gap:40px; }
+  .state{ display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .nm{ font-family:var(--font-mono); font-size:11px; color:var(--text-muted); }
+  .ctx{ margin-top:26px; display:flex; align-items:center; gap:12px; padding:14px 16px; max-width:420px;
+        background:var(--ai-grad-soft); border:1px solid rgba(255,122,92,.2); border-radius:var(--radius-lg); }
+  .ctx .t{ font-size:var(--fs-body); color:var(--text-strong); font-weight:500; }
+  .ctx .s{ font-size:var(--fs-caption); color:var(--ai-fg); }
+</style></head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { OtarieOrb } = window.OtaBillDesignSystem_6d1178;
+function Demo(){
+  return (
+    <div>
+      <div className="row">
+        <div className="state"><OtarieOrb size={72} state="idle" /><span className="nm">idle</span></div>
+        <div className="state"><OtarieOrb size={72} state="thinking" /><span className="nm">thinking</span></div>
+        <div className="state"><OtarieOrb size={72} state="generating" /><span className="nm">generating</span></div>
+        <div className="state" style={{gap:10}}>
+          <div style={{display:"flex",alignItems:"center",gap:10}}>
+            <OtarieOrb size={20} state="idle" glow={false} />
+            <OtarieOrb size={28} state="idle" glow={false} />
+            <OtarieOrb size={40} state="idle" glow={false} />
+          </div>
+          <span className="nm">inline sizes</span>
+        </div>
+      </div>
+      <div className="ctx">
+        <OtarieOrb size={32} state="generating" />
+        <div>
+          <div className="t">Drafting your quote…</div>
+          <div className="s">Otarie is matching line items to your last invoice</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById("root")).render(<Demo/>);
+</script>
+</body></html>

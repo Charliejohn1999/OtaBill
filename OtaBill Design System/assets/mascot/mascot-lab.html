@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Otarie mascot — lab</title>
+<style>
+  :root{
+    --navy:#16294D; --navy-2:#21407A; --navy-3:#2B4E8E;
+    --electric:#2E6BFF; --electric-soft:#6E9BFF;
+    --belly:#EEF2FA; --offwhite:#F6F8FC; --gray:#C9D3E4;
+    --ink:#0B1630;
+  }
+  body{ margin:0; background:#F6F8FC; font-family:-apple-system,system-ui,sans-serif; padding:40px; }
+  .row{ display:flex; align-items:flex-end; gap:40px; flex-wrap:wrap; }
+  .cell{ display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .lbl{ font-size:12px; color:#6B7480; font-family:monospace; }
+  .dark{ background:var(--navy); padding:16px; border-radius:16px; }
+</style>
+</head>
+<body>
+<div class="row">
+  <div class="cell">
+    <svg id="big" width="240" height="280" viewBox="0 0 240 280" fill="none" xmlns="http://www.w3.org/2000/svg"></svg>
+    <span class="lbl">240px</span>
+  </div>
+  <div class="cell">
+    <svg width="96" height="112" viewBox="0 0 240 280" fill="none"><use href="#otarie-art"/></svg>
+    <span class="lbl">96px</span>
+  </div>
+  <div class="cell">
+    <svg width="48" height="56" viewBox="0 0 240 280" fill="none"><use href="#otarie-art"/></svg>
+    <span class="lbl">48px</span>
+  </div>
+  <div class="cell">
+    <svg width="28" height="33" viewBox="0 0 240 280" fill="none"><use href="#otarie-art"/></svg>
+    <span class="lbl">28px (favicon)</span>
+  </div>
+  <div class="cell dark">
+    <svg width="96" height="112" viewBox="0 0 240 280" fill="none"><use href="#otarie-art"/></svg>
+    <span class="lbl" style="color:#9FB2D8">on navy</span>
+  </div>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <g id="otarie-art">
+      <!-- ground shadow -->
+      <ellipse cx="120" cy="258" rx="64" ry="10" fill="#16294D" opacity="0.12"/>
+
+      <!-- FRONT FLIPPERS (behind body, propping forward) -->
+      <path d="M74 150 C52 162 42 196 54 226 C60 242 80 246 90 236 C82 220 80 196 86 176 C90 160 86 148 74 150 Z" fill="#1B3karte"/>
+      <path d="M74 150 C52 162 42 196 54 226 C60 242 80 246 90 236 C82 220 80 196 86 176 C90 160 86 148 74 150 Z" fill="#1B335F"/>
+      <path d="M166 150 C188 162 198 196 186 226 C180 242 160 246 150 236 C158 220 160 196 154 176 C150 160 154 148 166 150 Z" fill="#1B335F"/>
+
+      <!-- BODY: rounder head on a slight neck, flaring body -->
+      <path d="M120 20
+               C152 20 176 44 178 76
+               C179 92 175 104 173 116
+               C186 132 196 158 195 190
+               C193 222 172 251 120 251
+               C68 251 47 222 45 190
+               C44 158 54 132 67 116
+               C65 104 61 92 62 76
+               C64 44 88 20 120 20 Z" fill="#16294D"/>
+
+      <!-- top-left sheen on head -->
+      <path d="M120 22 C96 22 74 40 68 70 C82 50 100 42 120 42 C140 42 158 50 172 70 C166 40 144 22 120 22 Z"
+            fill="#21407A" opacity="0.6"/>
+
+      <!-- BELLY / chest -->
+      <path d="M120 120
+               C151 120 164 154 162 188
+               C160 220 144 244 120 244
+               C96 244 80 220 78 188
+               C76 154 89 120 120 120 Z" fill="#EEF2FA"/>
+
+      <!-- EAR FLAPS -->
+      <path d="M60 66 C49 58 44 70 50 80 C55 88 66 86 68 76 Z" fill="#16294D"/>
+      <path d="M180 66 C191 58 196 70 190 80 C185 88 174 86 172 76 Z" fill="#16294D"/>
+
+      <!-- SNOUT / MUZZLE pad (projecting, sits low on face) -->
+      <path d="M120 84
+               C142 84 153 98 152 112
+               C151 126 138 134 120 134
+               C102 134 89 126 88 112
+               C87 98 98 84 120 84 Z" fill="#EEF2FA"/>
+
+      <!-- EYES (set above the snout, large + expressive) -->
+      <g>
+        <ellipse cx="97" cy="74" rx="12" ry="14.5" fill="#0B1630"/>
+        <ellipse cx="143" cy="74" rx="12" ry="14.5" fill="#0B1630"/>
+        <circle cx="92.5" cy="68" r="4" fill="#fff"/>
+        <circle cx="138.5" cy="68" r="4" fill="#fff"/>
+        <circle cx="100" cy="79" r="1.9" fill="#fff" opacity="0.5"/>
+        <circle cx="146" cy="79" r="1.9" fill="#fff" opacity="0.5"/>
+      </g>
+
+      <!-- brow accents -->
+      <path d="M84 60 C90 55 100 55 106 59" stroke="#21407A" stroke-width="2.4" stroke-linecap="round" fill="none" opacity="0.0"/>
+
+      <!-- NOSE (at the tip of the snout) -->
+      <path d="M120 98 C129 98 134 105 129 111 C125 116 115 116 111 111 C106 105 111 98 120 98 Z" fill="#0B1630"/>
+      <!-- philtrum + smile -->
+      <path d="M120 112 L120 118" stroke="#0B1630" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M120 118 C120 126 112 130 104 127" stroke="#0B1630" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+      <path d="M120 118 C120 126 128 130 136 127" stroke="#0B1630" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+
+      <!-- WHISKER dots + whiskers -->
+      <g fill="#9FB0CC">
+        <circle cx="100" cy="116" r="1.3"/><circle cx="96" cy="122" r="1.3"/>
+        <circle cx="140" cy="116" r="1.3"/><circle cx="144" cy="122" r="1.3"/>
+      </g>
+      <g stroke="#C9D3E4" stroke-width="1.5" stroke-linecap="round" opacity="0.95">
+        <path d="M98 114 L72 108"/>
+        <path d="M97 120 L73 122"/>
+        <path d="M142 114 L168 108"/>
+        <path d="M143 120 L167 122"/>
+      </g>
+
+      <!-- rim light (premium sheen, top-left) -->
+      <path d="M62 84 C66 56 86 40 110 38" stroke="#2E6BFF" stroke-width="3.5" stroke-linecap="round" fill="none" opacity="0.5"/>
+    </g>
+  </defs>
+</svg>
+
+<script>
+  document.getElementById('big').innerHTML = '<use href="#otarie-art"/>';
+</script>
+</body>
+</html>

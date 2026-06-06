@@ -1,0 +1,47 @@
+@import url("../../OtaBill Design System/styles.css");
+
+.otb-ds-scope {
+  --bg-app: #F7F9FB;
+  --bg-subtle: var(--gray-50);
+  --surface: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --surface-sunken: var(--gray-50);
+  --surface-hover: var(--gray-50);
+  --surface-active: var(--gray-100);
+  --text-strong: var(--gray-900);
+  --text-body: var(--gray-800);
+  --text-muted: var(--gray-500);
+  --text-subtle: var(--gray-400);
+  --border: var(--gray-150);
+  --border-strong: var(--gray-200);
+  --border-subtle: var(--gray-100);
+  --divider: var(--gray-100);
+  --ring: rgba(14, 156, 138, 0.35);
+  font-family: var(--font-sans);
+  color: var(--text-body);
+}
+
+[data-theme="dark"] .otb-ds-scope {
+  --bg-app: #0B0E12;
+  --bg-subtle: #0E1217;
+  --surface: #14191F;
+  --surface-raised: #181E25;
+  --surface-sunken: #0E1217;
+  --surface-hover: #1B2128;
+  --surface-active: #222932;
+  --text-strong: #F3F6F9;
+  --text-body: #DBE1E8;
+  --text-muted: #8A93A0;
+  --text-subtle: #626C78;
+  --border: #262D36;
+  --border-strong: #323A45;
+  --border-subtle: #1C222A;
+  --divider: #1C222A;
+  --ring: rgba(32, 199, 172, 0.45);
+}
+
+.otb-ds-scope .otb-money,
+.otb-ds-scope .otb-id {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

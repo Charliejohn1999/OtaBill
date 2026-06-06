@@ -1,0 +1,22 @@
+<!-- @dsCard group="Brand" viewport="700x220" name="Logo & Lockup" subtitle="Mark, wordmark, light & dark, mono" -->
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"/>
+<link rel="stylesheet" href="../../styles.css"/>
+<style>
+  body{ margin:0; background:var(--surface); padding:0; font-family:var(--font-sans); }
+  .grid{ display:grid; grid-template-columns:1fr 1fr; gap:0; }
+  .cell{ padding:26px; display:flex; align-items:center; gap:18px; border-right:1px solid var(--divider); border-bottom:1px solid var(--divider); }
+  .cell:nth-child(2n){ border-right:none; }
+  .cell.dark{ background:#0B0E12; }
+  .cap{ position:absolute; font-family:var(--font-mono); font-size:10px; color:var(--text-subtle); margin-top:-12px; }
+  img{ height:34px; }
+  .mark{ height:60px; }
+</style></head>
+<body>
+<div class="grid">
+  <div class="cell"><img class="mark" src="../../assets/logo/otabill-mark.svg" alt="OtaBill mark"/><img src="../../assets/logo/otabill-lockup.svg" alt="OtaBill"/></div>
+  <div class="cell dark"><img src="../../assets/logo/otabill-lockup-mono.svg" alt="OtaBill" style="color:#fff"/></div>
+  <div class="cell"><img src="../../assets/logo/otabill-lockup-mono.svg" alt="OtaBill" style="color:var(--brand)"/></div>
+  <div class="cell" style="border-bottom:none"><img src="../../assets/logo/otabill-lockup-mono.svg" alt="OtaBill" style="color:var(--text-strong)"/></div>
+</div>
+</body></html>

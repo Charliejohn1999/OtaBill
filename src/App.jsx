@@ -37,6 +37,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [authView, setAuthView] = useState("login");
   const t = dark ? DARK : LIGHT;
+  const themeMode = dark ? "dark" : "light";
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -197,7 +198,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}
+      <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}
         className="flex items-center justify-center">
         <div className="text-sm" style={{ color: "var(--muted)" }}>Chargement...</div>
       </div>
@@ -222,7 +223,7 @@ export default function App() {
   };
 
   return (
-    <div style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}>
+    <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
         :root{--display:'Schibsted Grotesk',-apple-system,sans-serif;--body:'Hanken Grotesk',-apple-system,sans-serif;}
