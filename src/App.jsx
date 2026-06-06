@@ -246,13 +246,13 @@ export default function App() {
         </div>
       </div>
 
-      <div className="md:hidden fixed bottom-0 inset-x-0 z-30 flex justify-around py-2" style={{ background: "var(--surface)", borderTop: "1px solid var(--border)" }}>
+      <div className="otb-ds-scope md:hidden fixed bottom-0 inset-x-0 z-30 flex justify-around py-2" style={{ background: "var(--surface)", borderTop: "1px solid var(--border)" }}>
         {NAV.slice(0, 4).map(n => {
           const on = route.view.startsWith(n.id) || (n.id === "clients" && route.view === "client");
           return (
             <button key={n.id} onClick={() => go(n.id)} className="grid place-items-center gap-0.5 px-2 py-1">
-              <n.icon size={20} style={{ color: on ? "var(--accent)" : "var(--faint)" }} />
-              <span className="text-[9px]" style={{ color: on ? "var(--accent)" : "var(--faint)" }}>{n.label.split(" ")[0]}</span>
+              <n.icon size={20} style={{ color: on ? "var(--brand)" : "var(--text-subtle)" }} />
+              <span className="text-[9px]" style={{ color: on ? "var(--brand)" : "var(--text-subtle)" }}>{n.label.split(" ")[0]}</span>
             </button>
           );
         })}

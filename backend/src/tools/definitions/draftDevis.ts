@@ -3,42 +3,75 @@ import type { Tool } from "../types.js";
 import { chatWithOllama } from "../../services/ollama.js";
 
 const EXPECTED_FORMAT = `{
-  "title": "string",
-  "summary": "string",
-  "lines": [
-    {
-      "label": "string",
-      "description": "string",
-      "quantity": number,
-      "unitPrice": number
-    }
-  ],
-  "paymentTerms": "string",
-  "legalMentions": "string"
+  "intent": "draft_devis",
+  "client": {
+    "name": "string",
+    "email": "string optional",
+    "phone": "string optional",
+    "city": "string optional"
+  },
+  "quote": {
+    "title": "string",
+    "summary": "string",
+    "lines": [
+      {
+        "label": "string",
+        "description": "string",
+        "quantity": number,
+        "unitPrice": number,
+        "priceSource": "explicit | estimated"
+      }
+    ],
+    "paymentTerms": "string",
+    "legalMentions": "string"
+  },
+  "detectedBudget": number optional,
+  "warnings": ["string"]
 }`;
 
-const ALLOWED_TOP_LEVEL_FIELDS = "title, summary, lines, paymentTerms, legalMentions";
-const FORBIDDEN_FIELDS = "client, project, timeline, delivery, additionalInfo";
 const moneyNumber = z.coerce.number().finite();
+
+const clientSchema = z.object({
+  name: z.string().trim().optional().default(""),
+  email: z.string().trim().optional().default(""),
+  phone: z.string().trim().optional().default(""),
+  city: z.string().trim().optional().default(""),
+}).strict();
 
 const draftLineSchema = z.object({
   label: z.string().trim().min(1, "Chaque ligne doit avoir un libellé").max(140),
   description: z.string().trim().optional().default(""),
   quantity: moneyNumber.gt(0, "La quantité doit être strictement positive"),
   unitPrice: moneyNumber.min(0, "Le prix unitaire doit être positif ou nul"),
+  priceSource: z.enum(["explicit", "estimated"]).default("estimated"),
 }).strict();
 
-const draftDevisSchema = z.object({
+const quoteSchema = z.object({
   title: z.string().trim().min(1, "Le titre est obligatoire").max(160),
   summary: z.string().trim().min(1, "Le résumé est obligatoire").max(700),
   lines: z.array(draftLineSchema)
     .min(1, "Le brouillon doit contenir au moins une ligne")
     .max(8, "Le brouillon ne peut pas dépasser 8 lignes"),
-  paymentTerms: z.string().trim(),
-  legalMentions: z.string().trim(),
+  paymentTerms: z.string().trim().optional().default(""),
+  legalMentions: z.string().trim().optional().default(""),
 }).strict();
 
-type DraftDevis = z.infer<typeof draftDevisSchema>;
+const briefSchema = z.object({
+  intent: z.literal("draft_devis"),
+  client: clientSchema,
+  quote: quoteSchema,
+  detectedBudget: moneyNumber.gt(0).optional(),
+  warnings: z.array(z.string().trim()).optional().default([]),
+}).strict();
+
+type BriefDraft = z.infer<typeof briefSchema>;
+type BriefLine = z.infer<typeof draftLineSchema>;
+
+type ExplicitPrice = {
+  label: string;
+  unitPrice: number;
+  monthly: boolean;
+};
 
 function findJsonObject(text: string) {
   const trimmed = text.trim();
@@ -92,120 +125,314 @@ function formatZodError(error: z.ZodError) {
 }
 
 function expectedFormatError(reason: string) {
-  return `${reason} Format attendu strictement : ${EXPECTED_FORMAT}. Champs top-level autorisés uniquement : ${ALLOWED_TOP_LEVEL_FIELDS}. Champs interdits : ${FORBIDDEN_FIELDS}.`;
+  return `${reason} Format attendu strictement : ${EXPECTED_FORMAT}.`;
 }
 
-function normalizeDraft(draft: DraftDevis) {
-  const lines = draft.lines.map((line) => ({
-    label: line.label,
-    description: line.description || "",
-    quantity: line.quantity,
-    unitPrice: line.unitPrice,
-  }));
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+function parseMoney(value: string) {
+  const normalized = value.replace(/\s/g, "").replace(",", ".");
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
+}
 
-  return {
-    title: draft.title,
-    summary: draft.summary,
-    lines,
-    total,
-    paymentTerms: draft.paymentTerms || "",
-    legalMentions: draft.legalMentions || "",
-  };
+function normalizeText(value = "") {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function words(value = "") {
+  return normalizeText(value).split(/\s+/).filter((word) => word.length > 2);
+}
+
+function cleanLabel(value = "") {
+  const cleaned = value
+    .replace(/^[\s•*-]+/, "")
+    .replace(/\b(?:ajouter|ajoute|prévoir|prevoir|inclure|créer|creer|faire|réaliser|realiser)\b/gi, "")
+    .replace(/\b(?:ligne|prestation|service)\b\s*[:=-]?/gi, "")
+    .replace(/\b(?:à|a|pour|de)\s*$/i, "")
+    .replace(/^[\s:;,.–-]+|[\s:;,.–-]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || value.trim();
+}
+
+function titleCase(value: string) {
+  return value
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function isBudgetSegment(segment: string) {
+  return /\b(?:budget|global|globale|enveloppe|maximum|max|plafond|autour de|environ)\b/i.test(segment);
+}
+
+function extractExplicitPrices(description: string): ExplicitPrice[] {
+  const segments = description
+    .split(/[\n.;]+/)
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  const prices: ExplicitPrice[] = [];
+
+  for (const segment of segments) {
+    if (isBudgetSegment(segment)) continue;
+
+    const regex = /(.{3,}?)\s*(?:à|a|pour|:|-)?\s*(\d[\d\s.,]*)\s*(?:€|eur|euros)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(segment))) {
+      const amount = parseMoney(match[2]);
+      if (!amount || amount < 0) continue;
+      const rawLabel = cleanLabel(match[1]);
+      const monthly = Boolean(match[3]) || /\b(?:mois|mensuel|mensuelle)\b/i.test(segment);
+      let label = titleCase(rawLabel);
+      if (monthly && !/\bmensuel/i.test(label)) label = `${label} mensuelle`;
+      prices.push({ label, unitPrice: amount, monthly });
+    }
+  }
+
+  return prices.slice(0, 8);
 }
 
 function extractBudget(description: string) {
-  const budgetRegexes = [
-    /(?:budget|prix|tarif|montant|à|a|pour)\s*(?:environ|autour de|de)?\s*(\d[\d\s.,]*)\s*(?:€|eur|euros)\b/i,
-    /(\d[\d\s.,]*)\s*(?:€|eur|euros)\b/i,
+  const regexes = [
+    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|eur|euros)\b/i,
+    /\b(\d[\d\s.,]*)\s*(?:€|eur|euros)\b\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
   ];
 
-  for (const regex of budgetRegexes) {
+  for (const regex of regexes) {
     const match = description.match(regex);
     if (!match?.[1]) continue;
-    const normalized = match[1].replace(/\s/g, "").replace(",", ".");
-    const value = Number(normalized);
-    if (Number.isFinite(value) && value > 0) return value;
+    const value = parseMoney(match[1]);
+    if (value && value > 0) return value;
   }
 
   return null;
 }
 
-function budgetError(total: number, budget: number) {
-  const tolerance = Math.max(100, budget * 0.12);
-  if (Math.abs(total - budget) <= tolerance) return null;
-  return expectedFormatError(
-    `Le total des lignes (${total.toLocaleString("fr-FR")} €) doit être proche du budget demandé (${budget.toLocaleString("fr-FR")} €).`,
-  );
+function lineScore(line: BriefLine, explicit: ExplicitPrice) {
+  const targetWords = new Set(words(`${line.label} ${line.description}`));
+  const explicitWords = words(explicit.label);
+  if (!explicitWords.length) return 0;
+  const overlap = explicitWords.filter((word) => targetWords.has(word)).length;
+  return overlap / explicitWords.length;
 }
 
-const SYSTEM_PROMPT = `Tu es l'assistant devis d'OtaBill pour un freelance web/dev.
-Ta seule tâche est de transformer une demande utilisateur en brouillon de devis OtaBill.
+function applyExplicitPrices(lines: BriefLine[], explicitPrices: ExplicitPrice[], warnings: string[]) {
+  const nextLines: BriefLine[] = lines.map((line) => ({ ...line, priceSource: "estimated" }));
+  const protectedIndexes = new Set<number>();
+
+  for (const explicit of explicitPrices) {
+    let bestIndex = -1;
+    let bestScore = 0;
+
+    nextLines.forEach((line, index) => {
+      if (protectedIndexes.has(index)) return;
+      const score = lineScore(line, explicit);
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = index;
+      }
+    });
+
+    if (bestIndex >= 0 && bestScore >= 0.34) {
+      nextLines[bestIndex] = {
+        ...nextLines[bestIndex],
+        unitPrice: explicit.unitPrice,
+        quantity: nextLines[bestIndex].quantity || 1,
+        priceSource: "explicit",
+      };
+      protectedIndexes.add(bestIndex);
+      continue;
+    }
+
+    if (nextLines.length < 8) {
+      nextLines.push({
+        label: explicit.label,
+        description: explicit.monthly ? "Prix explicitement indiqué dans le brief, montant mensuel." : "Prix explicitement indiqué dans le brief.",
+        quantity: 1,
+        unitPrice: explicit.unitPrice,
+        priceSource: "explicit",
+      });
+      protectedIndexes.add(nextLines.length - 1);
+    } else {
+      warnings.push(`Prix explicite détecté mais non ajouté faute de place : ${explicit.label} à ${explicit.unitPrice} €.`);
+    }
+  }
+
+  return nextLines;
+}
+
+function rebalanceEstimatedLines(lines: BriefLine[], budget: number | null, warnings: string[]) {
+  if (!budget) return lines;
+
+  const explicitTotal = lines
+    .filter((line) => line.priceSource === "explicit")
+    .reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+  const estimatedLines = lines.filter((line) => line.priceSource === "estimated");
+  const remaining = budget - explicitTotal;
+
+  if (remaining < 0) {
+    warnings.push("Les prix explicites dépassent le budget global détecté. Ils ont été conservés sans modification.");
+    return lines;
+  }
+
+  if (estimatedLines.length === 0) {
+    const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+    const tolerance = Math.max(100, budget * 0.12);
+    if (Math.abs(total - budget) > tolerance) {
+      warnings.push("Budget global détecté, mais aucune ligne estimée ne permet de répartir le reste.");
+    }
+    return lines;
+  }
+
+  const perLine = remaining / estimatedLines.length;
+  return lines.map((line) => {
+    if (line.priceSource === "explicit") return line;
+    const quantity = line.quantity || 1;
+    return {
+      ...line,
+      unitPrice: Math.max(0, Math.round((perLine / quantity) * 100) / 100),
+    };
+  });
+}
+
+function computeTotal(lines: BriefLine[]) {
+  return Math.round(lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) * 100) / 100;
+}
+
+async function findExistingClient(prisma: any, userId: string, clientName: string) {
+  const name = clientName.trim();
+  if (!name) return null;
+  const normalizedName = normalizeText(name);
+  const clients = await prisma.client.findMany({
+    where: { userId },
+    select: { id: true, name: true, email: true, phone: true, city: true },
+  });
+  return clients.find((client: any) => normalizeText(client.name) === normalizedName) || null;
+}
+
+function normalizeDraft(draft: BriefDraft, explicitPrices: ExplicitPrice[], detectedBudget: number | null, existingClient: any) {
+  const warnings = [...new Set((draft.warnings || []).filter(Boolean))];
+  let lines = draft.quote.lines.map((line) => ({
+    label: line.label,
+    description: line.description || "",
+    quantity: line.quantity,
+    unitPrice: line.unitPrice,
+    priceSource: line.priceSource,
+  }));
+
+  lines = applyExplicitPrices(lines, explicitPrices, warnings);
+  lines = rebalanceEstimatedLines(lines, detectedBudget, warnings);
+
+  if (!explicitPrices.length) {
+    warnings.push("Aucun prix explicite détecté : certains prix sont estimés, vérifiez avant validation.");
+  }
+
+  const total = computeTotal(lines);
+  const clientName = draft.client.name || existingClient?.name || "";
+  if (!clientName) {
+    warnings.push("Aucun client clair détecté : sélectionnez ou créez un client avant d'enregistrer le devis.");
+  }
+
+  return {
+    intent: "draft_devis",
+    client: {
+      name: clientName,
+      email: draft.client.email || existingClient?.email || "",
+      phone: draft.client.phone || existingClient?.phone || "",
+      city: draft.client.city || existingClient?.city || "",
+      existingClientId: existingClient?.id || null,
+      existingClientName: existingClient?.name || "",
+      status: existingClient ? "existing" : clientName ? "new" : "missing",
+    },
+    quote: {
+      title: draft.quote.title,
+      summary: draft.quote.summary,
+      lines,
+      total,
+      paymentTerms: draft.quote.paymentTerms || "",
+      legalMentions: draft.quote.legalMentions || "",
+    },
+    detectedBudget,
+    warnings: [...new Set(warnings)],
+  };
+}
+
+const SYSTEM_PROMPT = `Tu es l'assistant de structuration de brief d'OtaBill.
+Ta seule tâche est de transformer un brief libre et parfois désordonné en données exploitables pour OtaBill.
 Tu ne crées rien en base, tu n'exécutes aucune action, tu ne fais pas de facture.
 
 RÉPONSE OBLIGATOIRE :
 - Réponds uniquement avec un objet JSON valide.
 - Pas de markdown.
 - Pas de bloc de code.
-- Pas de \`\`\`json.
 - Pas de texte avant ou après le JSON.
 - Aucun champ supplémentaire.
-- Les seuls champs top-level autorisés sont exactement : title, summary, lines, paymentTerms, legalMentions.
-- Dans chaque ligne, les seuls champs autorisés sont exactement : label, description, quantity, unitPrice.
-- N'ajoute jamais les champs suivants : client, project, timeline, delivery, additionalInfo.
+- Le champ intent vaut toujours "draft_devis".
+- Les seuls champs top-level autorisés sont exactement : intent, client, quote, detectedBudget, warnings.
+- Dans quote.lines, les seuls champs autorisés sont exactement : label, description, quantity, unitPrice, priceSource.
 
 Structure obligatoire exacte :
 ${EXPECTED_FORMAT}
 
-Règles métier :
-- lines doit contenir entre 1 et 8 lignes.
-- label est obligatoire.
-- description peut être courte mais doit exister comme string.
-- quantity doit être > 0.
-- unitPrice doit être >= 0.
+Règles :
+- Extrais le client si le brief le mentionne.
+- Extrais les lignes de prestations présentes dans le brief.
+- Les prix explicitement donnés dans le brief doivent être repris tels quels et marqués priceSource="explicit".
+- Les prix non donnés peuvent être estimés et marqués priceSource="estimated".
+- Si un budget global est donné, renseigne detectedBudget.
+- Ne remplace jamais un prix explicitement donné par une estimation.
+- Si le brief est incomplet, ajoute une alerte courte dans warnings au lieu d'inventer.
 - Les montants sont en euros HT.
-- paymentTerms et legalMentions doivent toujours être présents comme strings, même vides.
-- Si un budget est donné, répartis les lignes pour que la somme quantity * unitPrice totalise environ ce budget.
-- Si le budget est 3500 €, le total des lignes doit être proche de 3500 €.
-- Si aucun budget n'est donné, propose une estimation réaliste.`;
+- lines doit contenir entre 1 et 8 lignes.`;
 
 export const draftDevis: Tool = {
   definition: {
     name: "draft_devis",
     description:
-      "Génère avec Ollama/Hermes 3 un brouillon de devis structuré en JSON strict. Ne crée jamais de devis en base.",
+      "Structure avec Ollama/Hermes 3 un brief libre en client détecté et brouillon de devis validé. Ne crée jamais de client ni de devis en base.",
     category: "quotes",
     permissions: ["read"],
     params: [
-      { name: "description", type: "string", description: "Demande libre décrivant la mission à deviser", required: true },
+      { name: "description", type: "string", description: "Brief libre à structurer", required: true },
     ],
     output: {
       type: "object",
-      description: "Brouillon de devis validé côté backend, prêt à préremplir l'éditeur",
+      description: "Brief structuré et validé côté backend, prêt à préremplir l'éditeur",
       properties: {
-        title: { type: "string", description: "Titre du brouillon" },
-        summary: { type: "string", description: "Résumé court de la proposition" },
-        lines: { type: "array", description: "Lignes [{label, description, quantity, unitPrice}]" },
-        total: { type: "number", description: "Total estimé HT" },
-        paymentTerms: { type: "string", description: "Conditions de paiement proposées" },
-        legalMentions: { type: "string", description: "Mentions légales proposées" },
+        client: { type: "object", description: "Client détecté, avec statut existing/new/missing" },
+        quote: { type: "object", description: "Brouillon de devis structuré" },
+        detectedBudget: { type: "number", description: "Budget global détecté si présent" },
+        warnings: { type: "array", description: "Alertes et ambiguïtés à vérifier" },
       },
     },
     examples: [
       {
-        title: "Brouillon de site vitrine",
-        input: { description: "Site WordPress vitrine à 3500 € avec SEO et formulaire" },
+        title: "Brief structuré avec prix explicites",
+        input: {
+          description:
+            "Client : Mireille Grodo. Créer un site WordPress vitrine. Ajouter formulaire de contact à 300 €. SEO de base à 500 €. Maintenance 80 €/mois. Budget global autour de 3500 €.",
+        },
         output: {
-          title: "Site WordPress vitrine",
-          summary: "Création d'un site WordPress vitrine avec SEO et formulaire de contact.",
-          lines: [
-            { label: "Cadrage et arborescence", description: "Définition des pages et parcours", quantity: 1, unitPrice: 450 },
-            { label: "Design et intégration WordPress", description: "Thème responsive et mise en page", quantity: 1, unitPrice: 1700 },
-            { label: "SEO de base", description: "Balises, structure et optimisation initiale", quantity: 1, unitPrice: 650 },
-            { label: "Formulaire et mise en ligne", description: "Configuration du formulaire et déploiement", quantity: 1, unitPrice: 700 },
-          ],
-          paymentTerms: "30% à la commande, solde à la livraison.",
-          legalMentions: "TVA non applicable, art. 293 B du CGI.",
+          intent: "draft_devis",
+          client: { name: "Mireille Grodo" },
+          quote: {
+            title: "Site WordPress vitrine",
+            summary: "Création d'un site vitrine WordPress avec formulaire, SEO de base et maintenance.",
+            lines: [
+              { label: "Formulaire de contact", description: "Ajout d'un formulaire de contact", quantity: 1, unitPrice: 300, priceSource: "explicit" },
+              { label: "SEO de base", description: "Optimisation initiale", quantity: 1, unitPrice: 500, priceSource: "explicit" },
+              { label: "Maintenance mensuelle", description: "Maintenance indiquée au mois", quantity: 1, unitPrice: 80, priceSource: "explicit" },
+            ],
+            paymentTerms: "Paiement à réception par virement.",
+            legalMentions: "TVA non applicable, art. 293 B du CGI.",
+          },
+          detectedBudget: 3500,
+          warnings: ["Certains prix sont estimés, vérifiez avant validation."],
         },
       },
     ],
@@ -218,25 +445,27 @@ export const draftDevis: Tool = {
         success: false,
         data: null,
         requiresConfirmation: false,
-        error: "Décrivez la mission en au moins quelques mots.",
+        error: "Collez un brief un peu plus complet.",
       };
     }
 
-    const requestedBudget = extractBudget(description);
+    const explicitPrices = extractExplicitPrices(description);
+    const detectedBudget = extractBudget(description);
     const user = await context.prisma.user.findUnique({
       where: { id: context.userId },
       select: { paymentTerms: true, legalMentions: true },
     });
 
     const userPrompt = [
-      "Demande utilisateur :",
+      "Brief utilisateur :",
       description,
       "",
-      requestedBudget
-        ? `Budget détecté : ${requestedBudget} €. Le total des lignes quantity * unitPrice doit être proche de ${requestedBudget} €.`
-        : "Aucun budget explicite détecté. Propose une estimation réaliste.",
+      detectedBudget ? `Budget global détecté côté backend : ${detectedBudget} €.` : "Aucun budget global détecté côté backend.",
+      explicitPrices.length
+        ? `Prix explicites détectés côté backend à protéger : ${explicitPrices.map((item) => `${item.label} = ${item.unitPrice} €`).join("; ")}.`
+        : "Aucun prix explicite fiable détecté côté backend.",
       "",
-      "Rappel : retourne uniquement le JSON au format OtaBill strict, sans champs supplémentaires.",
+      "Rappel : retourne uniquement le JSON au format OtaBill strict.",
       "Valeurs par défaut si utiles :",
       `paymentTerms: ${user?.paymentTerms || "Paiement à réception par virement."}`,
       `legalMentions: ${user?.legalMentions || "TVA non applicable, art. 293 B du CGI."}`,
@@ -259,33 +488,23 @@ export const draftDevis: Tool = {
       };
     }
 
-    const parsed = draftDevisSchema.safeParse(raw);
+    const parsed = briefSchema.safeParse(raw);
     if (!parsed.success) {
       return {
         success: false,
         data: null,
         requiresConfirmation: false,
-        error: expectedFormatError(`Brouillon IA invalide : ${formatZodError(parsed.error)}.`),
+        error: expectedFormatError(`Brief IA invalide : ${formatZodError(parsed.error)}.`),
       };
     }
 
-    const draft = normalizeDraft(parsed.data);
-    if (requestedBudget) {
-      const invalidBudget = budgetError(draft.total, requestedBudget);
-      if (invalidBudget) {
-        return {
-          success: false,
-          data: null,
-          requiresConfirmation: false,
-          error: invalidBudget,
-        };
-      }
-    }
+    const existingClient = await findExistingClient(context.prisma, context.userId, parsed.data.client.name);
+    const draft = normalizeDraft(parsed.data, explicitPrices, detectedBudget ?? parsed.data.detectedBudget ?? null, existingClient);
 
     return {
       success: true,
       requiresConfirmation: true,
-      confirmationMessage: "Utiliser ce brouillon pour préremplir un devis ?",
+      confirmationMessage: "Utiliser ce brief structuré pour préremplir un devis ?",
       data: draft,
       pendingAction: {
         tool: "draft_devis",
