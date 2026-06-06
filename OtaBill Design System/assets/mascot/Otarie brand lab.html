@@ -1,0 +1,508 @@
+<!-- @dsCard group="Brand" name="Otarie IA — mascot, loader & logo" subtitle="Brand character, branded loaders and logo system" viewport="1280x3200" -->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Otarie IA — système de marque</title>
+<link rel="stylesheet" href="../../styles.css" />
+<link rel="stylesheet" href="otarie.css" />
+<style>
+  *{ box-sizing:border-box; }
+  body{
+    margin:0; background:var(--bg-app); color:var(--text-body);
+    font-family:var(--font-sans);
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{ max-width:1180px; margin:0 auto; padding:64px 40px 120px; }
+
+  /* ---- shared section scaffolding ---- */
+  .sec{ margin-top:88px; }
+  .eyebrow{
+    font:var(--fw-semibold) var(--fs-overline)/var(--lh-overline) var(--font-sans);
+    letter-spacing:var(--ls-overline); text-transform:uppercase; color:var(--ota-electric);
+    margin:0 0 10px;
+  }
+  .sec h2{
+    font:var(--fw-semibold) var(--fs-h1)/var(--lh-h1) var(--font-sans);
+    letter-spacing:var(--ls-h1); color:var(--text-strong); margin:0 0 8px;
+  }
+  .sec .lede{ font-size:var(--fs-body-lg); line-height:var(--lh-body-lg); color:var(--text-muted); max-width:64ch; margin:0; }
+
+  .card{
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg);
+    box-shadow:var(--shadow-sm);
+  }
+
+  /* ---- HERO ---- */
+  .hero{
+    display:grid; grid-template-columns:1.1fr 1fr; gap:48px; align-items:center;
+    background:linear-gradient(150deg,#0E1F3D 0%, #173461 55%, #1E4275 100%);
+    border-radius:24px; padding:56px 56px; color:#fff; position:relative; overflow:hidden;
+    box-shadow:var(--shadow-lg);
+  }
+  .hero::after{
+    content:""; position:absolute; right:-120px; top:-120px; width:360px; height:360px;
+    background:radial-gradient(circle, rgba(46,107,255,.45), transparent 65%); filter:blur(8px);
+  }
+  .hero .badge{
+    display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:var(--radius-pill);
+    background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.16);
+    font:var(--fw-medium) 12px var(--font-sans); letter-spacing:.02em; color:#CFE0FF; white-space:nowrap;
+  }
+  .hero .dot{ width:7px; height:7px; border-radius:50%; background:var(--ota-sky); box-shadow:0 0 0 3px rgba(57,169,255,.25); }
+  .hero h1{ font-size:46px; line-height:1.04; letter-spacing:-.03em; margin:18px 0 14px; font-weight:700; }
+  .hero p{ font-size:17px; line-height:1.55; color:#C7D6F0; margin:0 0 0; max-width:46ch; }
+  .hero .stage{ display:flex; justify-content:center; position:relative; z-index:1; }
+  .hero .stage otarie-mascot{ filter:drop-shadow(0 24px 48px rgba(5,12,30,.5)); }
+
+  /* ---- STATES ---- */
+  .states{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; margin-top:32px; }
+  .state{
+    padding:24px 22px 22px; display:flex; flex-direction:column; align-items:center; text-align:center;
+    transition:var(--transition-colors), transform var(--dur-base) var(--ease-out);
+  }
+  .state:hover{ box-shadow:var(--shadow-md); transform:translateY(-2px); }
+  .state .pit{
+    width:100%; height:170px; border-radius:var(--radius-md); margin-bottom:18px;
+    background:linear-gradient(180deg,#F2F6FD,#E7EEFA);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .state h3{ font-size:15px; line-height:1.3; font-weight:600; color:var(--text-strong); margin:0 0 6px; }
+  .state .tag{
+    font:var(--fw-semibold) 10px var(--font-mono); letter-spacing:.04em; text-transform:uppercase;
+    color:var(--ota-electric); background:#E9F0FF; padding:3px 8px; border-radius:var(--radius-pill); margin-bottom:10px;
+  }
+  .state p{ font-size:13px; line-height:1.5; color:var(--text-muted); margin:0; max-width:30ch; }
+
+  /* ---- LOADERS ---- */
+  .loaders{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; margin-top:32px; }
+  .loadcard{ padding:22px; display:flex; flex-direction:column; }
+  .loadcard .head{ display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; }
+  .loadcard .opt{ font:var(--fw-semibold) 11px var(--font-mono); color:var(--text-muted); letter-spacing:.06em; }
+  .loadcard h3{ font-size:15px; font-weight:600; color:var(--text-strong); margin:0; }
+  .loadcard p{ font-size:13px; line-height:1.5; color:var(--text-muted); margin:14px 0 0; }
+  .pick{
+    font:var(--fw-semibold) 10px var(--font-sans); letter-spacing:.04em; text-transform:uppercase;
+    color:#fff; background:var(--ota-electric); padding:4px 9px; border-radius:var(--radius-pill);
+  }
+  .ghostpick{ color:var(--text-subtle); border:1px solid var(--border); background:transparent; }
+
+  .ctxbar{
+    margin-top:24px; padding:16px 20px; display:flex; align-items:center; gap:16px;
+    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); box-shadow:var(--shadow-sm);
+  }
+  .ctxbar .mini{ width:40px; height:40px; flex:none; }
+  .ctxbar .txt b{ display:block; font-size:14px; color:var(--text-strong); font-weight:600; }
+  .ctxbar .txt span{ font-size:13px; color:var(--text-muted); }
+  .ctxbar .barwrap{ margin-left:auto; width:240px; }
+
+  /* ---- LOGO ---- */
+  .logogrid{ display:grid; grid-template-columns:1.2fr 1fr; gap:20px; margin-top:32px; }
+  .logobox{ padding:34px; display:flex; flex-direction:column; gap:22px; }
+  .logobox .frame{
+    flex:1; border-radius:var(--radius-md); display:flex; align-items:center; justify-content:center; gap:18px;
+    min-height:150px;
+  }
+  .frame.light{ background:linear-gradient(180deg,#F4F8FF,#E9F0FB); }
+  .frame.dark{ background:linear-gradient(150deg,#0E1F3D,#173461); }
+  .wordmark{ font-weight:600; font-size:34px; letter-spacing:-.02em; color:#0E1F3D; }
+  .wordmark.on-dark{ color:#fff; }
+  .capt{ font:var(--fw-medium) 12px var(--font-mono); color:var(--text-muted); letter-spacing:.03em; }
+
+  .favirow{ display:flex; align-items:flex-end; gap:26px; flex-wrap:wrap; }
+  .favicell{ display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .favicell img{ display:block; border-radius:22%; }
+
+  .alts{ display:grid; grid-template-columns:repeat(3,1fr); gap:20px; margin-top:20px; }
+  .altcard{ padding:26px; display:flex; flex-direction:column; align-items:center; gap:16px; text-align:center; }
+  .altcard .frame{ width:100%; min-height:130px; border-radius:var(--radius-md); display:flex; align-items:center; justify-content:center; background:linear-gradient(180deg,#F4F8FF,#E9F0FB); }
+  .altcard h4{ font-size:14px; font-weight:600; color:var(--text-strong); margin:0; }
+  .altcard p{ font-size:12.5px; line-height:1.5; color:var(--text-muted); margin:0; }
+
+  /* ---- CONTEXT demos ---- */
+  .ctxgrid{ display:grid; grid-template-columns:repeat(2,1fr); gap:20px; margin-top:24px; }
+  .demo{ padding:0; overflow:hidden; }
+  .demo .lab{ padding:12px 16px; font:var(--fw-medium) 12px var(--font-mono); color:var(--text-muted); border-bottom:1px solid var(--border); background:var(--surface-sunken); }
+  .demo .body{ padding:22px; }
+  /* sidebar mock */
+  .sb{ display:flex; gap:0; height:200px; }
+  .sb .rail{ width:200px; background:var(--surface); border-right:1px solid var(--border); padding:16px; }
+  .sb .lock{ display:flex; align-items:center; gap:10px; margin-bottom:20px; }
+  .sb .lock img{ width:30px; height:30px; }
+  .sb .lock b{ font-size:17px; font-weight:600; color:var(--text-strong); letter-spacing:-.02em; }
+  .sb .nav i{ display:block; height:30px; border-radius:8px; margin-bottom:8px; background:var(--surface-sunken); }
+  .sb .nav i.active{ background:var(--brand-subtle); }
+  .sb .canvas{ flex:1; background:var(--bg-app); }
+  /* browser mock */
+  .br{ border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .br .tab{ display:flex; align-items:center; gap:8px; padding:9px 12px; background:var(--surface-sunken); border-bottom:1px solid var(--border); }
+  .br .tab img{ width:16px; height:16px; }
+  .br .tab span{ font-size:12.5px; color:var(--text-body); }
+  .br .tab .x{ margin-left:auto; color:var(--text-subtle); font-size:13px; }
+  .br .page{ height:120px; background:#fff; }
+  /* pdf mock */
+  .pdf{ background:#fff; border:1px solid var(--border); border-radius:8px; padding:20px; height:200px; }
+  .pdf .ph{ display:flex; align-items:center; justify-content:space-between; border-bottom:2px solid var(--ota-navy-700); padding-bottom:14px; }
+  .pdf .ph .lk{ display:flex; align-items:center; gap:8px; }
+  .pdf .ph .lk img{ width:26px; height:26px; }
+  .pdf .ph .lk b{ font-size:16px; color:var(--ota-navy-700); font-weight:600; }
+  .pdf .ph .meta{ text-align:right; font:500 11px var(--font-mono); color:var(--text-muted); }
+  .pdf .lines{ margin-top:18px; display:flex; flex-direction:column; gap:9px; }
+  .pdf .lines i{ height:8px; border-radius:4px; background:var(--surface-sunken); display:block; }
+  /* mobile mock */
+  .mob{ display:flex; justify-content:center; align-items:center; }
+  .mob .home{ width:170px; background:linear-gradient(160deg,#1E4275,#0E1F3D); border-radius:26px; padding:22px 18px; }
+  .mob .apps{ display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .mob .app{ display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .mob .app img, .mob .app .ph2{ width:42px; height:42px; border-radius:24%; }
+  .mob .app .ph2{ background:rgba(255,255,255,.14); }
+  .mob .app span{ font-size:9px; color:rgba(255,255,255,.85); }
+
+  /* ---- DNA ---- */
+  .dna{ display:grid; grid-template-columns:repeat(4,1fr); gap:20px; margin-top:24px; }
+  .dnacard{ padding:24px; display:flex; flex-direction:column; align-items:center; text-align:center; gap:14px; }
+  .dnacard .ico{ width:84px; height:84px; display:flex; align-items:center; justify-content:center; }
+  .dnacard h4{ font-size:14px; font-weight:600; color:var(--text-strong); margin:0; }
+  .dnacard p{ font-size:12.5px; line-height:1.5; color:var(--text-muted); margin:0; }
+
+  /* ---- PALETTE ---- */
+  .swatches{ display:grid; grid-template-columns:repeat(6,1fr); gap:14px; margin-top:24px; }
+  .sw{ border-radius:var(--radius-md); overflow:hidden; border:1px solid var(--border); box-shadow:var(--shadow-xs); }
+  .sw .chip{ height:78px; }
+  .sw .meta{ padding:10px 12px; background:var(--surface); }
+  .sw .meta b{ display:block; font-size:12px; font-weight:600; color:var(--text-strong); }
+  .sw .meta code{ font:500 11px var(--font-mono); color:var(--text-muted); }
+
+  .foot{ margin-top:96px; padding-top:28px; border-top:1px solid var(--border); color:var(--text-subtle); font-size:13px; }
+
+  @media (max-width:900px){
+    .hero{ grid-template-columns:1fr; text-align:center; }
+    .hero .badge{ }
+    .states,.loaders,.alts,.dna{ grid-template-columns:1fr 1fr; }
+    .logogrid,.ctxgrid{ grid-template-columns:1fr; }
+    .swatches{ grid-template-columns:repeat(3,1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ============================ HERO ============================ -->
+  <header class="hero">
+    <div>
+      <span class="badge"><span class="dot"></span> Mascotte de marque · Otarie IA</span>
+      <h1>Voici Otarie.</h1>
+      <p>Le copilote d'OtaBill prend enfin un visage. Une otarie calme, intelligente et bienveillante — un ADN océan en bleu marine et bleu électrique, pensé pour vivre du favicon à l'écran plein.</p>
+    </div>
+    <div class="stage">
+      <otarie-mascot state="idle" size="240"></otarie-mascot>
+    </div>
+  </header>
+
+  <!-- ============================ STATES ============================ -->
+  <section class="sec">
+    <p class="eyebrow">Le personnage</p>
+    <h2>Six états, une même âme</h2>
+    <p class="lede">Otarie réagit à ce que fait le produit. Chaque état garde la même silhouette et la même chaleur — seuls le regard, la bouche et le décor changent.</p>
+
+    <div class="states">
+      <div class="state card">
+        <div class="pit"><otarie-mascot state="idle" size="130"></otarie-mascot></div>
+        <span class="tag">idle</span>
+        <h3>Au repos</h3>
+        <p>Calme et souriante. Elle respire doucement et cligne des yeux.</p>
+      </div>
+      <div class="state card">
+        <div class="pit"><otarie-mascot state="thinking" size="130"></otarie-mascot></div>
+        <span class="tag">thinking</span>
+        <h3>Elle réfléchit</h3>
+        <p>Regard vers le haut, légère inclinaison, petite bulle de pensée.</p>
+      </div>
+      <div class="state card">
+        <div class="pit"><otarie-mascot state="working" size="130"></otarie-mascot></div>
+        <span class="tag">working</span>
+        <h3>Au travail</h3>
+        <p>Devant son ordinateur, nageoires qui pianotent légèrement.</p>
+      </div>
+      <div class="state card">
+        <div class="pit"><otarie-mascot state="generating" size="130"></otarie-mascot></div>
+        <span class="tag">generating</span>
+        <h3>Elle construit</h3>
+        <p>Assemble un document. Barre de progression intégrée + étincelles.</p>
+      </div>
+      <div class="state card">
+        <div class="pit"><otarie-mascot state="success" size="130"></otarie-mascot></div>
+        <span class="tag">success</span>
+        <h3>C'est prêt</h3>
+        <p>Contente, un petit rebond confiant et quelques étincelles.</p>
+      </div>
+      <div class="state card">
+        <div class="pit"><otarie-mascot state="error" size="130"></otarie-mascot></div>
+        <span class="tag">error</span>
+        <h3>Un souci</h3>
+        <p>Confuse mais rassurante. Jamais d'alarme, toujours une issue.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ LOADERS ============================ -->
+  <section class="sec">
+    <p class="eyebrow">Chargement de marque</p>
+    <h2>Otarie travaille vraiment</h2>
+    <p class="lede">Fini la barre générique. Pendant la génération, Otarie donne le sentiment d'un travail réel. Trois pistes — ma recommandation : la nage, la plus vivante et la plus « marque ».</p>
+
+    <div class="loaders">
+      <div class="loadcard card">
+        <div class="head">
+          <div><span class="opt">Option A</span><h3 style="margin-top:4px">Otarie nage</h3></div>
+          <span class="pick">Recommandé</span>
+        </div>
+        <div class="ota-loader">
+          <div class="ota-swim">
+            <div class="ota-swimmer"><otarie-mascot state="idle" size="56"></otarie-mascot></div>
+            <span class="ota-ripple" style="animation-delay:0s"></span>
+            <span class="ota-ripple" style="animation-delay:1.1s"></span>
+          </div>
+        </div>
+        <p>Elle traverse la voie de gauche à droite. Énergique, joueuse, inratable.</p>
+      </div>
+
+      <div class="loadcard card">
+        <div class="head">
+          <div><span class="opt">Option B</span><h3 style="margin-top:4px">La marée monte</h3></div>
+          <span class="pick ghostpick">Sobre</span>
+        </div>
+        <div class="ota-loader">
+          <div class="ota-wave">
+            <div style="position:absolute; left:50%; top:38%; transform:translate(-50%,-50%); z-index:2;">
+              <otarie-mascot state="idle" size="58"></otarie-mascot>
+            </div>
+            <div class="ota-wave-fill"><div class="ota-wave-crest"></div></div>
+          </div>
+        </div>
+        <p>Une vague progresse sous l'otarie. Calme et lisible comme une jauge.</p>
+      </div>
+
+      <div class="loadcard card">
+        <div class="head">
+          <div><span class="opt">Option C</span><h3 style="margin-top:4px">Bulles qui montent</h3></div>
+          <span class="pick ghostpick">Minimal</span>
+        </div>
+        <div class="ota-loader">
+          <div class="ota-bubbles">
+            <span class="ota-bub"></span><span class="ota-bub"></span><span class="ota-bub"></span>
+            <span class="ota-bub"></span><span class="ota-bub"></span>
+          </div>
+        </div>
+        <p>Une série de bulles se remplit pas à pas. Idéal en ligne, en inline.</p>
+      </div>
+    </div>
+
+    <!-- contextual usage -->
+    <div class="ctxbar">
+      <div class="mini"><otarie-mascot state="generating" size="40"></otarie-mascot></div>
+      <div class="txt">
+        <b>Otarie rédige votre devis…</b>
+        <span>Elle associe les lignes à votre dernière facture.</span>
+      </div>
+      <div class="barwrap">
+        <div class="ota-wave" style="height:40px">
+          <div class="ota-wave-fill" style="animation-duration:2.6s"><div class="ota-wave-crest"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ LOGO ============================ -->
+  <section class="sec">
+    <p class="eyebrow">Logo</p>
+    <h2>Un symbole, plusieurs vies</h2>
+    <p class="lede">Le symbole reprend la tête d'Otarie en silhouette crème sur tuile marine — fort contraste, lisible jusqu'à 16 px. Mascotte et logo partagent le même ADN : tête ronde, moustaches, petite vague.</p>
+
+    <div class="logogrid">
+      <div class="logobox card">
+        <div class="frame light">
+          <img src="../logo/otarie-mark.svg" width="96" height="96" alt="Otarie mark" />
+          <span class="wordmark">OtaBill</span>
+        </div>
+        <span class="capt">Lockup · version claire</span>
+      </div>
+      <div class="logobox card">
+        <div class="frame dark">
+          <img src="../logo/otarie-mark.svg" width="96" height="96" alt="Otarie mark" />
+          <span class="wordmark on-dark">OtaBill</span>
+        </div>
+        <span class="capt">Lockup · version sombre</span>
+      </div>
+    </div>
+
+    <div class="logogrid" style="grid-template-columns:1fr;">
+      <div class="logobox card">
+        <div class="frame light" style="min-height:120px; justify-content:flex-start; gap:40px; padding:0 36px;">
+          <div class="favirow">
+            <div class="favicell"><img src="../logo/otarie-mark.svg" width="64" height="64" alt=""><span class="capt">64</span></div>
+            <div class="favicell"><img src="../logo/otarie-mark.svg" width="48" height="48" alt=""><span class="capt">48</span></div>
+            <div class="favicell"><img src="../logo/otarie-mark.svg" width="32" height="32" alt=""><span class="capt">32</span></div>
+            <div class="favicell"><img src="../logo/otarie-mark.svg" width="16" height="16" alt=""><span class="capt">16 · favicon</span></div>
+          </div>
+        </div>
+        <span class="capt">Symbole seul · l'échelle tient du grand format au favicon</span>
+      </div>
+    </div>
+
+    <h3 style="font-size:15px; color:var(--text-muted); margin:36px 0 0; font-weight:600;">Pistes explorées</h3>
+    <div class="alts">
+      <div class="altcard card">
+        <div class="frame"><img src="../logo/otarie-mark.svg" width="84" height="84" alt=""></div>
+        <h4>A · Tête dans le squircle</h4>
+        <p>La mascotte devient le logo. Le plus chaleureux et reconnaissable. <b style="color:var(--ota-electric)">Retenu.</b></p>
+      </div>
+      <div class="altcard card">
+        <div class="frame">
+          <svg width="84" height="84" viewBox="0 0 120 120" fill="none">
+            <rect x="8" y="8" width="104" height="104" rx="30" fill="#173461"/>
+            <path d="M30 70 C42 56 52 56 60 64 C68 72 78 72 90 58" stroke="#39A9FF" stroke-width="7" stroke-linecap="round" fill="none"/>
+            <path d="M30 86 C42 72 52 72 60 80 C68 88 78 88 90 74" stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none" opacity="0.55"/>
+            <circle cx="46" cy="44" r="5" fill="#fff"/><circle cx="74" cy="44" r="5" fill="#fff"/>
+            <circle cx="60" cy="50" r="3.4" fill="#39A9FF"/>
+          </svg>
+        </div>
+        <h4>B · Vague + regard</h4>
+        <p>Abstraction : deux yeux, un museau, une vague. Plus iconographique.</p>
+      </div>
+      <div class="altcard card">
+        <div class="frame">
+          <svg width="84" height="84" viewBox="0 0 120 120" fill="none">
+            <rect x="8" y="8" width="104" height="104" rx="30" fill="#173461"/>
+            <path d="M60 32 C44 32 33 44 33 60 C33 76 44 88 60 88 C70 88 78 83 83 75" stroke="#fff" stroke-width="11" stroke-linecap="round" fill="none"/>
+            <circle cx="84" cy="44" r="7" fill="#39A9FF"/>
+          </svg>
+        </div>
+        <h4>C · Monogramme O</h4>
+        <p>Un « O » ouvert + point électrique. Le plus sobre, proche de l'ancien.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ CONTEXT ============================ -->
+  <section class="sec">
+    <p class="eyebrow">En contexte</p>
+    <h2>Partout, à sa place</h2>
+    <p class="lede">Le même symbole fonctionne dans la barre latérale, l'onglet du navigateur, l'en-tête PDF et sur l'écran d'accueil mobile.</p>
+
+    <div class="ctxgrid">
+      <div class="demo card">
+        <div class="lab">Barre latérale produit</div>
+        <div class="body" style="padding:0;">
+          <div class="sb">
+            <div class="rail">
+              <div class="lock"><img src="../logo/otarie-mark.svg" alt=""><b>OtaBill</b></div>
+              <div class="nav"><i class="active"></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="canvas"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo card">
+        <div class="lab">Onglet navigateur</div>
+        <div class="body">
+          <div class="br">
+            <div class="tab"><img src="../logo/otarie-mark.svg" alt=""><span>OtaBill — Tableau de bord</span><span class="x">×</span></div>
+            <div class="page"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo card">
+        <div class="lab">En-tête de PDF</div>
+        <div class="body">
+          <div class="pdf">
+            <div class="ph">
+              <div class="lk"><img src="../logo/otarie-mark.svg" alt=""><b>OtaBill</b></div>
+              <div class="meta">DEVIS<br>Q-2025-014</div>
+            </div>
+            <div class="lines"><i style="width:70%"></i><i style="width:90%"></i><i style="width:55%"></i><i style="width:80%"></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo card">
+        <div class="lab">Écran d'accueil mobile</div>
+        <div class="body mob">
+          <div class="home">
+            <div class="apps">
+              <div class="app"><img src="../logo/otarie-mark.svg" alt=""><span>OtaBill</span></div>
+              <div class="app"><div class="ph2"></div><span></span></div>
+              <div class="app"><div class="ph2"></div><span></span></div>
+              <div class="app"><div class="ph2"></div><span></span></div>
+              <div class="app"><div class="ph2"></div><span></span></div>
+              <div class="app"><div class="ph2"></div><span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ DNA ============================ -->
+  <section class="sec">
+    <p class="eyebrow">ADN partagé</p>
+    <h2>On reconnaît la marque au premier coup d'œil</h2>
+    <p class="lede">Quatre signes relient la mascotte et le logo. Présents partout, ils font la cohérence.</p>
+
+    <div class="dna">
+      <div class="dnacard card">
+        <div class="ico">
+          <svg width="72" height="72" viewBox="0 0 72 72"><path d="M36 10 C50 10 60 21 60 35 C60 49 50 60 36 60 C22 60 12 49 12 35 C12 21 22 10 36 10 Z" fill="#E7EEFA" stroke="#173461" stroke-width="3"/><circle cx="20" cy="24" r="6" fill="#173461"/><circle cx="52" cy="24" r="6" fill="#173461"/></svg>
+        </div>
+        <h4>Tête ronde</h4>
+        <p>La silhouette douce, avec les deux petites oreilles.</p>
+      </div>
+      <div class="dnacard card">
+        <div class="ico">
+          <svg width="72" height="72" viewBox="0 0 72 72"><g stroke="#2E6BFF" stroke-width="3" stroke-linecap="round"><path d="M34 30 L12 24"/><path d="M34 38 L13 42"/><path d="M38 30 L60 24"/><path d="M38 38 L59 42"/></g><circle cx="36" cy="34" r="5" fill="#0B1730"/></svg>
+        </div>
+        <h4>Moustaches</h4>
+        <p>Quatre traits électriques — la signature du museau.</p>
+      </div>
+      <div class="dnacard card">
+        <div class="ico">
+          <svg width="72" height="72" viewBox="0 0 72 72"><path d="M10 40 C20 28 28 28 36 36 C44 44 52 44 62 32" stroke="#39A9FF" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M10 52 C20 40 28 40 36 48 C44 56 52 56 62 44" stroke="#173461" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.4"/></svg>
+        </div>
+        <h4>Petite vague</h4>
+        <p>Le rappel océan, sous la mascotte et le logo.</p>
+      </div>
+      <div class="dnacard card">
+        <div class="ico">
+          <svg width="72" height="72" viewBox="0 0 72 72"><rect x="14" y="14" width="20" height="20" rx="6" fill="#173461"/><rect x="38" y="14" width="20" height="20" rx="6" fill="#2E6BFF"/><rect x="14" y="38" width="20" height="20" rx="6" fill="#39A9FF"/><rect x="38" y="38" width="20" height="20" rx="6" fill="#EBF0FA"/></svg>
+        </div>
+        <h4>Palette océan</h4>
+        <p>Marine, électrique, ciel, blanc cassé — toujours ce duo froid.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================ PALETTE ============================ -->
+  <section class="sec">
+    <p class="eyebrow">Palette mascotte &amp; logo</p>
+    <h2>Bleu marine + bleu électrique</h2>
+    <p class="lede">Réservée à la marque (mascotte, logo, loaders). Le teal produit reste inchangé — ces bleus vivent à côté, jamais à la place.</p>
+
+    <div class="swatches">
+      <div class="sw"><div class="chip" style="background:#0E1F3D"></div><div class="meta"><b>Marine 900</b><code>#0E1F3D</code></div></div>
+      <div class="sw"><div class="chip" style="background:#173461"></div><div class="meta"><b>Marine 700</b><code>#173461</code></div></div>
+      <div class="sw"><div class="chip" style="background:#28528C"></div><div class="meta"><b>Marine 500</b><code>#28528C</code></div></div>
+      <div class="sw"><div class="chip" style="background:#2E6BFF"></div><div class="meta"><b>Électrique</b><code>#2E6BFF</code></div></div>
+      <div class="sw"><div class="chip" style="background:#39A9FF"></div><div class="meta"><b>Ciel</b><code>#39A9FF</code></div></div>
+      <div class="sw"><div class="chip" style="background:#EBF0FA; box-shadow:var(--hairline)"></div><div class="meta"><b>Blanc cassé</b><code>#EBF0FA</code></div></div>
+    </div>
+  </section>
+
+  <p class="foot">Otarie IA · système de marque pour OtaBill — mascotte, loaders et logo. Mouvement respectant <code style="font-family:var(--font-mono)">prefers-reduced-motion</code>.</p>
+
+</div>
+<script src="otarie-mascot.js"></script>
+</body>
+</html>

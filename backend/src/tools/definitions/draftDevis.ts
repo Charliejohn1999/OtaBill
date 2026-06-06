@@ -4,12 +4,6 @@ import { chatWithOllama } from "../../services/ollama.js";
 
 const EXPECTED_FORMAT = `{
   "intent": "draft_devis",
-  "client": {
-    "name": "string",
-    "email": "string optional",
-    "phone": "string optional",
-    "city": "string optional"
-  },
   "quote": {
     "title": "string",
     "summary": "string",
@@ -30,13 +24,6 @@ const EXPECTED_FORMAT = `{
 }`;
 
 const moneyNumber = z.coerce.number().finite();
-
-const clientSchema = z.object({
-  name: z.string().trim().optional().default(""),
-  email: z.string().trim().optional().default(""),
-  phone: z.string().trim().optional().default(""),
-  city: z.string().trim().optional().default(""),
-}).strict();
 
 const draftLineSchema = z.object({
   label: z.string().trim().min(1, "Chaque ligne doit avoir un libellé").max(140),
@@ -59,7 +46,6 @@ const quoteSchema = z.object({
 
 const briefSchema = z.object({
   intent: z.literal("draft_devis"),
-  client: clientSchema,
   quote: quoteSchema,
   detectedBudget: moneyNumber.gt(0).optional(),
   warnings: z.array(z.string().trim()).optional().default([]),
@@ -72,6 +58,12 @@ type ExplicitPrice = {
   label: string;
   unitPrice: number;
   monthly: boolean;
+};
+
+type MoneyOccurrence = {
+  amount: number;
+  monthly: boolean;
+  end: number;
 };
 
 type UserDefaults = {
@@ -203,6 +195,8 @@ function cleanLabel(value = "") {
   const cleaned = value
     .replace(/^[\s•*-]+/, "")
     .replace(/\b(?:ajouter|ajoute|prévoir|prevoir|inclure|créer|creer|faire|réaliser|realiser)\b/gi, "")
+    .replace(/\b(?:moi|un|une|le|la|les|du|des|devis|quote|client|cliente)\b/gi, "")
+    .replace(/\b(?:pour|sur|concernant)\b/gi, "")
     .replace(/\b(?:ligne|prestation|service)\b\s*[:=-]?/gi, "")
     .replace(/\b(?:à|a|pour|de)\s*$/i, "")
     .replace(/^[\s:;,.–-]+|[\s:;,.–-]+$/g, "")
@@ -211,17 +205,43 @@ function cleanLabel(value = "") {
   return cleaned || value.trim();
 }
 
+function isIdentifiableServiceLabel(label: string) {
+  const genericWords = new Set([
+    "ajouter",
+    "ajoute",
+    "brief",
+    "client",
+    "cliente",
+    "creer",
+    "devis",
+    "faire",
+    "ligne",
+    "moi",
+    "prestation",
+    "realiser",
+    "service",
+  ]);
+  const labelWords = words(label);
+  return labelWords.some((word) => !genericWords.has(word));
+}
+
+function looksLikeCompositeService(label: string) {
+  const normalized = ` ${normalizeText(label)} `;
+  return normalized.includes(" avec ") || (normalized.includes(" et ") && words(label).length > 4);
+}
+
 function titleCase(value: string) {
+  const acronyms = new Map([["seo", "SEO"], ["crm", "CRM"]]);
   return value
     .split(" ")
     .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .map((part) => acronyms.get(normalizeText(part)) || part[0]?.toUpperCase() + part.slice(1))
     .join(" ");
 }
 
 function isBudgetSegment(segment: string) {
   return /\b(?:budget|global|globale|enveloppe|maximum|max|plafond|autour de|environ)\b/i.test(segment)
-    || /^\s*(?:pour|environ|autour de)\s+\d[\d\s.,]*\s*(?:€|eur|euros)/i.test(segment);
+    || /^\s*(?:pour|environ|autour de)\s+\d[\d\s.,]*\s*(?:€|euros|eur)/i.test(segment);
 }
 
 function extractExplicitPrices(description: string): ExplicitPrice[] {
@@ -234,13 +254,15 @@ function extractExplicitPrices(description: string): ExplicitPrice[] {
   for (const segment of segments) {
     if (isBudgetSegment(segment)) continue;
 
-    const regex = /(.{3,}?)\s*(?:à|a|pour|:|-)?\s*(\d[\d\s.,]*)\s*(?:€|eur|euros)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
+    const regex = /(.{3,}?)\s*(?:(à|a|pour|:|-))?\s*(\d[\d\s.,]*)\s*(?:€|euros|eur)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(segment))) {
-      const amount = parseMoney(match[2]);
+      const amount = parseMoney(match[3]);
       if (!amount || amount < 0) continue;
       const rawLabel = cleanLabel(match[1]);
-      const monthly = Boolean(match[3]) || /\b(?:mois|mensuel|mensuelle)\b/i.test(segment);
+      const connector = normalizeText(match[2] || "");
+      if (connector === "pour" && looksLikeCompositeService(rawLabel)) continue;
+      const monthly = Boolean(match[4]) || /\b(?:mois|mensuel|mensuelle)\b/i.test(segment);
       let label = titleCase(rawLabel);
       if (monthly && !/\bmensuel/i.test(label)) label = `${label} mensuelle`;
       prices.push({ label, unitPrice: amount, monthly });
@@ -250,11 +272,64 @@ function extractExplicitPrices(description: string): ExplicitPrice[] {
   return prices.slice(0, 8);
 }
 
+function findMoneyOccurrences(description: string): MoneyOccurrence[] {
+  const matches: MoneyOccurrence[] = [];
+  const regex = /(\d[\d\s.,]*)\s*(?:€|euros|eur)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(description))) {
+    const amount = parseMoney(match[1]);
+    if (!amount || amount <= 0) continue;
+    matches.push({
+      amount,
+      monthly: Boolean(match[2]) || /\b(?:mois|mensuel|mensuelle)\b/i.test(match[0]),
+      end: match.index + match[0].length,
+    });
+  }
+
+  return matches;
+}
+
+export function detectSingleServiceQuote(description: string, userDefaults: UserDefaults = {}): BriefDraft | null {
+  const explicitPrices = extractExplicitPrices(description);
+  const moneyOccurrences = findMoneyOccurrences(description);
+
+  if (explicitPrices.length !== 1 || moneyOccurrences.length !== 1) return null;
+
+  const explicit = explicitPrices[0];
+  if (!isIdentifiableServiceLabel(explicit.label)) return null;
+  if (looksLikeCompositeService(explicit.label)) return null;
+
+  const label = explicit.label;
+  const line: BriefLine = {
+    label,
+    description: explicit.monthly
+      ? "Prix explicitement indiqué dans le brief, montant mensuel."
+      : "Prix explicitement indiqué dans le brief.",
+    quantity: 1,
+    unitPrice: explicit.unitPrice,
+    priceSource: "explicit",
+  };
+
+  return {
+    intent: "draft_devis",
+    quote: {
+      title: `Devis ${label}`,
+      summary: "Brouillon de devis généré à partir du brief utilisateur.",
+      lines: [line],
+      total: computeTotal([line]),
+      paymentTerms: stringOrEmpty(userDefaults.paymentTerms) || "Paiement à réception par virement.",
+      legalMentions: stringOrEmpty(userDefaults.legalMentions) || "TVA non applicable, art. 293 B du CGI.",
+    },
+    warnings: [],
+  };
+}
+
 function extractBudget(description: string) {
   const regexes = [
-    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|eur|euros)/i,
-    /\b(\d[\d\s.,]*)\s*(?:€|eur|euros)\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
-    /^\s*(?:pour|environ|autour de)\s+(\d[\d\s.,]*)\s*(?:€|eur|euros)/im,
+    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|euros|eur)/i,
+    /\b(\d[\d\s.,]*)\s*(?:€|euros|eur)\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
+    /^\s*(?:pour|environ|autour de)\s+(\d[\d\s.,]*)\s*(?:€|euros|eur)/im,
   ];
 
   for (const regex of regexes) {
@@ -358,17 +433,6 @@ function computeTotal(lines: BriefLine[]) {
   return Math.round(lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0) * 100) / 100;
 }
 
-async function findExistingClient(prisma: any, userId: string, clientName: string) {
-  const name = clientName.trim();
-  if (!name) return null;
-  const normalizedName = normalizeText(name);
-  const clients = await prisma.client.findMany({
-    where: { userId },
-    select: { id: true, name: true, email: true, phone: true, city: true },
-  });
-  return clients.find((client: any) => normalizeText(client.name) === normalizedName) || null;
-}
-
 function labelFromDescription(description: string) {
   return description
     .split(/[\n.;:]/)[0]
@@ -377,12 +441,27 @@ function labelFromDescription(description: string) {
     .slice(0, 80);
 }
 
-function normalizeLine(rawLine: unknown, warnings: string[]): BriefLine {
+function isPromptLikeLabel(label: string, userPrompt: string) {
+  const normalizedLabel = normalizeText(label);
+  const normalizedPrompt = normalizeText(userPrompt);
+  if (!normalizedLabel) return false;
+  if (normalizedLabel === normalizedPrompt) return true;
+  if (normalizedPrompt.includes(normalizedLabel) && normalizedLabel.split(/\s+/).length >= 6) return true;
+  return /\b(?:creer|creation|devis|facture|client|cliente)\b/.test(normalizedLabel)
+    && /\b(?:€|eur|euros|\d)\b/i.test(label);
+}
+
+function normalizeLine(rawLine: unknown, warnings: string[], userPrompt: string, explicitPrices: ExplicitPrice[]): BriefLine {
   const line = objectOrEmpty(rawLine);
   const description = stringOrEmpty(line.description);
-  const label = stringOrEmpty(line.label) || labelFromDescription(description);
+  const rawLabel = stringOrEmpty(line.label);
+  let label = rawLabel || labelFromDescription(description);
 
-  if (!label) {
+  if (isPromptLikeLabel(label, userPrompt)) {
+    label = explicitPrices.length === 1 ? explicitPrices[0].label : labelFromDescription(description);
+  }
+
+  if (!label || isPromptLikeLabel(label, userPrompt)) {
     throw new BriefNormalizationError("Impossible de générer des lignes de devis.");
   }
 
@@ -407,7 +486,6 @@ function normalizeLine(rawLine: unknown, warnings: string[]): BriefLine {
 
 export function normalizeAiBrief(raw: unknown, userPrompt: string, userDefaults: UserDefaults = {}): BriefDraft {
   const draft = objectOrEmpty(raw);
-  const client = objectOrEmpty(draft.client);
   const quote = objectOrEmpty(draft.quote);
   const warnings = stringWarnings(draft.warnings);
   const rawLines = quote.lines;
@@ -422,7 +500,7 @@ export function normalizeAiBrief(raw: unknown, userPrompt: string, userDefaults:
   const explicitPrices = extractExplicitPrices(userPrompt);
   const budgetFromPrompt = extractBudget(userPrompt);
   const detectedBudget = budgetFromPrompt ?? parsePositiveMoney(draft.detectedBudget);
-  let lines = rawLines.slice(0, 8).map((line) => normalizeLine(line, warnings));
+  let lines = rawLines.slice(0, 8).map((line) => normalizeLine(line, warnings, userPrompt, explicitPrices));
 
   lines = applyExplicitPrices(lines, explicitPrices, warnings);
   lines = rebalanceEstimatedLines(lines, detectedBudget, warnings);
@@ -441,12 +519,6 @@ export function normalizeAiBrief(raw: unknown, userPrompt: string, userDefaults:
 
   const normalized: BriefDraft = {
     intent: "draft_devis",
-    client: {
-      name: stringOrEmpty(client.name),
-      email: stringOrEmpty(client.email),
-      phone: stringOrEmpty(client.phone),
-      city: stringOrEmpty(client.city),
-    },
     quote: {
       title: nonEmptyString(quote.title, "Brouillon de devis"),
       summary: nonEmptyString(quote.summary, "Brouillon de devis généré à partir du brief utilisateur."),
@@ -468,30 +540,10 @@ export function normalizeAiBrief(raw: unknown, userPrompt: string, userDefaults:
   return normalized;
 }
 
-function addClientResolution(draft: BriefDraft, existingClient: any) {
-  const warnings = [...draft.warnings];
-  const clientName = draft.client.name || existingClient?.name || "";
-  if (!clientName) {
-    warnings.push("Aucun client clair détecté : sélectionnez ou créez un client avant d'enregistrer le devis.");
-  }
-
-  return {
-    ...draft,
-    client: {
-      name: clientName,
-      email: draft.client.email || existingClient?.email || "",
-      phone: draft.client.phone || existingClient?.phone || "",
-      city: draft.client.city || existingClient?.city || "",
-      existingClientId: existingClient?.id || null,
-      existingClientName: existingClient?.name || "",
-      status: existingClient ? "existing" : clientName ? "new" : "missing",
-    },
-    warnings: [...new Set(warnings)],
-  };
-}
-
 const SYSTEM_PROMPT = `Tu es l'assistant de structuration de brief d'OtaBill.
 Ta seule tâche est de transformer un brief libre et parfois désordonné en données exploitables pour OtaBill.
+Tu structures uniquement le contenu d'un devis.
+Tu ne gères pas les clients : tu n'extrais aucun client, tu ne recherches aucun client, tu ne crées aucun client.
 Tu ne crées rien en base, tu n'exécutes aucune action, tu ne fais pas de facture.
 
 RÉPONSE OBLIGATOIRE :
@@ -501,15 +553,16 @@ RÉPONSE OBLIGATOIRE :
 - Pas de texte avant ou après le JSON.
 - Aucun champ supplémentaire.
 - Le champ intent vaut toujours "draft_devis".
-- Les seuls champs top-level autorisés sont exactement : intent, client, quote, detectedBudget, warnings.
+- Les seuls champs top-level autorisés sont exactement : intent, quote, detectedBudget, warnings.
 - Dans quote.lines, les seuls champs autorisés sont exactement : label, description, quantity, unitPrice, priceSource.
 
 Structure obligatoire exacte :
 ${EXPECTED_FORMAT}
 
 Règles :
-- Extrais le client si le brief le mentionne.
+- Ignore les clients même si le brief en mentionne un.
 - Extrais les lignes de prestations présentes dans le brief.
+- Ne crée jamais une ligne dont le libellé reprend le prompt complet.
 - Les prix explicitement donnés dans le brief doivent être repris tels quels et marqués priceSource="explicit".
 - Les prix non donnés peuvent être estimés et marqués priceSource="estimated".
 - Si un budget global est donné, renseigne detectedBudget.
@@ -523,7 +576,7 @@ export const draftDevis: Tool = {
   definition: {
     name: "draft_devis",
     description:
-      "Structure avec Ollama/Hermes 3 un brief libre en client détecté et brouillon de devis validé. Ne crée jamais de client ni de devis en base.",
+      "Structure avec Ollama/Hermes 3 un brief libre en brouillon de devis validé. Ne gère jamais les clients et ne crée jamais de devis en base.",
     category: "quotes",
     permissions: ["read"],
     params: [
@@ -533,7 +586,6 @@ export const draftDevis: Tool = {
       type: "object",
       description: "Brief structuré et validé côté backend, prêt à préremplir l'éditeur",
       properties: {
-        client: { type: "object", description: "Client détecté, avec statut existing/new/missing" },
         quote: { type: "object", description: "Brouillon de devis structuré" },
         detectedBudget: { type: "number", description: "Budget global détecté si présent" },
         warnings: { type: "array", description: "Alertes et ambiguïtés à vérifier" },
@@ -548,7 +600,6 @@ export const draftDevis: Tool = {
         },
         output: {
           intent: "draft_devis",
-          client: { name: "Mireille Grodo" },
           quote: {
             title: "Site WordPress vitrine",
             summary: "Création d'un site vitrine WordPress avec formulaire, SEO de base et maintenance.",
@@ -584,6 +635,35 @@ export const draftDevis: Tool = {
       where: { id: context.userId },
       select: { paymentTerms: true, legalMentions: true },
     });
+
+    const singleServiceQuote = detectSingleServiceQuote(description, {
+      paymentTerms: user?.paymentTerms,
+      legalMentions: user?.legalMentions,
+    });
+    if (singleServiceQuote) {
+      logDev("single_service_quote", singleServiceQuote);
+      const parsed = briefSchema.safeParse(singleServiceQuote);
+      if (!parsed.success) {
+        logDev("final_zod_error", formatZodError(parsed.error));
+        return {
+          success: false,
+          data: null,
+          requiresConfirmation: false,
+          error: GENERIC_BRIEF_ERROR,
+        };
+      }
+
+      return {
+        success: true,
+        requiresConfirmation: true,
+        confirmationMessage: "Utiliser ce brief structuré pour préremplir un devis ?",
+        data: parsed.data,
+        pendingAction: {
+          tool: "draft_devis",
+          payload: parsed.data,
+        },
+      };
+    }
 
     const userPrompt = [
       "Brief utilisateur :",
@@ -648,17 +728,14 @@ export const draftDevis: Tool = {
       };
     }
 
-    const existingClient = await findExistingClient(context.prisma, context.userId, parsed.data.client.name);
-    const draft = addClientResolution(parsed.data, existingClient);
-
     return {
       success: true,
       requiresConfirmation: true,
       confirmationMessage: "Utiliser ce brief structuré pour préremplir un devis ?",
-      data: draft,
+      data: parsed.data,
       pendingAction: {
         tool: "draft_devis",
-        payload: draft,
+        payload: parsed.data,
       },
     };
   },

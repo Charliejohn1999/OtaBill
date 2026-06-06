@@ -16,6 +16,7 @@
         "patterns": [
           {
             "group": [
+              "assets/mascot/**",
               "components/display/**",
               "components/feedback/**",
               "components/forms/**",
@@ -126,6 +127,18 @@
         "message": "<Input> size must be one of 'sm' | 'md' | 'lg'."
       },
       {
+        "selector": "JSXOpeningElement[name.name='OtarieMascot'] > JSXAttribute > JSXIdentifier[name!=/^(?:size|state|variant|wave|key|ref|className|style|children)$/]",
+        "message": "<OtarieMascot> doesn't accept that prop. Declared props: size, state, variant, wave."
+      },
+      {
+        "selector": "JSXOpeningElement[name.name='OtarieMascot'] > JSXAttribute[name.name='state'] > Literal[value!=/^(?:idle|thinking|working|generating|success|error)$/]",
+        "message": "<OtarieMascot> state must be one of 'idle' | 'thinking' | 'working' | 'generating' | 'success' | 'error'."
+      },
+      {
+        "selector": "JSXOpeningElement[name.name='OtarieMascot'] > JSXAttribute[name.name='variant'] > Literal[value!=/^(?:full|head)$/]",
+        "message": "<OtarieMascot> variant must be one of 'full' | 'head'."
+      },
+      {
         "selector": "JSXOpeningElement[name.name='OtarieOrb'] > JSXAttribute > JSXIdentifier[name!=/^(?:size|state|glow|key|ref|className|style|children)$/]",
         "message": "<OtarieOrb> doesn't accept that prop. Declared props: size, state, glow."
       },
@@ -234,6 +247,9 @@
       "Input": {
         "replaces": []
       },
+      "OtarieMascot": {
+        "replaces": []
+      },
       "OtarieOrb": {
         "replaces": []
       },
@@ -292,6 +308,9 @@
       "--brand-hover",
       "--brand-subtle",
       "--brand-subtle-2",
+      "--breathe-dur",
+      "--c-deep",
+      "--c-water",
       "--chart-1",
       "--chart-2",
       "--chart-3",
@@ -388,6 +407,26 @@
       "--ls-overline",
       "--magenta-500",
       "--on-brand",
+      "--ota-belly",
+      "--ota-belly-hi",
+      "--ota-belly-lo",
+      "--ota-electric",
+      "--ota-electric-300",
+      "--ota-electric-400",
+      "--ota-gray",
+      "--ota-gray-2",
+      "--ota-ink",
+      "--ota-navy-500",
+      "--ota-navy-600",
+      "--ota-navy-700",
+      "--ota-navy-800",
+      "--ota-navy-900",
+      "--ota-navy-950",
+      "--ota-offwhite",
+      "--ota-sky",
+      "--ota-slate-300",
+      "--ota-slate-400",
+      "--ota-whisker",
       "--overlay",
       "--pink-500",
       "--pink-600",
@@ -494,6 +533,26 @@
       "--coral-500": "color",
       "--pink-500": "color",
       "--pink-600": "color",
+      "--ota-navy-950": "color",
+      "--ota-navy-900": "color",
+      "--ota-navy-800": "color",
+      "--ota-navy-700": "color",
+      "--ota-navy-600": "color",
+      "--ota-navy-500": "color",
+      "--ota-slate-400": "color",
+      "--ota-slate-300": "color",
+      "--ota-electric": "color",
+      "--ota-electric-400": "color",
+      "--ota-electric-300": "color",
+      "--ota-sky": "color",
+      "--ota-belly-hi": "color",
+      "--ota-belly": "color",
+      "--ota-belly-lo": "color",
+      "--ota-offwhite": "color",
+      "--ota-gray": "color",
+      "--ota-gray-2": "color",
+      "--ota-ink": "color",
+      "--ota-whisker": "color",
       "--green-100": "color",
       "--green-500": "color",
       "--green-600": "color",
@@ -661,7 +720,10 @@
       "--ease-in": "other",
       "--ease-breathe": "other",
       "--transition-colors": "other",
-      "--transition-transform": "other"
+      "--transition-transform": "other",
+      "--breathe-dur": "other",
+      "--c-water": "color",
+      "--c-deep": "color"
     },
     "fontFamilies": [
       "Geist",

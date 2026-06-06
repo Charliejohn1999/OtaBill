@@ -6,6 +6,7 @@ import { serviceRoutes } from "./services.js";
 import { documentSettingsRoutes } from "./documentSettings.js";
 import { toolRoutes } from "./tools.js";
 import { aiRoutes } from "./ai.js";
+import { searchRoutes } from "./search.js";
 
 export const registerRoutes: FastifyPluginAsync = async (app) => {
   await app.register(clientRoutes, { prefix: "/api/clients" });
@@ -15,4 +16,5 @@ export const registerRoutes: FastifyPluginAsync = async (app) => {
   await app.register(documentSettingsRoutes, { prefix: "/api/settings" });
   await app.register(toolRoutes, { prefix: "/api/tools" });
   await app.register(aiRoutes, { prefix: "/api/ai" });
+  await app.register(searchRoutes, { prefix: "/api/search" });
 };
