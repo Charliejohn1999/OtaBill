@@ -73,6 +73,7 @@ model AiDraft {
   id          String    @id @default(cuid())
   userId      String
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  intent      String    @default("draft_devis")
   prompt      String    @db.Text
   result      Json
   title       String
@@ -84,6 +85,7 @@ model AiDraft {
   createdAt   DateTime  @default(now())
 
   @@index([userId, status, createdAt])
+  @@index([userId, intent, createdAt])
   @@index([devisId])
 }
 
