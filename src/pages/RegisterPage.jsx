@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { ReceiptText, Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun, User, Building2 } from "lucide-react";
+import { Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun, User, Building2 } from "lucide-react";
 import { LIGHT, DARK } from "../data/theme";
 import { api, setToken } from "../utils/api";
+import { BrandLockup } from "../components/BrandMark";
 
 export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
   const [form, setForm] = useState({ email: "", password: "", name: "", initials: "", company: "" });
@@ -81,13 +82,8 @@ export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
         </button>
         <div className="w-full max-w-sm">
           <div className="flex flex-col items-center mb-8" style={{ animation: "slideUp .3s ease" }}>
-            <div className="grid place-items-center w-14 h-14 rounded-2xl mb-4" style={{ background: "var(--accent)", boxShadow: "var(--shadow)" }}>
-              <ReceiptText size={26} color="#fff" />
-            </div>
-            <div className="text-2xl font-bold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>
-              Ota<span style={{ color: "var(--accent)" }}>Bill</span>
-            </div>
-            <div className="text-sm mt-1" style={{ color: "var(--faint)" }}>Créez votre compte</div>
+            <BrandLockup dark={dark} height={54} />
+            <div className="text-sm mt-3" style={{ color: "var(--faint)" }}>Créez votre compte</div>
           </div>
           <div className="rounded-2xl p-6" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow)", animation: "slideUp .4s ease" }}>
             <form onSubmit={handleSubmit} className="flex flex-col gap-3">
@@ -103,13 +99,13 @@ export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
               )}
               <button type="submit" disabled={loading}
                 className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl text-sm font-medium transition-all active:scale-[.98]"
-                style={{ background: "var(--accent)", color: "#fff", opacity: loading ? 0.7 : 1 }}>
+                style={{ background: "var(--brand, var(--accent))", color: "var(--on-brand, #fff)", opacity: loading ? 0.7 : 1 }}>
                 {loading ? <><Loader2 size={16} className="animate-spin" /> Inscription…</> : "Créer mon compte"}
               </button>
             </form>
           </div>
           <div className="text-center mt-4">
-            <button onClick={onGoLogin} className="text-sm" style={{ color: "var(--accent)" }}>
+            <button onClick={onGoLogin} className="text-sm" style={{ color: "var(--brand-fg, var(--accent))" }}>
               Déjà un compte ? Se connecter
             </button>
           </div>
