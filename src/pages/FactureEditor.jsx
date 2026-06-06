@@ -3,7 +3,8 @@ import { ChevronLeft, Trash2, AlertCircle, Save, Eye, Plus, History } from "luci
 import { Badge, Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
-import { ServicePicker, LabelAutocomplete } from "../components/ServicePicker";
+import { LabelAutocomplete } from "../components/ServicePicker";
+import { SuggestionPanel, SuggestionDrawer } from "../components/SuggestionPanel";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
 import { previewFacturePdf } from "../utils/generatePdf";
@@ -28,7 +29,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [status, setStatus] = useState(existing?.status || "impayé");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
-  const [showServicePicker, setShowServicePicker] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
   const globalDocSettings = getCachedDocumentSettings();
@@ -54,6 +55,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   };
   const removeLine = (i) => setLines(prev => prev.filter((_, idx) => idx !== i));
   const addLine = () => setLines(prev => [...prev, emptyLine()]);
+
+  const handleSuggestionSelect = (s) => {
+    setLines(prev => [...prev, { label: s.label, description: s.description || "", qty: 1, price: s.lastPrice }]);
+  };
 
   const importFromDevis = () => {
     if (srcDevis?.lines?.length) {
@@ -103,10 +108,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   };
 
   return (
-    <div className="p-5 md:p-8 max-w-[1180px] mx-auto w-full">
+    <div className="p-5 md:p-8 max-w-[1180px] xl:max-w-[1520px] mx-auto w-full">
       <button onClick={() => go("factures")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Factures</button>
 
-      <div className="grid lg:grid-cols-[1fr_360px] gap-5">
+      <div className="grid lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_320px_280px] gap-5">
         <div className="flex flex-col gap-4">
           {!existing && (
             <Card>
@@ -179,7 +184,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
               <div className="px-5 pt-4 pb-2 flex items-center justify-between">
                 <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Lignes de facturation</div>
                 <div className="flex gap-2">
-                  <button onClick={() => setShowServicePicker(true)} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
+                  <button onClick={() => setShowSuggestions(true)} className="xl:hidden inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
                     <History size={13} /> Suggestions
                   </button>
                   <button onClick={addLine} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
@@ -296,15 +301,20 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
             </div>
           </Card>
         </div>
+
+        <div className="hidden xl:block">
+          <div className="sticky top-20 h-fit">
+            <Card>
+              <SuggestionPanel suggestions={suggestions} onSelect={handleSuggestionSelect} compact />
+            </Card>
+          </div>
+        </div>
       </div>
 
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`}
         onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
-      {showServicePicker && <ServicePicker onClose={() => setShowServicePicker(false)} onSelect={(svc) => {
-        setLines(prev => [...prev, { label: svc.label, description: svc.description || "", qty: 1, price: svc.lastPrice }]);
-        setShowServicePicker(false);
-      }} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
     </div>
   );
 }
