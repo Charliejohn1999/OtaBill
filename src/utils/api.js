@@ -189,6 +189,9 @@ export const api = {
     create: (d) => request("/devis", { method: "POST", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     update: (d) => request(`/devis/${d.id}`, { method: "PUT", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     remove: (id) => request(`/devis/${id}`, { method: "DELETE" }),
+    bulkStatus: (ids, status) => request("/devis/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, status }) })
+      .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
+    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
   },
 
   factures: {
@@ -197,6 +200,8 @@ export const api = {
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     updateStatus: (id, data) => request(`/factures/${id}/status`, { method: "PATCH", body: JSON.stringify(data) }).then(mapFacture),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
+    bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
+      .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
   },
 
   ai: {

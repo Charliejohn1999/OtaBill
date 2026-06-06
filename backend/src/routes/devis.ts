@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
-import { serializeDevis } from "../utils/serialization.js";
+import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 
 type IdParams = { id: string };
 
@@ -173,6 +173,126 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     } catch (error) {
       return prismaError(reply, error);
     }
+  });
+
+  app.patch("/bulk/status", {
+    schema: {
+      body: {
+        type: "object",
+        required: ["ids", "status"],
+        additionalProperties: false,
+        properties: {
+          ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+          status: { type: "string", minLength: 1 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const { ids, status } = request.body as { ids: string[]; status: string };
+
+    try {
+      const result = await app.prisma.devis.updateMany({
+        where: { id: { in: ids }, userId },
+        data: { status },
+      });
+
+      const updated = await app.prisma.devis.findMany({
+        where: { id: { in: ids }, userId },
+        include: includeRelations,
+        orderBy: { createdAt: "desc" },
+      });
+
+      return { updated: updated.map(serializeDevis), count: result.count };
+    } catch (error) {
+      return prismaError(reply, error);
+    }
+  });
+
+  app.post("/bulk/convert", {
+    schema: {
+      body: {
+        type: "object",
+        required: ["ids"],
+        additionalProperties: false,
+        properties: {
+          ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const { ids } = request.body as { ids: string[] };
+
+    const devisList = await app.prisma.devis.findMany({
+      where: { id: { in: ids }, userId },
+      include: { ...includeRelations, facture: { select: { id: true } } },
+    });
+
+    const results: Array<{ devisId: string; devisNumber: string; success: boolean; error?: string; facture?: any }> = [];
+
+    for (const d of devisList) {
+      if (d.status !== "accepté") {
+        results.push({ devisId: d.id, devisNumber: d.number, success: false, error: `Statut "${d.status}" — seuls les devis acceptés peuvent être convertis` });
+        continue;
+      }
+      if ((d as any).facture) {
+        results.push({ devisId: d.id, devisNumber: d.number, success: false, error: "Ce devis est déjà lié à une facture" });
+        continue;
+      }
+
+      try {
+        const number = await nextNumber(app.prisma.facture, userId, "F");
+        const facture = await app.prisma.facture.create({
+          data: {
+            number,
+            status: "brouillon",
+            amount: d.amount,
+            date: d.date,
+            payment: d.payment,
+            legal: d.legal,
+            clientId: d.clientId,
+            devisId: d.id,
+            userId,
+            pdfSettings: (d.pdfSettings as any) ?? null,
+            lines: d.lines?.length
+              ? {
+                  create: d.lines.map((l) => ({
+                    label: l.label,
+                    description: l.description,
+                    quantity: l.quantity,
+                    unitPrice: l.unitPrice,
+                  })),
+                }
+              : undefined,
+          },
+          include: {
+            client: true,
+            lines: { orderBy: { id: "asc" as const } },
+            devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
+          },
+        });
+
+        results.push({
+          devisId: d.id,
+          devisNumber: d.number,
+          success: true,
+          facture: {
+            ...serializeFacture(facture),
+            devis: facture.devis ? serializeDevis(facture.devis) : null,
+          },
+        });
+      } catch (error: any) {
+        results.push({ devisId: d.id, devisNumber: d.number, success: false, error: error.message || "Erreur inconnue" });
+      }
+    }
+
+    const notFound = ids.filter(id => !devisList.some(d => d.id === id));
+    for (const id of notFound) {
+      results.push({ devisId: id, devisNumber: "?", success: false, error: "Devis introuvable" });
+    }
+
+    return { results };
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {

@@ -217,6 +217,46 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.patch("/bulk/status", {
+    schema: {
+      body: {
+        type: "object",
+        required: ["ids", "status"],
+        additionalProperties: false,
+        properties: {
+          ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+          status: { type: "string", minLength: 1 },
+          paidAt: { type: ["string", "null"] },
+          paymentMethod: { type: ["string", "null"] },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const body = request.body as { ids: string[]; status: string; paidAt?: string | null; paymentMethod?: string | null };
+
+    try {
+      const data: any = { status: body.status };
+      if ("paidAt" in body) data.paidAt = parseNullableDate(body.paidAt);
+      if ("paymentMethod" in body) data.paymentMethod = body.paymentMethod;
+
+      const result = await app.prisma.facture.updateMany({
+        where: { id: { in: body.ids }, userId },
+        data,
+      });
+
+      const updated = await app.prisma.facture.findMany({
+        where: { id: { in: body.ids }, userId },
+        include: includeRelations,
+        orderBy: { createdAt: "desc" },
+      });
+
+      return { updated: updated.map(serializeFactureWithRelations), count: result.count };
+    } catch (error) {
+      return prismaError(reply, error);
+    }
+  });
+
   app.put<{ Params: IdParams }>("/:id", { schema: { body: factureBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
