@@ -1,19 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sparkles, Wand2, ArrowRight, Trash2, History, RefreshCw, UserPlus, CheckCircle2 } from "lucide-react";
-import { Badge, Button, Card, IconButton, Input, OtarieOrb, ProgressBar, Textarea } from "../design-system";
+import { Sparkles, Wand2, ArrowRight, Trash2, History, RefreshCw } from "lucide-react";
+import { Badge, Button, Card, IconButton, OtarieOrb, ProgressBar, Textarea } from "../design-system";
 import { EUR } from "../utils";
 import { api } from "../utils/api";
 
 const EXAMPLES = [
-  "Site vitrine 5 pages responsive avec formulaire de contact et mise en ligne.",
-  "Maintenance mensuelle WordPress : mises à jour, sauvegardes, sécurité, 2h de support.",
-  "Créer un client Mireille Grando",
-];
-
-const INTENT_OPTIONS = [
-  ["auto", "Auto-détecter"],
-  ["draft_devis", "Créer un devis"],
-  ["create_client", "Créer un client"],
+  "CRM à 1200 euros",
+  "SEO à 900 €",
+  "Site WordPress avec formulaire de contact et SEO pour 3500 euros",
 ];
 
 const STATUS_LABELS = {
@@ -30,12 +24,10 @@ const STATUS_VARIANTS = {
 
 const INTENT_LABELS = {
   draft_devis: "devis",
-  create_client: "client",
 };
 
 const ACTION_LABELS = {
   draft_devis: "Action détectée : brouillon de devis",
-  create_client: "Action détectée : création client",
 };
 
 const WAITING_MESSAGES = [
@@ -45,66 +37,8 @@ const WAITING_MESSAGES = [
   "Le modèle local peut prendre quelques secondes...",
 ];
 
-function normalizeText(text) {
-  return text
-    .toLowerCase()
-    .replace(/[’`]/g, "'")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-}
-
-function emptyClientPreview() {
-  return { name: "", contact: "", email: "", phone: "", city: "", color: "#5B57E0" };
-}
-
-function cleanExtractedName(value = "") {
-  return value
-    .replace(/["“”]/g, "")
-    .replace(/\b(?:creer|créer|cree|créée|creez|créez|ajoute|ajouter|ajoutez|nouveau|nouvelle|client|cliente|nomme|nommé|nommee|nommée)\b/gi, " ")
-    .replace(/(?:qui\s+s['’]?appelle|s['’]?appelle|s\s+appelle)/gi, " ")
-    .replace(/\b(?:email|mail|tel|telephone|téléphone|ville)\b\s*[:=]?.*$/i, "")
-    .replace(/\s+(?:à|a)\s+[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þa-zà-ÿ' -]{1,}$/i, "")
-    .replace(/^[\s:;,.\-]+|[\s:;,.\-]+$/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function parseClientRequest(text) {
-  const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || "";
-  const phone = text.match(/(?:\+?\d[\d .-]{6,}\d)/)?.[0]?.trim() || "";
-  const city = text.match(/(?:ville|à|a)\s+([A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þa-zà-ÿ' -]{1,})(?:[,.;]|$)/)?.[1]?.trim() || "";
-  const patterns = [
-    /(?:qui\s+s['’]?appelle|s['’]?appelle|s\s+appelle|nomm[eé]e?)\s+([^,.;\n]+)/i,
-    /^\s*(?:nouveau|nouvelle)\s+client(?:e)?\s*[:\-]?\s*([^,.;\n]+)/i,
-    /^\s*client(?:e)?\s*[:\-]?\s*([^,.;\n]+)/i,
-    /(?:cr[eé]er?|cr[eé]e|cr[eé]ez|ajoute(?:r|z)?|ajouter)\s+(?:moi\s+)?(?:un|une|le|la)?\s*(?:nouveau|nouvelle)?\s*client(?:e)?\s+([^,.;\n]+)/i,
-  ];
-
-  let name = "";
-  for (const pattern of patterns) {
-    const candidate = cleanExtractedName(text.match(pattern)?.[1] || "");
-    if (candidate) {
-      name = candidate;
-      break;
-    }
-  }
-
-  return { ...emptyClientPreview(), name, email, phone, city };
-}
-
-function detectIntent(text, mode) {
-  if (mode !== "auto") return mode;
-
-  const normalized = normalizeText(text);
-  const wantsQuote = /\b(devis|prestation|prestations|projet|site|site web|wordpress|landing|seo|application|app|maintenance|mission|refonte|developpement|developper|formulaire|budget|tarif|prix|euros?|eur|formation)\b/.test(normalized) || /\d+\s*€/.test(text);
-  if (wantsQuote) return "draft_devis";
-
-  const hasClientWord = /\bclient(?:e)?\b/.test(normalized);
-  const hasCreateClientVerb = /\b(cree|creer|ajoute|ajouter|nouveau|nouvelle)\b/.test(normalized);
-  const startsWithClient = /^\s*client(?:e)?\b/i.test(normalized);
-  if ((hasClientWord && hasCreateClientVerb) || startsWithClient) return "create_client";
-
-  return "unknown";
+function detectIntent() {
+  return "draft_devis";
 }
 
 function itemIntent(record) {
@@ -119,11 +53,6 @@ function quoteResult(record) {
   const result = draftResult(record);
   if (!result) return null;
   return result.quote || result;
-}
-
-function detectedClient(record) {
-  const result = draftResult(record);
-  return result?.client || null;
 }
 
 function draftTotal(record) {
@@ -163,12 +92,8 @@ function toPrefill(record) {
     })),
     payment: draft.paymentTerms || "",
     legal: draft.legalMentions || "",
-    clientId: record.prefillClientId || "",
+    clientId: "",
   };
-}
-
-function clientPreviewFromDraft(draft) {
-  return { ...emptyClientPreview(), ...(draft.result || {}), aiDraftId: draft.id, status: draft.status };
 }
 
 function StatusPill({ status }) {
@@ -236,55 +161,18 @@ function DraftLines({ lines = [] }) {
   );
 }
 
-function BriefClientPanel({ client }) {
-  if (!client) return null;
-  const status = client.status || (client.existingClientId ? "existing" : client.name ? "new" : "missing");
-  const badge = status === "existing"
-    ? <Badge variant="success" size="sm">client existant</Badge>
-    : status === "new"
-      ? <Badge variant="warning" size="sm">à créer après confirmation</Badge>
-      : <Badge variant="outline" size="sm">client à sélectionner</Badge>;
-
-  return (
-    <div className="mb-4 rounded-xl p-3" style={{ background: "var(--surface-sunken)", border: "1px solid var(--border)" }}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-subtle)" }}>Client détecté</div>
-          <div className="mt-1 text-sm font-semibold" style={{ color: "var(--text-strong)" }}>
-            {client.existingClientName || client.name || "Aucun client clair"}
-          </div>
-        </div>
-        {badge}
-      </div>
-      {(client.email || client.phone || client.city) && (
-        <div className="mt-2 flex flex-wrap gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
-          {client.email && <span>{client.email}</span>}
-          {client.phone && <span>{client.phone}</span>}
-          {client.city && <span>{client.city}</span>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function Assistant({ go, onCreateClient, toast }) {
+export function Assistant({ go }) {
   const [description, setDescription] = useState("");
-  const [intentMode, setIntentMode] = useState("auto");
   const [detectedIntent, setDetectedIntent] = useState("");
   const [activeDraft, setActiveDraft] = useState(null);
-  const [clientPreview, setClientPreview] = useState(null);
-  const [clientNotice, setClientNotice] = useState("");
-  const [showClarification, setShowClarification] = useState(false);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [clientSaving, setClientSaving] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [slowModel, setSlowModel] = useState(false);
   const [waitingMessageIndex, setWaitingMessageIndex] = useState(0);
   const [error, setError] = useState("");
 
   const result = quoteResult(activeDraft);
-  const briefClient = detectedClient(activeDraft);
   const briefWarnings = draftResult(activeDraft)?.warnings || [];
   const total = useMemo(() => draftTotal(activeDraft), [activeDraft]);
   const mascotState = loading ? "loading" : error ? "error" : result && itemIntent(activeDraft) === "draft_devis" ? "success" : "idle";
@@ -294,7 +182,7 @@ export function Assistant({ go, onCreateClient, toast }) {
       ? "Je n’ai pas réussi cette fois. Le message juste dessous explique quoi corriger."
       : mascotState === "success"
         ? "Brouillon prêt. Tu peux le vérifier avant de l’utiliser."
-        : "Décris ta demande, je choisis le bon workflow.";
+        : "Décris le contenu du devis, je le structure sans gérer le client.";
 
   useEffect(() => {
     if (!loading) {
@@ -332,8 +220,8 @@ export function Assistant({ go, onCreateClient, toast }) {
     loadHistory();
   }, []);
 
-  const generate = async (text = description, forcedMode = intentMode) => {
-    if (loading || clientSaving) return;
+  const generate = async (text = description) => {
+    if (loading) return;
     const clean = text.trim();
     if (clean.length < 4) {
       setError("Décris ce que tu veux faire en quelques mots de plus.");
@@ -342,40 +230,9 @@ export function Assistant({ go, onCreateClient, toast }) {
 
     setDescription(clean);
     setError("");
-    setClientNotice("");
-    setShowClarification(false);
     setDetectedIntent("");
-    const intent = detectIntent(clean, forcedMode);
-
-    if (intent === "unknown") {
-      setActiveDraft(null);
-      setClientPreview(null);
-      setShowClarification(true);
-      return;
-    }
-
+    const intent = detectIntent();
     setDetectedIntent(intent);
-
-    if (intent === "create_client") {
-      const client = parseClientRequest(clean);
-      setActiveDraft(null);
-      setClientPreview(client);
-      if (!client.name) {
-        setClientNotice("Je n’ai pas trouvé le nom du client. Complète les informations.");
-        return;
-      }
-      try {
-        const draft = await api.ai.saveClientDraft(clean, client);
-        setActiveDraft(draft);
-        setClientPreview(clientPreviewFromDraft(draft));
-        setHistory(prev => [draft, ...prev.filter(item => item.id !== draft.id)].slice(0, 20));
-      } catch (err) {
-        setError(err.message || "Impossible d'enregistrer l'aperçu client.");
-      }
-      return;
-    }
-
-    setClientPreview(null);
     setLoading(true);
     try {
       const generated = await api.ai.draftDevis(clean);
@@ -388,25 +245,13 @@ export function Assistant({ go, onCreateClient, toast }) {
     }
   };
 
-  const chooseClarification = (intent) => {
-    setIntentMode(intent);
-    generate(description, intent);
-  };
-
   const openDraft = async (id) => {
     setError("");
-    setClientNotice("");
-    setShowClarification(false);
     try {
       const draft = await api.ai.getDraft(id);
       setActiveDraft(draft);
       setDescription(draft.prompt || "");
       setDetectedIntent(itemIntent(draft));
-      if (itemIntent(draft) === "create_client") {
-        setClientPreview(clientPreviewFromDraft(draft));
-      } else {
-        setClientPreview(null);
-      }
     } catch (err) {
       setError(err.message || "Impossible d'ouvrir ce brouillon.");
     }
@@ -418,8 +263,6 @@ export function Assistant({ go, onCreateClient, toast }) {
       await api.ai.deleteDraft(activeDraft.id);
       setHistory(prev => prev.filter(item => item.id !== activeDraft.id));
       setActiveDraft(null);
-      setClientPreview(null);
-      setClientNotice("");
       setDetectedIntent("");
       setError("");
     } catch (err) {
@@ -430,26 +273,6 @@ export function Assistant({ go, onCreateClient, toast }) {
   const useDraft = async () => {
     if (!activeDraft || itemIntent(activeDraft) !== "draft_devis") return;
     let draftToUse = activeDraft;
-    const resultClient = detectedClient(activeDraft);
-    let prefillClientId = resultClient?.existingClientId || "";
-
-    if (!prefillClientId && resultClient?.status === "new" && resultClient?.name?.trim()) {
-      try {
-        const created = await onCreateClient({
-          name: resultClient.name.trim(),
-          email: resultClient.email?.trim() || null,
-          phone: resultClient.phone?.trim() || null,
-          city: resultClient.city?.trim() || null,
-          color: "#0E9C8A",
-        });
-        prefillClientId = created.id;
-        toast?.(`Client ${created.name} créé`);
-      } catch (err) {
-        setError(err.message || "Impossible de créer le client détecté.");
-        return;
-      }
-    }
-
     try {
       draftToUse = await api.ai.markDraftUsed(activeDraft.id);
       setActiveDraft(draftToUse);
@@ -458,59 +281,13 @@ export function Assistant({ go, onCreateClient, toast }) {
       setError(err.message || "Impossible de marquer le brouillon comme utilisé.");
       return;
     }
-    go("devis-new", null, toPrefill({ ...draftToUse, prefillClientId }));
-  };
-
-  const updateClientPreview = (field, value) => {
-    setClientPreview(prev => ({ ...prev, [field]: value }));
-  };
-
-  const confirmClient = async () => {
-    if (!clientPreview?.name?.trim()) {
-      setError("Le nom du client est obligatoire.");
-      return;
-    }
-    setClientSaving(true);
-    setError("");
-    try {
-      const payload = {
-        name: clientPreview.name.trim(),
-        contact: clientPreview.contact?.trim() || null,
-        email: clientPreview.email?.trim() || null,
-        phone: clientPreview.phone?.trim() || null,
-        city: clientPreview.city?.trim() || null,
-        color: clientPreview.color || "#5B57E0",
-      };
-      const created = await onCreateClient(payload);
-      if (clientPreview.aiDraftId) {
-        try {
-          const usedDraft = await api.ai.markDraftUsed(clientPreview.aiDraftId);
-          setHistory(prev => prev.map(item => item.id === usedDraft.id ? usedDraft : item));
-        } catch {
-          // La création client a réussi ; l'historique ne doit pas bloquer le workflow.
-        }
-      }
-      toast?.(`Client ${created.name} créé`);
-      setClientPreview(null);
-      setActiveDraft(null);
-      setClientNotice("");
-      setDetectedIntent("");
-      setDescription("");
-      go("client", created.id);
-    } catch (err) {
-      setError(err.message || "Impossible de créer ce client.");
-    } finally {
-      setClientSaving(false);
-    }
+    go("devis-new", null, toPrefill(draftToUse));
   };
 
   return (
     <div className="otb-ds-scope max-w-[1180px] mx-auto w-full p-5 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
       <style>{`
         .otb-assistant-mascot{ display:flex; align-items:center; gap:14px; margin-top:16px; padding:16px; border:1px solid rgba(255,122,92,.22); border-radius:var(--radius-xl); background:var(--ai-grad-soft); }
-        .otb-assistant-segment{ display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:var(--radius-lg); width:max-content; max-width:100%; background:var(--surface-sunken); border:1px solid var(--border); }
-        .otb-assistant-segment button{ padding:7px 12px; border-radius:var(--radius-md); font-size:var(--fs-body-sm); font-weight:var(--fw-medium); color:var(--text-muted); }
-        .otb-assistant-segment button[aria-pressed="true"]{ background:var(--surface); color:var(--text-strong); box-shadow:var(--shadow-xs); }
         .otb-assistant-example{ padding:7px 12px; border-radius:var(--radius-pill); border:1px solid var(--border); background:var(--surface-sunken); color:var(--text-muted); font-size:var(--fs-caption); text-align:left; }
         .otb-assistant-example:hover:not(:disabled){ background:var(--surface-hover); color:var(--text-strong); }
         .otb-history-item{ text-align:left; border-radius:var(--radius-lg); padding:12px; transition:var(--transition-colors); }
@@ -526,29 +303,12 @@ export function Assistant({ go, onCreateClient, toast }) {
             <div>
               <h2 className="text-lg font-semibold" style={{ color: "var(--text-strong)" }}>Assistant IA</h2>
               <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-                Prépare un brouillon de devis ou un client. Rien n'est créé sans confirmation.
+                Structure un brouillon de devis. Le client sera choisi dans l'éditeur.
               </p>
             </div>
           </div>
 
           <AssistantMascot state={mascotState} message={mascotMessage} slowModel={slowModel} />
-
-          <div className="mt-4 mb-3">
-            <div className="text-[13px] font-medium mb-2" style={{ color: "var(--text-strong)" }}>Que veux-tu faire ?</div>
-            <div className="otb-assistant-segment">
-              {INTENT_OPTIONS.map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  onClick={() => setIntentMode(value)}
-                  disabled={loading || clientSaving}
-                  aria-pressed={intentMode === value}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
 
           <label className="flex flex-col gap-2">
             <span className="text-[13px] font-medium" style={{ color: "var(--text-strong)" }}>Décris ta demande</span>
@@ -556,8 +316,8 @@ export function Assistant({ go, onCreateClient, toast }) {
               value={description}
               onChange={e => setDescription(e.target.value)}
               rows={6}
-              disabled={loading || clientSaving}
-              placeholder="Ex : site WordPress vitrine à 3500 €, ou créer un client Mireille Grando."
+              disabled={loading}
+              placeholder="Ex : CRM à 1200 euros, SEO à 900 €, ou site WordPress avec formulaire et SEO pour 3500 euros."
               style={{ resize: "none" }}
             />
           </label>
@@ -568,9 +328,9 @@ export function Assistant({ go, onCreateClient, toast }) {
                 key={example}
                 type="button"
                 onClick={() => generate(example)}
-                disabled={loading || clientSaving}
+                disabled={loading}
                 className="otb-assistant-example"
-                style={{ opacity: loading || clientSaving ? 0.6 : 1 }}
+                style={{ opacity: loading ? 0.6 : 1 }}
               >
                 {example}
               </button>
@@ -578,73 +338,14 @@ export function Assistant({ go, onCreateClient, toast }) {
           </div>
 
           {detectedIntent && <div className="mt-4"><AssistantNotice tone="ai">{ACTION_LABELS[detectedIntent]}</AssistantNotice></div>}
-
-          {showClarification && (
-            <div className="mt-4 px-4 py-3 rounded-xl" style={{ background: "var(--surface-sunken)", border: "1px solid var(--border)" }}>
-              <div className="text-sm font-medium" style={{ color: "var(--text-strong)" }}>
-                Je peux t’aider à créer un client ou préparer un brouillon de devis. Que veux-tu faire ?
-              </div>
-              <div className="flex flex-wrap gap-2 mt-3">
-                <Button variant="secondary" onClick={() => chooseClarification("create_client")} disabled={loading || clientSaving} iconLeft={<UserPlus />}>Créer un client</Button>
-                <Button onClick={() => chooseClarification("draft_devis")} disabled={loading || clientSaving} iconLeft={<Wand2 />}>Préparer un devis</Button>
-              </div>
-            </div>
-          )}
-
           {error && <div className="mt-4"><AssistantNotice tone="danger">{error}</AssistantNotice></div>}
 
           <div className="flex justify-end mt-4">
-            <Button onClick={() => generate()} disabled={loading || clientSaving} loading={loading} iconLeft={<Wand2 />}>
+            <Button onClick={() => generate()} disabled={loading} loading={loading} iconLeft={<Wand2 />}>
               {loading ? "Génération en cours..." : "Générer"}
             </Button>
           </div>
         </Card>
-
-        {clientPreview && (
-          <Card>
-            <div className="flex items-start gap-3 mb-4">
-              <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--success-subtle)", color: "var(--success-fg)" }}>
-                <UserPlus size={18} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-subtle)" }}>Client à créer</span>
-                  {clientPreview.status && <StatusPill status={clientPreview.status} />}
-                </div>
-                <h3 className="text-lg font-semibold mt-1" style={{ color: "var(--text-strong)" }}>{clientPreview.name || "Nouveau client"}</h3>
-                <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Vérifie les informations, puis confirme la création.</p>
-              </div>
-            </div>
-
-            {clientNotice && <div className="mb-4"><AssistantNotice tone="warning">{clientNotice}</AssistantNotice></div>}
-
-            <div className="grid md:grid-cols-2 gap-3">
-              {[
-                ["name", "Nom", true],
-                ["contact", "Contact", false],
-                ["email", "Email", false],
-                ["phone", "Téléphone", false],
-                ["city", "Ville", false],
-              ].map(([field, label, required]) => (
-                <Input
-                  key={field}
-                  label={label}
-                  required={required}
-                  value={clientPreview[field] || ""}
-                  onChange={e => updateClientPreview(field, e.target.value)}
-                />
-              ))}
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 mt-4">
-              {clientPreview.aiDraftId && <Button variant="secondary" onClick={deleteDraft} disabled={clientSaving} iconLeft={<Trash2 />}>Supprimer de l'historique</Button>}
-              <Button variant="ghost" onClick={() => setClientPreview(null)} disabled={clientSaving}>Annuler</Button>
-              <Button onClick={confirmClient} disabled={clientSaving} loading={clientSaving} iconLeft={<CheckCircle2 />}>
-                {clientSaving ? "Création..." : "Créer ce client"}
-              </Button>
-            </div>
-          </Card>
-        )}
 
         {result && itemIntent(activeDraft) === "draft_devis" && (
           <Card>
@@ -666,8 +367,6 @@ export function Assistant({ go, onCreateClient, toast }) {
                 )}
               </div>
             </div>
-
-            <BriefClientPanel client={briefClient} />
 
             <div className="mb-4"><AssistantNotice tone="warning">Ce brouillon IA n'est pas encore enregistré.</AssistantNotice></div>
 
@@ -705,7 +404,7 @@ export function Assistant({ go, onCreateClient, toast }) {
             <div className="flex flex-wrap justify-end gap-2 mt-4">
               <Button variant="secondary" onClick={deleteDraft} iconLeft={<Trash2 />}>Supprimer de l'historique</Button>
               <Button onClick={useDraft} iconRight={<ArrowRight />}>
-                {briefClient?.status === "new" ? "Créer le client et utiliser ce brouillon" : "Utiliser ce brouillon dans un nouveau devis"}
+                Utiliser ce brouillon dans un nouveau devis
               </Button>
             </div>
           </Card>

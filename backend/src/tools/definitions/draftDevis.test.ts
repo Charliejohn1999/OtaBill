@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findJsonObject, normalizeAiBrief } from "./draftDevis.js";
+import { detectSingleServiceQuote, findJsonObject, normalizeAiBrief } from "./draftDevis.js";
 
 const defaults = {
   paymentTerms: "Acompte 30%, solde a livraison.",
@@ -21,7 +21,6 @@ function line(overrides: Record<string, unknown> = {}) {
 function rawBrief(overrides: Record<string, unknown> = {}) {
   return {
     intent: "draft_devis",
-    client: { name: "Mireille Grodo", email: "mireille@example.com", phone: "0600000000", city: "Lyon" },
     quote: {
       title: "Site vitrine",
       summary: "Creation d'un site vitrine responsive.",
@@ -109,18 +108,6 @@ test("normalizes null quantity to one", () => {
   assert.equal(normalized.quote.lines[0].quantity, 1);
 });
 
-test("normalizes absent client without blocking generation", () => {
-  const normalized = normalizeAiBrief(rawBrief({ client: undefined }), "Site vitrine", defaults);
-
-  assert.deepEqual(normalized.client, { name: "", email: "", phone: "", city: "" });
-});
-
-test("keeps empty client.name without blocking generation", () => {
-  const normalized = normalizeAiBrief(rawBrief({ client: { name: "" } }), "Site vitrine", defaults);
-
-  assert.equal(normalized.client.name, "");
-});
-
 test("applies explicit prices from the user prompt", () => {
   const normalized = normalizeAiBrief(
     rawBrief({
@@ -147,6 +134,76 @@ test("applies explicit prices from the user prompt", () => {
       ["Formation", 250, "explicit"],
     ],
   );
+});
+
+test("ignores client data returned by the model", () => {
+  const normalized = normalizeAiBrief(
+    rawBrief({ client: { name: "Mireille Grodo", email: "mireille@example.com" } }),
+    "Site vitrine",
+    defaults,
+  );
+
+  assert.equal(Object.hasOwn(normalized, "client"), false);
+});
+
+function assertSingleServiceQuote(prompt: string, expectedLabel: string, expectedPrice: number) {
+  const normalized = detectSingleServiceQuote(prompt, defaults);
+
+  assert.ok(normalized);
+  assert.equal(normalized.quote.lines.length, 1);
+  assert.equal(normalized.quote.lines[0].label, expectedLabel);
+  assert.equal(normalized.quote.lines[0].quantity, 1);
+  assert.equal(normalized.quote.lines[0].unitPrice, expectedPrice);
+  assert.equal(normalized.quote.lines[0].priceSource, "explicit");
+  assert.equal(normalized.quote.total, expectedPrice);
+}
+
+test("detects a single CRM service with one explicit price", () => {
+  assertSingleServiceQuote("CRM à 1200 euros", "CRM", 1200);
+});
+
+test("detects a single SEO service with one explicit price", () => {
+  assertSingleServiceQuote("SEO à 900 €", "SEO", 900);
+});
+
+test("detects a single formation service with one explicit price", () => {
+  assertSingleServiceQuote("Formation à 300 €", "Formation", 300);
+});
+
+test("detects a single monthly maintenance service with one explicit price", () => {
+  assertSingleServiceQuote("Maintenance à 80 €/mois", "Maintenance mensuelle", 80);
+});
+
+test("detects a single audit service with one explicit price", () => {
+  assertSingleServiceQuote("Audit à 1200 €", "Audit", 1200);
+});
+
+test("keeps one line and exact total when a client is mentioned in a single-service prompt", () => {
+  assertSingleServiceQuote("SEO à 900 € pour CPTS Montreuil", "SEO", 900);
+});
+
+test("does not treat a multi-service budget as a single-service quote", () => {
+  const normalized = detectSingleServiceQuote("Site WordPress avec formulaire de contact et SEO pour 3500 euros", defaults);
+
+  assert.equal(normalized, null);
+});
+
+test("repairs a line generated from the full prompt when a single explicit service exists", () => {
+  const normalized = normalizeAiBrief(
+    rawBrief({
+      quote: {
+        ...rawBrief().quote,
+        lines: [line({ label: "Créer un devis pour un CRM à 1200 euros", unitPrice: 0 })],
+      },
+    }),
+    "Créer un devis pour un CRM à 1200 euros",
+    defaults,
+  );
+
+  assert.equal(normalized.quote.lines.length, 1);
+  assert.equal(normalized.quote.lines[0].label, "CRM");
+  assert.equal(normalized.quote.lines[0].unitPrice, 1200);
+  assert.equal(normalized.quote.total, 1200);
 });
 
 test("uses global budget detected from the user prompt before the model value", () => {
