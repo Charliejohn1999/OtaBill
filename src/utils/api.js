@@ -215,20 +215,18 @@ export const api = {
   services: {
     list: (params = {}) => {
       const q = new URLSearchParams();
-      if (params.active !== undefined) q.set("active", String(params.active));
+      if (params.hidden) q.set("hidden", params.hidden);
       if (params.favorite) q.set("favorite", "true");
-      if (params.category) q.set("category", params.category);
       if (params.search) q.set("search", params.search);
+      if (params.sort) q.set("sort", params.sort);
+      if (params.limit) q.set("limit", String(params.limit));
       const qs = q.toString();
       return request("/services" + (qs ? "?" + qs : ""));
     },
-    get: (id) => request(`/services/${id}`),
-    create: (s) => request("/services", { method: "POST", body: JSON.stringify(s) }),
-    update: (s) => request(`/services/${s.id}`, { method: "PUT", body: JSON.stringify({ name: s.name, description: s.description || null, unitPrice: Number(s.unitPrice), unit: s.unit || null, category: s.category || null, favorite: s.favorite || false }) }),
-    remove: (id) => request(`/services/${id}`, { method: "DELETE" }),
     toggleFavorite: (id) => request(`/services/${id}/favorite`, { method: "PATCH" }),
-    toggleArchive: (id) => request(`/services/${id}/archive`, { method: "PATCH" }),
-    categories: () => request("/services/categories"),
+    toggleHide: (id) => request(`/services/${id}/hide`, { method: "PATCH" }),
+    remove: (id) => request(`/services/${id}`, { method: "DELETE" }),
+    memorize: (lines) => request("/services/memorize", { method: "POST", body: JSON.stringify({ lines }) }),
   },
 
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),

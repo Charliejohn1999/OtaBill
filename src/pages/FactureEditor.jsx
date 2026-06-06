@@ -1,10 +1,11 @@
-import React, { useState } from "react";
-import { ChevronLeft, Trash2, AlertCircle, Save, Eye, Plus, Blocks } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { ChevronLeft, Trash2, AlertCircle, Save, Eye, Plus, History } from "lucide-react";
 import { Badge, Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
-import { ServicePicker } from "../components/ServicePicker";
+import { ServicePicker, LabelAutocomplete } from "../components/ServicePicker";
 import { EUR, today } from "../utils";
+import { api } from "../utils/api";
 import { previewFacturePdf } from "../utils/generatePdf";
 import { DocPdfSettings } from "../components/DocPdfSettings";
 import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
@@ -28,6 +29,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [showServicePicker, setShowServicePicker] = useState(false);
+  const [suggestions, setSuggestions] = useState([]);
+  useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => {
     return normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings);
@@ -80,6 +83,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     try {
       const result = await onSave(f);
       toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée");
+      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       go("factures");
     } catch (err) {
       toast("Erreur : " + (err.message || "Échec de la sauvegarde"));
@@ -176,7 +180,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Lignes de facturation</div>
                 <div className="flex gap-2">
                   <button onClick={() => setShowServicePicker(true)} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
-                    <Blocks size={13} /> Bibliothèque
+                    <History size={13} /> Suggestions
                   </button>
                   <button onClick={addLine} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
                     <Plus size={13} /> Ajouter
@@ -188,8 +192,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   <div key={i} className="py-3 flex flex-col gap-2" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
                     <div className="flex items-start gap-2">
                       <div className="flex-1 flex flex-col gap-2">
-                        <input value={l.label} onChange={e => updateLine(i, "label", e.target.value)} placeholder="Titre de la prestation"
-                          className="px-3 py-2 rounded-xl text-sm outline-none w-full" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                        <LabelAutocomplete value={l.label} onChange={v => updateLine(i, "label", v)} suggestions={suggestions}
+                          onSelect={(s) => setLines(prev => prev.map((line, idx) => idx === i ? { ...line, label: s.label, description: s.description || "", price: s.lastPrice } : line))} />
                         <input value={l.description} onChange={e => updateLine(i, "description", e.target.value)} placeholder="Description (optionnel)"
                           className="px-3 py-1.5 rounded-lg text-xs outline-none w-full" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }} />
                       </div>
@@ -298,7 +302,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
         onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showServicePicker && <ServicePicker onClose={() => setShowServicePicker(false)} onSelect={(svc) => {
-        setLines(prev => [...prev, { label: svc.name, description: svc.description || "", qty: 1, price: svc.unitPrice }]);
+        setLines(prev => [...prev, { label: svc.label, description: svc.description || "", qty: 1, price: svc.lastPrice }]);
         setShowServicePicker(false);
       }} />}
     </div>
