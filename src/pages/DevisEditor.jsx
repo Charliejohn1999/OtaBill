@@ -5,6 +5,7 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionPanel, SuggestionDrawer } from "../components/SuggestionPanel";
+import { PdfLivePreview } from "../components/PdfLivePreview";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
 import { previewDevisPdf } from "../utils/generatePdf";
@@ -92,14 +93,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   if (clients.length === 0) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Créez d'abord un client.</div>;
 
   return (
-    <div className="p-5 md:p-8 max-w-[1180px] xl:max-w-[1520px] mx-auto w-full">
+    <div className="p-5 md:p-8 max-w-[1180px] xl:max-w-[1400px] mx-auto w-full">
       <button onClick={() => go("devis")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Devis</button>
       {isAiPrefill && !existing && (
         <div className="mb-4 rounded-xl px-4 py-3 text-sm" style={{ background: "var(--accent-soft)", color: "var(--accent-text)", border: "1px solid var(--accent)" }}>
           <span className="font-semibold">Brouillon IA</span> — sélectionnez un client puis cliquez sur Enregistrer le devis.
         </div>
       )}
-      <div className="grid lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_320px_280px] gap-5">
+      <div className="grid lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_440px] gap-5">
         <div className="flex flex-col gap-4">
           <Card>
             <div className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: "var(--faint)" }}>1 · Client</div>
@@ -184,7 +185,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
           />
         </div>
 
-        <div className="flex flex-col gap-4 lg:sticky lg:top-20 h-fit">
+        <div className="flex flex-col gap-4 lg:sticky lg:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-y-auto h-fit">
           <Card>
             <div className="flex items-center justify-between mb-4">
               <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Récapitulatif</div>
@@ -203,28 +204,47 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
             </div>
             <div className="flex flex-col gap-2 mt-4">
               <Btn icon={Save} onClick={save}>{existing ? "Mettre à jour" : "Enregistrer le devis"}</Btn>
-              {existing && <Btn variant="soft" icon={Eye} onClick={() => {
-                if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
-                const client = clients.find(c => c.id === clientId);
-                const url = previewDevisPdf({
-                  docId: existing.number,
-                  date: existing.date || today(),
-                  client,
-                  lines: validLines,
-                  total,
-                  payment,
-                  legal,
-                  pdfSettings,
-                });
-                setPdfPreview({ url, name: existing.number + ".pdf" });
-              }}>Aperçu PDF</Btn>}
+              <div className="xl:hidden">
+                {existing && <Btn variant="soft" icon={Eye} onClick={() => {
+                  if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
+                  const client = clients.find(c => c.id === clientId);
+                  const url = previewDevisPdf({
+                    docId: existing.number,
+                    date: existing.date || today(),
+                    client,
+                    lines: validLines,
+                    total,
+                    payment,
+                    legal,
+                    pdfSettings,
+                  });
+                  setPdfPreview({ url, name: existing.number + ".pdf" });
+                }}>Aperçu PDF</Btn>}
+              </div>
               {existing && <Btn variant="danger" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer</Btn>}
             </div>
           </Card>
-        </div>
 
-        <div className="hidden xl:block">
-          <div className="sticky top-20 h-fit">
+          <div className="hidden xl:block">
+            <PdfLivePreview
+              type="devis"
+              params={{
+                docId: existing?.number || "APERÇU",
+                date: existing?.date || today(),
+                client: clients.find(c => c.id === clientId) || { name: "—", contact: "", email: "", phone: "", city: "" },
+                lines: validLines,
+                total,
+                payment,
+                legal,
+                pdfSettings,
+              }}
+              fileName={(existing?.number || "devis") + ".pdf"}
+              disabled={!clientId || validLines.length === 0}
+              onFullscreen={(url) => setPdfPreview({ url, name: (existing?.number || "devis") + ".pdf" })}
+            />
+          </div>
+
+          <div className="hidden xl:block">
             <Card>
               <SuggestionPanel suggestions={suggestions} onSelect={handleSuggestionSelect} compact />
             </Card>
