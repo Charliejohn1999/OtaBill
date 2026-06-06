@@ -73,6 +73,25 @@ type ExplicitPrice = {
   monthly: boolean;
 };
 
+export function sanitizeDetectedBudget(value: unknown) {
+  const parsed = typeof value === "string" ? parseMoney(value) : Number(value);
+  return parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export function sanitizeBriefForValidation(raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+
+  const draft = { ...(raw as Record<string, unknown>) };
+  const detectedBudget = sanitizeDetectedBudget(draft.detectedBudget);
+  if (detectedBudget === undefined) {
+    delete draft.detectedBudget;
+  } else {
+    draft.detectedBudget = detectedBudget;
+  }
+
+  return draft;
+}
+
 function findJsonObject(text: string) {
   const trimmed = text.trim();
   if (!trimmed) throw new Error("Réponse IA vide.");
@@ -385,6 +404,7 @@ Règles :
 - Les prix explicitement donnés dans le brief doivent être repris tels quels et marqués priceSource="explicit".
 - Les prix non donnés peuvent être estimés et marqués priceSource="estimated".
 - Si un budget global est donné, renseigne detectedBudget.
+- Si aucun budget global strictement positif n'est donné, omets detectedBudget.
 - Ne remplace jamais un prix explicitement donné par une estimation.
 - Si le brief est incomplet, ajoute une alerte courte dans warnings au lieu d'inventer.
 - Les montants sont en euros HT.
@@ -488,7 +508,8 @@ export const draftDevis: Tool = {
       };
     }
 
-    const parsed = briefSchema.safeParse(raw);
+    const sanitized = sanitizeBriefForValidation(raw);
+    const parsed = briefSchema.safeParse(sanitized);
     if (!parsed.success) {
       return {
         success: false,
