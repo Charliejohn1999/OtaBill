@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useCallback } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare } from "lucide-react";
-import { Badge, Btn, Card } from "../components/primitives";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText } from "lucide-react";
+import { Button, Card, IconButton } from "../design-system";
+import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { InvoiceQuickActions } from "../components/InvoiceQuickActions";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
@@ -219,54 +220,123 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
   };
 
   const CheckIcon = allVisibleSelected ? CheckSquare : someVisibleSelected ? MinusSquare : Square;
+  const pageIcon = isDevis ? FileText : ReceiptText;
+  const emptyTitle = isDevis ? "Aucun devis" : "Aucune facture";
+  const emptyDescription = isDevis
+    ? "Créez un devis pour commencer à structurer vos prestations."
+    : "Créez une facture ou convertissez un devis accepté.";
+
+  const renderRow = (d) => {
+    const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
+    const isSelected = selected.has(d.id);
+    const RowCheck = isSelected ? CheckSquare : Square;
+
+    return (
+      <div
+        key={d.id}
+        className={`otb-doc-row otb-doc-row--${kind}`}
+        data-selected={isSelected ? "true" : undefined}
+      >
+        <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+          <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
+        </button>
+        <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number otb-doc-truncate">{d.number}</button>
+        <span className="otb-doc-truncate" style={{ color: "var(--text-strong)" }}>{clientName(d.clientId)}</span>
+        <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
+        <span className="otb-doc-muted">{d.date}</span>
+        <Money className="text-right">{EUR(d.amount)}</Money>
+        <span className="flex justify-end"><StatusBadge status={displayStatus} /></span>
+        {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
+        <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
+          <Trash2 />
+        </IconButton>
+      </div>
+    );
+  };
+
+  const renderMobileCard = (d) => {
+    const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
+    const isSelected = selected.has(d.id);
+    const RowCheck = isSelected ? CheckSquare : Square;
+
+    return (
+      <Card key={d.id} className="otb-doc-mobile-card" data-selected={isSelected ? "true" : undefined}>
+        <div className="otb-doc-mobile-card__top">
+          <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+            <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
+          </button>
+          <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number">{d.number}</button>
+          <StatusBadge status={displayStatus} />
+        </div>
+        <div className="otb-doc-mobile-card__meta">
+          <div className="min-w-0">
+            <div className="otb-doc-truncate" style={{ color: "var(--text-strong)", fontWeight: "var(--fw-medium)" }}>{clientName(d.clientId)}</div>
+            <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
+          </div>
+          <Money>{EUR(d.amount)}</Money>
+        </div>
+        <div className="otb-doc-mobile-card__actions">
+          {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
+          <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
+            <Trash2 />
+          </IconButton>
+        </div>
+      </Card>
+    );
+  };
 
   return (
-    <div className="p-5 md:p-8 max-w-[1220px] mx-auto w-full">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex flex-wrap gap-1 p-1 rounded-xl" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+    <div className="otb-page">
+      <div className="otb-page__toolbar">
+        <div className="otb-segmented" role="tablist" aria-label={isDevis ? "Filtres devis" : "Filtres factures"}>
           {tabs.map(tb => (
-            <button key={tb} onClick={() => setTab(tb)} className="text-[13px] font-medium px-3 py-1.5 rounded-lg capitalize transition-colors"
-              style={{ background: tab === tb ? "var(--surface)" : "transparent", color: tab === tb ? "var(--text)" : "var(--muted)", boxShadow: tab === tb ? "var(--shadow)" : "none" }}>{tb}</button>
+            <button
+              key={tb}
+              onClick={() => setTab(tb)}
+              className="otb-segmented__item"
+              aria-pressed={tab === tb}
+              type="button"
+            >
+              {tb}
+            </button>
           ))}
         </div>
-        <Btn icon={Plus} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Nouveau devis" : "Nouvelle facture"}</Btn>
+        <Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Nouveau devis" : "Nouvelle facture"}</Button>
       </div>
 
-      <Card pad={false}>
-        <div className="hidden lg:grid items-center px-5 py-3 text-[11px] font-semibold uppercase tracking-wide"
-          style={{ gridTemplateColumns: isDevis ? "32px 1.1fr 1.5fr 0.75fr 0.8fr 0.8fr auto auto" : "32px 1fr 1.35fr 0.8fr 0.8fr 0.8fr auto 1.8fr auto", color: "var(--faint)", borderBottom: "1px solid var(--border)" }}>
-          <button onClick={toggleSelectAll} className="flex items-center justify-center">
-            <CheckIcon size={16} style={{ color: allVisibleSelected || someVisibleSelected ? "var(--accent-text)" : "var(--faint)" }} />
-          </button>
-          <span>Numéro</span><span>Client</span><span>{isDevis ? "Lignes" : "Origine"}</span><span>Date</span><span className="text-right">Montant</span><span className="text-right pr-1">Statut</span>{!isDevis && <span className="text-right pr-1">Actions</span>}<span></span>
-        </div>
-        {rows.length === 0 && <div className="px-5 py-8 text-sm text-center" style={{ color: "var(--faint)" }}>Aucun document</div>}
-        {rows.map((d, i) => {
-          const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
-          const isSelected = selected.has(d.id);
-          const RowCheck = isSelected ? CheckSquare : Square;
-          return (
-            <div key={d.id} className="w-full grid items-center gap-3 px-5 py-3.5 text-left text-sm transition-colors"
-              style={{
-                gridTemplateColumns: isDevis ? "32px 1.1fr 1.5fr 0.75fr 0.8fr 0.8fr auto auto" : "32px 1fr 1.35fr 0.8fr 0.8fr 0.8fr auto 1.8fr auto",
-                borderTop: i ? "1px solid var(--border2)" : "none",
-                background: isSelected ? "var(--accent-soft)" : "transparent",
-              }}>
-              <button onClick={() => toggleSelect(d.id)} className="flex items-center justify-center">
-                <RowCheck size={16} style={{ color: isSelected ? "var(--accent-text)" : "var(--faint)" }} />
+      {rows.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={pageIcon}
+            title={emptyTitle}
+            description={emptyDescription}
+            action={<Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Créer un devis" : "Créer une facture"}</Button>}
+          />
+        </Card>
+      ) : (
+        <>
+          <Card className={`otb-doc-card otb-doc-desktop otb-doc-desktop--${kind}`}>
+            <div className={`otb-doc-table-head otb-doc-head--${kind}`}>
+              <button onClick={toggleSelectAll} className="grid place-items-center" aria-label="Tout sélectionner">
+                <CheckIcon size={16} style={{ color: allVisibleSelected || someVisibleSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
               </button>
-              <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="font-mono text-[13px] font-medium text-left min-w-0 truncate" style={{ color: "var(--accent-text)" }}>{d.number}</button>
-              <span className="truncate pr-2" style={{ color: "var(--text)" }}>{clientName(d.clientId)}</span>
-              <span className="truncate pr-2 text-[13px]" style={{ color: "var(--muted)" }}>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
-              <span className="text-[13px]" style={{ color: "var(--muted)" }}>{d.date}</span>
-              <span className="font-mono font-medium text-right" style={{ color: "var(--text)" }}>{EUR(d.amount)}</span>
-              <span className="flex justify-end"><Badge kind={displayStatus}>{displayStatus}</Badge></span>
-              {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
-              <button onClick={() => setConfirm(d.id)} className="ml-1"><Trash2 size={14} style={{ color: "var(--faint)" }} /></button>
+              <span>Numéro</span>
+              <span>Client</span>
+              <span>{isDevis ? "Lignes" : "Origine"}</span>
+              <span>Date</span>
+              <span className="text-right">Montant</span>
+              <span className="text-right">Statut</span>
+              {!isDevis && <span className="text-right">Actions</span>}
+              <span></span>
             </div>
-          );
-        })}
-      </Card>
+            {rows.map(renderRow)}
+          </Card>
+
+          <div className={`otb-doc-mobile otb-doc-mobile--${kind}`}>
+            {rows.map(renderMobileCard)}
+          </div>
+        </>
+      )}
 
       {selected.size > 0 && (
         <BulkActionBar
