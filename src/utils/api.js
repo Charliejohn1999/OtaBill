@@ -213,6 +213,8 @@ export const api = {
     deleteDraft: (id) => request(`/ai/drafts/${id}`, { method: "DELETE" }),
   },
 
+  search: (q) => request(`/search?q=${encodeURIComponent(q)}`),
+
   settings: {
     documents: {
       get: () => request("/settings/documents").then(normalizeDocumentSettings),
