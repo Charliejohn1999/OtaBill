@@ -18,7 +18,7 @@ const INTENT_OPTIONS = [
 
 const STATUS_LABELS = {
   draft: "brouillon IA",
-  used: "utilisé dans un devis",
+  used: "utilisé",
   deleted: "supprimé",
 };
 
@@ -123,6 +123,10 @@ function toPrefill(record) {
   };
 }
 
+function clientPreviewFromDraft(draft) {
+  return { ...(draft.result || {}), aiDraftId: draft.id, status: draft.status };
+}
+
 function StatusPill({ status }) {
   const color = status === "used" ? "var(--green)" : status === "deleted" ? "var(--red)" : "var(--accent-text)";
   const bg = status === "used" ? "var(--green-soft)" : status === "deleted" ? "var(--red-soft)" : "var(--accent-soft)";
@@ -225,7 +229,14 @@ export function Assistant({ go, onCreateClient, toast }) {
         setError("J'ai compris que tu veux créer un client, mais il me manque son nom.");
         return;
       }
-      setClientPreview(client);
+      try {
+        const draft = await api.ai.saveClientDraft(clean, client);
+        setActiveDraft(draft);
+        setClientPreview(clientPreviewFromDraft(draft));
+        setHistory(prev => [draft, ...prev.filter(item => item.id !== draft.id)].slice(0, 20));
+      } catch (err) {
+        setError(err.message || "Impossible d'enregistrer l'aperçu client.");
+      }
       return;
     }
 
@@ -246,9 +257,13 @@ export function Assistant({ go, onCreateClient, toast }) {
     setError("");
     try {
       const draft = await api.ai.getDraft(id);
-      setClientPreview(null);
       setActiveDraft(draft);
       setDescription(draft.prompt || "");
+      if (itemIntent(draft) === "create_client") {
+        setClientPreview(clientPreviewFromDraft(draft));
+      } else {
+        setClientPreview(null);
+      }
     } catch (err) {
       setError(err.message || "Impossible d'ouvrir ce brouillon.");
     }
@@ -260,6 +275,7 @@ export function Assistant({ go, onCreateClient, toast }) {
       await api.ai.deleteDraft(activeDraft.id);
       setHistory(prev => prev.filter(item => item.id !== activeDraft.id));
       setActiveDraft(null);
+      setClientPreview(null);
       setError("");
     } catch (err) {
       setError(err.message || "Suppression impossible.");
@@ -300,8 +316,13 @@ export function Assistant({ go, onCreateClient, toast }) {
         city: clientPreview.city?.trim() || null,
         color: clientPreview.color || "#5B57E0",
       });
+      if (clientPreview.aiDraftId) {
+        const usedDraft = await api.ai.markDraftUsed(clientPreview.aiDraftId);
+        setHistory(prev => prev.map(item => item.id === usedDraft.id ? usedDraft : item));
+      }
       toast?.(`Client ${created.name} créé`);
       setClientPreview(null);
+      setActiveDraft(null);
       setDescription("");
       go("client", created.id);
     } catch (err) {
@@ -395,7 +416,10 @@ export function Assistant({ go, onCreateClient, toast }) {
                 <UserPlus size={18} />
               </div>
               <div>
-                <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Client à créer</div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Client à créer</span>
+                  {clientPreview.status && <StatusPill status={clientPreview.status} />}
+                </div>
                 <h3 className="text-lg font-semibold mt-1" style={{ color: "var(--text)" }}>{clientPreview.name}</h3>
                 <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>Vérifie les informations, puis confirme la création.</p>
               </div>
@@ -422,6 +446,7 @@ export function Assistant({ go, onCreateClient, toast }) {
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 mt-4">
+              {clientPreview.aiDraftId && <Btn variant="ghost" onClick={deleteDraft} disabled={clientSaving} icon={Trash2}>Supprimer de l'historique</Btn>}
               <Btn variant="ghost" onClick={() => setClientPreview(null)} disabled={clientSaving}>Annuler</Btn>
               <Btn onClick={confirmClient} disabled={clientSaving} icon={clientSaving ? Loader2 : CheckCircle2}>
                 {clientSaving ? "Création..." : "Créer ce client"}
