@@ -96,13 +96,13 @@ function detectIntent(text, mode) {
   if (mode !== "auto") return mode;
 
   const normalized = normalizeText(text);
+  const wantsQuote = /\b(devis|prestation|prestations|projet|site|site web|wordpress|landing|seo|application|app|maintenance|mission|refonte|developpement|developper|formulaire|budget|tarif|prix|euros?|eur|formation)\b/.test(normalized) || /\d+\s*€/.test(text);
+  if (wantsQuote) return "draft_devis";
+
   const hasClientWord = /\bclient(?:e)?\b/.test(normalized);
   const hasCreateClientVerb = /\b(cree|creer|ajoute|ajouter|nouveau|nouvelle)\b/.test(normalized);
   const startsWithClient = /^\s*client(?:e)?\b/i.test(normalized);
   if ((hasClientWord && hasCreateClientVerb) || startsWithClient) return "create_client";
-
-  const wantsQuote = /\b(devis|prestation|prestations|projet|site|site web|wordpress|landing|seo|application|app|maintenance|mission|refonte|developpement|developper|formulaire|budget|tarif|prix|euros?|eur)\b/.test(normalized) || /\d+\s*€/.test(text);
-  if (wantsQuote) return "draft_devis";
 
   return "unknown";
 }
@@ -115,18 +115,31 @@ function draftResult(record) {
   return record?.result || record || null;
 }
 
+function quoteResult(record) {
+  const result = draftResult(record);
+  if (!result) return null;
+  return result.quote || result;
+}
+
+function detectedClient(record) {
+  const result = draftResult(record);
+  return result?.client || null;
+}
+
 function draftTotal(record) {
   if (itemIntent(record) !== "draft_devis") return null;
   const result = draftResult(record);
+  const quote = quoteResult(record);
   if (Number.isFinite(Number(record?.totalAmount))) return Number(record.totalAmount);
+  if (Number.isFinite(Number(quote?.total))) return Number(quote.total);
   if (Number.isFinite(Number(result?.total))) return Number(result.total);
-  return (result?.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), 0);
+  return (quote?.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), 0);
 }
 
 function lineCount(record) {
   if (itemIntent(record) !== "draft_devis") return 0;
-  const result = draftResult(record);
-  return Number(record?.lineCount) || (Array.isArray(result?.lines) ? result.lines.length : 0);
+  const quote = quoteResult(record);
+  return Number(record?.lineCount) || (Array.isArray(quote?.lines) ? quote.lines.length : 0);
 }
 
 function formatDate(value) {
@@ -137,7 +150,7 @@ function formatDate(value) {
 }
 
 function toPrefill(record) {
-  const draft = draftResult(record);
+  const draft = quoteResult(record);
   return {
     aiDraftId: record.id,
     aiDraftTitle: draft.title,
@@ -150,6 +163,7 @@ function toPrefill(record) {
     })),
     payment: draft.paymentTerms || "",
     legal: draft.legalMentions || "",
+    clientId: record.prefillClientId || "",
   };
 }
 
@@ -202,10 +216,14 @@ function DraftLines({ lines = [] }) {
     <div className="overflow-hidden rounded-xl" style={{ border: "1px solid var(--border)" }}>
       {lines.map((line, index) => {
         const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
+        const explicit = line.priceSource === "explicit";
         return (
           <div key={`${line.label}-${index}`} className="grid md:grid-cols-[1fr_90px_120px_120px] gap-2 px-4 py-3 text-sm" style={{ borderTop: index ? "1px solid var(--divider)" : "none" }}>
             <div>
-              <div className="font-medium" style={{ color: "var(--text-strong)" }}>{line.label}</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium" style={{ color: "var(--text-strong)" }}>{line.label}</span>
+                <Badge variant={explicit ? "success" : "warning"} size="sm">{explicit ? "prix explicite" : "estimé"}</Badge>
+              </div>
               {line.description && <div className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{line.description}</div>}
             </div>
             <div className="otb-money md:text-right" style={{ color: "var(--text-muted)" }}>x {line.quantity}</div>
@@ -214,6 +232,37 @@ function DraftLines({ lines = [] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function BriefClientPanel({ client }) {
+  if (!client) return null;
+  const status = client.status || (client.existingClientId ? "existing" : client.name ? "new" : "missing");
+  const badge = status === "existing"
+    ? <Badge variant="success" size="sm">client existant</Badge>
+    : status === "new"
+      ? <Badge variant="warning" size="sm">à créer après confirmation</Badge>
+      : <Badge variant="outline" size="sm">client à sélectionner</Badge>;
+
+  return (
+    <div className="mb-4 rounded-xl p-3" style={{ background: "var(--surface-sunken)", border: "1px solid var(--border)" }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-subtle)" }}>Client détecté</div>
+          <div className="mt-1 text-sm font-semibold" style={{ color: "var(--text-strong)" }}>
+            {client.existingClientName || client.name || "Aucun client clair"}
+          </div>
+        </div>
+        {badge}
+      </div>
+      {(client.email || client.phone || client.city) && (
+        <div className="mt-2 flex flex-wrap gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+          {client.email && <span>{client.email}</span>}
+          {client.phone && <span>{client.phone}</span>}
+          {client.city && <span>{client.city}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -234,7 +283,9 @@ export function Assistant({ go, onCreateClient, toast }) {
   const [waitingMessageIndex, setWaitingMessageIndex] = useState(0);
   const [error, setError] = useState("");
 
-  const result = draftResult(activeDraft);
+  const result = quoteResult(activeDraft);
+  const briefClient = detectedClient(activeDraft);
+  const briefWarnings = draftResult(activeDraft)?.warnings || [];
   const total = useMemo(() => draftTotal(activeDraft), [activeDraft]);
   const mascotState = loading ? "loading" : error ? "error" : result && itemIntent(activeDraft) === "draft_devis" ? "success" : "idle";
   const mascotMessage = loading
@@ -379,6 +430,26 @@ export function Assistant({ go, onCreateClient, toast }) {
   const useDraft = async () => {
     if (!activeDraft || itemIntent(activeDraft) !== "draft_devis") return;
     let draftToUse = activeDraft;
+    const resultClient = detectedClient(activeDraft);
+    let prefillClientId = resultClient?.existingClientId || "";
+
+    if (!prefillClientId && resultClient?.status === "new" && resultClient?.name?.trim()) {
+      try {
+        const created = await onCreateClient({
+          name: resultClient.name.trim(),
+          email: resultClient.email?.trim() || null,
+          phone: resultClient.phone?.trim() || null,
+          city: resultClient.city?.trim() || null,
+          color: "#0E9C8A",
+        });
+        prefillClientId = created.id;
+        toast?.(`Client ${created.name} créé`);
+      } catch (err) {
+        setError(err.message || "Impossible de créer le client détecté.");
+        return;
+      }
+    }
+
     try {
       draftToUse = await api.ai.markDraftUsed(activeDraft.id);
       setActiveDraft(draftToUse);
@@ -387,7 +458,7 @@ export function Assistant({ go, onCreateClient, toast }) {
       setError(err.message || "Impossible de marquer le brouillon comme utilisé.");
       return;
     }
-    go("devis-new", null, toPrefill(draftToUse));
+    go("devis-new", null, toPrefill({ ...draftToUse, prefillClientId }));
   };
 
   const updateClientPreview = (field, value) => {
@@ -590,10 +661,23 @@ export function Assistant({ go, onCreateClient, toast }) {
               <div className="px-4 py-3 rounded-xl text-right" style={{ background: "var(--brand-subtle)", color: "var(--brand-fg)" }}>
                 <div className="text-xs font-medium">Total estimé HT</div>
                 <div className="otb-money text-xl font-semibold">{EUR(total || 0)}</div>
+                {draftResult(activeDraft)?.detectedBudget && (
+                  <div className="mt-1 text-[11px]">Budget : {EUR(draftResult(activeDraft).detectedBudget)}</div>
+                )}
               </div>
             </div>
 
+            <BriefClientPanel client={briefClient} />
+
             <div className="mb-4"><AssistantNotice tone="warning">Ce brouillon IA n'est pas encore enregistré.</AssistantNotice></div>
+
+            {briefWarnings.length > 0 && (
+              <div className="mb-4 flex flex-col gap-2">
+                {briefWarnings.map((warning) => (
+                  <AssistantNotice key={warning} tone="warning">{warning}</AssistantNotice>
+                ))}
+              </div>
+            )}
 
             {activeDraft.prompt && (
               <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
@@ -620,7 +704,9 @@ export function Assistant({ go, onCreateClient, toast }) {
 
             <div className="flex flex-wrap justify-end gap-2 mt-4">
               <Button variant="secondary" onClick={deleteDraft} iconLeft={<Trash2 />}>Supprimer de l'historique</Button>
-              <Button onClick={useDraft} iconRight={<ArrowRight />}>Utiliser ce brouillon dans un nouveau devis</Button>
+              <Button onClick={useDraft} iconRight={<ArrowRight />}>
+                {briefClient?.status === "new" ? "Créer le client et utiliser ce brouillon" : "Utiliser ce brouillon dans un nouveau devis"}
+              </Button>
             </div>
           </Card>
         )}

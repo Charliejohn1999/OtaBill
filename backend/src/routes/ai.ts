@@ -69,6 +69,7 @@ function toNumber(value: unknown) {
 
 function serializeDraft(draft: any) {
   const intent = draft.intent || "draft_devis";
+  const lines = draft.result?.quote?.lines || draft.result?.lines || [];
   return {
     id: draft.id,
     intent,
@@ -80,7 +81,7 @@ function serializeDraft(draft: any) {
     createdAt: draft.createdAt,
     usedAt: draft.usedAt,
     devisId: draft.devisId,
-    lineCount: intent === "draft_devis" && Array.isArray(draft.result?.lines) ? draft.result.lines.length : 0,
+    lineCount: intent === "draft_devis" && Array.isArray(lines) ? lines.length : 0,
   };
 }
 
@@ -127,8 +128,8 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
           intent: "draft_devis",
           prompt,
           result: generated,
-          title: generated.title || "Brouillon IA",
-          totalAmount: toNumber(generated.total),
+          title: generated.quote?.title || generated.title || "Brief structuré",
+          totalAmount: toNumber(generated.quote?.total ?? generated.total),
           status: "draft",
         },
       });
