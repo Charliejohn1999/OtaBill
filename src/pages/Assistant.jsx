@@ -27,18 +27,31 @@ const INTENT_LABELS = {
   create_client: "client",
 };
 
+const ACTION_LABELS = {
+  draft_devis: "Action détectée : brouillon de devis",
+  create_client: "Action détectée : création client",
+};
+
 function normalizeText(text) {
   return text
     .toLowerCase()
+    .replace(/[’`]/g, "'")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 }
 
+function emptyClientPreview() {
+  return { name: "", contact: "", email: "", phone: "", city: "", color: "#5B57E0" };
+}
+
 function cleanExtractedName(value = "") {
   return value
-    .replace(/\b(qui|s'appelle|s appelle|nomme|nommee|appele|appelee|nouveau|nouvelle|client|cliente)\b/gi, " ")
-    .replace(/\b(email|mail|tel|telephone|téléphone|ville|a|à)\b.*$/i, "")
     .replace(/["“”]/g, "")
+    .replace(/\b(?:creer|créer|cree|crée|creez|créez|ajoute|ajouter|ajoutez|nouveau|nouvelle|client|cliente|nomme|nommé|nommee|nommée)\b/gi, " ")
+    .replace(/(?:qui\s+s['’]?appelle|s['’]?appelle|s\s+appelle)/gi, " ")
+    .replace(/\b(?:email|mail|tel|telephone|téléphone|ville)\b\s*[:=]?.*$/i, "")
+    .replace(/\s+(?:à|a)\s+[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þa-zà-ÿ' -]{1,}$/i, "")
+    .replace(/^[\s:;,.\-]+|[\s:;,.\-]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -46,11 +59,12 @@ function cleanExtractedName(value = "") {
 function parseClientRequest(text) {
   const email = text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] || "";
   const phone = text.match(/(?:\+?\d[\d .-]{6,}\d)/)?.[0]?.trim() || "";
-  const city = text.match(/(?:ville|à|a)\s+([A-ZÀ-Ÿ][A-ZÀ-Ÿa-zà-ÿ' -]{1,})(?:[,.;]|$)/)?.[1]?.trim() || "";
+  const city = text.match(/(?:ville|à|a)\s+([A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þa-zà-ÿ' -]{1,})(?:[,.;]|$)/)?.[1]?.trim() || "";
   const patterns = [
-    /(?:s'appelle|s appelle|nomm[eé]e?|appel[eé]e?)\s+([^,.;\n]+)/i,
-    /(?:client|cliente)\s*[:\-]\s*([^,.;\n]+)/i,
-    /(?:cr[eé]e(?:r|z)?|ajoute(?:r|z)?|ajouter|nouveau|nouvelle)\s+(?:moi\s+)?(?:un|une)?\s*(?:nouveau|nouvelle)?\s*(?:client|cliente)\s+([^,.;\n]+)/i,
+    /(?:qui\s+s['’]?appelle|s['’]?appelle|s\s+appelle|nomm[eé]e?)\s+([^,.;\n]+)/i,
+    /^\s*(?:nouveau|nouvelle)\s+client(?:e)?\s*[:\-]?\s*([^,.;\n]+)/i,
+    /^\s*client(?:e)?\s*[:\-]?\s*([^,.;\n]+)/i,
+    /(?:cr[eé]er?|cr[eé]e|cr[eé]ez|ajoute(?:r|z)?|ajouter)\s+(?:moi\s+)?(?:un|une|le|la)?\s*(?:nouveau|nouvelle)?\s*client(?:e)?\s+([^,.;\n]+)/i,
   ];
 
   let name = "";
@@ -62,19 +76,22 @@ function parseClientRequest(text) {
     }
   }
 
-  return { name, contact: "", email, phone, city, color: "#5B57E0" };
+  return { ...emptyClientPreview(), name, email, phone, city };
 }
 
 function detectIntent(text, mode) {
   if (mode !== "auto") return mode;
-  const normalized = normalizeText(text);
-  const wantsClient = /\b(cree|creer|ajoute|ajouter|nouveau|nouvelle)\b/.test(normalized) && /\bclient(e)?\b/.test(normalized);
-  if (wantsClient || /^\s*(client|cliente)\s*[:\-]/i.test(text)) return "create_client";
 
-  const wantsQuote = /\b(devis|site|wordpress|landing|seo|application|app|maintenance|prestation|mission|refonte|developpement|developper|formulaire|budget|tarif|prix|euros?|eur)\b/.test(normalized) || /\d+\s*€/.test(text);
+  const normalized = normalizeText(text);
+  const hasClientWord = /\bclient(?:e)?\b/.test(normalized);
+  const hasCreateClientVerb = /\b(cree|creer|ajoute|ajouter|nouveau|nouvelle)\b/.test(normalized);
+  const startsWithClient = /^\s*client(?:e)?\b/i.test(normalized);
+  if ((hasClientWord && hasCreateClientVerb) || startsWithClient) return "create_client";
+
+  const wantsQuote = /\b(devis|prestation|prestations|projet|site|site web|wordpress|landing|seo|application|app|maintenance|mission|refonte|developpement|developper|formulaire|budget|tarif|prix|euros?|eur)\b/.test(normalized) || /\d+\s*€/.test(text);
   if (wantsQuote) return "draft_devis";
 
-  return "ambiguous";
+  return "unknown";
 }
 
 function itemIntent(record) {
@@ -124,7 +141,7 @@ function toPrefill(record) {
 }
 
 function clientPreviewFromDraft(draft) {
-  return { ...(draft.result || {}), aiDraftId: draft.id, status: draft.status };
+  return { ...emptyClientPreview(), ...(draft.result || {}), aiDraftId: draft.id, status: draft.status };
 }
 
 function StatusPill({ status }) {
@@ -165,8 +182,11 @@ function LoadingPanel({ slowModel }) {
 export function Assistant({ go, onCreateClient, toast }) {
   const [description, setDescription] = useState("");
   const [intentMode, setIntentMode] = useState("auto");
+  const [detectedIntent, setDetectedIntent] = useState("");
   const [activeDraft, setActiveDraft] = useState(null);
   const [clientPreview, setClientPreview] = useState(null);
+  const [clientNotice, setClientNotice] = useState("");
+  const [showClarification, setShowClarification] = useState(false);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [clientSaving, setClientSaving] = useState(false);
@@ -202,7 +222,7 @@ export function Assistant({ go, onCreateClient, toast }) {
     loadHistory();
   }, []);
 
-  const generate = async (text = description) => {
+  const generate = async (text = description, forcedMode = intentMode) => {
     if (loading || clientSaving) return;
     const clean = text.trim();
     if (clean.length < 4) {
@@ -212,21 +232,26 @@ export function Assistant({ go, onCreateClient, toast }) {
 
     setDescription(clean);
     setError("");
-    const intent = detectIntent(clean, intentMode);
+    setClientNotice("");
+    setShowClarification(false);
+    setDetectedIntent("");
+    const intent = detectIntent(clean, forcedMode);
 
-    if (intent === "ambiguous") {
+    if (intent === "unknown") {
       setActiveDraft(null);
       setClientPreview(null);
-      setError("Je ne suis pas sûr de l'action à préparer. Choisis Créer un devis ou Créer un client, puis relance.");
+      setShowClarification(true);
       return;
     }
+
+    setDetectedIntent(intent);
 
     if (intent === "create_client") {
       const client = parseClientRequest(clean);
       setActiveDraft(null);
+      setClientPreview(client);
       if (!client.name) {
-        setClientPreview(null);
-        setError("J'ai compris que tu veux créer un client, mais il me manque son nom.");
+        setClientNotice("Je n’ai pas trouvé le nom du client. Complète les informations.");
         return;
       }
       try {
@@ -253,12 +278,20 @@ export function Assistant({ go, onCreateClient, toast }) {
     }
   };
 
+  const chooseClarification = (intent) => {
+    setIntentMode(intent);
+    generate(description, intent);
+  };
+
   const openDraft = async (id) => {
     setError("");
+    setClientNotice("");
+    setShowClarification(false);
     try {
       const draft = await api.ai.getDraft(id);
       setActiveDraft(draft);
       setDescription(draft.prompt || "");
+      setDetectedIntent(itemIntent(draft));
       if (itemIntent(draft) === "create_client") {
         setClientPreview(clientPreviewFromDraft(draft));
       } else {
@@ -276,6 +309,8 @@ export function Assistant({ go, onCreateClient, toast }) {
       setHistory(prev => prev.filter(item => item.id !== activeDraft.id));
       setActiveDraft(null);
       setClientPreview(null);
+      setClientNotice("");
+      setDetectedIntent("");
       setError("");
     } catch (err) {
       setError(err.message || "Suppression impossible.");
@@ -308,21 +343,28 @@ export function Assistant({ go, onCreateClient, toast }) {
     setClientSaving(true);
     setError("");
     try {
-      const created = await onCreateClient({
+      const payload = {
         name: clientPreview.name.trim(),
         contact: clientPreview.contact?.trim() || null,
         email: clientPreview.email?.trim() || null,
         phone: clientPreview.phone?.trim() || null,
         city: clientPreview.city?.trim() || null,
         color: clientPreview.color || "#5B57E0",
-      });
+      };
+      const created = await onCreateClient(payload);
       if (clientPreview.aiDraftId) {
-        const usedDraft = await api.ai.markDraftUsed(clientPreview.aiDraftId);
-        setHistory(prev => prev.map(item => item.id === usedDraft.id ? usedDraft : item));
+        try {
+          const usedDraft = await api.ai.markDraftUsed(clientPreview.aiDraftId);
+          setHistory(prev => prev.map(item => item.id === usedDraft.id ? usedDraft : item));
+        } catch {
+          // La création client a réussi ; l'historique ne doit pas bloquer le workflow.
+        }
       }
       toast?.(`Client ${created.name} créé`);
       setClientPreview(null);
       setActiveDraft(null);
+      setClientNotice("");
+      setDetectedIntent("");
       setDescription("");
       go("client", created.id);
     } catch (err) {
@@ -394,6 +436,24 @@ export function Assistant({ go, onCreateClient, toast }) {
             ))}
           </div>
 
+          {detectedIntent && (
+            <div className="mt-4 px-3 py-2 rounded-xl text-sm font-medium" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+              {ACTION_LABELS[detectedIntent]}
+            </div>
+          )}
+
+          {showClarification && (
+            <div className="mt-4 px-4 py-3 rounded-xl" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+              <div className="text-sm font-medium" style={{ color: "var(--text)" }}>
+                Je peux t’aider à créer un client ou préparer un brouillon de devis. Que veux-tu faire ?
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <Btn variant="ghost" onClick={() => chooseClarification("create_client")} disabled={loading || clientSaving} icon={UserPlus}>Créer un client</Btn>
+                <Btn onClick={() => chooseClarification("draft_devis")} disabled={loading || clientSaving} icon={Wand2}>Préparer un devis</Btn>
+              </div>
+            </div>
+          )}
+
           {loading && <LoadingPanel slowModel={slowModel} />}
 
           {error && (
@@ -420,10 +480,16 @@ export function Assistant({ go, onCreateClient, toast }) {
                   <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Client à créer</span>
                   {clientPreview.status && <StatusPill status={clientPreview.status} />}
                 </div>
-                <h3 className="text-lg font-semibold mt-1" style={{ color: "var(--text)" }}>{clientPreview.name}</h3>
+                <h3 className="text-lg font-semibold mt-1" style={{ color: "var(--text)" }}>{clientPreview.name || "Nouveau client"}</h3>
                 <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>Vérifie les informations, puis confirme la création.</p>
               </div>
             </div>
+
+            {clientNotice && (
+              <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+                {clientNotice}
+              </div>
+            )}
 
             <div className="grid md:grid-cols-2 gap-3">
               {[
