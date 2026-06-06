@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Sparkles, Wand2, ArrowRight, Trash2, History, RefreshCw } from "lucide-react";
-import { Badge, Button, Card, IconButton, OtarieMascot, OtarieOrb, ProgressBar, Textarea } from "../design-system";
+import { Badge, Button, Card, IconButton, OtarieOrb, ProgressBar, Textarea } from "../design-system";
 import { EUR } from "../utils";
 import { api } from "../utils/api";
 
@@ -108,17 +108,11 @@ function AssistantMascot({ state = "idle", message, slowModel }) {
   const loading = state === "loading";
   const error = state === "error";
   const success = state === "success";
-  const mascotState = success ? "success" : error ? "error" : "idle";
+  const orbState = loading ? "generating" : success ? "happy" : error ? "thinking" : "idle";
 
   return (
     <div className="otb-assistant-mascot" aria-live={loading ? "polite" : "off"}>
-      <div className="otb-assistant-mascot__visual" aria-hidden="true">
-        {loading ? (
-          <OtarieOrb size={54} state="generating" />
-        ) : (
-          <OtarieMascot size={72} state={mascotState} variant="head" wave={mascotState === "idle"} />
-        )}
-      </div>
+      <OtarieOrb size={54} state={orbState} />
       <div className="min-w-0 flex-1">
         <div className="text-[11px] font-semibold uppercase tracking-[.08em]" style={{ color: "var(--text-subtle)" }}>Otarie IA</div>
         <div className="mt-1 text-sm font-semibold" style={{ color: error ? "var(--danger-fg)" : success ? "var(--success-fg)" : "var(--text-strong)" }}>{message}</div>
@@ -294,15 +288,10 @@ export function Assistant({ go }) {
     <div className="otb-ds-scope max-w-[1180px] mx-auto w-full p-5 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
       <style>{`
         .otb-assistant-mascot{ display:flex; align-items:center; gap:14px; margin-top:16px; padding:16px; border:1px solid rgba(255,122,92,.22); border-radius:var(--radius-xl); background:var(--ai-grad-soft); }
-        .otb-assistant-mascot__visual{ width:72px; height:72px; display:grid; place-items:center; flex:none; }
         .otb-assistant-example{ padding:7px 12px; border-radius:var(--radius-pill); border:1px solid var(--border); background:var(--surface-sunken); color:var(--text-muted); font-size:var(--fs-caption); text-align:left; }
         .otb-assistant-example:hover:not(:disabled){ background:var(--surface-hover); color:var(--text-strong); }
         .otb-history-item{ text-align:left; border-radius:var(--radius-lg); padding:12px; transition:var(--transition-colors); }
         .otb-history-item:hover{ background:var(--surface-hover)!important; }
-        @media (max-width: 640px){
-          .otb-assistant-mascot{ align-items:flex-start; }
-          .otb-assistant-mascot__visual{ width:58px; height:58px; }
-        }
       `}</style>
 
       <div className="flex flex-col gap-5">
