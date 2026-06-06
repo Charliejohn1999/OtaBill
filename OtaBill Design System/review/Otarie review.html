@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Otarie — revue visuelle</title>
+<link rel="stylesheet" href="../styles.css" />
+<link rel="stylesheet" href="../assets/mascot/otarie.css" />
+<style>
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; height:100%; }
+  body{ background:var(--bg-app); font-family:var(--font-sans); color:var(--text-body); }
+  .stage{ position:fixed; inset:0; display:grid; place-items:center; padding:48px; }
+  .scene{ display:none; width:100%; max-width:1080px; }
+  .scene.on{ display:block; }
+  .h{ text-align:center; margin:0 0 32px; }
+  .h .k{ font:600 11px var(--font-sans); letter-spacing:.1em; text-transform:uppercase; color:var(--ota-electric); margin:0 0 6px; }
+  .h h2{ font:600 26px var(--font-sans); letter-spacing:-.02em; color:var(--text-strong); margin:0; }
+
+  /* states */
+  .grid6{ display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .cell{ background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow-sm);
+         padding:20px; display:flex; flex-direction:column; align-items:center; }
+  .cell .pit{ width:100%; height:160px; border-radius:8px; background:linear-gradient(180deg,#F2F6FD,#E7EEFA);
+              display:flex; align-items:center; justify-content:center; margin-bottom:14px; }
+  .cell .tag{ font:600 10px var(--font-mono); letter-spacing:.05em; text-transform:uppercase; color:var(--ota-electric);
+              background:#E9F0FF; padding:3px 9px; border-radius:999px; }
+
+  /* loaders */
+  .lg{ display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .lc{ background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow-sm); padding:20px; }
+  .lc .t{ font:600 13px var(--font-mono); color:var(--text-muted); margin:0 0 14px; letter-spacing:.04em; }
+
+  /* logo frames */
+  .frame{ border-radius:18px; min-height:260px; display:flex; align-items:center; justify-content:center; gap:24px; }
+  .frame.light{ background:linear-gradient(180deg,#F4F8FF,#E9F0FB); border:1px solid var(--border); }
+  .frame.dark{ background:linear-gradient(150deg,#0E1F3D,#173461); }
+  .wm{ font-weight:600; font-size:46px; letter-spacing:-.02em; color:#0E1F3D; }
+  .wm.d{ color:#fff; }
+
+  .favi{ display:flex; align-items:flex-end; justify-content:center; gap:40px; background:var(--surface);
+         border:1px solid var(--border); border-radius:18px; padding:48px; }
+  .favi .c{ display:flex; flex-direction:column; align-items:center; gap:10px; }
+  .favi .c span{ font:500 12px var(--font-mono); color:var(--text-muted); }
+  .favi img{ display:block; }
+
+  /* sidebar */
+  .sb{ display:flex; height:340px; border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:var(--shadow-sm); }
+  .sb .rail{ width:240px; background:var(--surface); border-right:1px solid var(--border); padding:18px; }
+  .sb .lock{ display:flex; align-items:center; gap:11px; margin-bottom:24px; }
+  .sb .lock img{ width:32px; height:32px; }
+  .sb .lock b{ font-size:19px; font-weight:600; color:var(--text-strong); letter-spacing:-.02em; }
+  .sb .nav i{ display:flex; align-items:center; height:34px; border-radius:8px; margin-bottom:8px; background:var(--surface-sunken); padding:0 12px; }
+  .sb .nav i.a{ background:var(--brand-subtle); }
+  .sb .canvas{ flex:1; background:var(--bg-app); }
+
+  /* mobile */
+  .mob{ display:flex; justify-content:center; }
+  .home{ width:280px; background:linear-gradient(160deg,#1E4275,#0E1F3D); border-radius:40px; padding:40px 28px; box-shadow:var(--shadow-xl); }
+  .apps{ display:grid; grid-template-columns:repeat(4,1fr); gap:20px; }
+  .app{ display:flex; flex-direction:column; align-items:center; gap:7px; }
+  .app img,.app .ph{ width:54px; height:54px; border-radius:26%; }
+  .app .ph{ background:rgba(255,255,255,.13); }
+  .app span{ font-size:10px; color:rgba(255,255,255,.9); }
+
+  /* pdf */
+  .pdf{ background:#fff; border:1px solid var(--border); border-radius:10px; padding:34px 40px; box-shadow:var(--shadow-md); }
+  .pdf .ph{ display:flex; align-items:center; justify-content:space-between; border-bottom:2px solid var(--ota-navy-700); padding-bottom:20px; }
+  .pdf .lk{ display:flex; align-items:center; gap:11px; }
+  .pdf .lk img{ width:34px; height:34px; }
+  .pdf .lk b{ font-size:22px; color:var(--ota-navy-700); font-weight:600; letter-spacing:-.02em; }
+  .pdf .meta{ text-align:right; font:600 13px var(--font-mono); color:var(--text-muted); line-height:1.5; }
+  .pdf .lines{ margin-top:28px; display:flex; flex-direction:column; gap:12px; }
+  .pdf .lines i{ height:10px; border-radius:5px; background:var(--surface-sunken); display:block; }
+  .pdf .lines i.title{ background:#D6E0F1; width:40%; height:14px; }
+
+  /* frozen loader frames for a representative still */
+  body.cap .ota-swim .ota-swimmer{ animation:none !important; left:46% !important; transform:translate(-50%,-50%) !important; }
+  body.cap .ota-swim .ota-swimmer .otarie{ animation:none !important; transform:rotate(-6deg) !important; }
+  body.cap .ota-swim .ota-ripple{ animation:none !important; opacity:.6 !important; left:30% !important; }
+  body.cap .ota-wave .ota-wave-fill{ animation:none !important; height:58% !important; }
+  body.cap .ota-wave .ota-wave-crest{ animation:none !important; }
+  body.cap .ota-bubbles .ota-bub:nth-child(-n+3)::after{ animation:none !important; transform:translateY(0) !important; }
+  body.cap .ota-bubbles .ota-bub:nth-child(n+4)::after{ animation:none !important; transform:translateY(100%) !important; }
+</style>
+</head>
+<body class="cap" style="font-family: Times; font-size: 14px">
+<div class="stage">
+
+  <!-- 1 · STATES -->
+  <section class="scene on" data-scene="1">
+    <div class="h"><p class="k">01 · Mascotte</p><h2>Les 6 états</h2></div>
+    <div class="grid6">
+      <div class="cell"><div class="pit"><otarie-mascot state="idle" size="120"></otarie-mascot></div><span class="tag">idle</span></div>
+      <div class="cell"><div class="pit"><otarie-mascot state="thinking" size="120"></otarie-mascot></div><span class="tag">thinking</span></div>
+      <div class="cell"><div class="pit"><otarie-mascot state="working" size="120"></otarie-mascot></div><span class="tag">working</span></div>
+      <div class="cell"><div class="pit"><otarie-mascot state="generating" size="120"></otarie-mascot></div><span class="tag">generating</span></div>
+      <div class="cell"><div class="pit"><otarie-mascot state="success" size="120"></otarie-mascot></div><span class="tag">success</span></div>
+      <div class="cell"><div class="pit"><otarie-mascot state="error" size="120"></otarie-mascot></div><span class="tag">error</span></div>
+    </div>
+  </section>
+
+  <!-- 2 · LOADERS -->
+  <section class="scene" data-scene="2">
+    <div class="h"><p class="k">02 · Chargement de marque</p><h2>Les 3 loaders</h2></div>
+    <div class="lg">
+      <div class="lc">
+        <p class="t">A · Otarie nage <b style="color:var(--ota-electric)">· recommandé</b></p>
+        <div class="ota-loader"><div class="ota-swim"><div class="ota-swimmer"><otarie-mascot state="idle" size="56"></otarie-mascot></div><span class="ota-ripple"></span></div></div>
+      </div>
+      <div class="lc">
+        <p class="t">B · La marée monte</p>
+        <div class="ota-loader"><div class="ota-wave"><div style="position:absolute;left:50%;top:36%;transform:translate(-50%,-50%);z-index:2"><otarie-mascot state="idle" size="58"></otarie-mascot></div><div class="ota-wave-fill"><div class="ota-wave-crest"></div></div></div></div>
+      </div>
+      <div class="lc">
+        <p class="t">C · Bulles qui montent</p>
+        <div class="ota-loader"><div class="ota-bubbles"><span class="ota-bub"></span><span class="ota-bub"></span><span class="ota-bub"></span><span class="ota-bub"></span><span class="ota-bub"></span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 · LOGO LIGHT -->
+  <section class="scene" data-scene="3">
+    <div class="h"><p class="k">03 · Logo</p><h2>Version claire</h2></div>
+    <div class="frame light">
+      <img src="../assets/logo/otarie-mark.svg" width="120" height="120" alt="">
+      <span class="wm">OtaBill</span>
+    </div>
+  </section>
+
+  <!-- 4 · LOGO DARK -->
+  <section class="scene" data-scene="4">
+    <div class="h"><p class="k">04 · Logo</p><h2>Version sombre</h2></div>
+    <div class="frame dark">
+      <img src="../assets/logo/otarie-mark.svg" width="120" height="120" alt="">
+      <span class="wm d">OtaBill</span>
+    </div>
+  </section>
+
+  <!-- 5 · FAVICON -->
+  <section class="scene" data-scene="5">
+    <div class="h"><p class="k">05 · Logo</p><h2>Favicon — tenue à l'échelle</h2></div>
+    <div class="favi">
+      <div class="c"><img src="../assets/logo/otarie-favicon.svg" width="96" height="96" alt=""><span>96</span></div>
+      <div class="c"><img src="../assets/logo/otarie-favicon.svg" width="64" height="64" alt=""><span>64</span></div>
+      <div class="c"><img src="../assets/logo/otarie-favicon.svg" width="48" height="48" alt=""><span>48</span></div>
+      <div class="c"><img src="../assets/logo/otarie-favicon.svg" width="32" height="32" alt=""><span>32</span></div>
+      <div class="c"><img src="../assets/logo/otarie-favicon.svg" width="16" height="16" alt=""><span>16</span></div>
+    </div>
+  </section>
+
+  <!-- 6 · SIDEBAR -->
+  <section class="scene" data-scene="6">
+    <div class="h"><p class="k">06 · En contexte</p><h2>Barre latérale</h2></div>
+    <div class="sb">
+      <div class="rail">
+        <div class="lock"><img src="../assets/logo/otarie-mark.svg" alt=""><b>OtaBill</b></div>
+        <div class="nav">
+          <i class="a"></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+      <div class="canvas"></div>
+    </div>
+  </section>
+
+  <!-- 7 · MOBILE -->
+  <section class="scene" data-scene="7">
+    <div class="h"><p class="k">07 · En contexte</p><h2>Écran d'accueil mobile</h2></div>
+    <div class="mob">
+      <div class="home">
+        <div class="apps">
+          <div class="app"><img src="../assets/logo/otarie-favicon.svg" alt=""><span>OtaBill</span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+          <div class="app"><div class="ph"></div><span></span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 8 · PDF -->
+  <section class="scene" data-scene="8">
+    <div class="h"><p class="k">08 · En contexte</p><h2>En-tête de PDF</h2></div>
+    <div class="pdf">
+      <div class="ph">
+        <div class="lk"><img src="../assets/logo/otarie-mark.svg" alt=""><b>OtaBill</b></div>
+        <div class="meta">DEVIS<br>Q-2025-014<br>12 mars 2025</div>
+      </div>
+      <div class="lines"><i class="title"></i><i style="width:88%"></i><i style="width:72%"></i><i style="width:80%"></i><i style="width:60%"></i></div>
+    </div>
+  </section>
+
+</div>
+<script src="../assets/mascot/otarie-mascot.js"></script>
+<script>
+  window.showScene = function(n){
+    document.querySelectorAll('.scene').forEach(s=>s.classList.toggle('on', s.dataset.scene==String(n)));
+  };
+</script>
+</body>
+</html>

@@ -41,6 +41,30 @@
   --pink-500:  #FF5470;
   --pink-600:  #ED3F63;
 
+  /* ---- Otarie brand character (mascot + logo + loaders ONLY) -------------
+     Ocean blues. Lives ALONGSIDE the teal product palette, never replaces it.
+     Teal = product UI; these --ota-* = the Otarie character & logo. --------- */
+  --ota-navy-950: #0A1730;
+  --ota-navy-900: #0E1F3D;
+  --ota-navy-800: #122A50;
+  --ota-navy-700: #173461;   /* OtaBill marine — brand navy */
+  --ota-navy-600: #1E4275;
+  --ota-navy-500: #28528C;
+  --ota-slate-400: #34619E;
+  --ota-slate-300: #4A78B6;
+  --ota-electric: #2E6BFF;   /* electric blue */
+  --ota-electric-400: #5288FF;
+  --ota-electric-300: #84ABFF;
+  --ota-sky: #39A9FF;
+  --ota-belly-hi: #FBFCFF;
+  --ota-belly:    #EBF0FA;
+  --ota-belly-lo: #D6E0F1;
+  --ota-offwhite: #F4F7FC;   /* blanc cassé */
+  --ota-gray:     #C7D2E4;   /* gris clair */
+  --ota-gray-2:   #9FB0CC;
+  --ota-ink:      #0B1730;
+  --ota-whisker:  #B9C6DD;
+
   /* ---- Primitive: Semantic hues ----------------------------------------- */
   --green-100: #D6F3E4; --green-500: #1FA463; --green-600: #178A53; --green-700: #0F6B40;
   --amber-100: #FCEFC7; --amber-500: #F0A413; --amber-600: #D08407; --amber-700: #9C6206;

@@ -1,4 +1,4 @@
-<!-- @dsCard group="Components" viewport="700x230" name="Otarie IA" subtitle="Mascot orb + AI composer" -->
+<!-- @dsCard group="Components" viewport="700x340" name="Otarie IA" subtitle="Brand mascot + orb + AI composer" -->
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
 <link rel="stylesheet" href="../../styles.css"/>
 <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
@@ -13,17 +13,24 @@
   .row{ display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   
 </style></head><body><div id="root"></div><script type="text/babel">
-const { OtarieOrb, AiPromptBar, Button } = window.OtaBillDesignSystem_6d1178;
+const { OtarieOrb, OtarieMascot, AiPromptBar, Button } = window.OtaBillDesignSystem_6d1178;
 function Demo(){
   const [v,setV]=React.useState("Draft a quote for a 3-page website, €2,400");
   return (<div style={{display:"flex",flexDirection:"column",gap:18}}>
-    <div style={{display:"flex",alignItems:"center",gap:24}}>
-      <OtarieOrb size={48} state="idle" />
-      <OtarieOrb size={48} state="thinking" />
-      <OtarieOrb size={48} state="generating" />
-      <Button variant="ai" iconLeft={<OtarieOrb size={18} glow={false} />}>Ask Otarie</Button>
+    <div style={{display:"flex",alignItems:"center",gap:18}}>
+      <OtarieMascot size={92} state="idle" />
+      <OtarieMascot size={92} state="generating" />
+      <OtarieMascot size={70} variant="head" state="success" wave />
+      <div style={{display:"flex",flexDirection:"column",gap:12}}>
+        <div style={{display:"flex",alignItems:"center",gap:18}}>
+          <OtarieOrb size={44} state="idle" />
+          <OtarieOrb size={44} state="thinking" />
+          <OtarieOrb size={44} state="generating" />
+          <Button variant="ai" iconLeft={<OtarieOrb size={18} glow={false} />}>Ask Otarie</Button>
+        </div>
+        <AiPromptBar value={v} onChange={setV} orb={<OtarieOrb size={28} state="idle" />} />
+      </div>
     </div>
-    <AiPromptBar value={v} onChange={setV} orb={<OtarieOrb size={28} state="idle" />} />
   </div>);
 }
 ReactDOM.createRoot(document.getElementById("root")).render(<Demo/>);

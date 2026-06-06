@@ -1,0 +1,223 @@
+/* ===========================================================================
+   Otarie IA — mascot, loader & logo system
+   Animations + branded loaders. The --ota-* ocean palette these reference is
+   defined in tokens/colors.css (shipped via styles.css), alongside — never
+   replacing — the teal product tokens.
+   =========================================================================== */
+
+/* ===========================================================================
+   Mascot — shared layout + breathing
+   =========================================================================== */
+.otarie {
+  display: inline-block;
+  line-height: 0;
+  --breathe-dur: 4.2s; /* @kind other */
+}
+.otarie svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* The whole character gently breathes (scale from the base) */
+.otarie .ota-bob {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: ota-breathe var(--breathe-dur) var(--ota-ease, cubic-bezier(.45,0,.55,1)) infinite;
+}
+@keyframes ota-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50%      { transform: translateY(-1.5px) scale(1.018); }
+}
+
+/* Blink — applied to the eyes group on a slow, organic cadence */
+.otarie .ota-eyes {
+  transform-box: fill-box;
+  transform-origin: 50% 42%;
+  animation: ota-blink 6.5s steps(1, end) infinite;
+}
+@keyframes ota-blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  94%, 97%      { transform: scaleY(0.12); }
+}
+
+/* Floating flipper waves on hello-ish states */
+.otarie .ota-flipper-r {
+  transform-box: fill-box;
+  transform-origin: 70% 20%;
+}
+
+/* state: thinking — head tilt + look up, hand to chin handled in markup */
+.otarie[data-state="thinking"] .ota-head-tilt {
+  transform-box: fill-box;
+  transform-origin: 50% 80%;
+  animation: ota-tilt 4s ease-in-out infinite;
+}
+@keyframes ota-tilt {
+  0%, 100% { transform: rotate(0deg); }
+  50%      { transform: rotate(-4deg); }
+}
+
+/* thought bubble dots */
+.otarie .ota-think-dot { animation: ota-think 1.6s ease-in-out infinite; }
+.otarie .ota-think-dot:nth-child(2) { animation-delay: .2s; }
+.otarie .ota-think-dot:nth-child(3) { animation-delay: .4s; }
+@keyframes ota-think {
+  0%, 100% { opacity: .25; transform: translateY(1px); }
+  50%      { opacity: 1; transform: translateY(-1px); }
+}
+
+/* working — gentle typing nudge of the flippers + screen flicker */
+.otarie[data-state="working"] .ota-bob { animation-duration: 3s; }
+.otarie .ota-type-l { animation: ota-type 0.9s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0%; }
+.otarie .ota-type-r { animation: ota-type 0.9s ease-in-out infinite .45s; transform-box: fill-box; transform-origin: 50% 0%; }
+@keyframes ota-type {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(1.6px); }
+}
+.otarie .ota-screenglow { animation: ota-screen 2.4s ease-in-out infinite; }
+@keyframes ota-screen { 0%,100%{ opacity:.55 } 50%{ opacity:.9 } }
+
+/* generating — the build glow pulses, sparks orbit */
+.otarie .ota-build-core { animation: ota-corepulse 1.5s var(--ota-ease, cubic-bezier(.45,0,.55,1)) infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes ota-corepulse { 0%,100%{ transform: scale(.92); opacity:.85 } 50%{ transform: scale(1.06); opacity:1 } }
+.otarie .ota-spark { animation: ota-sparkle 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+.otarie .ota-spark:nth-of-type(2){ animation-delay:.5s }
+.otarie .ota-spark:nth-of-type(3){ animation-delay:1s }
+@keyframes ota-sparkle { 0%,100%{ transform: scale(.4); opacity:0 } 50%{ transform: scale(1); opacity:1 } }
+
+/* generating — integrated progress bar fills under the build */
+.otarie .ota-prog-fill {
+  transform-box: fill-box; transform-origin: 0% 50%;
+  animation: ota-prog 2.6s ease-in-out infinite;
+}
+@keyframes ota-prog {
+  0%       { transform: scaleX(.06); }
+  85%,100% { transform: scaleX(1); }
+}
+
+/* success — a small confident bounce + sparkles */
+.otarie[data-state="success"] .ota-bob { animation: ota-pop 2.4s var(--ota-ease, cubic-bezier(.45,0,.55,1)) infinite; }
+@keyframes ota-pop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  14%      { transform: translateY(-7px) scale(1.03); }
+  30%      { transform: translateY(0) scale(1); }
+}
+.otarie .ota-star { animation: ota-twinkle 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+.otarie .ota-star:nth-of-type(2){ animation-delay:.4s }
+.otarie .ota-star:nth-of-type(3){ animation-delay:.8s }
+.otarie .ota-star:nth-of-type(4){ animation-delay:1.1s }
+@keyframes ota-twinkle { 0%,100%{ transform: scale(0) rotate(0); opacity:0 } 45%{ transform: scale(1) rotate(90deg); opacity:1 } }
+
+/* error — slow confused sway, floating ? */
+.otarie[data-state="error"] .ota-head-tilt {
+  transform-box: fill-box; transform-origin: 50% 85%;
+  animation: ota-sway 3.4s ease-in-out infinite;
+}
+@keyframes ota-sway { 0%,100%{ transform: rotate(3deg) } 50%{ transform: rotate(-3deg) } }
+.otarie .ota-q { animation: ota-qfloat 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes ota-qfloat { 0%,100%{ transform: translateY(0); opacity:.85 } 50%{ transform: translateY(-3px); opacity:1 } }
+
+/* head/bust — waving paw says hello */
+.otarie .ota-wave-paw {
+  transform-box: fill-box; transform-origin: 28% 96%;
+  animation: ota-wavepaw 1.1s ease-in-out infinite;
+}
+@keyframes ota-wavepaw {
+  0%, 100% { transform: rotate(-7deg); }
+  50%      { transform: rotate(14deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otarie *,
+  .otarie .ota-bob { animation: none !important; }
+}
+
+/* ===========================================================================
+   LOADERS
+   =========================================================================== */
+.ota-loader { --c-water: var(--ota-electric); --c-deep: var(--ota-navy-700); }
+
+/* --- A · Swim — the otarie swims left→right across a lane ---------------- */
+.ota-swim {
+  position: relative; width: 100%; height: 96px; overflow: hidden;
+  border-radius: var(--radius-lg, 12px);
+  background:
+    linear-gradient(180deg, #EAF1FF 0%, #DCE8FF 100%);
+}
+.ota-swim::after { /* waterline shimmer */
+  content:""; position:absolute; inset:auto 0 0 0; height:42%;
+  background: linear-gradient(180deg, rgba(46,107,255,.10), rgba(46,107,255,.22));
+}
+.ota-swim .ota-swimmer {
+  position: absolute; top: 50%; left: 0; width: 56px; height: 56px;
+  transform: translate(-70px, -50%);
+  animation: ota-swim-x 2.8s cubic-bezier(.4,0,.6,1) infinite;
+}
+.ota-swim .ota-swimmer .otarie { animation: ota-swim-bob 0.9s ease-in-out infinite; }
+@keyframes ota-swim-x {
+  0%   { transform: translate(-70px, -50%); }
+  100% { transform: translate(calc(100% + 70px), -50%); }
+}
+@keyframes ota-swim-bob { 0%,100%{ transform: rotate(-6deg) translateY(0) } 50%{ transform: rotate(-6deg) translateY(-5px) } }
+.ota-swim .ota-ripple {
+  position:absolute; bottom: 26%; width: 14px; height: 5px; border-radius: 50%;
+  background: rgba(255,255,255,.7);
+  animation: ota-ripple 2.8s linear infinite;
+  opacity: 0;
+}
+@keyframes ota-ripple { 0%{ left:0; opacity:0; transform:scale(.4) } 10%{opacity:.8} 100%{ left: 100%; opacity:0; transform: scale(1.4) } }
+
+/* --- B · Wave — a tide rises under the otarie as progress fills --------- */
+.ota-wave {
+  position: relative; width: 100%; height: 96px; border-radius: var(--radius-lg,12px);
+  background: linear-gradient(180deg, #F1F5FF 0%, #E5EDFB 100%);
+  overflow: hidden;
+}
+.ota-wave .ota-wave-fill {
+  position:absolute; left:0; right:0; bottom:0; height: 0%;
+  background: linear-gradient(180deg, var(--ota-electric-400), var(--ota-electric));
+  animation: ota-tide 3.2s ease-in-out infinite;
+}
+.ota-wave .ota-wave-crest {
+  position:absolute; left:-50%; width:200%; height:18px; top:-14px;
+  background:
+    radial-gradient(60% 100% at 20% 100%, var(--ota-electric-400) 50%, transparent 51%) repeat-x;
+  background-size: 80px 28px;
+  animation: ota-crest 1.6s linear infinite;
+}
+@keyframes ota-tide { 0%{ height: 12% } 50%{ height: 82% } 100%{ height: 12% } }
+@keyframes ota-crest { from{ transform: translateX(0) } to{ transform: translateX(80px) } }
+
+/* --- C · Bubbles — a row of bubbles fills up one by one ----------------- */
+.ota-bubbles {
+  display: flex; align-items: flex-end; justify-content: center; gap: 14px;
+  height: 96px; padding: 0 8px;
+}
+.ota-bubbles .ota-bub {
+  position: relative; width: 18px; height: 18px; border-radius: 50%;
+  border: 2px solid var(--ota-electric-300);
+  background: transparent; overflow: hidden;
+}
+.ota-bubbles .ota-bub::after {
+  content:""; position:absolute; inset:0; border-radius:50%;
+  background: radial-gradient(circle at 35% 30%, var(--ota-electric-400), var(--ota-electric));
+  transform: translateY(100%);
+  animation: ota-fill 1.8s ease-in-out infinite;
+}
+.ota-bubbles .ota-bub:nth-child(1)::after { animation-delay: 0s; }
+.ota-bubbles .ota-bub:nth-child(2)::after { animation-delay: .18s; }
+.ota-bubbles .ota-bub:nth-child(3)::after { animation-delay: .36s; }
+.ota-bubbles .ota-bub:nth-child(4)::after { animation-delay: .54s; }
+.ota-bubbles .ota-bub:nth-child(5)::after { animation-delay: .72s; }
+@keyframes ota-fill {
+  0%, 8%   { transform: translateY(100%); }
+  45%, 70% { transform: translateY(0%); }
+  100%     { transform: translateY(-100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ota-swim .ota-swimmer,
+  .ota-swim .ota-ripple,
+  .ota-wave .ota-wave-fill,
+  .ota-wave .ota-wave-crest,
+  .ota-bubbles .ota-bub::after { animation: none !important; }
+  .ota-wave .ota-wave-fill { height: 55%; }
+  .ota-bubbles .ota-bub:nth-child(-n+3)::after { transform: translateY(0); }
+}

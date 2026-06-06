@@ -11,3 +11,7 @@
 @import url("tokens/shadows.css");
 @import url("tokens/motion.css");
 @import url("tokens/base.css");
+
+/* Brand character — Otarie mascot animations + branded loaders (classes).
+   The --ota-* palette they use is defined in tokens/colors.css above. */
+@import url("assets/mascot/otarie.css");

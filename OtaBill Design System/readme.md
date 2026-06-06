@@ -43,7 +43,8 @@ The voice is **calm, helpful, intelligent and efficient** — a knowledgeable co
 **Color.**
 - **Primary — OtaBill Teal** (`--brand` `#0E9C8A`): calm, trustworthy, ocean-leaning (a nod to *Otarie*, the sea lion). Used for primary actions, active nav, selection, focus, key data series. Full 50→900 ramp.
 - **Neutrals — cool slate:** a slightly blue-cool gray family for text, borders and surfaces (Linear-like precision). Text strong → muted → subtle; borders are hairline-light.
-- **Otarie IA accent — warm sunset gradient** (`--ai-grad`, coral `#FF9E6B` → pink `#FF5470`): **reserved exclusively for AI moments** — the mascot, AI buttons, generation progress, AI-tagged items. The warm-on-cool contrast is the signature move; do not use it as a generic decorative gradient.
+- **Otarie IA accent — warm sunset gradient** (`--ai-grad`, coral `#FF9E6B` → pink `#FF5470`): **reserved exclusively for AI moments** — the abstract orb, AI buttons, generation progress, AI-tagged items. The warm-on-cool contrast is the signature move; do not use it as a generic decorative gradient.
+- **Otarie brand character — ocean blues** (navy `#173461` + electric `#2E6BFF` + sky `#39A9FF` + off-white): the palette of the **mascot, the logo and the branded loaders only** (tokens `--ota-*`, defined in `tokens/colors.css`). It lives *alongside* the teal product palette — never replacing it. Teal = product UI; ocean blue = brand character & logo.
 - **Semantic:** success (green), warning (amber), danger (red), info (blue), each with an `-fg` text tone and a `-subtle` background tint.
 - **Data-viz:** a 6-hue categorical set (`--chart-1..6`) led by teal and coral so charts feel on-brand.
 
@@ -81,8 +82,11 @@ The voice is **calm, helpful, intelligent and efficient** — a knowledgeable co
 - **Delivery:** in static HTML (cards, UI kits) load Lucide from CDN — `<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>` then `<i data-lucide="name"></i>` + `lucide.createIcons()`. In React, pass an icon node into component `icon*` props.
 - **Sizing:** 16px inside buttons/inputs, 18px for standalone icon buttons, 20–24px for nav. Stroke matches text weight. Color inherits `currentColor` — default `--text-muted`, brand where active.
 - **Emoji / unicode:** **not used** as iconography anywhere.
-- **Brand marks:** SVG, in `assets/logo/` — `otabill-mark.svg` (squircle aperture mark), `otabill-lockup.svg` (mark + wordmark), `otabill-lockup-mono.svg` (`currentColor`, for one-color contexts).
-- **Otarie IA mascot:** rendered live by the `OtarieOrb` React component (animated), not a static asset — keep it abstract; never add eyes or a face.
+- **Brand marks:** SVG, in `assets/logo/`. **Current direction — Otarie marks:** `otarie-mark.svg` (the mascot's head on a marine squircle), `otarie-lockup.svg` / `otarie-lockup-dark.svg` (mark + wordmark, light/dark), `otarie-favicon.svg`. *(Legacy teal aperture marks `otabill-mark.svg` / `otabill-lockup*.svg` are kept for reference until the Otarie marks are rolled into product code.)*
+- **Otarie IA has two visual presences, by purpose:**
+  - **`OtarieMascot`** — the literal character (sea lion: round head, big eyes, flippers, whiskers). Six states (`idle · thinking · working · generating · success · error`), `full` figure or `head`/bust + `wave`. Use for brand moments: onboarding, empty/success states, the AI workspace, full-screen loaders. Ocean-blue palette; shares its DNA with the logo.
+  - **`OtarieOrb`** — the abstract intelligence orb (no face). Use inline and small, anywhere the AI is thinking/generating/speaking (buttons, chips, the composer). Warm sunset palette.
+- **Branded loaders:** `.ota-swim` (Otarie swims across), `.ota-wave` (a tide rises), `.ota-bubbles` (bubbles fill) — in `assets/mascot/otarie.css`. Prefer these over a generic progress bar during AI generation.
 
 ---
 
@@ -99,7 +103,7 @@ The voice is **calm, helpful, intelligent and efficient** — a knowledgeable co
 - `display/` — Card, StatCard, Badge, Avatar, Tag
 - `navigation/` — Tabs
 - `feedback/` — Dialog, Toast, Tooltip, ProgressBar
-- `otarie/` — **OtarieOrb** (the mascot), **AiPromptBar** (the AI composer)
+- `otarie/` — **OtarieMascot** (the brand character), **OtarieOrb** (the abstract AI orb), **AiPromptBar** (the AI composer)
 
 Mount in HTML via `const { Button } = window.OtaBillDesignSystem_6d1178` after loading `_ds_bundle.js`.
 
@@ -115,5 +119,5 @@ Mount in HTML via `const { Button } = window.OtaBillDesignSystem_6d1178` after l
 ## CAVEATS (please review)
 1. **Fonts via CDN.** Geist & Geist Mono load from Google Fonts, not self-hosted `.woff2`. For offline/production reliability, drop the binaries into `tokens/fonts/` and replace the `@import` in `tokens/fonts.css` with `@font-face` rules.
 2. **Icons = Lucide (substitution).** No proprietary set was provided. Confirm Lucide is acceptable or supply a house set.
-3. **Otarie IA mascot is original.** Created from the brief as an abstract orb (no supplied art). Happy to iterate the form, palette and animation.
+3. **Otarie brand character & logo are original.** The `OtarieMascot` sea lion, the branded loaders and the Otarie logo marks were created from the brief (no supplied art). The earlier abstract `OtarieOrb` is kept for inline AI moments. Happy to iterate form, palette and motion.
 4. **No source of truth.** Built from a written brief only — colors, type pairing and component details are interpretations. Reconcile against real product code/Figma when available.
