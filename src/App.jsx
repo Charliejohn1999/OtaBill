@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { CheckCircle2 } from "lucide-react";
 import { LIGHT, DARK } from "./data/theme";
 import { api, setToken, getToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
+import { OtarieOrb, ProgressBar, Toast } from "./design-system";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { LoginPage } from "./pages/LoginPage";
@@ -228,9 +228,21 @@ export default function App() {
 
   if (loading) {
     return (
-      <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}
-        className="flex items-center justify-center">
-        <div className="text-sm" style={{ color: "var(--muted)" }}>Chargement...</div>
+      <div
+        data-theme={themeMode}
+        className="otb-ds-scope flex items-center justify-center"
+        style={{ ...t, background: "var(--bg-app)", fontFamily: "var(--font-sans)", minHeight: "100vh" }}
+      >
+        <div className="w-[280px] flex flex-col items-center gap-4 text-center">
+          <OtarieOrb size={58} state="generating" />
+          <div>
+            <div className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Chargement d'OtaBill</div>
+            <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Préparation de votre espace.</div>
+          </div>
+          <div className="w-full">
+            <ProgressBar indeterminate tone="brand" size="sm" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -289,9 +301,12 @@ export default function App() {
       </div>
 
       {toastMsg && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium"
-          style={{ background: "var(--text)", color: "var(--bg)", boxShadow: "var(--shadow-lg)", animation: "slideUp .2s ease" }}>
-          <CheckCircle2 size={16} /> {toastMsg}
+        <div className="otb-ds-scope fixed bottom-6 left-1/2 -translate-x-1/2 z-50">
+          <Toast
+            tone={String(toastMsg).startsWith("Erreur") ? "danger" : "success"}
+            title={toastMsg}
+            onClose={() => setToastMsg(null)}
+          />
         </div>
       )}
     </div>

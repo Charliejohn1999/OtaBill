@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
-import { Download, X } from "lucide-react";
-import { Btn } from "../components/primitives";
+import { Download } from "lucide-react";
+import { Button, Dialog } from "../design-system";
 
 export function PdfPreviewModal({ blobUrl, fileName, onClose }) {
   useEffect(() => {
@@ -21,22 +21,18 @@ export function PdfPreviewModal({ blobUrl, fileName, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col items-center justify-center p-4 md:p-8" style={{ background: "rgba(0,0,0,.55)" }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className="w-full max-w-4xl flex flex-col rounded-2xl overflow-hidden"
-        style={{ background: "var(--surface)", boxShadow: "var(--shadow-lg)", border: "1px solid var(--border)", height: "min(90vh, 900px)" }}>
-        <div className="flex items-center justify-between px-5 py-3 shrink-0" style={{ borderBottom: "1px solid var(--border)" }}>
-          <span className="text-sm font-semibold" style={{ color: "var(--text)" }}>{fileName}</span>
-          <div className="flex items-center gap-2">
-            <Btn variant="soft" icon={Download} onClick={download}>Telecharger</Btn>
-            <button onClick={onClose} className="p-1.5 rounded-lg hover:opacity-70" style={{ color: "var(--muted)" }}>
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-        <div className="flex-1 min-h-0" style={{ background: "#525659" }}>
+    <div className="otb-ds-scope">
+      <Dialog
+        open
+        title={fileName || "Aperçu PDF"}
+        onClose={onClose}
+        width="min(960px, calc(100vw - 32px))"
+        footer={<Button variant="secondary" iconLeft={<Download />} onClick={download}>Télécharger</Button>}
+      >
+        <div className="overflow-hidden rounded-lg" style={{ height: "min(72vh, 760px)", background: "#525659", border: "1px solid var(--border)" }}>
           <iframe src={blobUrl} title="Apercu PDF" className="w-full h-full border-0" />
         </div>
-      </div>
+      </Dialog>
     </div>
   );
 }

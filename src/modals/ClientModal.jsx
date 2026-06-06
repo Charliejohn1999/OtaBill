@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { X, Check } from "lucide-react";
-import { Btn, InputField } from "../components/primitives";
+import { Check } from "lucide-react";
+import { Button, Dialog, Input } from "../design-system";
 import { uid } from "../utils";
 import { COLORS } from "../data/mock";
 
@@ -23,26 +23,33 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4" style={{ background: "rgba(0,0,0,.4)" }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className="w-full max-w-lg rounded-2xl p-6"
-        style={{ background: "var(--surface)", boxShadow: "var(--shadow-lg)", border: "1px solid var(--border)" }}>
-        <div className="flex items-center justify-between mb-5">
-          <div className="font-semibold text-lg" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>{initial ? "Modifier le client" : "Nouveau client"}</div>
-          <button onClick={onClose}><X size={20} style={{ color: "var(--faint)" }} /></button>
+    <div className="otb-ds-scope">
+      <Dialog
+        open
+        title={initial ? "Modifier le client" : "Nouveau client"}
+        description="Renseignez les informations utilisées dans les devis et factures."
+        onClose={onClose}
+        width={560}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={onClose}>Annuler</Button>
+            <Button iconLeft={<Check />} onClick={save} disabled={!name.trim() || saving} loading={saving}>Enregistrer</Button>
+          </>
+        )}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="sm:col-span-2">
+            <Input label="Nom de l'entreprise" value={name} onChange={e => setName(e.target.value)} placeholder="Ex. CPTS Montreuil" required />
+          </div>
+          <Input label="Contact" value={contact} onChange={e => setContact(e.target.value)} placeholder="Nom du contact" />
+          <Input label="Téléphone" value={phone} onChange={e => setPhone(e.target.value)} placeholder="01 23 45 67 89" />
+          <div className="sm:col-span-2">
+            <Input label="Email" value={email} onChange={e => setEmail(e.target.value)} placeholder="contact@exemple.fr" type="email" />
+          </div>
+          <Input label="Ville" value={city} onChange={e => setCity(e.target.value)} placeholder="Montreuil" />
+          <Input label="Type" value={type} onChange={e => setType(e.target.value)} placeholder="Santé" />
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div className="col-span-2"><InputField label="Nom de l'entreprise" value={name} onChange={setName} placeholder="Ex. CPTS Montreuil" /></div>
-          <InputField label="Contact" value={contact} onChange={setContact} placeholder="Nom du contact" />
-          <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="01 23 45 67 89" />
-          <div className="col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="contact@exemple.fr" type="email" /></div>
-          <InputField label="Ville" value={city} onChange={setCity} placeholder="Montreuil" />
-          <InputField label="Type" value={type} onChange={setType} placeholder="Santé" />
-        </div>
-        <div className="flex justify-end gap-2 mt-6">
-          <Btn variant="ghost" onClick={onClose}>Annuler</Btn>
-          <Btn icon={Check} onClick={save} disabled={!name.trim() || saving}>Enregistrer</Btn>
-        </div>
-      </div>
+      </Dialog>
     </div>
   );
 }
