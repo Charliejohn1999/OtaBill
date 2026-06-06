@@ -1,0 +1,7 @@
+services:
+  ollama:
+    volumes: !override
+      - ollama_data:/root/.ollama
+
+volumes:
+  ollama_data:

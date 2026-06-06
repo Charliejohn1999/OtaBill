@@ -52,6 +52,7 @@ const quoteSchema = z.object({
   lines: z.array(draftLineSchema)
     .min(1, "Le brouillon doit contenir au moins une ligne")
     .max(8, "Le brouillon ne peut pas dépasser 8 lignes"),
+  total: moneyNumber.min(0, "Le total doit être positif ou nul"),
   paymentTerms: z.string().trim().optional().default(""),
   legalMentions: z.string().trim().optional().default(""),
 }).strict();
@@ -73,26 +74,30 @@ type ExplicitPrice = {
   monthly: boolean;
 };
 
-export function sanitizeDetectedBudget(value: unknown) {
-  const parsed = typeof value === "string" ? parseMoney(value) : Number(value);
-  return parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
+type UserDefaults = {
+  paymentTerms?: string | null;
+  legalMentions?: string | null;
+};
 
-export function sanitizeBriefForValidation(raw: unknown) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
-
-  const draft = { ...(raw as Record<string, unknown>) };
-  const detectedBudget = sanitizeDetectedBudget(draft.detectedBudget);
-  if (detectedBudget === undefined) {
-    delete draft.detectedBudget;
-  } else {
-    draft.detectedBudget = detectedBudget;
+class BriefNormalizationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BriefNormalizationError";
   }
-
-  return draft;
 }
 
-function findJsonObject(text: string) {
+const GENERIC_BRIEF_ERROR = "Je n’ai pas réussi à structurer ce brief. Essaie de préciser les prestations et les prix.";
+
+function isDev() {
+  return process.env.NODE_ENV !== "production";
+}
+
+function logDev(label: string, value: unknown) {
+  if (!isDev()) return;
+  console.debug(`[ai:draft_devis] ${label}`, value);
+}
+
+export function findJsonObject(text: string) {
   const trimmed = text.trim();
   if (!trimmed) throw new Error("Réponse IA vide.");
 
@@ -143,14 +148,42 @@ function formatZodError(error: z.ZodError) {
     .join("; ");
 }
 
-function expectedFormatError(reason: string) {
-  return `${reason} Format attendu strictement : ${EXPECTED_FORMAT}.`;
-}
-
 function parseMoney(value: string) {
   const normalized = value.replace(/\s/g, "").replace(",", ".");
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parsePositiveMoney(value: unknown) {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "string" ? parseMoney(value) : Number(value);
+  return parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
+function parseNonNegativeMoney(value: unknown) {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = typeof value === "string" ? parseMoney(value) : Number(value);
+  return parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function stringOrEmpty(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function nonEmptyString(value: unknown, fallback: string) {
+  const text = stringOrEmpty(value);
+  return text || fallback;
+}
+
+function objectOrEmpty(value: unknown) {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function stringWarnings(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((item) => stringOrEmpty(item)).filter(Boolean))];
 }
 
 function normalizeText(value = "") {
@@ -187,7 +220,8 @@ function titleCase(value: string) {
 }
 
 function isBudgetSegment(segment: string) {
-  return /\b(?:budget|global|globale|enveloppe|maximum|max|plafond|autour de|environ)\b/i.test(segment);
+  return /\b(?:budget|global|globale|enveloppe|maximum|max|plafond|autour de|environ)\b/i.test(segment)
+    || /^\s*(?:pour|environ|autour de)\s+\d[\d\s.,]*\s*(?:€|eur|euros)/i.test(segment);
 }
 
 function extractExplicitPrices(description: string): ExplicitPrice[] {
@@ -218,8 +252,9 @@ function extractExplicitPrices(description: string): ExplicitPrice[] {
 
 function extractBudget(description: string) {
   const regexes = [
-    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|eur|euros)\b/i,
-    /\b(\d[\d\s.,]*)\s*(?:€|eur|euros)\b\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
+    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|eur|euros)/i,
+    /\b(\d[\d\s.,]*)\s*(?:€|eur|euros)\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
+    /^\s*(?:pour|environ|autour de)\s+(\d[\d\s.,]*)\s*(?:€|eur|euros)/im,
   ];
 
   for (const regex of regexes) {
@@ -241,7 +276,7 @@ function lineScore(line: BriefLine, explicit: ExplicitPrice) {
 }
 
 function applyExplicitPrices(lines: BriefLine[], explicitPrices: ExplicitPrice[], warnings: string[]) {
-  const nextLines: BriefLine[] = lines.map((line) => ({ ...line, priceSource: "estimated" }));
+  const nextLines: BriefLine[] = lines.map((line) => ({ ...line }));
   const protectedIndexes = new Set<number>();
 
   for (const explicit of explicitPrices) {
@@ -334,15 +369,60 @@ async function findExistingClient(prisma: any, userId: string, clientName: strin
   return clients.find((client: any) => normalizeText(client.name) === normalizedName) || null;
 }
 
-function normalizeDraft(draft: BriefDraft, explicitPrices: ExplicitPrice[], detectedBudget: number | null, existingClient: any) {
-  const warnings = [...new Set((draft.warnings || []).filter(Boolean))];
-  let lines = draft.quote.lines.map((line) => ({
-    label: line.label,
-    description: line.description || "",
-    quantity: line.quantity,
-    unitPrice: line.unitPrice,
-    priceSource: line.priceSource,
-  }));
+function labelFromDescription(description: string) {
+  return description
+    .split(/[\n.;:]/)[0]
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
+function normalizeLine(rawLine: unknown, warnings: string[]): BriefLine {
+  const line = objectOrEmpty(rawLine);
+  const description = stringOrEmpty(line.description);
+  const label = stringOrEmpty(line.label) || labelFromDescription(description);
+
+  if (!label) {
+    throw new BriefNormalizationError("Impossible de générer des lignes de devis.");
+  }
+
+  const quantity = parsePositiveMoney(line.quantity) ?? 1;
+  const unitPrice = parseNonNegativeMoney(line.unitPrice);
+  const rawPriceSource = stringOrEmpty(line.priceSource);
+
+  if (unitPrice === null) {
+    warnings.push(`Prix manquant ou invalide pour "${label}" : montant mis à 0 €.`);
+  }
+
+  return {
+    label,
+    description,
+    quantity,
+    unitPrice: unitPrice ?? 0,
+    priceSource: rawPriceSource === "explicit" || rawPriceSource === "estimated"
+      ? rawPriceSource
+      : "estimated",
+  };
+}
+
+export function normalizeAiBrief(raw: unknown, userPrompt: string, userDefaults: UserDefaults = {}): BriefDraft {
+  const draft = objectOrEmpty(raw);
+  const client = objectOrEmpty(draft.client);
+  const quote = objectOrEmpty(draft.quote);
+  const warnings = stringWarnings(draft.warnings);
+  const rawLines = quote.lines;
+
+  if (!Array.isArray(rawLines) || rawLines.length === 0) {
+    throw new BriefNormalizationError("Impossible de générer des lignes de devis.");
+  }
+  if (rawLines.length > 8) {
+    warnings.push("Le brief IA contenait plus de 8 lignes : seules les 8 premières ont été conservées.");
+  }
+
+  const explicitPrices = extractExplicitPrices(userPrompt);
+  const budgetFromPrompt = extractBudget(userPrompt);
+  const detectedBudget = budgetFromPrompt ?? parsePositiveMoney(draft.detectedBudget);
+  let lines = rawLines.slice(0, 8).map((line) => normalizeLine(line, warnings));
 
   lines = applyExplicitPrices(lines, explicitPrices, warnings);
   lines = rebalanceEstimatedLines(lines, detectedBudget, warnings);
@@ -352,13 +432,51 @@ function normalizeDraft(draft: BriefDraft, explicitPrices: ExplicitPrice[], dete
   }
 
   const total = computeTotal(lines);
+  if (detectedBudget) {
+    const tolerance = Math.max(100, detectedBudget * 0.12);
+    if (Math.abs(total - detectedBudget) > tolerance) {
+      warnings.push("Le total recalculé reste éloigné du budget global détecté : vérifiez les montants avant validation.");
+    }
+  }
+
+  const normalized: BriefDraft = {
+    intent: "draft_devis",
+    client: {
+      name: stringOrEmpty(client.name),
+      email: stringOrEmpty(client.email),
+      phone: stringOrEmpty(client.phone),
+      city: stringOrEmpty(client.city),
+    },
+    quote: {
+      title: nonEmptyString(quote.title, "Brouillon de devis"),
+      summary: nonEmptyString(quote.summary, "Brouillon de devis généré à partir du brief utilisateur."),
+      lines,
+      total,
+      paymentTerms: nonEmptyString(
+        quote.paymentTerms,
+        stringOrEmpty(userDefaults.paymentTerms) || "Paiement à réception par virement.",
+      ),
+      legalMentions: nonEmptyString(
+        quote.legalMentions,
+        stringOrEmpty(userDefaults.legalMentions) || "TVA non applicable, art. 293 B du CGI.",
+      ),
+    },
+    ...(detectedBudget ? { detectedBudget } : {}),
+    warnings: [...new Set(warnings)],
+  };
+
+  return normalized;
+}
+
+function addClientResolution(draft: BriefDraft, existingClient: any) {
+  const warnings = [...draft.warnings];
   const clientName = draft.client.name || existingClient?.name || "";
   if (!clientName) {
     warnings.push("Aucun client clair détecté : sélectionnez ou créez un client avant d'enregistrer le devis.");
   }
 
   return {
-    intent: "draft_devis",
+    ...draft,
     client: {
       name: clientName,
       email: draft.client.email || existingClient?.email || "",
@@ -368,15 +486,6 @@ function normalizeDraft(draft: BriefDraft, explicitPrices: ExplicitPrice[], dete
       existingClientName: existingClient?.name || "",
       status: existingClient ? "existing" : clientName ? "new" : "missing",
     },
-    quote: {
-      title: draft.quote.title,
-      summary: draft.quote.summary,
-      lines,
-      total,
-      paymentTerms: draft.quote.paymentTerms || "",
-      legalMentions: draft.quote.legalMentions || "",
-    },
-    detectedBudget,
     warnings: [...new Set(warnings)],
   };
 }
@@ -495,32 +604,52 @@ export const draftDevis: Tool = {
       { role: "system", content: SYSTEM_PROMPT },
       { role: "user", content: userPrompt },
     ]);
+    logDev("raw_ollama", content);
 
     let raw: unknown;
     try {
       raw = findJsonObject(content);
     } catch (error) {
+      logDev("json_parse_error", error);
       return {
         success: false,
         data: null,
         requiresConfirmation: false,
-        error: expectedFormatError(error instanceof Error ? error.message : "Réponse IA impossible à parser."),
+        error: GENERIC_BRIEF_ERROR,
       };
     }
+    logDev("extracted_json", raw);
 
-    const sanitized = sanitizeBriefForValidation(raw);
-    const parsed = briefSchema.safeParse(sanitized);
-    if (!parsed.success) {
+    let normalized: BriefDraft;
+    try {
+      normalized = normalizeAiBrief(raw, description, {
+        paymentTerms: user?.paymentTerms,
+        legalMentions: user?.legalMentions,
+      });
+    } catch (error) {
+      logDev("normalization_error", error);
       return {
         success: false,
         data: null,
         requiresConfirmation: false,
-        error: expectedFormatError(`Brief IA invalide : ${formatZodError(parsed.error)}.`),
+        error: error instanceof BriefNormalizationError ? error.message : GENERIC_BRIEF_ERROR,
+      };
+    }
+    logDev("normalized_json", normalized);
+
+    const parsed = briefSchema.safeParse(normalized);
+    if (!parsed.success) {
+      logDev("final_zod_error", formatZodError(parsed.error));
+      return {
+        success: false,
+        data: null,
+        requiresConfirmation: false,
+        error: GENERIC_BRIEF_ERROR,
       };
     }
 
     const existingClient = await findExistingClient(context.prisma, context.userId, parsed.data.client.name);
-    const draft = normalizeDraft(parsed.data, explicitPrices, detectedBudget ?? parsed.data.detectedBudget ?? null, existingClient);
+    const draft = addClientResolution(parsed.data, existingClient);
 
     return {
       success: true,
