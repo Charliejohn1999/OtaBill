@@ -1,0 +1,54 @@
+/* ===========================================================================
+   OtaBill — Base layer
+   A light reset + sensible document defaults. Kept minimal so it never fights
+   product CSS. Sets the canvas, default type, selection, scrollbars, focus.
+   =========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg-app);
+  color: var(--text-body);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: var(--fw-regular);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3, h4, h5, h6, p, figure { margin: 0; }
+
+a { color: var(--text-link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+img, svg, video { display: block; max-width: 100%; }
+
+/* Tabular numerals everywhere amounts appear */
+.tnum, [data-tnum] { font-variant-numeric: tabular-nums; }
+
+::selection { background: var(--brand-subtle-2); color: var(--text-strong); }
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+/* Subtle, on-brand scrollbars (WebKit) */
+* { scrollbar-width: thin; scrollbar-color: var(--gray-300) transparent; }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb {
+  background: var(--gray-300);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--gray-400); background-clip: padding-box; }
+*::-webkit-scrollbar-track { background: transparent; }

@@ -1,0 +1,18 @@
+<svg width="184" height="40" viewBox="0 0 184 40" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OtaBill">
+  <defs>
+    <linearGradient id="otabill-lockup-fill" x1="4" y1="4" x2="34" y2="36" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2DBBA4"></stop>
+      <stop offset="0.55" stop-color="#0E9C8A"></stop>
+      <stop offset="1" stop-color="#0A6A61"></stop>
+    </linearGradient>
+    <radialGradient id="otabill-lockup-hi" cx="0.36" cy="0.30" r="0.55">
+      <stop stop-color="#FFFFFF" stop-opacity="0.5"></stop>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="4" width="32" height="32" rx="9.5" fill="url(#otabill-lockup-fill)"></rect>
+  <rect x="2" y="4" width="32" height="32" rx="9.5" fill="url(#otabill-lockup-hi)"></rect>
+  <path d="M18 11.6c-4.64 0-8.4 3.76-8.4 8.4s3.76 8.4 8.4 8.4 8.4-3.76 8.4-8.4" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round" fill="none"></path>
+  <circle cx="25.1" cy="13.9" r="2.3" fill="#FFFFFF"></circle>
+  <text x="44" y="27.5" font-family="Geist, system-ui, sans-serif" font-size="23" font-weight="600" letter-spacing="-0.5" fill="#181C22">OtaBill</text>
+</svg>

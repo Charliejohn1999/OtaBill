@@ -1,0 +1,18 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OtaBill mark">
+  <defs>
+    <linearGradient id="otabill-mark-fill" x1="20" y1="14" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#2DBBA4"></stop>
+      <stop offset="0.55" stop-color="#0E9C8A"></stop>
+      <stop offset="1" stop-color="#0A6A61"></stop>
+    </linearGradient>
+    <radialGradient id="otabill-mark-hi" cx="0.36" cy="0.30" r="0.55">
+      <stop stop-color="#FFFFFF" stop-opacity="0.55"></stop>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"></stop>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="104" height="104" rx="30" fill="url(#otabill-mark-fill)"></rect>
+  <rect x="8" y="8" width="104" height="104" rx="30" fill="url(#otabill-mark-hi)"></rect>
+  
+  <path d="M60 32c-15.46 0-28 12.54-28 28s12.54 28 28 28 28-12.54 28-28" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" fill="none"></path>
+  <circle cx="83" cy="40" r="7.5" fill="#FFFFFF"></circle>
+</svg>

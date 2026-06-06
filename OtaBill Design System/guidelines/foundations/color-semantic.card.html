@@ -1,0 +1,24 @@
+<!-- @dsCard group="Colors" viewport="700x170" name="Semantic — Status" subtitle="Success, warning, danger, info — fg + subtle pairs" -->
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
+<link rel="stylesheet" href="../../styles.css"/>
+<style>
+  body{ margin:0; background:var(--surface); color:var(--text-body); padding:18px 20px; font-family:var(--font-sans); }
+  .swatches{ display:flex; gap:10px; flex-wrap:wrap; }
+  .sw{ display:flex; flex-direction:column; gap:7px; }
+  .sw .chip{ width:88px; height:52px; border-radius:var(--radius-md); box-shadow:var(--hairline); }
+  .sw .nm{ font-size:var(--fs-caption); font-weight:var(--fw-medium); color:var(--text-body); }
+  .sw .hx{ font-family:var(--font-mono); font-size:11px; color:var(--text-subtle); letter-spacing:-0.01em; }
+  .tall .chip{ height:64px; }
+  .ramp{ display:flex; gap:0; border-radius:var(--radius-md); overflow:hidden; box-shadow:var(--hairline); }
+  .ramp .step{ flex:1; height:56px; display:flex; align-items:flex-end; padding:6px; box-sizing:border-box; }
+  .ramp .step span{ font-family:var(--font-mono); font-size:10px; }
+  .legend{ display:flex; gap:16px; margin-top:10px; flex-wrap:wrap; }
+  .legend .it{ display:flex; align-items:center; gap:6px; font-size:var(--fs-caption); color:var(--text-muted); }
+  .legend .d{ width:12px; height:12px; border-radius:4px; }
+</style></head><body><div class="swatches"><div class="sw"><div class="chip" style="background:var(--success)"></div><div class="nm">Success</div><div class="hx">#1FA463</div></div><div class="sw"><div class="chip" style="background:var(--warning)"></div><div class="nm">Warning</div><div class="hx">#F0A413</div></div><div class="sw"><div class="chip" style="background:var(--danger)"></div><div class="nm">Danger</div><div class="hx">#E5484D</div></div><div class="sw"><div class="chip" style="background:var(--info)"></div><div class="nm">Info</div><div class="hx">#2563EB</div></div></div>
+<div class="legend">
+  <span class="it"><span class="d" style="background:var(--success-subtle)"></span>success-subtle</span>
+  <span class="it"><span class="d" style="background:var(--warning-subtle)"></span>warning-subtle</span>
+  <span class="it"><span class="d" style="background:var(--danger-subtle)"></span>danger-subtle</span>
+  <span class="it"><span class="d" style="background:var(--info-subtle)"></span>info-subtle</span>
+</div></body></html>
