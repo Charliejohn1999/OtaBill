@@ -213,6 +213,25 @@ export const api = {
     deleteDraft: (id) => request(`/ai/drafts/${id}`, { method: "DELETE" }),
   },
 
+  services: {
+    list: (params = {}) => {
+      const q = new URLSearchParams();
+      if (params.active !== undefined) q.set("active", String(params.active));
+      if (params.favorite) q.set("favorite", "true");
+      if (params.category) q.set("category", params.category);
+      if (params.search) q.set("search", params.search);
+      const qs = q.toString();
+      return request("/services" + (qs ? "?" + qs : ""));
+    },
+    get: (id) => request(`/services/${id}`),
+    create: (s) => request("/services", { method: "POST", body: JSON.stringify(s) }),
+    update: (s) => request(`/services/${s.id}`, { method: "PUT", body: JSON.stringify({ name: s.name, description: s.description || null, unitPrice: Number(s.unitPrice), unit: s.unit || null, category: s.category || null, favorite: s.favorite || false }) }),
+    remove: (id) => request(`/services/${id}`, { method: "DELETE" }),
+    toggleFavorite: (id) => request(`/services/${id}/favorite`, { method: "PATCH" }),
+    toggleArchive: (id) => request(`/services/${id}/archive`, { method: "PATCH" }),
+    categories: () => request("/services/categories"),
+  },
+
   settings: {
     documents: {
       get: () => request("/settings/documents").then(normalizeDocumentSettings),

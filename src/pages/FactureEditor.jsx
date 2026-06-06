@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { ChevronLeft, Trash2, AlertCircle, Save, Eye, Plus } from "lucide-react";
+import { ChevronLeft, Trash2, AlertCircle, Save, Eye, Plus, Blocks } from "lucide-react";
 import { Badge, Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
+import { ServicePicker } from "../components/ServicePicker";
 import { EUR, today } from "../utils";
 import { previewFacturePdf } from "../utils/generatePdf";
 import { DocPdfSettings } from "../components/DocPdfSettings";
@@ -26,6 +27,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [status, setStatus] = useState(existing?.status || "impayé");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+  const [showServicePicker, setShowServicePicker] = useState(false);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => {
     return normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings);
@@ -172,9 +174,14 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
             <Card pad={false}>
               <div className="px-5 pt-4 pb-2 flex items-center justify-between">
                 <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Lignes de facturation</div>
-                <button onClick={addLine} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-                  <Plus size={13} /> Ajouter
-                </button>
+                <div className="flex gap-2">
+                  <button onClick={() => setShowServicePicker(true)} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
+                    <Blocks size={13} /> Bibliothèque
+                  </button>
+                  <button onClick={addLine} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+                    <Plus size={13} /> Ajouter
+                  </button>
+                </div>
               </div>
               <div className="px-5 pb-4">
                 {lines.map((l, i) => (
@@ -290,6 +297,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`}
         onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
+      {showServicePicker && <ServicePicker onClose={() => setShowServicePicker(false)} onSelect={(svc) => {
+        setLines(prev => [...prev, { label: svc.name, description: svc.description || "", qty: 1, price: svc.unitPrice }]);
+        setShowServicePicker(false);
+      }} />}
     </div>
   );
 }
