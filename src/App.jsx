@@ -196,6 +196,36 @@ export default function App() {
     }
   };
 
+  const bulkDevisUpdate = (updatedList) => {
+    setDevis(prev => {
+      const map = new Map(updatedList.map(d => [d.id, d]));
+      return prev.map(d => map.get(d.id) || d);
+    });
+  };
+
+  const bulkFactureUpdate = (updatedList) => {
+    setFactures(prev => {
+      const map = new Map(updatedList.map(f => [f.id, f]));
+      return prev.map(f => map.get(f.id) || f);
+    });
+  };
+
+  const bulkConvertResult = (results) => {
+    const newFactures = results.filter(r => r.success && r.facture).map(r => r.facture);
+    if (newFactures.length) {
+      setFactures(prev => [...newFactures.map(f => ({
+        id: f.id, number: f.number, clientId: f.clientId,
+        fromDevis: f.devisId || null, fromDevisNumber: f.devis?.number || "",
+        amount: f.amount, status: f.status, date: f.date || "",
+        due: f.due || "", dueDate: f.dueDate || "", paidAt: f.paidAt || "",
+        paymentMethod: f.paymentMethod || "", payment: f.payment || "",
+        legal: f.legal || "", pdfSettings: f.pdfSettings || null,
+        lines: (f.lines || []).map(l => ({ label: l.label, description: l.description || "", qty: Number(l.quantity), price: Number(l.unitPrice) })),
+      })), ...prev]);
+      loadAll();
+    }
+  };
+
   if (loading) {
     return (
       <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}
@@ -210,10 +240,10 @@ export default function App() {
       case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
-      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} toast={toast} />;
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "settings": return <Settings user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;

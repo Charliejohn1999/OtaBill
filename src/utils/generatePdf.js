@@ -518,3 +518,11 @@ export function previewFacturePdf(params) {
   const doc = buildFactureDoc(params);
   return URL.createObjectURL(doc.output("blob"));
 }
+
+export function getDevisPdfBlob(params) {
+  return buildDevisDoc(params).output("blob");
+}
+
+export function getFacturePdfBlob(params) {
+  return buildFactureDoc(params).output("blob");
+}
