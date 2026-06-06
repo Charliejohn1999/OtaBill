@@ -15,11 +15,13 @@ import { DevisEditor } from "./pages/DevisEditor";
 import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
+import { Services } from "./pages/Services";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble de votre activité"],
   clients: ["Clients", "Gérez vos clients et leur historique"],
   client: ["Fiche client", null],
+  services: ["Prestations", "Votre bibliothèque de prestations réutilisables"],
   devis: ["Devis", "Brouillons, envoyés, acceptés et refusés"],
   "devis-new": ["Nouveau devis", "Client, lignes de prestation et conditions"],
   "devis-edit": ["Modifier le devis", null],
@@ -240,6 +242,7 @@ export default function App() {
       case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
+      case "services": return <Services toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
