@@ -1,5 +1,6 @@
 @import "./design-system/styles.css";
 @import "./styles/p0-foundations.css";
+@import "./styles/p1-lists.css";
 
 @tailwind base;
 @tailwind components;

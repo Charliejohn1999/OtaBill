@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import {
   Plus, ChevronRight, ChevronLeft, Trash2,
-  Mail, Phone, Building2, MapPin, Pencil, FileText, ReceiptText
+  Mail, Phone, Building2, MapPin, Pencil, FileText, ReceiptText, Users
 } from "lucide-react";
-import { Badge, Btn, Card } from "../components/primitives";
+import { Avatar, Badge, Button, Card, IconButton } from "../design-system";
+import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
 import { EUR } from "../utils";
@@ -29,42 +30,60 @@ export function Clients({ go, clients, devis, factures, onAdd, onDelete, toast }
   };
 
   return (
-    <div className="p-5 md:p-8 max-w-[1180px] mx-auto w-full">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="text-sm" style={{ color: "var(--muted)" }}>{`${clients.length} clients · ${devis.length} devis liés`}</div>
-        <Btn icon={Plus} onClick={() => setModal(true)}>Nouveau client</Btn>
+    <div className="otb-page">
+      <div className="otb-page__toolbar">
+        <div className="otb-page__meta">{`${clients.length} clients · ${devis.length} devis liés`}</div>
+        <Button iconLeft={<Plus />} onClick={() => setModal(true)}>Nouveau client</Button>
       </div>
 
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {clients.map((c) => (
-          <Card key={c.id} className="group">
-            <div className="flex items-start gap-3">
-              <div className="grid place-items-center w-11 h-11 rounded-xl font-bold text-white shrink-0" style={{ background: c.color }}>
-                {c.name.split(" ").map(w => w[0]).slice(0, 2).join("")}
+      {clients.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Users}
+            title="Aucun client"
+            description="Créez votre premier client pour préparer vos devis et factures."
+            action={<Button iconLeft={<Plus />} onClick={() => setModal(true)}>Créer un client</Button>}
+          />
+        </Card>
+      ) : (
+        <div className="otb-client-grid">
+          {clients.map((c) => (
+            <Card key={c.id} className="otb-client-card" interactive>
+              <div className="otb-client-card__head">
+                <Avatar name={c.name} size="lg" style={c.color ? { background: c.color } : undefined} />
+                <div className="flex-1 min-w-0">
+                  <div className="otb-client-card__name">{c.name}</div>
+                  <div className="otb-client-card__sub">{[c.type, c.city].filter(Boolean).join(" · ") || "Client"}</div>
+                </div>
+                <IconButton
+                  aria-label={`Supprimer ${c.name}`}
+                  title="Supprimer"
+                  size="sm"
+                  onClick={() => setConfirm(c.id)}
+                >
+                  <Trash2 />
+                </IconButton>
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="font-semibold truncate" style={{ color: "var(--text)" }}>{c.name}</div>
-                <div className="text-xs" style={{ color: "var(--faint)" }}>{c.type} · {c.city}</div>
+
+              <div className="otb-client-contact">
+                <span className="otb-client-contact__item"><Mail size={14} /><span>{c.email || "Email non renseigné"}</span></span>
+                <span className="otb-client-contact__item"><Phone size={14} /><span>{c.phone || "Téléphone non renseigné"}</span></span>
               </div>
-              <button onClick={() => setConfirm(c.id)}><Trash2 size={15} style={{ color: "var(--faint)" }} /></button>
-            </div>
-            <div className="mt-4 flex flex-col gap-1.5 text-[13px]" style={{ color: "var(--muted)" }}>
-              <span className="flex items-center gap-2 truncate"><Mail size={13} style={{ color: "var(--faint)" }} />{c.email}</span>
-              <span className="flex items-center gap-2"><Phone size={13} style={{ color: "var(--faint)" }} />{c.phone}</span>
-            </div>
-            <div className="mt-4 pt-4 flex items-center justify-between" style={{ borderTop: "1px solid var(--border2)" }}>
-              <div className="flex gap-4 text-xs">
-                <span style={{ color: "var(--muted)" }}><b style={{ color: "var(--text)" }}>{clientDevis(c.id).length}</b> devis</span>
-                <span style={{ color: "var(--muted)" }}><b style={{ color: "var(--text)" }}>{clientFactures(c.id).length}</b> factures</span>
-                <span style={{ color: "var(--muted)" }}><b style={{ color: "var(--text)" }}>{EUR(clientCA(c.id))}</b></span>
+
+              <div className="otb-client-card__footer">
+                <div className="otb-client-stats">
+                  <span><b>{clientDevis(c.id).length}</b> devis</span>
+                  <span><b>{clientFactures(c.id).length}</b> factures</span>
+                  <Money>{EUR(clientCA(c.id))}</Money>
+                </div>
+                <Button variant="ghost" size="sm" iconRight={<ChevronRight />} onClick={() => go("client", c.id)}>
+                  Détails
+                </Button>
               </div>
-              <button onClick={() => go("client", c.id)} className="text-xs font-medium inline-flex items-center gap-0.5" style={{ color: "var(--accent-text)" }}>
-                Détails <ChevronRight size={13} />
-              </button>
-            </div>
-          </Card>
-        ))}
-      </div>
+            </Card>
+          ))}
+        </div>
+      )}
 
       {modal && <ClientModal onClose={() => setModal(false)} onSave={handleAdd} />}
       {confirm && <ConfirmModal title="Supprimer le client" message="Ce client et ses documents associés seront conservés, mais le client ne sera plus accessible."
@@ -77,7 +96,16 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const c = clients.find(x => x.id === id);
-  if (!c) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Client introuvable</div>;
+  if (!c) {
+    return (
+      <div className="otb-page otb-page--narrow">
+        <Card>
+          <EmptyState icon={Users} title="Client introuvable" description="Ce client n'existe plus ou n'est plus accessible." />
+        </Card>
+      </div>
+    );
+  }
+
   const cd = devis.filter(d => d.clientId === c.id);
   const cf = factures.filter(f => f.clientId === c.id);
   const ca = cf.filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
@@ -94,62 +122,67 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
   };
 
   return (
-    <div className="p-5 md:p-8 max-w-[1000px] mx-auto w-full">
-      <button onClick={() => go("clients")} className="inline-flex items-center gap-1 text-sm mb-4" style={{ color: "var(--muted)" }}><ChevronLeft size={16} /> Clients</button>
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-4">
-          <div className="grid place-items-center w-14 h-14 rounded-2xl font-bold text-white text-lg" style={{ background: c.color }}>
-            {c.name.split(" ").map(w => w[0]).slice(0, 2).join("")}
-          </div>
+    <div className="otb-page otb-page--narrow">
+      <div className="otb-page__toolbar">
+        <Button variant="ghost" iconLeft={<ChevronLeft />} onClick={() => go("clients")}>Clients</Button>
+      </div>
+
+      <Card className="otb-profile-card">
+        <div className="otb-profile-card__top">
+          <Avatar name={c.name} size="xl" style={c.color ? { background: c.color } : undefined} />
           <div className="flex-1 min-w-0">
-            <div className="text-xl font-semibold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>{c.name}</div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] mt-1" style={{ color: "var(--muted)" }}>
-              <span className="flex items-center gap-1.5"><Building2 size={13} />{c.type}</span>
-              <span className="flex items-center gap-1.5"><MapPin size={13} />{c.city}</span>
-              <span className="flex items-center gap-1.5"><Mail size={13} />{c.email}</span>
+            <div className="otb-client-profile__name">{c.name}</div>
+            <div className="otb-client-meta">
+              {c.type && <span className="otb-client-meta__item"><Building2 size={14} /><span>{c.type}</span></span>}
+              {c.city && <span className="otb-client-meta__item"><MapPin size={14} /><span>{c.city}</span></span>}
+              {c.email && <span className="otb-client-meta__item"><Mail size={14} /><span>{c.email}</span></span>}
             </div>
           </div>
-          <div className="flex gap-2">
-            <Btn variant="ghost" icon={Pencil} size="sm" onClick={() => setEditing(true)}>Modifier</Btn>
-            <Btn variant="danger" icon={Trash2} size="sm" onClick={() => setConfirm(true)}>Supprimer</Btn>
+          <div className="otb-profile-actions">
+            <Button variant="secondary" size="sm" iconLeft={<Pencil />} onClick={() => setEditing(true)}>Modifier</Button>
+            <Button variant="danger" size="sm" iconLeft={<Trash2 />} onClick={() => setConfirm(true)}>Supprimer</Button>
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-4 mt-5 pt-5" style={{ borderTop: "1px solid var(--border2)" }}>
+
+        <div className="otb-profile-stats">
           {[["Devis", cd.length], ["Factures", cf.length], ["CA total", EUR(ca)]].map(([k, v]) => (
-            <div key={k}>
-              <div className="text-xl font-semibold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>{v}</div>
-              <div className="text-xs" style={{ color: "var(--faint)" }}>{k}</div>
+            <div key={k} className="otb-profile-stat">
+              <div className="otb-profile-stat__value">{k === "CA total" ? <Money>{v}</Money> : v}</div>
+              <div className="otb-profile-stat__label">{k}</div>
             </div>
           ))}
         </div>
       </Card>
 
-      <div className="grid md:grid-cols-2 gap-4">
-        <Card pad={false}>
-          <div className="px-5 py-3.5 font-semibold flex items-center gap-2" style={{ borderBottom: "1px solid var(--border2)", color: "var(--text)" }}><FileText size={16} /> Historique des devis</div>
-          {cd.length ? cd.map((d, i) => (
-            <button key={d.id} onClick={() => go("devis-edit", d.id)} className="w-full flex items-center gap-3 px-5 py-3 text-left" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>{d.lines?.length || 0} ligne{(d.lines?.length || 0) > 1 ? "s" : ""}</div>
-                <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{d.number} · {d.date}</div>
+      <div className="otb-history-grid mt-4">
+        <Card padding="none" title={<span className="otb-history-title"><FileText size={16} /> Historique des devis</span>}>
+          {cd.length ? cd.map((d) => (
+            <button key={d.id} onClick={() => go("devis-edit", d.id)} className="otb-history-row">
+              <div className="min-w-0">
+                <div className="otb-history-row__title">{d.lines?.length || 0} ligne{(d.lines?.length || 0) > 1 ? "s" : ""}</div>
+                <div className="otb-history-row__meta">{d.number} · {d.date}</div>
               </div>
-              <span className="text-sm font-mono font-medium" style={{ color: "var(--text)" }}>{EUR(d.amount)}</span>
-              <Badge kind={d.status}>{d.status}</Badge>
+              <Money>{EUR(d.amount)}</Money>
+              <StatusBadge status={d.status} />
             </button>
-          )) : <div className="px-5 py-6 text-sm text-center" style={{ color: "var(--faint)" }}>Aucun devis</div>}
+          )) : (
+            <EmptyState icon={FileText} title="Aucun devis" description="Les devis liés à ce client apparaîtront ici." />
+          )}
         </Card>
-        <Card pad={false}>
-          <div className="px-5 py-3.5 font-semibold flex items-center gap-2" style={{ borderBottom: "1px solid var(--border2)", color: "var(--text)" }}><ReceiptText size={16} /> Historique des factures</div>
-          {cf.length ? cf.map((f, i) => (
-            <button key={f.id} onClick={() => go("facture-edit", f.id)} className="w-full flex items-center gap-3 px-5 py-3 text-left" style={{ borderTop: i ? "1px solid var(--border2)" : "none" }}>
-              <div className="flex-1 min-w-0">
-                <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Facture</div>
-                <div className="text-[11px] font-mono" style={{ color: "var(--faint)" }}>{f.number} · {f.date}</div>
+
+        <Card padding="none" title={<span className="otb-history-title"><ReceiptText size={16} /> Historique des factures</span>}>
+          {cf.length ? cf.map((f) => (
+            <button key={f.id} onClick={() => go("facture-edit", f.id)} className="otb-history-row">
+              <div className="min-w-0">
+                <div className="otb-history-row__title">Facture</div>
+                <div className="otb-history-row__meta">{f.number} · {f.date}</div>
               </div>
-              <span className="text-sm font-mono font-medium" style={{ color: "var(--text)" }}>{EUR(f.amount)}</span>
-              <Badge kind={f.status}>{f.status}</Badge>
+              <Money>{EUR(f.amount)}</Money>
+              <StatusBadge status={f.status} />
             </button>
-          )) : <div className="px-5 py-6 text-sm text-center" style={{ color: "var(--faint)" }}>Aucune facture</div>}
+          )) : (
+            <EmptyState icon={ReceiptText} title="Aucune facture" description="Les factures liées à ce client apparaîtront ici." />
+          )}
         </Card>
       </div>
 
