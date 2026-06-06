@@ -32,6 +32,13 @@ const ACTION_LABELS = {
   create_client: "Action détectée : création client",
 };
 
+const WAITING_MESSAGES = [
+  "Otarie réfléchit...",
+  "Je structure ton brouillon...",
+  "Je prépare les lignes du devis...",
+  "Le modèle local peut prendre quelques secondes...",
+];
+
 function normalizeText(text) {
   return text
     .toLowerCase()
@@ -162,18 +169,229 @@ function IntentPill({ intent }) {
   );
 }
 
-function LoadingPanel({ slowModel }) {
+function OtaMascot({ state = "idle", message, slowModel }) {
+  const isLoading = state === "loading";
+  const isSuccess = state === "success";
+  const isError = state === "error";
+  const label = isLoading ? "Otarie IA travaille" : isSuccess ? "Otarie IA contente" : isError ? "Otarie IA signale une erreur" : "Otarie IA au repos";
+
   return (
-    <div className="mt-4 rounded-xl overflow-hidden" style={{ border: "1px solid var(--border)", background: "var(--surface2)" }}>
-      <div className="px-4 py-3 flex items-start gap-3">
-        <Loader2 size={18} className="animate-spin shrink-0 mt-0.5" style={{ color: "var(--accent)" }} />
-        <div>
-          <div className="text-sm font-medium" style={{ color: "var(--text)" }}>Hermes réfléchit... ça peut prendre quelques secondes.</div>
-          {slowModel && <div className="text-xs mt-1" style={{ color: "var(--muted)" }}>Le modèle local est parfois lent au premier appel.</div>}
-        </div>
+    <div className={`ota-mascot-card ota-mascot-${state}`} aria-live={isLoading ? "polite" : "off"}>
+      <style>{`
+        .ota-mascot-card {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          margin-top: 16px;
+          padding: 14px;
+          border: 1px solid var(--border);
+          border-radius: 18px;
+          background: linear-gradient(135deg, var(--surface2), var(--surface));
+          overflow: hidden;
+          position: relative;
+        }
+        .ota-mascot-card::after {
+          content: "";
+          position: absolute;
+          inset: auto -40px -54px auto;
+          width: 140px;
+          height: 140px;
+          border-radius: 999px;
+          background: var(--accent-soft);
+          opacity: .55;
+          pointer-events: none;
+        }
+        .ota-mascot-stage {
+          width: 96px;
+          height: 86px;
+          flex: 0 0 96px;
+          display: grid;
+          place-items: center;
+          position: relative;
+          z-index: 1;
+        }
+        .ota-mascot-svg {
+          width: 92px;
+          height: 82px;
+          overflow: visible;
+          filter: drop-shadow(0 10px 16px rgba(15, 23, 42, .12));
+        }
+        .ota-mascot-body {
+          transform-origin: 54px 54px;
+          transition: transform .24s ease;
+        }
+        .ota-mascot-loading .ota-mascot-body {
+          animation: ota-bob 1.55s ease-in-out infinite;
+        }
+        .ota-mascot-success .ota-mascot-body {
+          animation: ota-pop .7s ease-out 1;
+        }
+        .ota-mascot-flipper {
+          transform-origin: 38px 57px;
+        }
+        .ota-mascot-loading .ota-mascot-flipper {
+          animation: ota-wave 1.2s ease-in-out infinite;
+        }
+        .ota-mascot-tail {
+          transform-origin: 76px 57px;
+        }
+        .ota-mascot-loading .ota-mascot-tail {
+          animation: ota-tail 1.15s ease-in-out infinite;
+        }
+        .ota-eye {
+          transform-origin: center;
+          animation: ota-blink 4.2s ease-in-out infinite;
+        }
+        .ota-mascot-loading .ota-eye {
+          animation: ota-blink 2.8s ease-in-out infinite;
+        }
+        .ota-bubble {
+          opacity: 0;
+          transform-origin: center;
+        }
+        .ota-mascot-loading .ota-bubble-one {
+          animation: ota-bubble 1.8s ease-in-out infinite;
+        }
+        .ota-mascot-loading .ota-bubble-two {
+          animation: ota-bubble 1.8s ease-in-out .35s infinite;
+        }
+        .ota-mascot-loading .ota-bubble-three {
+          animation: ota-bubble 1.8s ease-in-out .7s infinite;
+        }
+        .ota-spark {
+          opacity: 0;
+          transform-origin: center;
+        }
+        .ota-mascot-success .ota-spark {
+          animation: ota-spark .9s ease-out 1;
+        }
+        .ota-mascot-copy {
+          min-width: 0;
+          position: relative;
+          z-index: 1;
+        }
+        .ota-mascot-kicker {
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: .08em;
+          text-transform: uppercase;
+          color: var(--faint);
+        }
+        .ota-mascot-message {
+          margin-top: 3px;
+          color: var(--text);
+          font-size: 14px;
+          font-weight: 650;
+        }
+        .ota-mascot-subcopy {
+          margin-top: 3px;
+          color: var(--muted);
+          font-size: 12px;
+        }
+        .ota-mascot-progress {
+          height: 5px;
+          max-width: 330px;
+          margin-top: 10px;
+          border-radius: 999px;
+          background: var(--border2);
+          overflow: hidden;
+        }
+        .ota-mascot-progress > span {
+          display: block;
+          height: 100%;
+          width: 42%;
+          border-radius: inherit;
+          background: var(--accent);
+          animation: ota-progress 1.35s ease-in-out infinite;
+        }
+        .ota-mascot-error .ota-mascot-message {
+          color: var(--red);
+        }
+        .ota-mascot-success .ota-mascot-message {
+          color: var(--green);
+        }
+        @media (max-width: 560px) {
+          .ota-mascot-card {
+            align-items: flex-start;
+            gap: 10px;
+          }
+          .ota-mascot-stage {
+            width: 76px;
+            height: 72px;
+            flex-basis: 76px;
+          }
+          .ota-mascot-svg {
+            width: 74px;
+            height: 66px;
+          }
+        }
+        @keyframes ota-bob {
+          0%, 100% { transform: translateY(0) rotate(-1deg); }
+          50% { transform: translateY(-5px) rotate(1deg); }
+        }
+        @keyframes ota-pop {
+          0% { transform: scale(.96) translateY(2px); }
+          55% { transform: scale(1.04) translateY(-4px); }
+          100% { transform: scale(1) translateY(0); }
+        }
+        @keyframes ota-wave {
+          0%, 100% { transform: rotate(-5deg); }
+          50% { transform: rotate(13deg); }
+        }
+        @keyframes ota-tail {
+          0%, 100% { transform: rotate(2deg); }
+          50% { transform: rotate(-9deg); }
+        }
+        @keyframes ota-blink {
+          0%, 92%, 100% { transform: scaleY(1); }
+          95% { transform: scaleY(.12); }
+        }
+        @keyframes ota-bubble {
+          0% { opacity: 0; transform: translateY(8px) scale(.7); }
+          20% { opacity: .85; }
+          100% { opacity: 0; transform: translateY(-16px) scale(1.1); }
+        }
+        @keyframes ota-spark {
+          0% { opacity: 0; transform: scale(.5) rotate(0deg); }
+          45% { opacity: 1; transform: scale(1) rotate(12deg); }
+          100% { opacity: 0; transform: scale(1.2) rotate(24deg); }
+        }
+        @keyframes ota-progress {
+          0% { transform: translateX(-120%); }
+          50% { transform: translateX(85%); }
+          100% { transform: translateX(260%); }
+        }
+      `}</style>
+      <div className="ota-mascot-stage" aria-label={label}>
+        <svg className="ota-mascot-svg" viewBox="0 0 110 92" role="img" aria-hidden="true">
+          <circle className="ota-bubble ota-bubble-one" cx="78" cy="18" r="4" fill="var(--accent)" opacity="0.25" />
+          <circle className="ota-bubble ota-bubble-two" cx="91" cy="27" r="3" fill="var(--accent)" opacity="0.25" />
+          <circle className="ota-bubble ota-bubble-three" cx="82" cy="36" r="2.5" fill="var(--accent)" opacity="0.25" />
+          <path className="ota-spark" d="M83 14 L86 20 L92 22 L86 25 L83 31 L80 25 L74 22 L80 20 Z" fill="var(--green)" />
+          <g className="ota-mascot-body">
+            <path className="ota-mascot-tail" d="M77 55 C93 43 104 46 103 58 C96 57 91 62 84 68 Z" fill="var(--accent)" opacity="0.92" />
+            <path d="M24 55 C25 33 41 22 61 25 C79 28 90 43 85 61 C80 79 55 83 37 75 C28 71 23 64 24 55 Z" fill="var(--accent)" />
+            <path d="M34 55 C37 42 48 36 62 38 C72 40 78 48 77 59 C75 72 58 76 45 71 C37 68 33 62 34 55 Z" fill="var(--surface)" opacity="0.86" />
+            <path className="ota-mascot-flipper" d="M37 59 C27 60 20 66 18 77 C28 78 37 73 43 64 Z" fill="var(--accent-text)" opacity="0.95" />
+            <path d="M57 23 C55 15 61 10 68 12 C68 19 64 23 57 23 Z" fill="var(--accent-text)" opacity="0.92" />
+            <ellipse cx="43" cy="45" rx="3.8" ry="4.2" fill="var(--text)" className="ota-eye" />
+            <ellipse cx="63" cy="45" rx="3.8" ry="4.2" fill="var(--text)" className="ota-eye" />
+            <circle cx="44.4" cy="43.5" r="1" fill="var(--surface)" />
+            <circle cx="64.4" cy="43.5" r="1" fill="var(--surface)" />
+            <ellipse cx="53" cy="52" rx="3.7" ry="2.4" fill="var(--text)" opacity="0.78" />
+            <path d={isError ? "M43 60 C48 55 58 55 63 60" : "M43 58 C49 64 58 64 64 58"} fill="none" stroke="var(--text)" strokeWidth="2.8" strokeLinecap="round" />
+            {isSuccess && <path d="M69 36 L73 40 L81 31" fill="none" stroke="var(--green)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />}
+            {isError && <g><circle cx="72" cy="34" r="8" fill="var(--red-soft)" /><path d="M72 29 L72 35" stroke="var(--red)" strokeWidth="2.2" strokeLinecap="round" /><circle cx="72" cy="39" r="1.4" fill="var(--red)" /></g>}
+          </g>
+        </svg>
       </div>
-      <div className="h-1.5" style={{ background: "var(--border2)" }}>
-        <div className="h-full w-2/3 animate-pulse" style={{ background: "var(--accent)" }} />
+      <div className="ota-mascot-copy">
+        <div className="ota-mascot-kicker">Otarie IA</div>
+        <div className="ota-mascot-message">{message}</div>
+        <div className="ota-mascot-subcopy">
+          {isLoading && slowModel ? "Premier appel ou CPU occupé : ça peut prendre un peu plus longtemps." : "Toujours une validation humaine avant création."}
+        </div>
+        {isLoading && <div className="ota-mascot-progress" aria-hidden="true"><span /></div>}
       </div>
     </div>
   );
@@ -192,10 +410,19 @@ export function Assistant({ go, onCreateClient, toast }) {
   const [clientSaving, setClientSaving] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [slowModel, setSlowModel] = useState(false);
+  const [waitingMessageIndex, setWaitingMessageIndex] = useState(0);
   const [error, setError] = useState("");
 
   const result = draftResult(activeDraft);
   const total = useMemo(() => draftTotal(activeDraft), [activeDraft]);
+  const mascotState = loading ? "loading" : error ? "error" : result && itemIntent(activeDraft) === "draft_devis" ? "success" : "idle";
+  const mascotMessage = loading
+    ? WAITING_MESSAGES[waitingMessageIndex]
+    : error
+      ? "Je n’ai pas réussi cette fois. Le message juste dessous explique quoi corriger."
+      : mascotState === "success"
+        ? "Brouillon prêt. Tu peux le vérifier avant de l’utiliser."
+        : "Décris ta demande, je choisis le bon workflow.";
 
   useEffect(() => {
     if (!loading) {
@@ -204,6 +431,17 @@ export function Assistant({ go, onCreateClient, toast }) {
     }
     const timer = window.setTimeout(() => setSlowModel(true), 20000);
     return () => window.clearTimeout(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    if (!loading) {
+      setWaitingMessageIndex(0);
+      return undefined;
+    }
+    const interval = window.setInterval(() => {
+      setWaitingMessageIndex(index => (index + 1) % WAITING_MESSAGES.length);
+    }, 3200);
+    return () => window.clearInterval(interval);
   }, [loading]);
 
   const loadHistory = async () => {
@@ -390,7 +628,9 @@ export function Assistant({ go, onCreateClient, toast }) {
             </div>
           </div>
 
-          <div className="mb-3">
+          <OtaMascot state={mascotState} message={mascotMessage} slowModel={slowModel} />
+
+          <div className="mt-4 mb-3">
             <div className="text-[13px] font-medium mb-2" style={{ color: "var(--text)" }}>Que veux-tu faire ?</div>
             <div className="flex flex-wrap gap-1 p-1 rounded-xl w-fit" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
               {INTENT_OPTIONS.map(([value, label]) => (
@@ -453,8 +693,6 @@ export function Assistant({ go, onCreateClient, toast }) {
               </div>
             </div>
           )}
-
-          {loading && <LoadingPanel slowModel={slowModel} />}
 
           {error && (
             <div className="mt-4 px-3 py-2 rounded-xl text-sm" style={{ background: "var(--red-soft)", color: "var(--red)" }}>
