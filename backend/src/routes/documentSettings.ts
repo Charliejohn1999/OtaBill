@@ -1,6 +1,13 @@
 import type { FastifyPluginAsync } from "fastify";
 
 type DocumentSettingsBody = {
+  pdfTheme?: string | null;
+  primaryColor?: string | null;
+  pdfTypography?: string | null;
+  pdfMargin?: string | null;
+  tableStyle?: string | null;
+  footerStyle?: string | null;
+  showLogo?: boolean;
   showDocumentTitle?: boolean;
   termsAndConditions?: string | null;
   headerNotes?: string | null;
@@ -32,6 +39,13 @@ const documentSettingsSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
+    pdfTheme: { type: ["string", "null"], enum: ["minimal", "modern", "professional", "premium", null] },
+    primaryColor: { type: ["string", "null"], pattern: "^#[0-9A-Fa-f]{6}$" },
+    pdfTypography: { type: ["string", "null"], enum: ["sans", "serif", "mono", null] },
+    pdfMargin: { type: ["string", "null"], enum: ["compact", "comfortable", "spacious", null] },
+    tableStyle: { type: ["string", "null"], enum: ["simple", "striped", "bordered", null] },
+    footerStyle: { type: ["string", "null"], enum: ["discreet", "band", "signature", null] },
+    showLogo: { type: "boolean" },
     showDocumentTitle: { type: "boolean" },
     termsAndConditions: { type: ["string", "null"] },
     headerNotes: { type: ["string", "null"] },
@@ -62,6 +76,13 @@ const documentSettingsSchema = {
 
 function sanitize(body: DocumentSettingsBody) {
   return {
+    ...(body.pdfTheme !== undefined && { pdfTheme: body.pdfTheme }),
+    ...(body.primaryColor !== undefined && { primaryColor: body.primaryColor }),
+    ...(body.pdfTypography !== undefined && { pdfTypography: body.pdfTypography }),
+    ...(body.pdfMargin !== undefined && { pdfMargin: body.pdfMargin }),
+    ...(body.tableStyle !== undefined && { tableStyle: body.tableStyle }),
+    ...(body.footerStyle !== undefined && { footerStyle: body.footerStyle }),
+    ...(body.showLogo !== undefined && { showLogo: body.showLogo }),
     ...(body.showDocumentTitle !== undefined && { showDocumentTitle: body.showDocumentTitle }),
     ...(body.termsAndConditions !== undefined && { termsAndConditions: body.termsAndConditions }),
     ...(body.headerNotes !== undefined && { headerNotes: body.headerNotes }),
