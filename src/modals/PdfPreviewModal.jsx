@@ -1,17 +1,12 @@
 import React, { useEffect } from "react";
 import { Download } from "lucide-react";
-import { Button, Dialog } from "../design-system";
+import { Btn } from "../components/primitives";
+import { DialogShell } from "../components/DialogShell";
 
 export function PdfPreviewModal({ blobUrl, fileName, onClose }) {
   useEffect(() => {
     return () => { if (blobUrl) URL.revokeObjectURL(blobUrl); };
   }, [blobUrl]);
-
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
 
   const download = () => {
     const a = document.createElement("a");
@@ -21,18 +16,21 @@ export function PdfPreviewModal({ blobUrl, fileName, onClose }) {
   };
 
   return (
-    <div className="otb-ds-scope">
-      <Dialog
-        open
-        title={fileName || "Aperçu PDF"}
-        onClose={onClose}
-        width="min(960px, calc(100vw - 32px))"
-        footer={<Button variant="secondary" iconLeft={<Download />} onClick={download}>Télécharger</Button>}
-      >
-        <div className="overflow-hidden rounded-lg" style={{ height: "min(72vh, 760px)", background: "#525659", border: "1px solid var(--border)" }}>
-          <iframe src={blobUrl} title="Apercu PDF" className="w-full h-full border-0" />
-        </div>
-      </Dialog>
-    </div>
+    <DialogShell
+      open
+      onClose={onClose}
+      title={fileName}
+      width={900}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onClose}>Fermer</Btn>
+          <Btn variant="primary" icon={Download} onClick={download}>Télécharger</Btn>
+        </>
+      }
+    >
+      <div style={{ height: "min(70vh, 700px)", margin: "-16px -20px", background: "#525659" }}>
+        <iframe src={blobUrl} title="Aperçu PDF" style={{ width: "100%", height: "100%", border: "none" }} />
+      </div>
+    </DialogShell>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { Button, Dialog, Input, Select } from "../design-system";
+import { Btn, selStyle } from "../components/primitives";
+import { DialogShell } from "../components/DialogShell";
 import { PAYMENT_METHODS, todayInputValue } from "../utils/invoiceActions";
 
 export function PaymentModal({ invoice, onSave, onCancel }) {
@@ -8,30 +9,31 @@ export function PaymentModal({ invoice, onSave, onCancel }) {
   const [paymentMethod, setPaymentMethod] = useState("Virement");
 
   return (
-    <div className="otb-ds-scope">
-      <Dialog
-        open
-        title="Paiement reçu"
-        description={invoice?.number}
-        onClose={onCancel}
-        width={400}
-        footer={(
-          <>
-            <Button variant="ghost" onClick={onCancel}>Annuler</Button>
-            <Button iconLeft={<CheckCircle2 />} onClick={() => onSave({ paidAt, paymentMethod })}>Sauvegarder</Button>
-          </>
-        )}
-      >
-        <div className="flex flex-col gap-3">
-          <Input label="Date de paiement" type="date" value={paidAt} onChange={e => setPaidAt(e.target.value)} />
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium" style={{ color: "var(--text-body)" }}>Moyen de paiement</span>
-            <Select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
-              {PAYMENT_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
-            </Select>
-          </label>
-        </div>
-      </Dialog>
-    </div>
+    <DialogShell
+      open
+      onClose={onCancel}
+      title="Paiement reçu"
+      description={invoice?.number}
+      width={400}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onCancel}>Annuler</Btn>
+          <Btn icon={CheckCircle2} onClick={() => onSave({ paidAt, paymentMethod })}>Sauvegarder</Btn>
+        </>
+      }
+    >
+      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+        <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <span style={{ fontSize: "var(--fs-body-sm, 13px)", fontWeight: "var(--fw-medium, 500)", color: "var(--text-strong)" }}>Date de paiement</span>
+          <input type="date" value={paidAt} onChange={e => setPaidAt(e.target.value)} className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle} />
+        </label>
+        <label style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+          <span style={{ fontSize: "var(--fs-body-sm, 13px)", fontWeight: "var(--fw-medium, 500)", color: "var(--text-strong)" }}>Moyen de paiement</span>
+          <select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
+            {PAYMENT_METHODS.map(method => <option key={method} value={method}>{method}</option>)}
+          </select>
+        </label>
+      </div>
+    </DialogShell>
   );
 }

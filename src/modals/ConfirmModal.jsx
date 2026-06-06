@@ -1,24 +1,23 @@
 import React from "react";
 import { Trash2 } from "lucide-react";
-import { Button, Dialog } from "../design-system";
+import { Btn } from "../components/primitives";
+import { DialogShell } from "../components/DialogShell";
 
 export function ConfirmModal({ title, message, onConfirm, onCancel }) {
   return (
-    <div className="otb-ds-scope">
-      <Dialog
-        open
-        title={title}
-        onClose={onCancel}
-        width={400}
-        footer={(
-          <>
-            <Button variant="ghost" onClick={onCancel}>Annuler</Button>
-            <Button variant="danger" iconLeft={<Trash2 />} onClick={onConfirm}>Supprimer</Button>
-          </>
-        )}
-      >
-        <p className="text-sm" style={{ color: "var(--text-muted)" }}>{message}</p>
-      </Dialog>
-    </div>
+    <DialogShell
+      open
+      onClose={onCancel}
+      title={title}
+      width={400}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onCancel}>Annuler</Btn>
+          <Btn variant="danger" icon={Trash2} onClick={onConfirm}>Supprimer</Btn>
+        </>
+      }
+    >
+      <p style={{ color: "var(--text-muted)", fontSize: "var(--fs-body-sm, 13px)" }}>{message}</p>
+    </DialogShell>
   );
 }
