@@ -56,6 +56,7 @@
   width: 220px;
   background: var(--surface-sunken, #f6f8fa);
   border: 1px solid var(--border, #e5e9ed);
+  cursor: pointer;
   transition: var(--transition-colors);
 }
 
@@ -63,9 +64,9 @@
   .otb-topbar__search { display: flex; }
 }
 
-.otb-topbar__search:focus-within {
-  border-color: var(--brand, #0e9c8a);
-  box-shadow: var(--focus-ring);
+.otb-topbar__search:hover {
+  border-color: var(--border-strong, #dce1e7);
+  background: var(--surface-hover, #f6f8fa);
 }
 
 .otb-topbar__search-icon {
@@ -73,17 +74,10 @@
   flex-shrink: 0;
 }
 
-.otb-topbar__search-input {
+.otb-topbar__search-placeholder {
   flex: 1;
-  width: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
+  text-align: left;
   font-size: var(--fs-body-sm, 13px);
-  color: var(--text-body, #272d35);
-}
-
-.otb-topbar__search-input::placeholder {
   color: var(--text-subtle, #9aa3ae);
 }
 
@@ -291,4 +285,221 @@
 @keyframes otb-dialog-pop {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: none; }
+}
+
+/* ---------- Search Panel -------------------------------------------------- */
+.otb-search-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--overlay, rgba(16, 21, 28, 0.45));
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  display: flex;
+  justify-content: center;
+  padding-top: 80px;
+  animation: otb-dialog-fade var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+
+.otb-search-panel {
+  width: 100%;
+  max-width: 560px;
+  max-height: min(70vh, 520px);
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e5e9ed);
+  border-radius: var(--radius-xl, 16px);
+  box-shadow: var(--shadow-xl);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: otb-dialog-pop var(--dur-base, 200ms) var(--ease-out, ease-out);
+}
+
+.otb-search-panel__input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  padding: var(--space-4, 16px) var(--space-5, 20px);
+  border-bottom: 1px solid var(--divider, #eef1f4);
+  flex-shrink: 0;
+}
+
+.otb-search-panel__icon {
+  flex-shrink: 0;
+  color: var(--text-subtle, #9aa3ae);
+}
+
+.otb-search-panel__input {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: var(--fs-body, 14px);
+  color: var(--text-strong, #181c22);
+  font-family: var(--font-sans);
+}
+
+.otb-search-panel__input::placeholder {
+  color: var(--text-subtle, #9aa3ae);
+}
+
+.otb-search-panel__spinner {
+  flex-shrink: 0;
+  color: var(--brand, #0e9c8a);
+  animation: otb-spin 0.7s linear infinite;
+}
+
+@keyframes otb-spin {
+  to { transform: rotate(360deg); }
+}
+
+.otb-search-panel__clear {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--surface-hover, #f6f8fa);
+  color: var(--text-muted, #6b7480);
+  cursor: pointer;
+}
+
+.otb-search-panel__clear:hover {
+  background: var(--surface-active, #eef1f4);
+  color: var(--text-strong, #181c22);
+}
+
+.otb-search-panel__kbd {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-family: var(--font-sans);
+  padding: 2px 6px;
+  border-radius: var(--radius-xs, 4px);
+  background: var(--surface-active, #eef1f4);
+  color: var(--text-subtle, #9aa3ae);
+}
+
+.otb-search-panel__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--space-2, 8px);
+}
+
+.otb-search-panel__section {
+  padding: var(--space-1, 4px) 0;
+}
+
+.otb-search-panel__section + .otb-search-panel__section {
+  border-top: 1px solid var(--divider, #eef1f4);
+  margin-top: var(--space-1, 4px);
+  padding-top: var(--space-2, 8px);
+}
+
+.otb-search-panel__section-title {
+  font-size: var(--fs-overline, 11px);
+  font-weight: var(--fw-semibold, 600);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle, #9aa3ae);
+  padding: var(--space-1, 4px) var(--space-3, 12px) var(--space-2, 8px);
+}
+
+.otb-search-panel__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+  width: 100%;
+  padding: var(--space-2, 8px) var(--space-3, 12px);
+  border: none;
+  background: transparent;
+  border-radius: var(--radius-md, 8px);
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--dur-fast, 120ms) var(--ease-standard);
+}
+
+.otb-search-panel__item:hover {
+  background: var(--surface-hover, #f6f8fa);
+}
+
+.otb-search-panel__item-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm, 6px);
+}
+
+.otb-search-panel__item-icon[data-kind="client"] {
+  background: var(--brand-subtle, #ecfaf6);
+  color: var(--brand-fg, #0a6a61);
+}
+
+.otb-search-panel__item-icon[data-kind="devis"] {
+  background: var(--info-subtle, #dce8fe);
+  color: var(--info-fg, #1d4fcb);
+}
+
+.otb-search-panel__item-icon[data-kind="facture"] {
+  background: var(--success-subtle, #d6f3e4);
+  color: var(--success-fg, #0f6b40);
+}
+
+.otb-search-panel__item-icon[data-kind="action"] {
+  background: var(--surface-active, #eef1f4);
+  color: var(--text-muted, #6b7480);
+}
+
+.otb-search-panel__item-icon[data-kind="ai"] {
+  background: var(--ai-grad-soft);
+  color: var(--ai-fg, #ed3f63);
+}
+
+.otb-search-panel__item-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.otb-search-panel__item-number {
+  font-family: var(--font-mono);
+  font-size: var(--fs-body-sm, 13px);
+  font-weight: var(--fw-medium, 500);
+  color: var(--text-strong, #181c22);
+  white-space: nowrap;
+}
+
+.otb-search-panel__item-text {
+  flex: 1;
+  font-size: var(--fs-body-sm, 13px);
+  color: var(--text-body, #272d35);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.otb-search-panel__item-meta {
+  font-size: var(--fs-caption, 12px);
+  color: var(--text-subtle, #9aa3ae);
+  white-space: nowrap;
+}
+
+.otb-search-panel__item-amount {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption, 12px);
+  font-weight: var(--fw-medium, 500);
+  color: var(--text-muted, #6b7480);
+  white-space: nowrap;
+}
+
+.otb-search-panel__empty {
+  padding: var(--space-8, 32px) var(--space-5, 20px);
+  text-align: center;
+  font-size: var(--fs-body-sm, 13px);
+  color: var(--text-muted, #6b7480);
 }

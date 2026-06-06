@@ -269,7 +269,7 @@ export default function App() {
       <div className="flex h-screen overflow-hidden">
         <Sidebar view={route.view} go={go} user={user} onLogout={logout} />
         <div className="flex-1 flex flex-col overflow-hidden">
-          <Topbar title={title} sub={sub} dark={dark} setDark={setDark} />
+          <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} />
           <main className="flex-1 overflow-y-auto" style={{ animation: "slideUp .25s ease" }}>
             {page()}
           </main>
