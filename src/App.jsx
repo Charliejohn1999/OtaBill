@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { CheckCircle2 } from "lucide-react";
 import { LIGHT, DARK } from "./data/theme";
 import { api, setToken, getToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar, NAV } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
+import { AppToast } from "./components/AppToast";
+import { AppLoader } from "./components/AppLoader";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { Dashboard } from "./pages/Dashboard";
@@ -102,7 +103,7 @@ export default function App() {
   }
 
   const go = (view, id = null, prefill = null) => { setRoute({ view, id, prefill }); window.scrollTo(0, 0); };
-  const toast = (m) => { setToastMsg(m); setTimeout(() => setToastMsg(null), 2600); };
+  const toast = (m) => { setToastMsg(m); };
   const [title, sub] = TITLES[route.view] || ["", ""];
 
   const addClient = async (c) => {
@@ -228,9 +229,8 @@ export default function App() {
 
   if (loading) {
     return (
-      <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}
-        className="flex items-center justify-center">
-        <div className="text-sm" style={{ color: "var(--muted)" }}>Chargement...</div>
+      <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}>
+        <AppLoader />
       </div>
     );
   }
@@ -288,12 +288,11 @@ export default function App() {
         })}
       </div>
 
-      {toastMsg && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium"
-          style={{ background: "var(--text)", color: "var(--bg)", boxShadow: "var(--shadow-lg)", animation: "slideUp .2s ease" }}>
-          <CheckCircle2 size={16} /> {toastMsg}
-        </div>
-      )}
+      <AppToast
+        message={toastMsg}
+        tone={toastMsg?.startsWith("Erreur") ? "danger" : "success"}
+        onDismiss={() => setToastMsg(null)}
+      />
     </div>
   );
 }
