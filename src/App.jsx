@@ -25,7 +25,7 @@ const TITLES = {
   factures: ["Factures", "Suivi des paiements"],
   "facture-new": ["Nouvelle facture", "Manuelle ou conversion d'un devis accepté"],
   "facture-edit": ["Modifier la facture", null],
-  settings: ["Paramètres", "Informations société, paiement et préférences PDF"],
+  settings: ["Paramètres", "Profil, paiement et section PDF & Documents"],
   assistant: ["Assistant IA", "Préremplissage intelligent de vos devis"],
 };
 

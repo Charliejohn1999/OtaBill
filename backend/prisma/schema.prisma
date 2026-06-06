@@ -40,6 +40,13 @@ model DocumentSettings {
   id                    String   @id @default(cuid())
   userId                String   @unique
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pdfTheme              String   @default("modern")
+  primaryColor          String   @default("#5B57E0")
+  pdfTypography         String   @default("sans")
+  pdfMargin             String   @default("comfortable")
+  tableStyle            String   @default("striped")
+  footerStyle           String   @default("discreet")
+  showLogo              Boolean  @default(true)
   showDocumentTitle     Boolean  @default(true)
   termsAndConditions    String?  @db.Text
   headerNotes           String?  @db.Text

@@ -1,6 +1,13 @@
 export const DOCUMENT_SETTINGS_STORAGE_KEY = "otabill_document_settings";
 
 export const DEFAULT_DOCUMENT_SETTINGS = {
+  pdfTheme: "modern",
+  primaryColor: "#5B57E0",
+  pdfTypography: "sans",
+  pdfMargin: "comfortable",
+  tableStyle: "striped",
+  footerStyle: "discreet",
+  showLogo: true,
   showDocumentTitle: true,
   termsAndConditions: "",
   headerNotes: "",
@@ -29,6 +36,12 @@ export const DEFAULT_DOCUMENT_SETTINGS = {
 };
 
 const TEXT_FIELDS = new Set([
+  "pdfTheme",
+  "primaryColor",
+  "pdfTypography",
+  "pdfMargin",
+  "tableStyle",
+  "footerStyle",
   "termsAndConditions",
   "headerNotes",
   "footerNotes",
@@ -39,6 +52,40 @@ const TEXT_FIELDS = new Set([
   "footerText",
 ]);
 
+const BOOLEAN_FIELDS = new Set([
+  "showLogo",
+  "showDocumentTitle",
+  "showVatMention",
+  "showAgaMention",
+  "showApprovalMention",
+  "showSourceQuoteRef",
+  "showEmail",
+  "showPhone",
+  "showAddress",
+  "showIban",
+  "showBic",
+  "showSiret",
+  "showVatNumber",
+  "showIbanOnQuotes",
+  "showIbanOnInvoices",
+  "showBicOnQuotes",
+  "showBicOnInvoices",
+  "showFooter",
+]);
+
+const ALLOWED_VALUES = {
+  pdfTheme: new Set(["minimal", "modern", "professional", "premium"]),
+  pdfTypography: new Set(["sans", "serif", "mono"]),
+  pdfMargin: new Set(["compact", "comfortable", "spacious"]),
+  tableStyle: new Set(["simple", "striped", "bordered"]),
+  footerStyle: new Set(["discreet", "band", "signature"]),
+};
+
+function normalizeColor(value, fallback) {
+  const color = String(value || "").trim();
+  return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
+}
+
 export function normalizeDocumentSettings(settings = {}) {
   const source = settings || {};
   return Object.fromEntries(
@@ -46,8 +93,14 @@ export function normalizeDocumentSettings(settings = {}) {
       const hasValue = Object.prototype.hasOwnProperty.call(source, key);
       const value = hasValue ? source[key] : defaultValue;
 
+      if (key === "primaryColor") return [key, normalizeColor(value, defaultValue)];
+      if (ALLOWED_VALUES[key]) {
+        const normalized = value == null ? "" : String(value);
+        return [key, ALLOWED_VALUES[key].has(normalized) ? normalized : defaultValue];
+      }
       if (TEXT_FIELDS.has(key)) return [key, value == null ? "" : String(value)];
-      return [key, typeof value === "boolean" ? value : Boolean(value)];
+      if (BOOLEAN_FIELDS.has(key)) return [key, typeof value === "boolean" ? value : Boolean(value)];
+      return [key, value];
     })
   );
 }
