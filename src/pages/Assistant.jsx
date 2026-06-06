@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sparkles, Loader2, Wand2, ArrowRight, Trash2, History, RefreshCw, UserPlus, CheckCircle2 } from "lucide-react";
-import { Btn, Card } from "../components/primitives";
+import { Sparkles, Wand2, ArrowRight, Trash2, History, RefreshCw, UserPlus, CheckCircle2 } from "lucide-react";
+import { Badge, Button, Card, IconButton, Input, OtarieOrb, ProgressBar, Textarea } from "../design-system";
 import { EUR } from "../utils";
 import { api } from "../utils/api";
 
@@ -20,6 +20,12 @@ const STATUS_LABELS = {
   draft: "brouillon IA",
   used: "utilisé",
   deleted: "supprimé",
+};
+
+const STATUS_VARIANTS = {
+  draft: "ai",
+  used: "success",
+  deleted: "danger",
 };
 
 const INTENT_LABELS = {
@@ -54,7 +60,7 @@ function emptyClientPreview() {
 function cleanExtractedName(value = "") {
   return value
     .replace(/["“”]/g, "")
-    .replace(/\b(?:creer|créer|cree|crée|creez|créez|ajoute|ajouter|ajoutez|nouveau|nouvelle|client|cliente|nomme|nommé|nommee|nommée)\b/gi, " ")
+    .replace(/\b(?:creer|créer|cree|créée|creez|créez|ajoute|ajouter|ajoutez|nouveau|nouvelle|client|cliente|nomme|nommé|nommee|nommée)\b/gi, " ")
     .replace(/(?:qui\s+s['’]?appelle|s['’]?appelle|s\s+appelle)/gi, " ")
     .replace(/\b(?:email|mail|tel|telephone|téléphone|ville)\b\s*[:=]?.*$/i, "")
     .replace(/\s+(?:à|a)\s+[A-ZÀ-ÖØ-Þ][A-ZÀ-ÖØ-Þa-zà-ÿ' -]{1,}$/i, "")
@@ -152,247 +158,62 @@ function clientPreviewFromDraft(draft) {
 }
 
 function StatusPill({ status }) {
-  const color = status === "used" ? "var(--green)" : status === "deleted" ? "var(--red)" : "var(--accent-text)";
-  const bg = status === "used" ? "var(--green-soft)" : status === "deleted" ? "var(--red-soft)" : "var(--accent-soft)";
-  return (
-    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ color, background: bg }}>
-      {STATUS_LABELS[status] || status || "brouillon IA"}
-    </span>
-  );
+  return <Badge variant={STATUS_VARIANTS[status] || "ai"} size="sm" dot>{STATUS_LABELS[status] || status || "brouillon IA"}</Badge>;
 }
 
 function IntentPill({ intent }) {
+  return <Badge variant="outline" size="sm">{INTENT_LABELS[intent] || intent || "devis"}</Badge>;
+}
+
+function AssistantMascot({ state = "idle", message, slowModel }) {
+  const loading = state === "loading";
+  const error = state === "error";
+  const success = state === "success";
+  const orbState = loading ? "generating" : success ? "happy" : error ? "thinking" : "idle";
+
   return (
-    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ color: "var(--muted)", background: "var(--surface2)" }}>
-      {INTENT_LABELS[intent] || intent || "devis"}
-    </span>
+    <div className="otb-assistant-mascot" aria-live={loading ? "polite" : "off"}>
+      <OtarieOrb size={54} state={orbState} />
+      <div className="min-w-0 flex-1">
+        <div className="text-[11px] font-semibold uppercase tracking-[.08em]" style={{ color: "var(--text-subtle)" }}>Otarie IA</div>
+        <div className="mt-1 text-sm font-semibold" style={{ color: error ? "var(--danger-fg)" : success ? "var(--success-fg)" : "var(--text-strong)" }}>{message}</div>
+        <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+          {loading && slowModel ? "Premier appel ou CPU occupé : ça peut prendre un peu plus longtemps." : "Toujours une validation humaine avant création."}
+        </div>
+        {loading && <div className="mt-3"><ProgressBar tone="ai" indeterminate size="sm" /></div>}
+      </div>
+    </div>
   );
 }
 
-function OtaMascot({ state = "idle", message, slowModel }) {
-  const isLoading = state === "loading";
-  const isSuccess = state === "success";
-  const isError = state === "error";
-  const label = isLoading ? "Otarie IA travaille" : isSuccess ? "Otarie IA contente" : isError ? "Otarie IA signale une erreur" : "Otarie IA au repos";
+function AssistantNotice({ tone = "info", children }) {
+  const styles = {
+    info: ["var(--info-subtle)", "var(--info-fg)"],
+    warning: ["var(--warning-subtle)", "var(--warning-fg)"],
+    danger: ["var(--danger-subtle)", "var(--danger-fg)"],
+    ai: ["var(--ai-grad-soft)", "var(--ai-fg)"],
+  };
+  const [background, color] = styles[tone] || styles.info;
+  return <div className="px-3 py-2 rounded-xl text-sm" style={{ background, color }}>{children}</div>;
+}
 
+function DraftLines({ lines = [] }) {
   return (
-    <div className={`ota-mascot-card ota-mascot-${state}`} aria-live={isLoading ? "polite" : "off"}>
-      <style>{`
-        .ota-mascot-card {
-          display: flex;
-          align-items: center;
-          gap: 14px;
-          margin-top: 16px;
-          padding: 14px;
-          border: 1px solid var(--border);
-          border-radius: 18px;
-          background: linear-gradient(135deg, var(--surface2), var(--surface));
-          overflow: hidden;
-          position: relative;
-        }
-        .ota-mascot-card::after {
-          content: "";
-          position: absolute;
-          inset: auto -40px -54px auto;
-          width: 140px;
-          height: 140px;
-          border-radius: 999px;
-          background: var(--accent-soft);
-          opacity: .55;
-          pointer-events: none;
-        }
-        .ota-mascot-stage {
-          width: 96px;
-          height: 86px;
-          flex: 0 0 96px;
-          display: grid;
-          place-items: center;
-          position: relative;
-          z-index: 1;
-        }
-        .ota-mascot-svg {
-          width: 92px;
-          height: 82px;
-          overflow: visible;
-          filter: drop-shadow(0 10px 16px rgba(15, 23, 42, .12));
-        }
-        .ota-mascot-body {
-          transform-origin: 54px 54px;
-          transition: transform .24s ease;
-        }
-        .ota-mascot-loading .ota-mascot-body {
-          animation: ota-bob 1.55s ease-in-out infinite;
-        }
-        .ota-mascot-success .ota-mascot-body {
-          animation: ota-pop .7s ease-out 1;
-        }
-        .ota-mascot-flipper {
-          transform-origin: 38px 57px;
-        }
-        .ota-mascot-loading .ota-mascot-flipper {
-          animation: ota-wave 1.2s ease-in-out infinite;
-        }
-        .ota-mascot-tail {
-          transform-origin: 76px 57px;
-        }
-        .ota-mascot-loading .ota-mascot-tail {
-          animation: ota-tail 1.15s ease-in-out infinite;
-        }
-        .ota-eye {
-          transform-origin: center;
-          animation: ota-blink 4.2s ease-in-out infinite;
-        }
-        .ota-mascot-loading .ota-eye {
-          animation: ota-blink 2.8s ease-in-out infinite;
-        }
-        .ota-bubble {
-          opacity: 0;
-          transform-origin: center;
-        }
-        .ota-mascot-loading .ota-bubble-one {
-          animation: ota-bubble 1.8s ease-in-out infinite;
-        }
-        .ota-mascot-loading .ota-bubble-two {
-          animation: ota-bubble 1.8s ease-in-out .35s infinite;
-        }
-        .ota-mascot-loading .ota-bubble-three {
-          animation: ota-bubble 1.8s ease-in-out .7s infinite;
-        }
-        .ota-spark {
-          opacity: 0;
-          transform-origin: center;
-        }
-        .ota-mascot-success .ota-spark {
-          animation: ota-spark .9s ease-out 1;
-        }
-        .ota-mascot-copy {
-          min-width: 0;
-          position: relative;
-          z-index: 1;
-        }
-        .ota-mascot-kicker {
-          font-size: 11px;
-          font-weight: 800;
-          letter-spacing: .08em;
-          text-transform: uppercase;
-          color: var(--faint);
-        }
-        .ota-mascot-message {
-          margin-top: 3px;
-          color: var(--text);
-          font-size: 14px;
-          font-weight: 650;
-        }
-        .ota-mascot-subcopy {
-          margin-top: 3px;
-          color: var(--muted);
-          font-size: 12px;
-        }
-        .ota-mascot-progress {
-          height: 5px;
-          max-width: 330px;
-          margin-top: 10px;
-          border-radius: 999px;
-          background: var(--border2);
-          overflow: hidden;
-        }
-        .ota-mascot-progress > span {
-          display: block;
-          height: 100%;
-          width: 42%;
-          border-radius: inherit;
-          background: var(--accent);
-          animation: ota-progress 1.35s ease-in-out infinite;
-        }
-        .ota-mascot-error .ota-mascot-message {
-          color: var(--red);
-        }
-        .ota-mascot-success .ota-mascot-message {
-          color: var(--green);
-        }
-        @media (max-width: 560px) {
-          .ota-mascot-card {
-            align-items: flex-start;
-            gap: 10px;
-          }
-          .ota-mascot-stage {
-            width: 76px;
-            height: 72px;
-            flex-basis: 76px;
-          }
-          .ota-mascot-svg {
-            width: 74px;
-            height: 66px;
-          }
-        }
-        @keyframes ota-bob {
-          0%, 100% { transform: translateY(0) rotate(-1deg); }
-          50% { transform: translateY(-5px) rotate(1deg); }
-        }
-        @keyframes ota-pop {
-          0% { transform: scale(.96) translateY(2px); }
-          55% { transform: scale(1.04) translateY(-4px); }
-          100% { transform: scale(1) translateY(0); }
-        }
-        @keyframes ota-wave {
-          0%, 100% { transform: rotate(-5deg); }
-          50% { transform: rotate(13deg); }
-        }
-        @keyframes ota-tail {
-          0%, 100% { transform: rotate(2deg); }
-          50% { transform: rotate(-9deg); }
-        }
-        @keyframes ota-blink {
-          0%, 92%, 100% { transform: scaleY(1); }
-          95% { transform: scaleY(.12); }
-        }
-        @keyframes ota-bubble {
-          0% { opacity: 0; transform: translateY(8px) scale(.7); }
-          20% { opacity: .85; }
-          100% { opacity: 0; transform: translateY(-16px) scale(1.1); }
-        }
-        @keyframes ota-spark {
-          0% { opacity: 0; transform: scale(.5) rotate(0deg); }
-          45% { opacity: 1; transform: scale(1) rotate(12deg); }
-          100% { opacity: 0; transform: scale(1.2) rotate(24deg); }
-        }
-        @keyframes ota-progress {
-          0% { transform: translateX(-120%); }
-          50% { transform: translateX(85%); }
-          100% { transform: translateX(260%); }
-        }
-      `}</style>
-      <div className="ota-mascot-stage" aria-label={label}>
-        <svg className="ota-mascot-svg" viewBox="0 0 110 92" role="img" aria-hidden="true">
-          <circle className="ota-bubble ota-bubble-one" cx="78" cy="18" r="4" fill="var(--accent)" opacity="0.25" />
-          <circle className="ota-bubble ota-bubble-two" cx="91" cy="27" r="3" fill="var(--accent)" opacity="0.25" />
-          <circle className="ota-bubble ota-bubble-three" cx="82" cy="36" r="2.5" fill="var(--accent)" opacity="0.25" />
-          <path className="ota-spark" d="M83 14 L86 20 L92 22 L86 25 L83 31 L80 25 L74 22 L80 20 Z" fill="var(--green)" />
-          <g className="ota-mascot-body">
-            <path className="ota-mascot-tail" d="M77 55 C93 43 104 46 103 58 C96 57 91 62 84 68 Z" fill="var(--accent)" opacity="0.92" />
-            <path d="M24 55 C25 33 41 22 61 25 C79 28 90 43 85 61 C80 79 55 83 37 75 C28 71 23 64 24 55 Z" fill="var(--accent)" />
-            <path d="M34 55 C37 42 48 36 62 38 C72 40 78 48 77 59 C75 72 58 76 45 71 C37 68 33 62 34 55 Z" fill="var(--surface)" opacity="0.86" />
-            <path className="ota-mascot-flipper" d="M37 59 C27 60 20 66 18 77 C28 78 37 73 43 64 Z" fill="var(--accent-text)" opacity="0.95" />
-            <path d="M57 23 C55 15 61 10 68 12 C68 19 64 23 57 23 Z" fill="var(--accent-text)" opacity="0.92" />
-            <ellipse cx="43" cy="45" rx="3.8" ry="4.2" fill="var(--text)" className="ota-eye" />
-            <ellipse cx="63" cy="45" rx="3.8" ry="4.2" fill="var(--text)" className="ota-eye" />
-            <circle cx="44.4" cy="43.5" r="1" fill="var(--surface)" />
-            <circle cx="64.4" cy="43.5" r="1" fill="var(--surface)" />
-            <ellipse cx="53" cy="52" rx="3.7" ry="2.4" fill="var(--text)" opacity="0.78" />
-            <path d={isError ? "M43 60 C48 55 58 55 63 60" : "M43 58 C49 64 58 64 64 58"} fill="none" stroke="var(--text)" strokeWidth="2.8" strokeLinecap="round" />
-            {isSuccess && <path d="M69 36 L73 40 L81 31" fill="none" stroke="var(--green)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />}
-            {isError && <g><circle cx="72" cy="34" r="8" fill="var(--red-soft)" /><path d="M72 29 L72 35" stroke="var(--red)" strokeWidth="2.2" strokeLinecap="round" /><circle cx="72" cy="39" r="1.4" fill="var(--red)" /></g>}
-          </g>
-        </svg>
-      </div>
-      <div className="ota-mascot-copy">
-        <div className="ota-mascot-kicker">Otarie IA</div>
-        <div className="ota-mascot-message">{message}</div>
-        <div className="ota-mascot-subcopy">
-          {isLoading && slowModel ? "Premier appel ou CPU occupé : ça peut prendre un peu plus longtemps." : "Toujours une validation humaine avant création."}
-        </div>
-        {isLoading && <div className="ota-mascot-progress" aria-hidden="true"><span /></div>}
-      </div>
+    <div className="overflow-hidden rounded-xl" style={{ border: "1px solid var(--border)" }}>
+      {lines.map((line, index) => {
+        const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
+        return (
+          <div key={`${line.label}-${index}`} className="grid md:grid-cols-[1fr_90px_120px_120px] gap-2 px-4 py-3 text-sm" style={{ borderTop: index ? "1px solid var(--divider)" : "none" }}>
+            <div>
+              <div className="font-medium" style={{ color: "var(--text-strong)" }}>{line.label}</div>
+              {line.description && <div className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{line.description}</div>}
+            </div>
+            <div className="otb-money md:text-right" style={{ color: "var(--text-muted)" }}>x {line.quantity}</div>
+            <div className="otb-money md:text-right" style={{ color: "var(--text-muted)" }}>{EUR(line.unitPrice)}</div>
+            <div className="otb-money font-semibold md:text-right" style={{ color: "var(--text-strong)" }}>{EUR(lineTotal)}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -613,34 +434,44 @@ export function Assistant({ go, onCreateClient, toast }) {
   };
 
   return (
-    <div className="max-w-[1180px] mx-auto w-full p-5 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
+    <div className="otb-ds-scope max-w-[1180px] mx-auto w-full p-5 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
+      <style>{`
+        .otb-assistant-mascot{ display:flex; align-items:center; gap:14px; margin-top:16px; padding:16px; border:1px solid rgba(255,122,92,.22); border-radius:var(--radius-xl); background:var(--ai-grad-soft); }
+        .otb-assistant-segment{ display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:var(--radius-lg); width:max-content; max-width:100%; background:var(--surface-sunken); border:1px solid var(--border); }
+        .otb-assistant-segment button{ padding:7px 12px; border-radius:var(--radius-md); font-size:var(--fs-body-sm); font-weight:var(--fw-medium); color:var(--text-muted); }
+        .otb-assistant-segment button[aria-pressed="true"]{ background:var(--surface); color:var(--text-strong); box-shadow:var(--shadow-xs); }
+        .otb-assistant-example{ padding:7px 12px; border-radius:var(--radius-pill); border:1px solid var(--border); background:var(--surface-sunken); color:var(--text-muted); font-size:var(--fs-caption); text-align:left; }
+        .otb-assistant-example:hover:not(:disabled){ background:var(--surface-hover); color:var(--text-strong); }
+        .otb-history-item{ text-align:left; border-radius:var(--radius-lg); padding:12px; transition:var(--transition-colors); }
+        .otb-history-item:hover{ background:var(--surface-hover)!important; }
+      `}</style>
+
       <div className="flex flex-col gap-5">
         <Card>
           <div className="flex items-start gap-3 mb-4">
-            <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent)" }}>
-              <Sparkles size={18} color="#fff" />
+            <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--ai-grad)", color: "#fff", boxShadow: "var(--ai-glow)" }}>
+              <Sparkles size={18} />
             </div>
             <div>
-              <h2 className="text-lg font-bold" style={{ color: "var(--text)" }}>Assistant IA</h2>
-              <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>
+              <h2 className="text-lg font-semibold" style={{ color: "var(--text-strong)" }}>Assistant IA</h2>
+              <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
                 Prépare un brouillon de devis ou un client. Rien n'est créé sans confirmation.
               </p>
             </div>
           </div>
 
-          <OtaMascot state={mascotState} message={mascotMessage} slowModel={slowModel} />
+          <AssistantMascot state={mascotState} message={mascotMessage} slowModel={slowModel} />
 
           <div className="mt-4 mb-3">
-            <div className="text-[13px] font-medium mb-2" style={{ color: "var(--text)" }}>Que veux-tu faire ?</div>
-            <div className="flex flex-wrap gap-1 p-1 rounded-xl w-fit" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+            <div className="text-[13px] font-medium mb-2" style={{ color: "var(--text-strong)" }}>Que veux-tu faire ?</div>
+            <div className="otb-assistant-segment">
               {INTENT_OPTIONS.map(([value, label]) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => setIntentMode(value)}
                   disabled={loading || clientSaving}
-                  className="text-[13px] font-medium px-3 py-1.5 rounded-lg transition-colors"
-                  style={{ background: intentMode === value ? "var(--surface)" : "transparent", color: intentMode === value ? "var(--text)" : "var(--muted)", boxShadow: intentMode === value ? "var(--shadow)" : "none" }}
+                  aria-pressed={intentMode === value}
                 >
                   {label}
                 </button>
@@ -649,15 +480,14 @@ export function Assistant({ go, onCreateClient, toast }) {
           </div>
 
           <label className="flex flex-col gap-2">
-            <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Décris ta demande</span>
-            <textarea
+            <span className="text-[13px] font-medium" style={{ color: "var(--text-strong)" }}>Décris ta demande</span>
+            <Textarea
               value={description}
               onChange={e => setDescription(e.target.value)}
               rows={6}
               disabled={loading || clientSaving}
               placeholder="Ex : site WordPress vitrine à 3500 €, ou créer un client Mireille Grando."
-              className="px-4 py-3 rounded-xl text-sm outline-none resize-none disabled:opacity-70"
-              style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
+              style={{ resize: "none" }}
             />
           </label>
 
@@ -668,66 +498,54 @@ export function Assistant({ go, onCreateClient, toast }) {
                 type="button"
                 onClick={() => generate(example)}
                 disabled={loading || clientSaving}
-                className="text-[12px] px-3 py-1.5 rounded-full text-left transition-colors"
-                style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)", opacity: loading || clientSaving ? 0.6 : 1 }}
+                className="otb-assistant-example"
+                style={{ opacity: loading || clientSaving ? 0.6 : 1 }}
               >
                 {example}
               </button>
             ))}
           </div>
 
-          {detectedIntent && (
-            <div className="mt-4 px-3 py-2 rounded-xl text-sm font-medium" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-              {ACTION_LABELS[detectedIntent]}
-            </div>
-          )}
+          {detectedIntent && <div className="mt-4"><AssistantNotice tone="ai">{ACTION_LABELS[detectedIntent]}</AssistantNotice></div>}
 
           {showClarification && (
-            <div className="mt-4 px-4 py-3 rounded-xl" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
-              <div className="text-sm font-medium" style={{ color: "var(--text)" }}>
+            <div className="mt-4 px-4 py-3 rounded-xl" style={{ background: "var(--surface-sunken)", border: "1px solid var(--border)" }}>
+              <div className="text-sm font-medium" style={{ color: "var(--text-strong)" }}>
                 Je peux t’aider à créer un client ou préparer un brouillon de devis. Que veux-tu faire ?
               </div>
               <div className="flex flex-wrap gap-2 mt-3">
-                <Btn variant="ghost" onClick={() => chooseClarification("create_client")} disabled={loading || clientSaving} icon={UserPlus}>Créer un client</Btn>
-                <Btn onClick={() => chooseClarification("draft_devis")} disabled={loading || clientSaving} icon={Wand2}>Préparer un devis</Btn>
+                <Button variant="secondary" onClick={() => chooseClarification("create_client")} disabled={loading || clientSaving} iconLeft={<UserPlus />}>Créer un client</Button>
+                <Button onClick={() => chooseClarification("draft_devis")} disabled={loading || clientSaving} iconLeft={<Wand2 />}>Préparer un devis</Button>
               </div>
             </div>
           )}
 
-          {error && (
-            <div className="mt-4 px-3 py-2 rounded-xl text-sm" style={{ background: "var(--red-soft)", color: "var(--red)" }}>
-              {error}
-            </div>
-          )}
+          {error && <div className="mt-4"><AssistantNotice tone="danger">{error}</AssistantNotice></div>}
 
           <div className="flex justify-end mt-4">
-            <Btn onClick={() => generate()} disabled={loading || clientSaving} icon={loading ? Loader2 : Wand2}>
+            <Button onClick={() => generate()} disabled={loading || clientSaving} loading={loading} iconLeft={<Wand2 />}>
               {loading ? "Génération en cours..." : "Générer"}
-            </Btn>
+            </Button>
           </div>
         </Card>
 
         {clientPreview && (
           <Card>
             <div className="flex items-start gap-3 mb-4">
-              <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--green-soft)", color: "var(--green)" }}>
+              <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--success-subtle)", color: "var(--success-fg)" }}>
                 <UserPlus size={18} />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Client à créer</span>
+                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-subtle)" }}>Client à créer</span>
                   {clientPreview.status && <StatusPill status={clientPreview.status} />}
                 </div>
-                <h3 className="text-lg font-semibold mt-1" style={{ color: "var(--text)" }}>{clientPreview.name || "Nouveau client"}</h3>
-                <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>Vérifie les informations, puis confirme la création.</p>
+                <h3 className="text-lg font-semibold mt-1" style={{ color: "var(--text-strong)" }}>{clientPreview.name || "Nouveau client"}</h3>
+                <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Vérifie les informations, puis confirme la création.</p>
               </div>
             </div>
 
-            {clientNotice && (
-              <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
-                {clientNotice}
-              </div>
-            )}
+            {clientNotice && <div className="mb-4"><AssistantNotice tone="warning">{clientNotice}</AssistantNotice></div>}
 
             <div className="grid md:grid-cols-2 gap-3">
               {[
@@ -737,24 +555,22 @@ export function Assistant({ go, onCreateClient, toast }) {
                 ["phone", "Téléphone", false],
                 ["city", "Ville", false],
               ].map(([field, label, required]) => (
-                <label key={field} className="flex flex-col gap-1.5">
-                  <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>{label}{required ? " *" : ""}</span>
-                  <input
-                    value={clientPreview[field] || ""}
-                    onChange={e => updateClientPreview(field, e.target.value)}
-                    className="px-3 py-2.5 rounded-xl text-sm outline-none"
-                    style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
-                  />
-                </label>
+                <Input
+                  key={field}
+                  label={label}
+                  required={required}
+                  value={clientPreview[field] || ""}
+                  onChange={e => updateClientPreview(field, e.target.value)}
+                />
               ))}
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 mt-4">
-              {clientPreview.aiDraftId && <Btn variant="ghost" onClick={deleteDraft} disabled={clientSaving} icon={Trash2}>Supprimer de l'historique</Btn>}
-              <Btn variant="ghost" onClick={() => setClientPreview(null)} disabled={clientSaving}>Annuler</Btn>
-              <Btn onClick={confirmClient} disabled={clientSaving} icon={clientSaving ? Loader2 : CheckCircle2}>
+              {clientPreview.aiDraftId && <Button variant="secondary" onClick={deleteDraft} disabled={clientSaving} iconLeft={<Trash2 />}>Supprimer de l'historique</Button>}
+              <Button variant="ghost" onClick={() => setClientPreview(null)} disabled={clientSaving}>Annuler</Button>
+              <Button onClick={confirmClient} disabled={clientSaving} loading={clientSaving} iconLeft={<CheckCircle2 />}>
                 {clientSaving ? "Création..." : "Créer ce client"}
-              </Btn>
+              </Button>
             </div>
           </Card>
         )}
@@ -764,64 +580,47 @@ export function Assistant({ go, onCreateClient, toast }) {
             <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
               <div>
                 <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Brouillon IA</span>
+                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-subtle)" }}>Brouillon IA</span>
                   <StatusPill status={activeDraft.status} />
                   <IntentPill intent={itemIntent(activeDraft)} />
                 </div>
-                <h3 className="text-lg font-semibold" style={{ color: "var(--text)" }}>{result.title}</h3>
-                <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>{result.summary}</p>
+                <h3 className="text-lg font-semibold" style={{ color: "var(--text-strong)" }}>{result.title}</h3>
+                <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>{result.summary}</p>
               </div>
-              <div className="px-4 py-3 rounded-xl text-right" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+              <div className="px-4 py-3 rounded-xl text-right" style={{ background: "var(--brand-subtle)", color: "var(--brand-fg)" }}>
                 <div className="text-xs font-medium">Total estimé HT</div>
-                <div className="font-mono text-xl font-semibold">{EUR(total || 0)}</div>
+                <div className="otb-money text-xl font-semibold">{EUR(total || 0)}</div>
               </div>
             </div>
 
-            <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
-              Ce brouillon IA n'est pas encore enregistré.
-            </div>
+            <div className="mb-4"><AssistantNotice tone="warning">Ce brouillon IA n'est pas encore enregistré.</AssistantNotice></div>
 
             {activeDraft.prompt && (
-              <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
-                <span className="font-medium" style={{ color: "var(--text)" }}>Prompt : </span>{activeDraft.prompt}
+              <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
+                <span className="font-medium" style={{ color: "var(--text-strong)" }}>Prompt : </span>{activeDraft.prompt}
               </div>
             )}
 
-            <div className="overflow-hidden rounded-xl" style={{ border: "1px solid var(--border)" }}>
-              {(result.lines || []).map((line, index) => {
-                const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
-                return (
-                  <div key={`${line.label}-${index}`} className="grid md:grid-cols-[1fr_90px_120px_120px] gap-2 px-4 py-3 text-sm" style={{ borderTop: index ? "1px solid var(--border2)" : "none" }}>
-                    <div>
-                      <div className="font-medium" style={{ color: "var(--text)" }}>{line.label}</div>
-                      {line.description && <div className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>{line.description}</div>}
-                    </div>
-                    <div className="font-mono md:text-right" style={{ color: "var(--muted)" }}>x {line.quantity}</div>
-                    <div className="font-mono md:text-right" style={{ color: "var(--muted)" }}>{EUR(line.unitPrice)}</div>
-                    <div className="font-mono font-semibold md:text-right" style={{ color: "var(--text)" }}>{EUR(lineTotal)}</div>
-                  </div>
-                );
-              })}
-            </div>
+            <DraftLines lines={result.lines || []} />
 
             {(result.paymentTerms || result.legalMentions) && (
               <div className="grid md:grid-cols-2 gap-3 mt-4">
                 {result.paymentTerms && (
-                  <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
-                    <span className="font-medium" style={{ color: "var(--text)" }}>Paiement : </span>{result.paymentTerms}
+                  <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
+                    <span className="font-medium" style={{ color: "var(--text-strong)" }}>Paiement : </span>{result.paymentTerms}
                   </div>
                 )}
                 {result.legalMentions && (
-                  <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
-                    <span className="font-medium" style={{ color: "var(--text)" }}>Mentions : </span>{result.legalMentions}
+                  <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
+                    <span className="font-medium" style={{ color: "var(--text-strong)" }}>Mentions : </span>{result.legalMentions}
                   </div>
                 )}
               </div>
             )}
 
             <div className="flex flex-wrap justify-end gap-2 mt-4">
-              <Btn variant="ghost" onClick={deleteDraft} icon={Trash2}>Supprimer de l'historique</Btn>
-              <Btn onClick={useDraft} icon={ArrowRight}>Utiliser ce brouillon dans un nouveau devis</Btn>
+              <Button variant="secondary" onClick={deleteDraft} iconLeft={<Trash2 />}>Supprimer de l'historique</Button>
+              <Button onClick={useDraft} iconRight={<ArrowRight />}>Utiliser ce brouillon dans un nouveau devis</Button>
             </div>
           </Card>
         )}
@@ -830,17 +629,17 @@ export function Assistant({ go, onCreateClient, toast }) {
       <Card className="h-fit lg:sticky lg:top-20">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <History size={16} style={{ color: "var(--accent)" }} />
-            <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>Historique récent</h3>
+            <History size={16} style={{ color: "var(--brand)" }} />
+            <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Historique récent</h3>
           </div>
-          <button type="button" onClick={loadHistory} disabled={historyLoading} title="Rafraîchir" className="grid place-items-center w-8 h-8 rounded-lg" style={{ color: "var(--muted)", border: "1px solid var(--border)" }}>
+          <IconButton type="button" onClick={loadHistory} disabled={historyLoading} title="Rafraîchir" aria-label="Rafraîchir" size="sm" variant="outline">
             <RefreshCw size={14} className={historyLoading ? "animate-spin" : ""} />
-          </button>
+          </IconButton>
         </div>
 
         <div className="flex flex-col gap-2">
           {history.length === 0 && (
-            <div className="text-sm rounded-xl px-3 py-4" style={{ background: "var(--surface2)", color: "var(--muted)" }}>
+            <div className="text-sm rounded-xl px-3 py-4" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
               Aucun brouillon IA pour le moment.
             </div>
           )}
@@ -853,20 +652,20 @@ export function Assistant({ go, onCreateClient, toast }) {
                 key={item.id}
                 type="button"
                 onClick={() => openDraft(item.id)}
-                className="text-left rounded-xl p-3 transition-colors"
-                style={{ background: selected ? "var(--accent-soft)" : "var(--surface2)", border: `1px solid ${selected ? "var(--accent)" : "var(--border)"}` }}
+                className="otb-history-item"
+                style={{ background: selected ? "var(--brand-subtle)" : "var(--surface-sunken)", border: `1px solid ${selected ? "var(--brand-border)" : "var(--border)"}` }}
               >
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="text-[11px]" style={{ color: "var(--faint)" }}>{formatDate(item.createdAt)}</div>
+                  <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>{formatDate(item.createdAt)}</div>
                   <div className="flex items-center gap-1">
                     <IntentPill intent={intent} />
                     <StatusPill status={item.status} />
                   </div>
                 </div>
-                <div className="text-sm font-medium line-clamp-2" style={{ color: "var(--text)" }}>{item.title}</div>
-                <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--muted)" }}>{item.prompt}</div>
+                <div className="text-sm font-medium line-clamp-2" style={{ color: "var(--text-strong)" }}>{item.title}</div>
+                <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-muted)" }}>{item.prompt}</div>
                 {intent === "draft_devis" && (
-                  <div className="flex items-center justify-between mt-2 text-[11px] font-mono" style={{ color: "var(--faint)" }}>
+                  <div className="flex items-center justify-between mt-2 text-[11px] otb-money" style={{ color: "var(--text-subtle)" }}>
                     <span>{lineCount(item)} ligne{lineCount(item) > 1 ? "s" : ""}</span>
                     <span>{EUR(totalAmount || 0)}</span>
                   </div>
