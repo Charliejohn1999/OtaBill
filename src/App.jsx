@@ -21,7 +21,7 @@ const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble de votre activité"],
   clients: ["Clients", "Gérez vos clients et leur historique"],
   client: ["Fiche client", null],
-  services: ["Prestations", "Votre bibliothèque de prestations réutilisables"],
+  services: ["Mémoire", "Lignes mémorisées depuis vos devis et factures"],
   devis: ["Devis", "Brouillons, envoyés, acceptés et refusés"],
   "devis-new": ["Nouveau devis", "Client, lignes de prestation et conditions"],
   "devis-edit": ["Modifier le devis", null],

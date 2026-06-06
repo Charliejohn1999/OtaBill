@@ -1,13 +1,13 @@
 import React from "react";
 import {
-  LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut, Blocks
+  LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut, History
 } from "lucide-react";
 import { Avatar, Badge, IconButton } from "../design-system";
 
 export const NAV = [
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { id: "clients", label: "Clients", icon: Users },
-  { id: "services", label: "Prestations", icon: Blocks },
+  { id: "services", label: "Mémoire", icon: History },
   { id: "devis", label: "Devis", icon: FileText },
   { id: "factures", label: "Factures", icon: ReceiptText },
   { id: "settings", label: "Paramètres", icon: Settings },
