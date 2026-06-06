@@ -74,6 +74,12 @@ type ExplicitPrice = {
   monthly: boolean;
 };
 
+type MoneyOccurrence = {
+  amount: number;
+  monthly: boolean;
+  end: number;
+};
+
 type UserDefaults = {
   paymentTerms?: string | null;
   legalMentions?: string | null;
@@ -203,6 +209,8 @@ function cleanLabel(value = "") {
   const cleaned = value
     .replace(/^[\s•*-]+/, "")
     .replace(/\b(?:ajouter|ajoute|prévoir|prevoir|inclure|créer|creer|faire|réaliser|realiser)\b/gi, "")
+    .replace(/\b(?:moi|un|une|le|la|les|du|des|devis|quote|client|cliente)\b/gi, "")
+    .replace(/\b(?:pour|sur|concernant)\b/gi, "")
     .replace(/\b(?:ligne|prestation|service)\b\s*[:=-]?/gi, "")
     .replace(/\b(?:à|a|pour|de)\s*$/i, "")
     .replace(/^[\s:;,.–-]+|[\s:;,.–-]+$/g, "")
@@ -211,17 +219,38 @@ function cleanLabel(value = "") {
   return cleaned || value.trim();
 }
 
+function isIdentifiableServiceLabel(label: string) {
+  const genericWords = new Set([
+    "ajouter",
+    "ajoute",
+    "brief",
+    "client",
+    "cliente",
+    "creer",
+    "devis",
+    "faire",
+    "ligne",
+    "moi",
+    "prestation",
+    "realiser",
+    "service",
+  ]);
+  const labelWords = words(label);
+  return labelWords.some((word) => !genericWords.has(word));
+}
+
 function titleCase(value: string) {
+  const acronyms = new Map([["seo", "SEO"]]);
   return value
     .split(" ")
     .filter(Boolean)
-    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .map((part) => acronyms.get(normalizeText(part)) || part[0]?.toUpperCase() + part.slice(1))
     .join(" ");
 }
 
 function isBudgetSegment(segment: string) {
   return /\b(?:budget|global|globale|enveloppe|maximum|max|plafond|autour de|environ)\b/i.test(segment)
-    || /^\s*(?:pour|environ|autour de)\s+\d[\d\s.,]*\s*(?:€|eur|euros)/i.test(segment);
+    || /^\s*(?:pour|environ|autour de)\s+\d[\d\s.,]*\s*(?:€|euros|eur)/i.test(segment);
 }
 
 function extractExplicitPrices(description: string): ExplicitPrice[] {
@@ -234,7 +263,7 @@ function extractExplicitPrices(description: string): ExplicitPrice[] {
   for (const segment of segments) {
     if (isBudgetSegment(segment)) continue;
 
-    const regex = /(.{3,}?)\s*(?:à|a|pour|:|-)?\s*(\d[\d\s.,]*)\s*(?:€|eur|euros)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
+    const regex = /(.{3,}?)\s*(?:à|a|pour|:|-)?\s*(\d[\d\s.,]*)\s*(?:€|euros|eur)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(segment))) {
       const amount = parseMoney(match[2]);
@@ -250,11 +279,82 @@ function extractExplicitPrices(description: string): ExplicitPrice[] {
   return prices.slice(0, 8);
 }
 
+function findMoneyOccurrences(description: string): MoneyOccurrence[] {
+  const matches: MoneyOccurrence[] = [];
+  const regex = /(\d[\d\s.,]*)\s*(?:€|euros|eur)\s*(?:\/\s*(mois|month|mensuel|mensuelle))?/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = regex.exec(description))) {
+    const amount = parseMoney(match[1]);
+    if (!amount || amount <= 0) continue;
+    matches.push({
+      amount,
+      monthly: Boolean(match[2]) || /\b(?:mois|mensuel|mensuelle)\b/i.test(match[0]),
+      end: match.index + match[0].length,
+    });
+  }
+
+  return matches;
+}
+
+function extractClientAfterPrice(description: string, priceEnd: number) {
+  const tail = description.slice(priceEnd);
+  const match = tail.match(/^\s*(?:pour|chez)\s+(?:le\s+client\s+|la\s+cliente\s+|client\s+|cliente\s+)?([^,.;\n]+)/i);
+  if (!match?.[1]) return "";
+
+  return match[1]
+    .replace(/\b(?:devis|facture|prestation|service)\b.*$/i, "")
+    .replace(/^[\s:;,.–-]+|[\s:;,.–-]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function detectSingleServiceQuote(description: string, userDefaults: UserDefaults = {}): BriefDraft | null {
+  const explicitPrices = extractExplicitPrices(description);
+  const moneyOccurrences = findMoneyOccurrences(description);
+
+  if (explicitPrices.length !== 1 || moneyOccurrences.length !== 1) return null;
+
+  const explicit = explicitPrices[0];
+  if (!isIdentifiableServiceLabel(explicit.label)) return null;
+
+  const clientName = extractClientAfterPrice(description, moneyOccurrences[0].end);
+  const label = explicit.label;
+  const line: BriefLine = {
+    label,
+    description: explicit.monthly
+      ? "Prix explicitement indiqué dans le brief, montant mensuel."
+      : "Prix explicitement indiqué dans le brief.",
+    quantity: 1,
+    unitPrice: explicit.unitPrice,
+    priceSource: "explicit",
+  };
+
+  return {
+    intent: "draft_devis",
+    client: {
+      name: clientName,
+      email: "",
+      phone: "",
+      city: "",
+    },
+    quote: {
+      title: `Devis ${label}`,
+      summary: "Brouillon de devis généré à partir du brief utilisateur.",
+      lines: [line],
+      total: computeTotal([line]),
+      paymentTerms: stringOrEmpty(userDefaults.paymentTerms) || "Paiement à réception par virement.",
+      legalMentions: stringOrEmpty(userDefaults.legalMentions) || "TVA non applicable, art. 293 B du CGI.",
+    },
+    warnings: [],
+  };
+}
+
 function extractBudget(description: string) {
   const regexes = [
-    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|eur|euros)/i,
-    /\b(\d[\d\s.,]*)\s*(?:€|eur|euros)\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
-    /^\s*(?:pour|environ|autour de)\s+(\d[\d\s.,]*)\s*(?:€|eur|euros)/im,
+    /\b(?:budget|enveloppe|montant|global|globale|total|autour de|environ|maximum|max|plafond)\D{0,40}(\d[\d\s.,]*)\s*(?:€|euros|eur)/i,
+    /\b(\d[\d\s.,]*)\s*(?:€|euros|eur)\D{0,20}\b(?:budget|global|globale|maximum|max|plafond)\b/i,
+    /^\s*(?:pour|environ|autour de)\s+(\d[\d\s.,]*)\s*(?:€|euros|eur)/im,
   ];
 
   for (const regex of regexes) {
@@ -584,6 +684,38 @@ export const draftDevis: Tool = {
       where: { id: context.userId },
       select: { paymentTerms: true, legalMentions: true },
     });
+
+    const singleServiceQuote = detectSingleServiceQuote(description, {
+      paymentTerms: user?.paymentTerms,
+      legalMentions: user?.legalMentions,
+    });
+    if (singleServiceQuote) {
+      logDev("single_service_quote", singleServiceQuote);
+      const parsed = briefSchema.safeParse(singleServiceQuote);
+      if (!parsed.success) {
+        logDev("final_zod_error", formatZodError(parsed.error));
+        return {
+          success: false,
+          data: null,
+          requiresConfirmation: false,
+          error: GENERIC_BRIEF_ERROR,
+        };
+      }
+
+      const existingClient = await findExistingClient(context.prisma, context.userId, parsed.data.client.name);
+      const draft = addClientResolution(parsed.data, existingClient);
+
+      return {
+        success: true,
+        requiresConfirmation: true,
+        confirmationMessage: "Utiliser ce brief structuré pour préremplir un devis ?",
+        data: draft,
+        pendingAction: {
+          tool: "draft_devis",
+          payload: draft,
+        },
+      };
+    }
 
     const userPrompt = [
       "Brief utilisateur :",

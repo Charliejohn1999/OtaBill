@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findJsonObject, normalizeAiBrief } from "./draftDevis.js";
+import { detectSingleServiceQuote, findJsonObject, normalizeAiBrief } from "./draftDevis.js";
 
 const defaults = {
   paymentTerms: "Acompte 30%, solde a livraison.",
@@ -32,6 +32,19 @@ function rawBrief(overrides: Record<string, unknown> = {}) {
     warnings: ["Verifier le brief."],
     ...overrides,
   };
+}
+
+function assertSingleServiceQuote(prompt: string, label: string, price: number, clientName = "") {
+  const draft = detectSingleServiceQuote(prompt, defaults);
+
+  assert.ok(draft);
+  assert.equal(draft.client.name, clientName);
+  assert.equal(draft.quote.lines.length, 1);
+  assert.equal(draft.quote.lines[0].label, label);
+  assert.equal(draft.quote.lines[0].quantity, 1);
+  assert.equal(draft.quote.lines[0].unitPrice, price);
+  assert.equal(draft.quote.lines[0].priceSource, "explicit");
+  assert.equal(draft.quote.total, price);
 }
 
 test("removes detectedBudget when the model returns 0", () => {
@@ -146,6 +159,31 @@ test("applies explicit prices from the user prompt", () => {
       ["Maintenance", 80, "explicit"],
       ["Formation", 250, "explicit"],
     ],
+  );
+});
+
+test("detects a single SEO service quote at exactly 900 euros", () => {
+  assertSingleServiceQuote("SEO à 900 €", "SEO", 900);
+});
+
+test("detects a single formation service quote at exactly 300 euros", () => {
+  assertSingleServiceQuote("Formation à 300 €", "Formation", 300);
+});
+
+test("detects a single monthly maintenance service quote at exactly 80 euros", () => {
+  assertSingleServiceQuote("Maintenance à 80 €/mois", "Maintenance mensuelle", 80);
+});
+
+test("detects a single audit service quote at exactly 1200 euros", () => {
+  assertSingleServiceQuote("Audit à 1200 €", "Audit", 1200);
+});
+
+test("detects a single SEO service quote with client without doubling the total", () => {
+  assertSingleServiceQuote(
+    "créer moi un devis pour du seo à 900 euros pour le client CPTS Montreuil",
+    "SEO",
+    900,
+    "CPTS Montreuil",
   );
 });
 
