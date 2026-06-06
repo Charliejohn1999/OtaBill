@@ -5,6 +5,18 @@ type DraftDevisBody = {
   description: string;
 };
 
+type ClientDraftBody = {
+  prompt: string;
+  client: {
+    name: string;
+    contact?: string | null;
+    email?: string | null;
+    phone?: string | null;
+    city?: string | null;
+    color?: string | null;
+  };
+};
+
 type IdParams = { id: string };
 
 type UseDraftBody = {
@@ -17,6 +29,28 @@ const draftDevisBodySchema = {
   additionalProperties: false,
   properties: {
     description: { type: "string", minLength: 10, maxLength: 5000 },
+  },
+};
+
+const clientDraftBodySchema = {
+  type: "object",
+  required: ["prompt", "client"],
+  additionalProperties: false,
+  properties: {
+    prompt: { type: "string", minLength: 4, maxLength: 5000 },
+    client: {
+      type: "object",
+      required: ["name"],
+      additionalProperties: false,
+      properties: {
+        name: { type: "string", minLength: 1, maxLength: 180 },
+        contact: { type: ["string", "null"] },
+        email: { type: ["string", "null"] },
+        phone: { type: ["string", "null"] },
+        city: { type: ["string", "null"] },
+        color: { type: ["string", "null"] },
+      },
+    },
   },
 };
 
@@ -34,17 +68,19 @@ function toNumber(value: unknown) {
 }
 
 function serializeDraft(draft: any) {
+  const intent = draft.intent || "draft_devis";
   return {
     id: draft.id,
+    intent,
     prompt: draft.prompt,
     result: draft.result,
     title: draft.title,
-    totalAmount: toNumber(draft.totalAmount),
+    totalAmount: intent === "draft_devis" ? toNumber(draft.totalAmount) : null,
     status: draft.status,
     createdAt: draft.createdAt,
     usedAt: draft.usedAt,
     devisId: draft.devisId,
-    lineCount: Array.isArray(draft.result?.lines) ? draft.result.lines.length : 0,
+    lineCount: intent === "draft_devis" && Array.isArray(draft.result?.lines) ? draft.result.lines.length : 0,
   };
 }
 
@@ -88,10 +124,44 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       const draft = await app.prisma.aiDraft.create({
         data: {
           userId,
+          intent: "draft_devis",
           prompt,
           result: generated,
           title: generated.title || "Brouillon IA",
           totalAmount: toNumber(generated.total),
+          status: "draft",
+        },
+      });
+
+      return { draft: serializeDraft(draft) };
+    },
+  );
+
+  app.post<{ Body: ClientDraftBody }>(
+    "/client-draft",
+    { schema: { body: clientDraftBodySchema } },
+    async (request, reply) => {
+      const { userId } = request.user;
+      const prompt = request.body.prompt.trim();
+      const client = {
+        name: request.body.client.name.trim(),
+        contact: request.body.client.contact?.trim() || "",
+        email: request.body.client.email?.trim() || "",
+        phone: request.body.client.phone?.trim() || "",
+        city: request.body.client.city?.trim() || "",
+        color: request.body.client.color || "#5B57E0",
+      };
+
+      if (!client.name) return reply.code(400).send({ error: "Le nom du client est obligatoire" });
+
+      const draft = await app.prisma.aiDraft.create({
+        data: {
+          userId,
+          intent: "create_client",
+          prompt,
+          result: client,
+          title: client.name,
+          totalAmount: 0,
           status: "draft",
         },
       });
@@ -111,7 +181,11 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
       if (!existing) return reply.code(404).send({ error: "Brouillon IA introuvable" });
 
+      const intent = (existing as any).intent || "draft_devis";
       let devisId = request.body?.devisId || null;
+      if (intent !== "draft_devis") {
+        devisId = null;
+      }
       if (devisId) {
         const devis = await app.prisma.devis.findFirst({ where: { id: devisId, userId } });
         if (!devis) return reply.code(400).send({ error: "Devis introuvable pour ce brouillon" });

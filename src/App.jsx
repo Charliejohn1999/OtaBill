@@ -111,6 +111,11 @@ export default function App() {
       return created;
     } catch (err) { toast("Erreur : " + err.message); return c; }
   };
+  const createClientFromAssistant = async (c) => {
+    const created = await api.clients.create(c);
+    setClients(prev => [created, ...prev]);
+    return created;
+  };
   const updateClient = async (c) => {
     try {
       const updated = await api.clients.update(c);
@@ -211,7 +216,7 @@ export default function App() {
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "settings": return <Settings user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;
-      case "assistant": return <Assistant go={go} />;
+      case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
       default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
