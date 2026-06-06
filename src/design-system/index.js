@@ -16,4 +16,5 @@ export { Toast } from "../../OtaBill Design System/components/feedback/Toast.jsx
 export { Tooltip } from "../../OtaBill Design System/components/feedback/Tooltip.jsx";
 export { Tabs } from "../../OtaBill Design System/components/navigation/Tabs.jsx";
 export { AiPromptBar } from "../../OtaBill Design System/components/otarie/AiPromptBar.jsx";
+export { OtarieMascot } from "../../OtaBill Design System/components/otarie/OtarieMascot.jsx";
 export { OtarieOrb } from "../../OtaBill Design System/components/otarie/OtarieOrb.jsx";

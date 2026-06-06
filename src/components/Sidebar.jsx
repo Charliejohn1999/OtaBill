@@ -3,6 +3,7 @@ import {
   LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut, History
 } from "lucide-react";
 import { Avatar, Badge, IconButton } from "../design-system";
+import { BrandMark } from "./BrandMark";
 
 export const NAV = [
   { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
@@ -25,7 +26,7 @@ export function Sidebar({ view, go, user, onLogout }) {
       style={{ background: "var(--surface)", borderRight: "1px solid var(--border)" }}
     >
       <style>{`
-        .otb-sidebar-brand-mark{ width:36px; height:36px; border-radius:var(--radius-lg); display:grid; place-items:center; color:var(--on-brand); background:var(--brand); box-shadow:var(--shadow-xs); }
+        .otb-sidebar-brand-mark{ width:36px; height:36px; display:block; filter:drop-shadow(0 8px 14px rgba(15, 23, 42, .14)); }
         .otb-sidebar-nav-item{ display:flex; align-items:center; gap:12px; width:100%; padding:9px 10px; border-radius:var(--radius-md); font-size:var(--fs-body); font-weight:var(--fw-medium); color:var(--text-muted); transition:var(--transition-colors); }
         .otb-sidebar-nav-item:hover{ background:var(--surface-hover); color:var(--text-strong); }
         .otb-sidebar-nav-item[aria-current="page"]{ background:var(--brand-subtle); color:var(--brand-fg); }
@@ -33,9 +34,7 @@ export function Sidebar({ view, go, user, onLogout }) {
       `}</style>
 
       <div className="flex items-center gap-2.5 px-2.5 pb-5">
-        <div className="otb-sidebar-brand-mark">
-          <ReceiptText size={18} />
-        </div>
+        <BrandMark className="otb-sidebar-brand-mark" />
         <div className="leading-tight">
           <div style={{ fontFamily: "var(--font-sans)", fontWeight: "var(--fw-bold)", color: "var(--text-strong)" }}>Ota<span style={{ color: "var(--brand)" }}>Bill</span></div>
           <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>Devis & factures</div>
