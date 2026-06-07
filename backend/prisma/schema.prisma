@@ -144,7 +144,7 @@ model Client {
 
 model Devis {
   id        String      @id @default(cuid())
-  number    String      @unique
+  number    String
   status    String
   amount    Decimal     @db.Decimal(12, 2)
   date      String?
@@ -163,6 +163,7 @@ model Devis {
 
   @@index([clientId])
   @@index([userId])
+  @@unique([userId, number])
 }
 
 model DevisLine {
@@ -179,7 +180,7 @@ model DevisLine {
 
 model Facture {
   id            String        @id @default(cuid())
-  number        String        @unique
+  number        String
   status        String
   amount        Decimal       @db.Decimal(12, 2)
   date          String?
@@ -203,6 +204,7 @@ model Facture {
   @@index([clientId])
   @@index([userId])
   @@index([dueDate])
+  @@unique([userId, number])
 }
 
 model FactureLine {
