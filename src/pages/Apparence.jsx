@@ -192,7 +192,8 @@ function LivePdfPreview({ type, settings }) {
         prevUrlRef.current = newUrl;
         setUrl(newUrl);
         setError(false);
-      } catch {
+      } catch (e) {
+        console.error("[LivePdfPreview] PDF generation failed:", e);
         if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
         prevUrlRef.current = null;
         setUrl(null);
@@ -210,7 +211,7 @@ function LivePdfPreview({ type, settings }) {
   }, []);
 
   return (
-    <div className="relative rounded-xl overflow-hidden" style={{ background: "#525659", aspectRatio: "210/297" }}>
+    <div className="relative rounded-xl overflow-hidden" style={{ background: "#525659", aspectRatio: "210/297", minHeight: 400 }}>
       {generating && (
         <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "rgba(82,86,89,.6)" }}>
           <div className="flex flex-col items-center gap-1.5">
@@ -227,7 +228,7 @@ function LivePdfPreview({ type, settings }) {
           </div>
         </div>
       )}
-      {url && <iframe src={url} className="w-full h-full border-0" title="Aperçu PDF" />}
+      {url && <iframe src={url} className="w-full h-full border-0" title="Aperçu PDF" style={{ minHeight: 400 }} />}
     </div>
   );
 }

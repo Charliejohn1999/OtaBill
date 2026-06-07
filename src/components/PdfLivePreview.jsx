@@ -34,7 +34,8 @@ export function PdfLivePreview({ type, params, fileName, disabled, onFullscreen 
         prevUrlRef.current = newUrl;
         setUrl(newUrl);
         setError(false);
-      } catch {
+      } catch (e) {
+        console.error("[PdfLivePreview] PDF generation failed:", e);
         if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
         prevUrlRef.current = null;
         setUrl(null);
@@ -67,7 +68,7 @@ export function PdfLivePreview({ type, params, fileName, disabled, onFullscreen 
       const modalUrl = fn(params);
       if (onFullscreen) onFullscreen(modalUrl);
       else window.open(modalUrl, "_blank");
-    } catch { /* noop */ }
+    } catch (e) { console.error("[PdfLivePreview] Fullscreen generation failed:", e); }
   };
 
   return (

@@ -138,25 +138,21 @@ function drawDecorations(doc, position) {
 }
 
 function drawTopStripe(doc) {
-  if (ACTIVE_THEME === "minimal" && ACTIVE_DECORATION !== "header-deco" && ACTIVE_DECORATION !== "sidebar") return;
-  if (ACTIVE_DECORATION === "header-deco" || ACTIVE_DECORATION === "sidebar") {
-    drawDecorations(doc, "header");
-    return;
-  }
+  if (ACTIVE_THEME === "minimal" && ACTIVE_DECORATION === "none") return;
+  if (ACTIVE_DECORATION === "header-deco" || ACTIVE_DECORATION === "sidebar") return;
   doc.setFillColor(...ACCENT);
   doc.rect(0, 0, 210, 2.5, "F");
 }
 
-function drawPageDecorations(doc) {
+function drawNewPageDecorations(doc) {
   drawDecorations(doc, "header");
-  drawDecorations(doc, "footer");
+  drawTopStripe(doc);
 }
 
 function ensureSpace(doc, y, needed = 24) {
   if (y + needed <= PAGE_BOTTOM) return y;
   doc.addPage();
-  if (ACTIVE_DECORATION === "sidebar") drawDecorations(doc, "header");
-  else drawTopStripe(doc);
+  drawNewPageDecorations(doc);
   return 20;
 }
 
@@ -176,8 +172,13 @@ function drawLogoMark(doc, settings) {
   doc.text(initials || "OB", ML + 7, 21, { align: "center" });
 }
 
-function drawHeader(doc, docType, docNumber, settings, statusLabel) {
+function drawFirstPageSetup(doc) {
+  drawDecorations(doc, "header");
+  drawDecorations(doc, "footer");
   drawTopStripe(doc);
+}
+
+function drawHeader(doc, docType, docNumber, settings, statusLabel) {
   drawLogoMark(doc, settings);
 
   const user = getUser();
@@ -264,38 +265,6 @@ function buildClientLines(client) {
     cleanText(c.phone),
     cleanText(c.city),
   ].filter(Boolean);
-}
-
-function drawAddressColumn(doc, label, name, lines, x, maxW) {
-  let y = 0;
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(6.5);
-  doc.setTextColor(...MUTED);
-  doc.text(label, x, y);
-  y += 6;
-
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...TEXT);
-  const nameLines = doc.splitTextToSize(name, maxW);
-  nameLines.forEach(nl => {
-    doc.text(nl, x, y);
-    y += 5;
-  });
-
-  y += 1;
-  doc.setFont(ACTIVE_FONT, "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...TEXT_SECONDARY);
-  lines.forEach(line => {
-    const split = doc.splitTextToSize(line, maxW);
-    split.forEach(s => {
-      doc.text(s, x, y);
-      y += 4.2;
-    });
-  });
-
-  return y;
 }
 
 function drawInfoBlock(doc, client, date, startY, settings) {
@@ -688,7 +657,7 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfS
   const settings = resolveSettings(pdfSettings);
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
-  drawPageDecorations(doc);
+  drawFirstPageSetup(doc);
   let y = drawHeader(doc, "Devis", docId, settings);
   y = drawSeparator(doc, y);
   y = drawInfoBlock(doc, client || {}, date, y, settings);
@@ -705,7 +674,7 @@ function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
   const statusLabel = status === "payé" ? "Réglée" : "À régler";
-  drawPageDecorations(doc);
+  drawFirstPageSetup(doc);
   let y = drawHeader(doc, "Facture", docId, settings, statusLabel);
   y = drawSeparator(doc, y);
   y = drawInfoBlock(doc, client || {}, date, y, settings);
