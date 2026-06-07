@@ -238,6 +238,12 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   const [saving, setSaving] = useState(false);
   const [previewType, setPreviewType] = useState("devis");
 
+  useEffect(() => {
+    if (!dirty) {
+      setSettings({ ...documentSettings });
+    }
+  }, [documentSettings]);
+
   const set = useCallback((key, value) => {
     setSettings(prev => ({ ...prev, [key]: value }));
     setDirty(true);
@@ -246,7 +252,8 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onDocumentSettingsUpdate(settings);
+      const updated = await onDocumentSettingsUpdate(settings);
+      if (updated) setSettings({ ...updated });
       setDirty(false);
       toast("Apparence enregistrée");
     } catch {
@@ -376,7 +383,7 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
               <ToggleLine label="Notes" checked={settings.showNotes} onChange={v => set("showNotes", v)} />
               <ToggleLine label="Conditions de paiement" checked={settings.showPaymentTerms} onChange={v => set("showPaymentTerms", v)} />
               <ToggleLine label="Mentions légales" checked={settings.showLegalMentions} onChange={v => set("showLegalMentions", v)} />
-              <ToggleLine label="Signature (devis)" checked={settings.showSignature} onChange={v => set("showApprovalMention", v)} />
+              <ToggleLine label="Signature (devis)" checked={settings.showApprovalMention} onChange={v => set("showApprovalMention", v)} />
               <ToggleLine label="Pied de page" checked={settings.showFooter} onChange={v => set("showFooter", v)} />
               <ToggleLine label="Décorations" checked={settings.showDecorations} onChange={v => set("showDecorations", v)} />
             </div>

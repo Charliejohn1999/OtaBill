@@ -1,9 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { Save, Loader2 } from "lucide-react";
+import { Save, Loader2, Palette, ArrowRight } from "lucide-react";
 import { Btn, Card } from "../components/primitives";
-import { PdfDocumentsSection } from "../components/PdfDocumentsSection";
 import { api } from "../utils/api";
-import { normalizeDocumentSettings } from "../utils/documentSettings";
 
 function Field({ label, value, onChange, placeholder, type = "text", half, disabled }) {
   return (
@@ -53,13 +51,10 @@ function Section({ title, description, children }) {
   );
 }
 
-export function Settings({ user, documentSettings, onDocumentSettingsUpdate, onUserUpdate, toast }) {
+export function Settings({ user, onUserUpdate, toast, go }) {
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [docForm, setDocForm] = useState(normalizeDocumentSettings(documentSettings));
-  const [docSaving, setDocSaving] = useState(false);
-  const [docDirty, setDocDirty] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -86,19 +81,9 @@ export function Settings({ user, documentSettings, onDocumentSettingsUpdate, onU
     }
   }, [user]);
 
-  useEffect(() => {
-    setDocForm(normalizeDocumentSettings(documentSettings));
-    setDocDirty(false);
-  }, [documentSettings]);
-
   const set = (key) => (val) => {
     setForm(prev => ({ ...prev, [key]: val }));
     setDirty(true);
-  };
-
-  const setDoc = (key, val) => {
-    setDocForm(prev => normalizeDocumentSettings({ ...prev, [key]: val }));
-    setDocDirty(true);
   };
 
   const save = async () => {
@@ -114,20 +99,6 @@ export function Settings({ user, documentSettings, onDocumentSettingsUpdate, onU
       toast("Erreur : " + err.message);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const saveDocumentSettings = async () => {
-    setDocSaving(true);
-    try {
-      const updated = await onDocumentSettingsUpdate(normalizeDocumentSettings(docForm));
-      setDocForm(normalizeDocumentSettings(updated));
-      setDocDirty(false);
-      toast("Réglages PDF enregistrés");
-    } catch (err) {
-      toast("Erreur PDF : " + err.message);
-    } finally {
-      setDocSaving(false);
     }
   };
 
@@ -193,14 +164,26 @@ export function Settings({ user, documentSettings, onDocumentSettingsUpdate, onU
         </div>
       </Section>
 
-      <PdfDocumentsSection
-        settings={docForm}
-        setDoc={setDoc}
-        onSave={saveDocumentSettings}
-        dirty={docDirty}
-        saving={docSaving || !onDocumentSettingsUpdate}
-        user={user}
-      />
+      <Card>
+        <div className="flex items-center gap-3">
+          <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+            <Palette size={18} />
+          </div>
+          <div className="flex-1">
+            <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>Apparence des documents PDF</h3>
+            <p className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>Thème, couleurs, décorations, sections — avec preview PDF en temps réel.</p>
+          </div>
+          {go && (
+            <button
+              onClick={() => go("apparence")}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all"
+              style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}
+            >
+              Personnaliser <ArrowRight size={14} />
+            </button>
+          )}
+        </div>
+      </Card>
     </div>
   );
 }

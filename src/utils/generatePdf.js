@@ -300,6 +300,22 @@ function drawAddressColumn(doc, label, name, lines, x, maxW) {
 
 function drawInfoBlock(doc, client, date, startY, settings) {
   const user = getUser();
+  const showEmitter = settings.showCompanyInfo !== false;
+  const showClient = settings.showClientInfo !== false;
+
+  if (!showEmitter && !showClient) {
+    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...MUTED);
+    doc.text("Date d'émission : ", ML, startY);
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setTextColor(...TEXT);
+    doc.text(cleanText(date) || "—", ML + doc.getTextWidth("Date d'émission : "), startY);
+    let nextY = startY + 8;
+    if (settings.showNotes !== false) nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY, { compact: true });
+    return nextY;
+  }
+
   const emitterName = cleanText(user.company) || cleanText(user.name) || "Entreprise";
   const emitterLines = buildEmitterLines(user, settings);
   const clientName = cleanText(client?.name) || "Client";
@@ -309,46 +325,49 @@ function drawInfoBlock(doc, client, date, startY, settings) {
   const leftX = ML;
   const rightX = ML + colW + 16;
 
-  const savedMatrix = doc.getCurrentPageInfo();
+  let ly = startY;
+  if (showEmitter) {
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(...MUTED);
+    doc.text("DE", leftX, ly);
+    ly += 6;
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...TEXT);
+    const emitterNameSplit = doc.splitTextToSize(emitterName, colW);
+    emitterNameSplit.forEach(nl => { doc.text(nl, leftX, ly); ly += 5; });
+    ly += 1;
+    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...TEXT_SECONDARY);
+    emitterLines.forEach(line => {
+      const split = doc.splitTextToSize(line, colW);
+      split.forEach(s => { doc.text(s, leftX, ly); ly += 4.2; });
+    });
+  }
 
-  const leftHeight = drawAddressColumn(doc, "DE", emitterName, emitterLines, -999, colW);
-  const rightHeight = drawAddressColumn(doc, "POUR", clientName, clientLines, -999, colW);
-
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(6.5);
-  doc.setTextColor(...MUTED);
-  doc.text("DE", leftX, startY);
-  doc.text("POUR", rightX, startY);
-
-  let ly = startY + 6;
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...TEXT);
-  const emitterNameSplit = doc.splitTextToSize(emitterName, colW);
-  emitterNameSplit.forEach(nl => { doc.text(nl, leftX, ly); ly += 5; });
-  ly += 1;
-  doc.setFont(ACTIVE_FONT, "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...TEXT_SECONDARY);
-  emitterLines.forEach(line => {
-    const split = doc.splitTextToSize(line, colW);
-    split.forEach(s => { doc.text(s, leftX, ly); ly += 4.2; });
-  });
-
-  let ry = startY + 6;
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(10);
-  doc.setTextColor(...TEXT);
-  const clientNameSplit = doc.splitTextToSize(clientName, colW);
-  clientNameSplit.forEach(nl => { doc.text(nl, rightX, ry); ry += 5; });
-  ry += 1;
-  doc.setFont(ACTIVE_FONT, "normal");
-  doc.setFontSize(8.5);
-  doc.setTextColor(...TEXT_SECONDARY);
-  clientLines.forEach(line => {
-    const split = doc.splitTextToSize(line, colW);
-    split.forEach(s => { doc.text(s, rightX, ry); ry += 4.2; });
-  });
+  let ry = startY;
+  if (showClient) {
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(...MUTED);
+    doc.text("POUR", showEmitter ? rightX : leftX, ry);
+    ry += 6;
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...TEXT);
+    const clientNameSplit = doc.splitTextToSize(clientName, colW);
+    clientNameSplit.forEach(nl => { doc.text(nl, showEmitter ? rightX : leftX, ry); ry += 5; });
+    ry += 1;
+    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...TEXT_SECONDARY);
+    clientLines.forEach(line => {
+      const split = doc.splitTextToSize(line, colW);
+      split.forEach(s => { doc.text(s, showEmitter ? rightX : leftX, ry); ry += 4.2; });
+    });
+  }
 
   let nextY = Math.max(ly, ry) + 4;
 
@@ -361,7 +380,7 @@ function drawInfoBlock(doc, client, date, startY, settings) {
   doc.text(cleanText(date) || "—", leftX + doc.getTextWidth("Date d'émission : "), nextY);
 
   nextY += 8;
-  nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY, { compact: true });
+  if (settings.showNotes !== false) nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY, { compact: true });
   return nextY;
 }
 
@@ -672,15 +691,11 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfS
   drawPageDecorations(doc);
   let y = drawHeader(doc, "Devis", docId, settings);
   y = drawSeparator(doc, y);
-  if (settings.showCompanyInfo !== false || settings.showClientInfo !== false) {
-    y = drawInfoBlock(doc, settings.showClientInfo !== false ? (client || {}) : {}, date, y, settings);
-    y = drawSeparator(doc, y);
-  }
+  y = drawInfoBlock(doc, client || {}, date, y, settings);
+  y = drawSeparator(doc, y);
   y = drawLinesTable(doc, rowData, y);
   y = drawTotalBlock(doc, total ?? totalFromLines(rowData, 0), y, settings, legal);
-  if (settings.showPaymentTerms !== false || settings.showLegalMentions !== false) {
-    y = drawPaymentAndNotes(doc, { docKind: "devis", payment, settings }, y);
-  }
+  y = drawPaymentAndNotes(doc, { docKind: "devis", payment, settings }, y);
   drawPageFooter(doc, settings);
   return doc;
 }
@@ -693,10 +708,8 @@ function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines
   drawPageDecorations(doc);
   let y = drawHeader(doc, "Facture", docId, settings, statusLabel);
   y = drawSeparator(doc, y);
-  if (settings.showCompanyInfo !== false || settings.showClientInfo !== false) {
-    y = drawInfoBlock(doc, settings.showClientInfo !== false ? (client || {}) : {}, date, y, settings);
-    y = drawSeparator(doc, y);
-  }
+  y = drawInfoBlock(doc, client || {}, date, y, settings);
+  y = drawSeparator(doc, y);
 
   if (rowData.length > 0) {
     y = drawLinesTable(doc, rowData, y);
@@ -708,9 +721,7 @@ function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines
     { label: "Référence devis", value: settings.showSourceQuoteRef ? fromDevis : "" },
     { label: "Statut", value: status === "payé" ? "Réglée" : "À régler" },
   ], y);
-  if (settings.showPaymentTerms !== false || settings.showLegalMentions !== false) {
-    y = drawPaymentAndNotes(doc, { docKind: "facture", payment, settings }, y);
-  }
+  y = drawPaymentAndNotes(doc, { docKind: "facture", payment, settings }, y);
   drawPageFooter(doc, settings);
   return doc;
 }

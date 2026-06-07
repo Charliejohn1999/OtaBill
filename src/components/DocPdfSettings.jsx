@@ -113,7 +113,7 @@ export function DocPdfSettings({ settings, onChange, globalSettings, docType }) 
               className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg"
               style={{ color: "var(--accent-text)", background: "var(--accent-soft)" }}
             >
-              <RotateCcw size={12} /> Réinitialiser avec les paramètres par défaut
+              <RotateCcw size={12} /> Réinitialiser avec les réglages Apparence
             </button>
           </div>
         </div>
