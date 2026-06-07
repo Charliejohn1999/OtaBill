@@ -158,6 +158,15 @@ function ensureSpace(doc, y, needed = 24) {
 
 function drawLogoMark(doc, settings) {
   if (!settings.showLogo) return;
+
+  const logoData = cleanText(settings.logoImage);
+  if (logoData && logoData.startsWith("data:image")) {
+    try {
+      doc.addImage(logoData, ML, 10, 16, 16);
+      return;
+    } catch { /* fall through to initials */ }
+  }
+
   const user = getUser();
   const company = cleanText(user.company) || cleanText(user.name) || "OtaBill";
   const initials = company.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase();
@@ -360,6 +369,7 @@ function normalizedLines(lines = []) {
     return {
       label: cleanText(line?.label) || "Prestation",
       description: cleanText(line?.description),
+      unit: cleanText(line?.unit),
       qty,
       price,
       amount: qty * price,
@@ -367,22 +377,52 @@ function normalizedLines(lines = []) {
   });
 }
 
-function drawLinesTable(doc, lines, y) {
+function buildTableColumns(settings) {
+  const cols = [];
+  if (settings.showColumnNumber !== false) cols.push({ key: "num", header: "#", width: 10, halign: "center", textColor: MUTED, fontSize: 8 });
+  if (settings.showColumnDesignation !== false) cols.push({ key: "label", header: "Désignation", width: "auto" });
+  if (settings.showColumnUnit) cols.push({ key: "unit", header: "Unité", width: 20, halign: "center" });
+  if (settings.showColumnQuantity !== false) cols.push({ key: "qty", header: "Qté", width: 18, halign: "center" });
+  if (settings.showColumnUnitPrice !== false) cols.push({ key: "price", header: "Prix unit. HT", width: 28, halign: "right" });
+  if (settings.showColumnAmountHT !== false) cols.push({ key: "ht", header: "Montant HT", width: 30, halign: "right", fontStyle: "bold" });
+  if (settings.showColumnAmountTTC) cols.push({ key: "ttc", header: "Montant TTC", width: 30, halign: "right", fontStyle: "bold" });
+  if (!cols.length) cols.push({ key: "label", header: "Désignation", width: "auto" });
+  return cols;
+}
+
+function drawLinesTable(doc, lines, y, settings) {
   const rows = normalizedLines(lines);
   const bordered = ACTIVE_TABLE_STYLE === "bordered";
-  const isMinimal = ACTIVE_THEME === "minimal";
+  const columns = buildTableColumns(settings);
+
+  const head = [columns.map(c => c.header)];
+  const body = rows.map((l, i) => columns.map(c => {
+    if (c.key === "num") return String(i + 1);
+    if (c.key === "label") return l.description ? l.label + "\n" + l.description : l.label;
+    if (c.key === "unit") return l.unit || "";
+    if (c.key === "qty") return String(l.qty || 0);
+    if (c.key === "price") return formatCurrencyPdf(l.price);
+    if (c.key === "ht") return formatCurrencyPdf(l.amount);
+    if (c.key === "ttc") return formatCurrencyPdf(l.amount);
+    return "";
+  }));
+
+  const columnStyles = {};
+  columns.forEach((c, i) => {
+    const s = {};
+    if (c.width) s.cellWidth = c.width;
+    if (c.halign) s.halign = c.halign;
+    if (c.textColor) s.textColor = c.textColor;
+    if (c.fontSize) s.fontSize = c.fontSize;
+    if (c.fontStyle) s.fontStyle = c.fontStyle;
+    if (Object.keys(s).length) columnStyles[i] = s;
+  });
 
   autoTable(doc, {
     startY: y,
     margin: { left: ML, right: MR },
-    head: [["#", "Désignation", "Qté", "Prix unit. HT", "Montant HT"]],
-    body: rows.map((l, i) => [
-      String(i + 1),
-      l.description ? l.label + "\n" + l.description : l.label,
-      String(l.qty || 0),
-      formatCurrencyPdf(l.price),
-      formatCurrencyPdf(l.amount),
-    ]),
+    head,
+    body,
     styles: {
       font: ACTIVE_FONT,
       fontSize: 9,
@@ -399,13 +439,7 @@ function drawLinesTable(doc, lines, y) {
       fontSize: 7,
       cellPadding: { top: 4, bottom: 5, left: 5, right: 5 },
     },
-    columnStyles: {
-      0: { cellWidth: 10, halign: "center", textColor: MUTED, fontSize: 8 },
-      1: { cellWidth: "auto" },
-      2: { cellWidth: 18, halign: "center" },
-      3: { cellWidth: 28, halign: "right" },
-      4: { cellWidth: 30, halign: "right", fontStyle: "bold" },
-    },
+    columnStyles,
     alternateRowStyles: ACTIVE_TABLE_STYLE === "striped" ? { fillColor: ACCENT_SOFT } : {},
     didDrawCell(data) {
       if (data.section === "head") {
@@ -604,13 +638,35 @@ function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
   return y;
 }
 
+function parseFooterLogos(raw) {
+  if (!raw) return [];
+  try {
+    const arr = JSON.parse(raw);
+    if (Array.isArray(arr)) return arr.filter(s => typeof s === "string" && s.startsWith("data:image"));
+  } catch { /* not JSON */ }
+  return [];
+}
+
 function drawPageFooter(doc, settings) {
   if (!settings.showFooter) return;
 
   const footerText = cleanText(settings.footerText);
+  const logos = parseFooterLogos(settings.footerLogos);
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
+
+    if (logos.length > 0) {
+      const logoH = 10;
+      const logoW = 18;
+      const gap = 4;
+      const totalW = logos.length * logoW + (logos.length - 1) * gap;
+      let lx = 105 - totalW / 2;
+      for (const logo of logos) {
+        try { doc.addImage(logo, lx, 271, logoW, logoH); } catch { /* skip bad image */ }
+        lx += logoW + gap;
+      }
+    }
 
     doc.setDrawColor(...BORDER);
     doc.setLineWidth(0.2);
@@ -662,7 +718,7 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfS
   y = drawSeparator(doc, y);
   y = drawInfoBlock(doc, client || {}, date, y, settings);
   y = drawSeparator(doc, y);
-  y = drawLinesTable(doc, rowData, y);
+  y = drawLinesTable(doc, rowData, y, settings);
   y = drawTotalBlock(doc, total ?? totalFromLines(rowData, 0), y, settings, legal);
   y = drawPaymentAndNotes(doc, { docKind: "devis", payment, settings }, y);
   drawPageFooter(doc, settings);
@@ -681,7 +737,7 @@ function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines
   y = drawSeparator(doc, y);
 
   if (rowData.length > 0) {
-    y = drawLinesTable(doc, rowData, y);
+    y = drawLinesTable(doc, rowData, y, settings);
   }
 
   const total = totalFromLines(rowData, amount);

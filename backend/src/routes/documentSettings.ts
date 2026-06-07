@@ -33,13 +33,31 @@ type DocumentSettingsBody = {
   showBicOnInvoices?: boolean;
   showFooter?: boolean;
   footerText?: string | null;
+  secondaryColor?: string;
+  decorationStyle?: string;
+  showDecorations?: boolean;
+  showCompanyInfo?: boolean;
+  showClientInfo?: boolean;
+  showNotes?: boolean;
+  showPaymentTerms?: boolean;
+  showLegalMentions?: boolean;
+  showSignature?: boolean;
+  logoImage?: string | null;
+  footerLogos?: string | null;
+  showColumnNumber?: boolean;
+  showColumnDesignation?: boolean;
+  showColumnUnit?: boolean;
+  showColumnQuantity?: boolean;
+  showColumnUnitPrice?: boolean;
+  showColumnAmountHT?: boolean;
+  showColumnAmountTTC?: boolean;
 };
 
 const documentSettingsSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    pdfTheme: { type: "string", enum: ["minimal", "modern", "professional", "premium"] },
+    pdfTheme: { type: "string", enum: ["minimal", "modern", "professional", "premium", "elegant"] },
     primaryColor: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
     pdfTypography: { type: "string", enum: ["sans", "serif", "mono"] },
     pdfMargin: { type: "string", enum: ["compact", "comfortable", "spacious"] },
@@ -71,6 +89,24 @@ const documentSettingsSchema = {
     showBicOnInvoices: { type: "boolean" },
     showFooter: { type: "boolean" },
     footerText: { type: ["string", "null"] },
+    secondaryColor: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
+    decorationStyle: { type: "string", enum: ["none", "geometric", "sidebar", "abstract", "header-deco", "footer-deco"] },
+    showDecorations: { type: "boolean" },
+    showCompanyInfo: { type: "boolean" },
+    showClientInfo: { type: "boolean" },
+    showNotes: { type: "boolean" },
+    showPaymentTerms: { type: "boolean" },
+    showLegalMentions: { type: "boolean" },
+    showSignature: { type: "boolean" },
+    logoImage: { type: ["string", "null"] },
+    footerLogos: { type: ["string", "null"] },
+    showColumnNumber: { type: "boolean" },
+    showColumnDesignation: { type: "boolean" },
+    showColumnUnit: { type: "boolean" },
+    showColumnQuantity: { type: "boolean" },
+    showColumnUnitPrice: { type: "boolean" },
+    showColumnAmountHT: { type: "boolean" },
+    showColumnAmountTTC: { type: "boolean" },
   },
 };
 
@@ -108,6 +144,24 @@ function sanitize(body: DocumentSettingsBody) {
     ...(body.showBicOnInvoices !== undefined && { showBicOnInvoices: body.showBicOnInvoices }),
     ...(body.showFooter !== undefined && { showFooter: body.showFooter }),
     ...(body.footerText !== undefined && { footerText: body.footerText }),
+    ...(body.secondaryColor !== undefined && { secondaryColor: body.secondaryColor }),
+    ...(body.decorationStyle !== undefined && { decorationStyle: body.decorationStyle }),
+    ...(body.showDecorations !== undefined && { showDecorations: body.showDecorations }),
+    ...(body.showCompanyInfo !== undefined && { showCompanyInfo: body.showCompanyInfo }),
+    ...(body.showClientInfo !== undefined && { showClientInfo: body.showClientInfo }),
+    ...(body.showNotes !== undefined && { showNotes: body.showNotes }),
+    ...(body.showPaymentTerms !== undefined && { showPaymentTerms: body.showPaymentTerms }),
+    ...(body.showLegalMentions !== undefined && { showLegalMentions: body.showLegalMentions }),
+    ...(body.showSignature !== undefined && { showSignature: body.showSignature }),
+    ...(body.logoImage !== undefined && { logoImage: body.logoImage }),
+    ...(body.footerLogos !== undefined && { footerLogos: body.footerLogos }),
+    ...(body.showColumnNumber !== undefined && { showColumnNumber: body.showColumnNumber }),
+    ...(body.showColumnDesignation !== undefined && { showColumnDesignation: body.showColumnDesignation }),
+    ...(body.showColumnUnit !== undefined && { showColumnUnit: body.showColumnUnit }),
+    ...(body.showColumnQuantity !== undefined && { showColumnQuantity: body.showColumnQuantity }),
+    ...(body.showColumnUnitPrice !== undefined && { showColumnUnitPrice: body.showColumnUnitPrice }),
+    ...(body.showColumnAmountHT !== undefined && { showColumnAmountHT: body.showColumnAmountHT }),
+    ...(body.showColumnAmountTTC !== undefined && { showColumnAmountTTC: body.showColumnAmountTTC }),
   };
 }
 

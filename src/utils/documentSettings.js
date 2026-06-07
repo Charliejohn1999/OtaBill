@@ -42,6 +42,15 @@ export const DEFAULT_DOCUMENT_SETTINGS = {
   showBicOnInvoices: true,
   showFooter: true,
   footerText: "Document généré avec OtaBill",
+  logoImage: "",
+  footerLogos: "",
+  showColumnNumber: true,
+  showColumnDesignation: true,
+  showColumnUnit: false,
+  showColumnQuantity: true,
+  showColumnUnitPrice: true,
+  showColumnAmountHT: true,
+  showColumnAmountTTC: false,
 };
 
 const TEXT_FIELDS = new Set([
@@ -61,6 +70,8 @@ const TEXT_FIELDS = new Set([
   "agaMention",
   "approvalMention",
   "footerText",
+  "logoImage",
+  "footerLogos",
 ]);
 
 const BOOLEAN_FIELDS = new Set([
@@ -89,6 +100,13 @@ const BOOLEAN_FIELDS = new Set([
   "showBicOnQuotes",
   "showBicOnInvoices",
   "showFooter",
+  "showColumnNumber",
+  "showColumnDesignation",
+  "showColumnUnit",
+  "showColumnQuantity",
+  "showColumnUnitPrice",
+  "showColumnAmountHT",
+  "showColumnAmountTTC",
 ]);
 
 const ALLOWED_VALUES = {
