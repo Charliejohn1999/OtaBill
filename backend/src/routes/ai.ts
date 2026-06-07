@@ -1,7 +1,12 @@
 import type { FastifyPluginAsync } from "fastify";
 import { registry } from "../tools/index.js";
+import { generateLineSuggestion } from "../services/lineAssistant.js";
 
 type DraftDevisBody = {
+  description: string;
+};
+
+type LineSuggestionBody = {
   description: string;
 };
 
@@ -17,6 +22,15 @@ const draftDevisBodySchema = {
   additionalProperties: false,
   properties: {
     description: { type: "string", minLength: 10, maxLength: 5000 },
+  },
+};
+
+const lineSuggestionBodySchema = {
+  type: "object",
+  required: ["description"],
+  additionalProperties: false,
+  properties: {
+    description: { type: "string", minLength: 3, maxLength: 2000 },
   },
 };
 
@@ -101,6 +115,26 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       });
 
       return { draft: serializeDraft(draft) };
+    },
+  );
+
+  app.post<{ Body: LineSuggestionBody }>(
+    "/line",
+    { schema: { body: lineSuggestionBodySchema } },
+    async (request, reply) => {
+      const prompt = request.body.description.trim();
+      if (prompt.length < 3) {
+        return reply.code(400).send({ error: "Décris une prestation en quelques mots." });
+      }
+
+      try {
+        return await generateLineSuggestion(prompt);
+      } catch (error) {
+        request.log.error({ error }, "Failed to generate AI line suggestion");
+        return reply.code(400).send({
+          error: "Otarie n’a pas réussi à rédiger cette ligne. Essaie avec une prestation un peu plus précise.",
+        });
+      }
     },
   );
 

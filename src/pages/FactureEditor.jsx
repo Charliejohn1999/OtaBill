@@ -5,6 +5,7 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
+import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
 import { PdfLivePreview } from "../components/PdfLivePreview";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
@@ -31,6 +32,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showAskOtarie, setShowAskOtarie] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
   const globalDocSettings = getCachedDocumentSettings();
@@ -59,6 +61,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const handleSuggestionSelect = (s) => {
     setLines(prev => [...prev, { label: s.label, description: s.description || "", qty: 1, price: s.lastPrice }]);
+  };
+  const handleAskLineInsert = (line) => {
+    setLines(prev => [...prev, line]);
   };
 
   const importFromDevis = () => {
@@ -225,6 +230,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
                     <History size={13} /> Réutiliser une ligne
                   </button>
+                  <AskOtarieLineButton onClick={() => setShowAskOtarie(true)} />
                 </div>
               </div>
             </Card>
@@ -331,6 +337,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
         onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
+      <AskOtarieLineDialog open={showAskOtarie} onClose={() => setShowAskOtarie(false)} onInsert={handleAskLineInsert} />
     </div>
   );
 }
