@@ -99,6 +99,31 @@ model DocumentSettings {
   showBicOnInvoices     Boolean  @default(true)
   showFooter            Boolean  @default(true)
   footerText            String?  @default("Document généré avec OtaBill") @db.Text
+
+  // Extended design
+  secondaryColor        String   @default("#6E6A63")
+  decorationStyle       String   @default("none")
+  showDecorations       Boolean  @default(true)
+  showCompanyInfo       Boolean  @default(true)
+  showClientInfo        Boolean  @default(true)
+  showNotes             Boolean  @default(true)
+  showPaymentTerms      Boolean  @default(true)
+  showLegalMentions     Boolean  @default(true)
+  showSignature         Boolean  @default(true)
+
+  // Logo
+  logoImage             String?  @db.Text
+  footerLogos           String?  @db.Text
+
+  // Column visibility
+  showColumnNumber      Boolean  @default(true)
+  showColumnDesignation Boolean  @default(true)
+  showColumnUnit        Boolean  @default(false)
+  showColumnQuantity    Boolean  @default(true)
+  showColumnUnitPrice   Boolean  @default(true)
+  showColumnAmountHT    Boolean  @default(true)
+  showColumnAmountTTC   Boolean  @default(false)
+
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 }
