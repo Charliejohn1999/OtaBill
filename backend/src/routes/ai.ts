@@ -139,7 +139,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
       } catch (error) {
         request.log.error({ error }, "Failed to generate AI line suggestion");
         return reply.code(400).send({
-          error: "Otarie n’a pas réussi à rédiger cette ligne. Essaie avec une prestation un peu plus précise.",
+          error: "Ota n’a pas réussi à rédiger ces lignes. Essaie avec des prestations un peu plus précises.",
         });
       }
     },

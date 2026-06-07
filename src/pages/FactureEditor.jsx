@@ -9,7 +9,7 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
-import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
+import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
@@ -47,7 +47,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [showAskOtarie, setShowAskOtarie] = useState(false);
+  const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
@@ -73,6 +73,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const removeLine = useCallback((i) => setLines(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev), []);
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
+  const handleSuggestionSelect = useCallback((s) => {
+    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "", qty: 1, price: s.lastPrice }]);
+  }, []);
+  const handleAskLineInsert = useCallback((generatedLines) => {
+    setLines(prev => [...prev, ...generatedLines.map(line => ({ ...line, unit: "" }))]);
+  }, []);
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
   const tabsWithBadge = TABS.map(t => t.id === "articles" ? { ...t, badge: validLines.length } : t);
@@ -326,7 +332,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                       <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
                         <History size={13} /> Réutiliser
                       </button>
-                      <AskOtarieLineButton onClick={() => setShowAskOtarie(true)} />
+                      <AskOtaLineButton onClick={() => setShowAskOta(true)} />
                     </div>
                   </>
                 )}
@@ -378,8 +384,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={(s) => { setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "", qty: 1, price: s.lastPrice }]); }} onClose={() => setShowSuggestions(false)} />}
-      <AskOtarieLineDialog open={showAskOtarie} onClose={() => setShowAskOtarie(false)} onInsert={(line) => setLines(prev => [...prev, { ...line, unit: "" }])} />
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
+      <AskOtaLineDialog open={showAskOta} onClose={() => setShowAskOta(false)} onInsert={handleAskLineInsert} />
     </div>
   );
 }
