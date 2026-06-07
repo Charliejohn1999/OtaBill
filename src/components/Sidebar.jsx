@@ -1,6 +1,6 @@
 import React from "react";
 import {
-  LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut
+  LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut, Palette
 } from "lucide-react";
 import { Avatar, Badge, IconButton } from "../design-system";
 import { BrandMark } from "./BrandMark";
@@ -10,13 +10,14 @@ export const NAV = [
   { id: "clients", label: "Clients", icon: Users },
   { id: "devis", label: "Devis", icon: FileText },
   { id: "factures", label: "Factures", icon: ReceiptText },
+  { id: "apparence", label: "Apparence", icon: Palette },
   { id: "settings", label: "Paramètres", icon: Settings },
   { id: "assistant", label: "Assistant IA", icon: Sparkles, badge: "IA" },
 ];
 
 export function Sidebar({ view, go, user, onLogout }) {
   const root = view.split("-")[0] === "devis" ? "devis" : view.split("-")[0] === "facture" ? "factures" : view;
-  const norm = { client: "clients", clients: "clients", facture: "factures", factures: "factures", devis: "devis", dashboard: "dashboard", settings: "settings", assistant: "assistant" };
+  const norm = { client: "clients", clients: "clients", facture: "factures", factures: "factures", devis: "devis", dashboard: "dashboard", apparence: "apparence", settings: "settings", assistant: "assistant" };
   const active = norm[view.split("-")[0]] || norm[view] || root;
 
   return (

@@ -3,12 +3,21 @@ export const DOCUMENT_SETTINGS_STORAGE_KEY = "otabill_document_settings";
 export const DEFAULT_DOCUMENT_SETTINGS = {
   pdfTheme: "modern",
   primaryColor: "#5B57E0",
+  secondaryColor: "#6E6A63",
+  decorationStyle: "none",
   pdfTypography: "sans",
   pdfMargin: "comfortable",
   tableStyle: "striped",
   footerStyle: "discreet",
   showLogo: true,
   showDocumentTitle: true,
+  showCompanyInfo: true,
+  showClientInfo: true,
+  showNotes: true,
+  showPaymentTerms: true,
+  showLegalMentions: true,
+  showSignature: true,
+  showDecorations: true,
   termsAndConditions: "",
   headerNotes: "",
   footerNotes: "",
@@ -38,6 +47,8 @@ export const DEFAULT_DOCUMENT_SETTINGS = {
 const TEXT_FIELDS = new Set([
   "pdfTheme",
   "primaryColor",
+  "secondaryColor",
+  "decorationStyle",
   "pdfTypography",
   "pdfMargin",
   "tableStyle",
@@ -55,6 +66,13 @@ const TEXT_FIELDS = new Set([
 const BOOLEAN_FIELDS = new Set([
   "showLogo",
   "showDocumentTitle",
+  "showCompanyInfo",
+  "showClientInfo",
+  "showNotes",
+  "showPaymentTerms",
+  "showLegalMentions",
+  "showSignature",
+  "showDecorations",
   "showVatMention",
   "showAgaMention",
   "showApprovalMention",
@@ -74,7 +92,8 @@ const BOOLEAN_FIELDS = new Set([
 ]);
 
 const ALLOWED_VALUES = {
-  pdfTheme: new Set(["minimal", "modern", "professional", "premium"]),
+  pdfTheme: new Set(["minimal", "modern", "professional", "premium", "elegant"]),
+  decorationStyle: new Set(["none", "geometric", "sidebar", "abstract", "header-deco", "footer-deco"]),
   pdfTypography: new Set(["sans", "serif", "mono"]),
   pdfMargin: new Set(["compact", "comfortable", "spacious"]),
   tableStyle: new Set(["simple", "striped", "bordered"]),
@@ -93,7 +112,7 @@ export function normalizeDocumentSettings(settings = {}) {
       const hasValue = Object.prototype.hasOwnProperty.call(source, key);
       const value = hasValue ? source[key] : defaultValue;
 
-      if (key === "primaryColor") return [key, normalizeColor(value, defaultValue)];
+      if (key === "primaryColor" || key === "secondaryColor") return [key, normalizeColor(value, defaultValue)];
       if (ALLOWED_VALUES[key]) {
         const normalized = value == null ? "" : String(value);
         return [key, ALLOWED_VALUES[key].has(normalized) ? normalized : defaultValue];
