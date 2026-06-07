@@ -105,12 +105,36 @@ export function SuggestionPanel({ suggestions, onSelect, compact = false }) {
 
 export function SuggestionDrawer({ suggestions, onSelect, onClose }) {
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center p-4" style={{ background: "rgba(0,0,0,.4)" }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className="w-full max-w-md rounded-2xl overflow-hidden flex flex-col p-5"
-        style={{ background: "var(--surface)", boxShadow: "var(--shadow-lg)", border: "1px solid var(--border)", maxHeight: "80vh" }}>
+    <div className="otb-suggestion-drawer fixed inset-0 z-50 grid p-4" style={{ background: "rgba(0,0,0,.4)" }} onClick={onClose}>
+      <style>{`
+        .otb-suggestion-drawer{ place-items:center; }
+        .otb-suggestion-drawer__panel{
+          width:100%;
+          max-width:28rem;
+          max-height:min(80vh, 44rem);
+          border-radius:16px;
+        }
+        @media (max-width: 640px){
+          .otb-suggestion-drawer{
+            place-items:end stretch;
+            padding:0;
+          }
+          .otb-suggestion-drawer__panel{
+            max-width:none;
+            height:92vh;
+            max-height:92vh;
+            border-radius:18px 18px 0 0;
+            border-left:0 !important;
+            border-right:0 !important;
+            border-bottom:0 !important;
+          }
+        }
+      `}</style>
+      <div onClick={e => e.stopPropagation()} className="otb-suggestion-drawer__panel overflow-hidden flex flex-col p-5"
+        style={{ background: "var(--surface)", boxShadow: "var(--shadow-lg)", border: "1px solid var(--border)" }}>
         <div className="flex items-center justify-between mb-3">
           <div className="font-semibold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>
-            Suggestions de lignes
+            Historique des lignes
           </div>
           <button onClick={onClose} className="grid place-items-center w-8 h-8 rounded-lg" style={{ color: "var(--muted)" }}>
             <X size={18} />

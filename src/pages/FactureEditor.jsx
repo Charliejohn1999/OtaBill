@@ -4,7 +4,7 @@ import { Badge, Btn, Card, selStyle } from "../components/primitives";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { LabelAutocomplete } from "../components/ServicePicker";
-import { SuggestionPanel, SuggestionDrawer } from "../components/SuggestionPanel";
+import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { PdfLivePreview } from "../components/PdfLivePreview";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
@@ -184,14 +184,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
             <Card pad={false}>
               <div className="px-5 pt-4 pb-2 flex items-center justify-between">
                 <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Lignes de facturation</div>
-                <div className="flex gap-2">
-                  <button onClick={() => setShowSuggestions(true)} className="xl:hidden inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
-                    <History size={13} /> Suggestions
-                  </button>
-                  <button onClick={addLine} className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1.5 rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-                    <Plus size={13} /> Ajouter
-                  </button>
-                </div>
               </div>
               <div className="px-5 pb-4">
                 {lines.map((l, i) => (
@@ -226,6 +218,14 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                     </div>
                   </div>
                 ))}
+                <div className="mt-3 pt-3 flex flex-col sm:flex-row sm:items-center gap-2" style={{ borderTop: "1px solid var(--border2)" }}>
+                  <button onClick={addLine} className="inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+                    <Plus size={13} /> Ajouter une ligne
+                  </button>
+                  <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center justify-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
+                    <History size={13} /> Réutiliser une ligne
+                  </button>
+                </div>
               </div>
             </Card>
           )}
@@ -323,12 +323,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
               disabled={!effectiveClient || validLines.length === 0}
               onFullscreen={(url) => setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" })}
             />
-          </div>
-
-          <div className="hidden xl:block">
-            <Card>
-              <SuggestionPanel suggestions={suggestions} onSelect={handleSuggestionSelect} compact />
-            </Card>
           </div>
         </div>
       </div>
