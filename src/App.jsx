@@ -249,7 +249,7 @@ export default function App() {
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
-      case "settings": return <Settings user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;
+      case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
       default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
