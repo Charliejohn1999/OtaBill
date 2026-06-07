@@ -4,10 +4,12 @@ import { getCachedDocumentSettings, normalizeDocumentSettings } from "./document
 
 let ACCENT = [91, 87, 224];
 let ACCENT_SOFT = [240, 240, 253];
+let SECONDARY = [110, 106, 99];
 let ACTIVE_FONT = "helvetica";
 let ACTIVE_TABLE_STYLE = "striped";
 let ACTIVE_FOOTER_STYLE = "discreet";
 let ACTIVE_THEME = "modern";
+let ACTIVE_DECORATION = "none";
 const TEXT = [33, 33, 33];
 const TEXT_SECONDARY = [80, 80, 85];
 const MUTED = [140, 140, 148];
@@ -37,11 +39,13 @@ function mixWithWhite(rgb, amount = 0.88) {
 
 function applyDesignSettings(settings) {
   ACCENT = hexToRgb(settings.primaryColor);
-  ACCENT_SOFT = mixWithWhite(ACCENT, settings.pdfTheme === "premium" ? 0.92 : 0.88);
+  ACCENT_SOFT = mixWithWhite(ACCENT, settings.pdfTheme === "premium" || settings.pdfTheme === "elegant" ? 0.92 : 0.88);
+  SECONDARY = hexToRgb(settings.secondaryColor, [110, 106, 99]);
   ACTIVE_FONT = settings.pdfTypography === "serif" ? "times" : settings.pdfTypography === "mono" ? "courier" : "helvetica";
   ACTIVE_TABLE_STYLE = settings.tableStyle || "striped";
   ACTIVE_FOOTER_STYLE = settings.footerStyle || "discreet";
   ACTIVE_THEME = settings.pdfTheme || "modern";
+  ACTIVE_DECORATION = settings.showDecorations !== false ? (settings.decorationStyle || "none") : "none";
 
   const margin = settings.pdfMargin || "comfortable";
   ML = margin === "compact" ? 18 : margin === "spacious" ? 28 : 24;
@@ -81,16 +85,78 @@ function getSettings() {
   return getCachedDocumentSettings();
 }
 
+function drawDecorations(doc, position) {
+  if (ACTIVE_DECORATION === "none") return;
+
+  const soft = mixWithWhite(ACCENT, 0.82);
+  const vsoft = mixWithWhite(ACCENT, 0.92);
+
+  if (position === "header") {
+    if (ACTIVE_DECORATION === "geometric") {
+      doc.setFillColor(...vsoft);
+      doc.circle(200, 8, 16, "F");
+      doc.setFillColor(...soft);
+      doc.circle(192, 20, 5, "F");
+      doc.setFillColor(...vsoft);
+      doc.circle(205, 28, 3, "F");
+    } else if (ACTIVE_DECORATION === "sidebar") {
+      doc.setFillColor(...ACCENT);
+      doc.rect(0, 0, 4, 297, "F");
+      doc.setFillColor(...soft);
+      doc.rect(4, 0, 1.5, 297, "F");
+    } else if (ACTIVE_DECORATION === "abstract") {
+      doc.setFillColor(...vsoft);
+      doc.ellipse(195, 15, 20, 12, "F");
+      doc.setFillColor(...soft);
+      doc.ellipse(205, 10, 8, 5, "F");
+    } else if (ACTIVE_DECORATION === "header-deco") {
+      doc.setFillColor(...ACCENT);
+      doc.rect(0, 0, 210, 3, "F");
+      doc.setFillColor(...soft);
+      doc.rect(0, 3, 210, 1.5, "F");
+    } else if (ACTIVE_DECORATION === "footer-deco") {
+      // footer-deco only draws at footer position
+    }
+  }
+
+  if (position === "footer") {
+    if (ACTIVE_DECORATION === "geometric") {
+      doc.setFillColor(...vsoft);
+      doc.circle(15, 290, 12, "F");
+      doc.setFillColor(...soft);
+      doc.circle(25, 285, 4, "F");
+    } else if (ACTIVE_DECORATION === "footer-deco") {
+      doc.setFillColor(...soft);
+      doc.rect(0, 280, 210, 1.5, "F");
+      doc.setFillColor(...ACCENT);
+      doc.rect(0, 281.5, 210, 2.5, "F");
+    } else if (ACTIVE_DECORATION === "abstract") {
+      doc.setFillColor(...vsoft);
+      doc.ellipse(20, 288, 14, 8, "F");
+    }
+  }
+}
+
 function drawTopStripe(doc) {
-  if (ACTIVE_THEME === "minimal") return;
+  if (ACTIVE_THEME === "minimal" && ACTIVE_DECORATION !== "header-deco" && ACTIVE_DECORATION !== "sidebar") return;
+  if (ACTIVE_DECORATION === "header-deco" || ACTIVE_DECORATION === "sidebar") {
+    drawDecorations(doc, "header");
+    return;
+  }
   doc.setFillColor(...ACCENT);
   doc.rect(0, 0, 210, 2.5, "F");
+}
+
+function drawPageDecorations(doc) {
+  drawDecorations(doc, "header");
+  drawDecorations(doc, "footer");
 }
 
 function ensureSpace(doc, y, needed = 24) {
   if (y + needed <= PAGE_BOTTOM) return y;
   doc.addPage();
-  drawTopStripe(doc);
+  if (ACTIVE_DECORATION === "sidebar") drawDecorations(doc, "header");
+  else drawTopStripe(doc);
   return 20;
 }
 
@@ -99,8 +165,8 @@ function drawLogoMark(doc, settings) {
   const user = getUser();
   const company = cleanText(user.company) || cleanText(user.name) || "OtaBill";
   const initials = company.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase();
-  const isPremium = ACTIVE_THEME === "premium";
-  const fill = isPremium ? TEXT : ACCENT;
+  const isElegant = ACTIVE_THEME === "premium" || ACTIVE_THEME === "elegant";
+  const fill = isElegant ? TEXT : ACCENT;
 
   doc.setFillColor(...fill);
   doc.roundedRect(ML, 12, 14, 14, 3, 3, "F");
@@ -134,8 +200,8 @@ function drawHeader(doc, docType, docNumber, settings, statusLabel) {
 
   if (settings.showDocumentTitle) {
     doc.setFont(ACTIVE_FONT, "bold");
-    doc.setFontSize(ACTIVE_THEME === "professional" ? 22 : 26);
-    doc.setTextColor(...(ACTIVE_THEME === "premium" ? TEXT : mixWithWhite(ACCENT, 0.35)));
+    doc.setFontSize(ACTIVE_THEME === "professional" ? 22 : ACTIVE_THEME === "elegant" ? 24 : 26);
+    doc.setTextColor(...(ACTIVE_THEME === "premium" || ACTIVE_THEME === "elegant" ? TEXT : mixWithWhite(ACCENT, 0.35)));
     doc.text(docType.toUpperCase(), right, 20, { align: "right" });
 
     doc.setFont(ACTIVE_FONT, "bold");
@@ -603,13 +669,18 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfS
   const settings = resolveSettings(pdfSettings);
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
+  drawPageDecorations(doc);
   let y = drawHeader(doc, "Devis", docId, settings);
   y = drawSeparator(doc, y);
-  y = drawInfoBlock(doc, client || {}, date, y, settings);
-  y = drawSeparator(doc, y);
+  if (settings.showCompanyInfo !== false || settings.showClientInfo !== false) {
+    y = drawInfoBlock(doc, settings.showClientInfo !== false ? (client || {}) : {}, date, y, settings);
+    y = drawSeparator(doc, y);
+  }
   y = drawLinesTable(doc, rowData, y);
   y = drawTotalBlock(doc, total ?? totalFromLines(rowData, 0), y, settings, legal);
-  y = drawPaymentAndNotes(doc, { docKind: "devis", payment, settings }, y);
+  if (settings.showPaymentTerms !== false || settings.showLegalMentions !== false) {
+    y = drawPaymentAndNotes(doc, { docKind: "devis", payment, settings }, y);
+  }
   drawPageFooter(doc, settings);
   return doc;
 }
@@ -619,10 +690,13 @@ function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
   const statusLabel = status === "payé" ? "Réglée" : "À régler";
+  drawPageDecorations(doc);
   let y = drawHeader(doc, "Facture", docId, settings, statusLabel);
   y = drawSeparator(doc, y);
-  y = drawInfoBlock(doc, client || {}, date, y, settings);
-  y = drawSeparator(doc, y);
+  if (settings.showCompanyInfo !== false || settings.showClientInfo !== false) {
+    y = drawInfoBlock(doc, settings.showClientInfo !== false ? (client || {}) : {}, date, y, settings);
+    y = drawSeparator(doc, y);
+  }
 
   if (rowData.length > 0) {
     y = drawLinesTable(doc, rowData, y);
@@ -634,7 +708,9 @@ function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines
     { label: "Référence devis", value: settings.showSourceQuoteRef ? fromDevis : "" },
     { label: "Statut", value: status === "payé" ? "Réglée" : "À régler" },
   ], y);
-  y = drawPaymentAndNotes(doc, { docKind: "facture", payment, settings }, y);
+  if (settings.showPaymentTerms !== false || settings.showLegalMentions !== false) {
+    y = drawPaymentAndNotes(doc, { docKind: "facture", payment, settings }, y);
+  }
   drawPageFooter(doc, settings);
   return doc;
 }

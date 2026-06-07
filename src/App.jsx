@@ -15,6 +15,7 @@ import { DevisEditor } from "./pages/DevisEditor";
 import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
+import { Apparence } from "./pages/Apparence";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble de votre activité"],
@@ -26,6 +27,7 @@ const TITLES = {
   factures: ["Factures", "Suivi des paiements"],
   "facture-new": ["Nouvelle facture", "Manuelle ou conversion d'un devis accepté"],
   "facture-edit": ["Modifier la facture", null],
+  apparence: ["Apparence", "Personnalisez l'apparence de vos documents PDF"],
   settings: ["Paramètres", "Profil, paiement et section PDF & Documents"],
   assistant: ["Assistant IA", "Préremplissage intelligent de vos devis"],
 };
@@ -246,6 +248,7 @@ export default function App() {
       case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} toast={toast} />;
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
+      case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
       default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
