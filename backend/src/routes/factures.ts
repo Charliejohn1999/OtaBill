@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
+import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
 
 type IdParams = { id: string };
 
@@ -79,18 +80,6 @@ const factureStatusBodySchema = {
   },
 };
 
-async function nextNumber(prisma: any, userId: string, prefix: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const fullPrefix = `${prefix}-${year}-`;
-  const latest = await prisma.findFirst({
-    where: { userId, number: { startsWith: fullPrefix } },
-    orderBy: { number: "desc" },
-    select: { number: true },
-  });
-  const lastNum = latest ? parseInt(latest.number.slice(fullPrefix.length), 10) || 0 : 0;
-  return fullPrefix + String(lastNum + 1).padStart(4, "0");
-}
-
 function parseNullableDate(value: string | null | undefined) {
   if (!value) return null;
   const date = new Date(value);
@@ -145,39 +134,54 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     }
 
     try {
-      const number = await nextNumber(app.prisma.facture, userId, "F");
-      const facture = await app.prisma.facture.create({
-        data: {
-          number,
-          status: body.status,
-          amount: body.amount,
-          date: body.date,
-          due: body.due,
-          dueDate: parseNullableDate(body.dueDate),
-          paidAt: parseNullableDate(body.paidAt),
-          paymentMethod: body.paymentMethod,
-          payment: body.payment,
-          legal: body.legal,
-          clientId: body.clientId,
-          devisId: body.devisId,
-          userId,
-          pdfSettings: body.pdfSettings ?? null,
-          lines: body.lines?.length
-            ? {
-                create: body.lines.map((l) => ({
-                  label: l.label,
-                  description: l.description,
-                  quantity: l.quantity,
-                  unitPrice: l.unitPrice,
-                })),
-              }
-            : undefined,
-        },
-        include: includeRelations,
+      const facture = await createWithDocumentNumber({
+        delegate: app.prisma.facture,
+        userId,
+        prefix: "F",
+        log: request.log,
+        create: (number) => app.prisma.facture.create({
+          data: {
+            number,
+            status: body.status,
+            amount: body.amount,
+            date: body.date,
+            due: body.due,
+            dueDate: parseNullableDate(body.dueDate),
+            paidAt: parseNullableDate(body.paidAt),
+            paymentMethod: body.paymentMethod,
+            payment: body.payment,
+            legal: body.legal,
+            clientId: body.clientId,
+            devisId: body.devisId,
+            userId,
+            pdfSettings: body.pdfSettings ?? null,
+            lines: body.lines?.length
+              ? {
+                  create: body.lines.map((l) => ({
+                    label: l.label,
+                    description: l.description,
+                    quantity: l.quantity,
+                    unitPrice: l.unitPrice,
+                  })),
+                }
+              : undefined,
+          },
+          include: includeRelations,
+        }),
       });
       return created(reply, serializeFactureWithRelations(facture));
     } catch (error) {
-      return prismaError(reply, error);
+      if (error instanceof DocumentNumberCollisionError) {
+        return reply.code(409).send({ error: "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie." });
+      }
+      if (uniqueConstraintFields(error).includes("devisId")) {
+        request.log.warn({ err: error, code: "P2002", target: uniqueConstraintFields(error) }, "Prisma unique constraint violation");
+        return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });
+      }
+      return prismaError(reply, error, {
+        log: request.log,
+        uniqueMessage: "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie.",
+      });
     }
   });
 

@@ -92,7 +92,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       go("factures");
     } catch (err) {
-      toast("Erreur : " + (err.message || "Échec de la sauvegarde"));
+      toast(err.message || "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie.");
     }
   };
 
