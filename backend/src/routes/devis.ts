@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
+import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 
 type IdParams = { id: string };
 
@@ -55,18 +56,6 @@ const includeRelations = {
   lines: { orderBy: { id: "asc" as const } },
 };
 
-async function nextNumber(prisma: any, userId: string, prefix: string): Promise<string> {
-  const year = new Date().getFullYear();
-  const fullPrefix = `${prefix}-${year}-`;
-  const latest = await prisma.findFirst({
-    where: { userId, number: { startsWith: fullPrefix } },
-    orderBy: { number: "desc" },
-    select: { number: true },
-  });
-  const lastNum = latest ? parseInt(latest.number.slice(fullPrefix.length), 10) || 0 : 0;
-  return fullPrefix + String(lastNum + 1).padStart(4, "0");
-}
-
 export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.get("/", async (request) => {
     const { userId } = request.user;
@@ -87,34 +76,45 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
     try {
-      const number = await nextNumber(app.prisma.devis, userId, "D");
-      const devis = await app.prisma.devis.create({
-        data: {
-          number,
-          status: body.status,
-          amount: body.amount,
-          date: body.date,
-          payment: body.payment,
-          legal: body.legal,
-          clientId: body.clientId,
-          userId,
-          pdfSettings: body.pdfSettings ?? null,
-          lines: body.lines?.length
-            ? {
-                create: body.lines.map((l) => ({
-                  label: l.label,
-                  description: l.description,
-                  quantity: l.quantity,
-                  unitPrice: l.unitPrice,
-                })),
-              }
-            : undefined,
-        },
-        include: includeRelations,
+      const devis = await createWithDocumentNumber({
+        delegate: app.prisma.devis,
+        userId,
+        prefix: "D",
+        log: request.log,
+        create: (number) => app.prisma.devis.create({
+          data: {
+            number,
+            status: body.status,
+            amount: body.amount,
+            date: body.date,
+            payment: body.payment,
+            legal: body.legal,
+            clientId: body.clientId,
+            userId,
+            pdfSettings: body.pdfSettings ?? null,
+            lines: body.lines?.length
+              ? {
+                  create: body.lines.map((l) => ({
+                    label: l.label,
+                    description: l.description,
+                    quantity: l.quantity,
+                    unitPrice: l.unitPrice,
+                  })),
+                }
+              : undefined,
+          },
+          include: includeRelations,
+        }),
       });
       return created(reply, serializeDevis(devis));
     } catch (error) {
-      return prismaError(reply, error);
+      if (error instanceof DocumentNumberCollisionError) {
+        return reply.code(409).send({ error: "Impossible d’enregistrer le devis. Un numéro existe déjà, réessaie." });
+      }
+      return prismaError(reply, error, {
+        log: request.log,
+        uniqueMessage: "Impossible d’enregistrer le devis. Un numéro existe déjà, réessaie.",
+      });
     }
   });
 
@@ -242,35 +242,40 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
       }
 
       try {
-        const number = await nextNumber(app.prisma.facture, userId, "F");
-        const facture = await app.prisma.facture.create({
-          data: {
-            number,
-            status: "brouillon",
-            amount: d.amount,
-            date: d.date,
-            payment: d.payment,
-            legal: d.legal,
-            clientId: d.clientId,
-            devisId: d.id,
-            userId,
-            pdfSettings: (d.pdfSettings as any) ?? null,
-            lines: d.lines?.length
-              ? {
-                  create: d.lines.map((l) => ({
-                    label: l.label,
-                    description: l.description,
-                    quantity: l.quantity,
-                    unitPrice: l.unitPrice,
-                  })),
-                }
-              : undefined,
-          },
-          include: {
-            client: true,
-            lines: { orderBy: { id: "asc" as const } },
-            devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
-          },
+        const facture = await createWithDocumentNumber({
+          delegate: app.prisma.facture,
+          userId,
+          prefix: "F",
+          log: request.log,
+          create: (number) => app.prisma.facture.create({
+            data: {
+              number,
+              status: "brouillon",
+              amount: d.amount,
+              date: d.date,
+              payment: d.payment,
+              legal: d.legal,
+              clientId: d.clientId,
+              devisId: d.id,
+              userId,
+              pdfSettings: (d.pdfSettings as any) ?? null,
+              lines: d.lines?.length
+                ? {
+                    create: d.lines.map((l) => ({
+                      label: l.label,
+                      description: l.description,
+                      quantity: l.quantity,
+                      unitPrice: l.unitPrice,
+                    })),
+                  }
+                : undefined,
+            },
+            include: {
+              client: true,
+              lines: { orderBy: { id: "asc" as const } },
+              devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
+            },
+          }),
         });
 
         results.push({
@@ -283,7 +288,14 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
           },
         });
       } catch (error: any) {
-        results.push({ devisId: d.id, devisNumber: d.number, success: false, error: error.message || "Erreur inconnue" });
+        results.push({
+          devisId: d.id,
+          devisNumber: d.number,
+          success: false,
+          error: error instanceof DocumentNumberCollisionError
+            ? "Impossible de créer la facture. Un numéro existe déjà, réessaie."
+            : error.message || "Erreur inconnue",
+        });
       }
     }
 
