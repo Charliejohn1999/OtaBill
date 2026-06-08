@@ -1,0 +1,315 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+  ChevronLeft, X, Eye, GripVertical, Trash2, Copy, Plus,
+  Loader2, AlertCircle, ChevronDown, Pen
+} from "lucide-react";
+import { Btn, Badge } from "./primitives";
+import { EUR } from "../utils";
+import { previewDevisPdf, previewFacturePdf } from "../utils/generatePdf";
+
+function getElapsed(date) {
+  const diff = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (diff < 10) return "Sauvegardé";
+  if (diff < 60) return `il y a ${diff}s`;
+  const mins = Math.floor(diff / 60);
+  if (mins < 60) return `il y a ${mins} min`;
+  return `il y a ${Math.floor(mins / 60)}h`;
+}
+
+export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, backLabel, status, statusOptions, onStatusChange, extraActions }) {
+  const [elapsed, setElapsed] = useState(null);
+  useEffect(() => {
+    if (!lastSaved) { setElapsed(null); return; }
+    setElapsed(getElapsed(lastSaved));
+    const iv = setInterval(() => setElapsed(getElapsed(lastSaved)), 10000);
+    return () => clearInterval(iv);
+  }, [lastSaved]);
+
+  return (
+    <div className="flex items-center h-14 px-4 gap-3 shrink-0" style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}>
+      <button onClick={onBack} className="flex items-center gap-1 text-sm shrink-0 rounded-lg px-1.5 py-1 transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
+        <ChevronLeft size={18} />
+      </button>
+      <div className="flex items-center gap-3 flex-1 min-w-0">
+        <h1 className="text-[15px] font-semibold truncate" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>{title}</h1>
+        {elapsed && (
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] shrink-0 px-2 py-0.5 rounded-md" style={{ color: "var(--faint)", background: "var(--surface2)" }}>
+            <div className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--green)" }} />
+            {elapsed}
+          </div>
+        )}
+        {status && statusOptions && (
+          <select value={status} onChange={e => onStatusChange(e.target.value)} className="text-xs px-2 py-1 rounded-lg outline-none capitalize" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+            {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        )}
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        {extraActions}
+        {onPreview && <Btn variant="ghost" size="sm" icon={Eye} onClick={onPreview}>
+          <span className="hidden sm:inline">Aperçu PDF</span>
+        </Btn>}
+        <Btn size="sm" onClick={() => onSave(false)} disabled={saving}>
+          {saving ? "…" : "Enregistrer"}
+        </Btn>
+        <button onClick={onBack} className="hidden md:grid place-items-center w-8 h-8 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
+          <X size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function EditorTabBar({ tabs, active, onChange }) {
+  return (
+    <div className="flex items-center gap-0.5 px-3 h-11 shrink-0 overflow-x-auto" style={{ borderBottom: "1px solid var(--border)" }}>
+      {tabs.map(tab => {
+        const isActive = active === tab.id;
+        return (
+          <button key={tab.id} onClick={() => onChange(tab.id)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap"
+            style={{ color: isActive ? "var(--accent-text)" : "var(--muted)", background: isActive ? "var(--accent-soft)" : "transparent" }}>
+            {tab.icon && <tab.icon size={14} />}
+            {tab.label}
+            {tab.badge != null && tab.badge > 0 && (
+              <span className="text-[10px] font-bold rounded-full px-1.5 min-w-[18px] text-center leading-[18px]"
+                style={{ background: isActive ? "var(--accent)" : "var(--border)", color: isActive ? "#fff" : "var(--muted)" }}>
+                {tab.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  return (
+    <div className="mb-5">
+      <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
+      {client ? (
+        <div className="rounded-xl p-3.5 relative" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+          <div className="flex items-start justify-between gap-2 mb-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-sm font-semibold truncate" style={{ color: "var(--text)" }}>{client.name}</span>
+              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md" style={{ background: "var(--green-soft)", color: "var(--green)" }}>Client sélectionné</span>
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              {onEdit && (
+                <button onClick={onEdit} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)", background: "var(--surface)" }}>
+                  <Pen size={12} />
+                </button>
+              )}
+              <div ref={ref} className="relative">
+                <button onClick={() => setOpen(!open)} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)", background: "var(--surface)" }}>
+                  <ChevronDown size={13} />
+                </button>
+                {open && (
+                  <div className="absolute right-0 top-full mt-1 w-56 rounded-xl py-1 z-30 max-h-[200px] overflow-y-auto" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
+                    {clients.map(c => (
+                      <button key={c.id} onClick={() => { onChangeClient(c.id); setOpen(false); }}
+                        className="w-full text-left px-3 py-2 text-sm transition-colors hover:opacity-80"
+                        style={{ color: c.id === clientId ? "var(--accent-text)" : "var(--text)", background: c.id === clientId ? "var(--accent-soft)" : "transparent" }}>
+                        {c.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>
+            {[client.contact, client.email, client.phone, client.city].filter(Boolean).map((v, i) => <div key={i}>{v}</div>)}
+          </div>
+        </div>
+      ) : (
+        <select value={clientId} onChange={e => onChangeClient(e.target.value)}
+          className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
+          style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+          <option value="">Sélectionner un client</option>
+          {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      )}
+    </div>
+  );
+}
+
+export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver }) {
+  const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
+  return (
+    <div
+      {...dragHandlers}
+      className="rounded-xl p-3 transition-all"
+      style={{
+        background: "var(--surface)",
+        border: `1.5px solid ${isDragOver ? "var(--accent)" : "var(--border)"}`,
+        opacity: isDragging ? 0.4 : 1,
+        cursor: "grab",
+      }}
+    >
+      <div className="flex items-start gap-2">
+        <div className="flex items-center gap-1.5 shrink-0 pt-1.5">
+          <GripVertical size={14} style={{ color: "var(--faint)" }} />
+          <span className="text-[11px] font-bold w-5 h-5 rounded-md grid place-items-center" style={{ background: "var(--surface2)", color: "var(--muted)" }}>{index + 1}</span>
+        </div>
+        <div className="flex-1 min-w-0">
+          <input value={line.label} onChange={e => onUpdate("label", e.target.value)} placeholder="Titre de la prestation"
+            className="w-full text-sm font-medium outline-none bg-transparent mb-0.5" style={{ color: "var(--text)" }} />
+          <input value={line.description || ""} onChange={e => onUpdate("description", e.target.value)} placeholder="Description (optionnel)"
+            className="w-full text-[11px] outline-none bg-transparent" style={{ color: "var(--faint)" }} />
+        </div>
+        <div className="text-right shrink-0 pt-0.5">
+          <div className="text-sm font-semibold font-mono" style={{ color: "var(--text)" }}>{EUR(lineTotal)}</div>
+        </div>
+        <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+          <button onClick={onDuplicate} className="grid place-items-center w-6 h-6 rounded-md transition-colors hover:opacity-70" style={{ color: "var(--faint)" }} title="Dupliquer"><Copy size={11} /></button>
+          <button onClick={onRemove} className="grid place-items-center w-6 h-6 rounded-md transition-colors hover:opacity-70" style={{ color: "var(--faint)" }} title="Supprimer"><Trash2 size={11} /></button>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 mt-2 ml-8">
+        <label className="flex items-center gap-1 text-[11px]" style={{ color: "var(--muted)" }}>
+          Qté
+          <input type="number" min="0.01" step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
+            className="w-14 px-1.5 py-1 rounded-md text-[12px] outline-none font-mono text-center" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+        </label>
+        <label className="flex items-center gap-1 text-[11px]" style={{ color: "var(--muted)" }}>
+          Prix
+          <input type="number" min="0" step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
+            className="w-20 px-1.5 py-1 rounded-md text-[12px] outline-none font-mono text-right" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+        </label>
+        {line.unit !== undefined && (
+          <label className="flex items-center gap-1 text-[11px]" style={{ color: "var(--muted)" }}>
+            Unité
+            <input value={line.unit || ""} onChange={e => onUpdate("unit", e.target.value)} placeholder="—"
+              className="w-16 px-1.5 py-1 rounded-md text-[12px] outline-none text-center" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function FinancialSummary({ total, validCount }) {
+  return (
+    <div className="rounded-xl p-4 mt-3" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+      <div className="flex justify-between items-center mb-2">
+        <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total HT</span>
+        <span className="text-lg font-bold font-mono" style={{ color: "var(--accent)" }}>{EUR(total)}</span>
+      </div>
+      <div className="flex justify-between items-center text-[12px]" style={{ color: "var(--faint)" }}>
+        <span>TVA non applicable</span>
+      </div>
+      <div className="flex justify-between items-center mt-1 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
+        <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total TTC</span>
+        <span className="text-sm font-bold font-mono" style={{ color: "var(--text)" }}>{EUR(total)}</span>
+      </div>
+    </div>
+  );
+}
+
+export function DocPreview({ type, params, disabled }) {
+  const [url, setUrl] = useState(null);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState(false);
+  const prevUrlRef = useRef(null);
+  const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
+  const serialized = canGenerate ? JSON.stringify(params) : null;
+
+  useEffect(() => {
+    if (!canGenerate) {
+      if (prevUrlRef.current) { URL.revokeObjectURL(prevUrlRef.current); prevUrlRef.current = null; }
+      setUrl(null);
+      setGenerating(false);
+      setError(false);
+      return;
+    }
+    setGenerating(true);
+    setError(false);
+    const timer = setTimeout(() => {
+      try {
+        const fn = type === "devis" ? previewDevisPdf : previewFacturePdf;
+        const newUrl = fn(params);
+        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
+        prevUrlRef.current = newUrl;
+        setUrl(newUrl);
+        setError(false);
+      } catch (e) {
+        console.error("[DocPreview] PDF generation failed:", e);
+        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
+        prevUrlRef.current = null;
+        setUrl(null);
+        setError(true);
+      }
+      setGenerating(false);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [serialized, type]);
+
+  useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current); }, []);
+
+  return (
+    <div className="flex-1 flex flex-col items-center justify-start p-4 lg:p-6 overflow-y-auto" style={{ background: "var(--surface2)" }}>
+      <div className="w-full max-w-[720px]">
+        <div className="relative rounded-lg overflow-hidden" style={{ background: "#fff", aspectRatio: "210/297", boxShadow: "0 4px 24px rgba(0,0,0,.12), 0 1px 4px rgba(0,0,0,.06)" }}>
+          {!canGenerate && (
+            <div className="absolute inset-0 grid place-items-center" style={{ background: "#fafafa" }}>
+              <div className="text-center px-6">
+                <div className="text-sm" style={{ color: "var(--faint)" }}>Sélectionnez un client et ajoutez des lignes pour voir l'aperçu.</div>
+              </div>
+            </div>
+          )}
+          {canGenerate && generating && (
+            <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "rgba(255,255,255,.7)" }}>
+              <Loader2 size={22} className="animate-spin" style={{ color: "var(--accent)" }} />
+            </div>
+          )}
+          {canGenerate && error && !generating && (
+            <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "#fafafa" }}>
+              <div className="flex flex-col items-center gap-1.5">
+                <AlertCircle size={20} style={{ color: "#ef4444" }} />
+                <span className="text-[11px]" style={{ color: "var(--faint)" }}>Aperçu indisponible</span>
+              </div>
+            </div>
+          )}
+          {url && <iframe src={url} className="w-full h-full border-0" title="Aperçu PDF" />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function useArticleDrag(lines, setLines) {
+  const [dragIdx, setDragIdx] = useState(null);
+  const [dragOverIdx, setDragOverIdx] = useState(null);
+
+  const getDragHandlers = (idx) => ({
+    draggable: true,
+    onDragStart: (e) => { setDragIdx(idx); e.dataTransfer.effectAllowed = "move"; },
+    onDragOver: (e) => { e.preventDefault(); setDragOverIdx(idx); },
+    onDrop: (e) => {
+      e.preventDefault();
+      if (dragIdx !== null && dragIdx !== idx) {
+        const next = [...lines];
+        const [moved] = next.splice(dragIdx, 1);
+        next.splice(idx, 0, moved);
+        setLines(next);
+      }
+      setDragIdx(null);
+      setDragOverIdx(null);
+    },
+    onDragEnd: () => { setDragIdx(null); setDragOverIdx(null); },
+  });
+
+  return { dragIdx, dragOverIdx, getDragHandlers };
+}
