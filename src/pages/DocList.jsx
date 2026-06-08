@@ -241,7 +241,10 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
         <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number otb-doc-truncate">{d.number}</button>
-        <span className="otb-doc-truncate" style={{ color: "var(--text-strong)" }}>{clientName(d.clientId)}</span>
+        <span className="otb-doc-truncate" style={{ color: "var(--text-strong)" }}>
+          {clientName(d.clientId)}
+          {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
+        </span>
         <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
         <span className="otb-doc-muted">{d.date}</span>
         <Money className="text-right">{EUR(d.amount)}</Money>
@@ -270,7 +273,10 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         </div>
         <div className="otb-doc-mobile-card__meta">
           <div className="min-w-0">
-            <div className="otb-doc-truncate" style={{ color: "var(--text-strong)", fontWeight: "var(--fw-medium)" }}>{clientName(d.clientId)}</div>
+            <div className="otb-doc-truncate" style={{ color: "var(--text-strong)", fontWeight: "var(--fw-medium)" }}>
+              {clientName(d.clientId)}
+              {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
+            </div>
             <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
           </div>
           <Money>{EUR(d.amount)}</Money>

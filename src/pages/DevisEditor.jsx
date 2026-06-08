@@ -112,6 +112,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     docId: existing?.number || "APERÇU", date: existing?.date || today(),
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
+    subtitle: showSubtitle ? subtitle : null,
   };
 
   if (clients.length === 0) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Créez d'abord un client.</div>;

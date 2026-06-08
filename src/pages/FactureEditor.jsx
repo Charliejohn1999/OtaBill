@@ -129,6 +129,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
     lines: validLines, payment, legal, pdfSettings,
+    subtitle: showSubtitle ? subtitle : null,
   };
 
   return (

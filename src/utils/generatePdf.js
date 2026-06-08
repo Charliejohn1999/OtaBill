@@ -684,15 +684,6 @@ function drawInfoBlockDefault(doc, client, { date, secondDate, secondDateLabel, 
     });
   }
 
-  if (showEmitter && showClient) {
-    const sepX = ML + colW + gap / 2;
-    const topY = startY - 1;
-    const botY = Math.max(ly, ry) - 2;
-    doc.setDrawColor(...LINE_CLR);
-    doc.setLineWidth(0.2);
-    doc.line(sepX, topY, sepX, botY);
-  }
-
   let nextY = Math.max(ly, ry) + 8;
   if (settings.showNotes !== false && cleanText(settings.headerNotes)) {
     nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY);
@@ -768,6 +759,9 @@ function drawLinesTable(doc, lines, y, settings) {
     return "";
   }));
 
+  const fixedSum = columns.reduce((sum, c) => sum + (c.width !== "auto" && typeof c.width === "number" ? c.width : 0), 0);
+  const labelWidth = pw() - fixedSum;
+
   const colStyles = {};
   columns.forEach((c, i) => {
     const s = {};
@@ -776,7 +770,7 @@ function drawLinesTable(doc, lines, y, settings) {
     if (c.fontStyle) s.fontStyle = c.fontStyle;
     s.valign = (c.key === "label") ? "top" : "middle";
     if (c.key === "label") {
-      s.cellWidth = "wrap";
+      s.cellWidth = labelWidth;
       s.overflow = "linebreak";
     }
     colStyles[i] = s;
