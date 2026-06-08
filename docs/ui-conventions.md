@@ -1,0 +1,121 @@
+# Conventions UI
+
+## Layout principal
+
+```
+┌────────────────────────────────────────────────┐
+│                   Topbar (60px, sticky)         │
+├──────────┬─────────────────────────────────────┤
+│ Sidebar  │                                     │
+│ (248px)  │       Contenu principal             │
+│ fixe     │       max ~1280px, centre           │
+│          │       padding 24px (mobile) / 32px  │
+│ hidden   │                                     │
+│ < md     │                                     │
+├──────────┴─────────────────────────────────────┤
+│        Mobile bottom nav (< md, fixed, z-30)   │
+└────────────────────────────────────────────────┘
+```
+
+- Sidebar : navigation, cachee en mobile
+- Topbar : titre + sous-titre a gauche, recherche au centre (620px, cachee mobile), toggle theme
+- Contenu : `flex-1`, `overflow-y-auto`
+
+## Navigation
+
+Le routeur est dans `App.jsx` — c'est un routeur maison base sur `useState('route')`, pas React Router.
+
+Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `factures`, `facture-new`, `facture-edit`, `apparence`, `settings`, `assistant`, `login`, `register`.
+
+## Patterns d'ecran
+
+### Listes (Clients, Devis, Factures)
+
+- Toolbar : titre + meta a gauche, bouton action primaire a droite
+- Clients : grille responsive (`auto-fit`, min 280px)
+- Devis / Factures : tableau avec colonnes triables
+- Actions en masse : `BulkActionBar` en bas de l'ecran
+- Recherche globale : `SearchPanel` (Cmd+K / Ctrl+K), overlay z-90
+
+### Editeurs (DevisEditor, FactureEditor)
+
+- `EditorShared.jsx` mutualise la logique commune
+- Onglets : Document, Articles, Paiement, Apparence
+- Lignes dynamiques : ajout, suppression, duplication, reordonnancement (drag-and-drop)
+- Selection client avec autocomplete (`ServicePicker`)
+- Preview PDF live a droite (`PdfLivePreview`) avec debounce 400ms
+- Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
+- Bouton telecharger PDF + plein ecran
+
+### Settings (Apparence, Settings)
+
+- Panneaux en grille : Design, Contenu, Preview
+- Toggles switch pour chaque option
+- Picker couleur pour accent
+- Reset aux valeurs par defaut
+
+## Etats d'interface
+
+### Loading
+- Global : `OtarieOrb` + `ProgressBar` (composants DS)
+- Pas de spinner generique — utiliser les loaders Otarie (`.ota-swim`, `.ota-wave`, `.ota-bubbles`)
+
+### Empty state
+- Texte amical et constructif : « Pas encore de devis — demandez a Otarie d'en creer un. »
+- Jamais de blame. Toujours un call-to-action.
+
+### Erreur
+- `Toast` avec tone `danger` si le message commence par « Erreur »
+- Dire ce qui s'est passe + prochaine etape possible
+
+## Formulaires
+
+- **Pas de librairie de formulaire** (pas React Hook Form, pas Formik)
+- Inputs controles avec `useState`
+- Validation manuelle dans le handler `save()`
+- Composants : `Input`, `Textarea`, `Select`, `Switch`, `Checkbox` du DS
+- Layout : grille responsive, 2 colonnes sur desktop
+
+## Modales
+
+- Basees sur `Dialog` du DS (Radix UI sous le capot)
+- Pattern : `DialogShell` wrapper avec header (titre + close), body, footer
+- Fermeture au clic overlay via `onClose`
+- Animations : `otb-dialog-fade` + `otb-dialog-pop`
+- Z-index : 80 pour modales, 90 pour search panel
+
+## State management
+
+- **Pas de librairie** (pas Redux, Zustand, Jotai)
+- State global dans `App.jsx` via `useState` : user, route, clients, devis, factures, documentSettings, dark
+- Callbacks passes en props : `onAdd`, `onUpdate`, `onDelete`, `onSave`
+- `usePersistedState` pour la persistence localStorage
+- API via `src/utils/api.js` (fetch wrapper + auth header)
+
+## Composants du Design System
+
+Proviennent de `OtaBill Design System/components/` :
+
+| Groupe | Composants |
+|---|---|
+| Forms | Button, IconButton, Input, Textarea, Select, Switch, Checkbox |
+| Display | Card, StatCard, Badge, Avatar, Tag |
+| Navigation | Tabs |
+| Feedback | Dialog, Toast, Tooltip, ProgressBar |
+| Otarie | OtarieMascot (mascotte), OtarieOrb (orbe IA), AiPromptBar (compositeur IA) |
+
+## Regles de style
+
+- **Sentence case** partout : boutons, titres, menus, en-tetes de tableau
+- **Pas d'emoji** — personnalite via mascotte, couleurs, motion
+- **Verbes d'action** specifiques : Creer, Envoyer, Dupliquer, Marquer comme paye, Demander a Otarie. Eviter Soumettre / OK / Gerer.
+- **Montants** : formates avec symbole et groupement (`48 250,00 EUR`), en mono tabulaire
+- **Dates** : format humain (`12 mars 2025`)
+- **IDs** : en mono (`D-2025-0143`)
+- **Bouton** : 1-3 mots. **Toast** : 2-4 mots titre. **Helper text** : une ligne max.
+
+## Responsive
+
+- Mobile : sidebar cachee, bottom nav, padding 24px
+- Desktop (>= md) : sidebar 248px, pas de bottom nav, padding 32px
+- Breakpoint principal : `md` (768px, Tailwind default)
