@@ -22,6 +22,8 @@ type FactureBody = {
   paymentMethod?: string | null;
   payment?: string | null;
   legal?: string | null;
+  subtitle?: string | null;
+  showSubtitle?: boolean;
   clientId: string;
   devisId?: string | null;
   lines?: LineInput[];
@@ -61,6 +63,8 @@ const factureBodySchema = {
     paymentMethod: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
+    subtitle: { type: ["string", "null"] },
+    showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
     lines: { type: "array", items: lineInputSchema },
@@ -151,6 +155,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             paymentMethod: body.paymentMethod,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle ?? null,
+            showSubtitle: body.showSubtitle ?? false,
             clientId: body.clientId,
             devisId: body.devisId,
             userId,
@@ -301,6 +307,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             paymentMethod: body.paymentMethod,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle,
+            showSubtitle: body.showSubtitle,
             clientId: body.clientId,
             devisId: body.devisId,
             pdfSettings: body.pdfSettings,

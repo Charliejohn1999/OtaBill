@@ -67,7 +67,7 @@ model DocumentSettings {
   id                    String   @id @default(cuid())
   userId                String   @unique
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pdfTheme              String   @default("modern")
+  pdfTheme              String   @default("default")
   primaryColor          String   @default("#5B57E0")
   pdfTypography         String   @default("sans")
   pdfMargin             String   @default("comfortable")
@@ -182,6 +182,8 @@ model Devis {
   lines     DevisLine[]
   facture   Facture?
   aiDrafts  AiDraft[]
+  subtitle    String?
+  showSubtitle Boolean  @default(false)
   pdfSettings Json?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
@@ -222,6 +224,8 @@ model Facture {
   devis         Devis?        @relation(fields: [devisId], references: [id], onDelete: SetNull)
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines         FactureLine[]
+  subtitle      String?
+  showSubtitle  Boolean       @default(false)
   pdfSettings   Json?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt

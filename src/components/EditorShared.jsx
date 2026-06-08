@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
 import { EUR } from "../utils";
-import { previewDevisPdf, previewFacturePdf } from "../utils/generatePdf";
+import { previewDevisPdf, previewFacturePdf, preloadManrope } from "../utils/generatePdf";
 
 function getElapsed(date) {
   const diff = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -222,9 +222,17 @@ export function DocPreview({ type, params, disabled }) {
   const [url, setUrl] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(false);
+  const [fontReady, setFontReady] = useState(false);
   const prevUrlRef = useRef(null);
+  const isEpure = params?.pdfSettings?.pdfTheme === "epure";
   const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
   const serialized = canGenerate ? JSON.stringify(params) : null;
+
+  useEffect(() => {
+    if (isEpure && !fontReady) {
+      preloadManrope().then(() => setFontReady(true)).catch(() => setFontReady(true));
+    }
+  }, [isEpure]);
 
   useEffect(() => {
     if (!canGenerate) {
@@ -234,6 +242,7 @@ export function DocPreview({ type, params, disabled }) {
       setError(false);
       return;
     }
+    if (isEpure && !fontReady) return;
     setGenerating(true);
     setError(false);
     const timer = setTimeout(() => {
@@ -254,7 +263,7 @@ export function DocPreview({ type, params, disabled }) {
       setGenerating(false);
     }, 400);
     return () => clearTimeout(timer);
-  }, [serialized, type]);
+  }, [serialized, type, fontReady]);
 
   useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current); }, []);
 

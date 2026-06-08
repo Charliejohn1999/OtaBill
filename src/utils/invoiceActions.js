@@ -68,8 +68,8 @@ export function getClient(clients, clientId) {
   return clients.find(client => client.id === clientId) || null;
 }
 
-export function downloadInvoicePdf(invoice, client) {
-  generateFacturePdf({
+export async function downloadInvoicePdf(invoice, client) {
+  await generateFacturePdf({
     docId: invoice.number,
     date: invoice.date || today(),
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },

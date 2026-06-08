@@ -57,7 +57,7 @@ const documentSettingsSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    pdfTheme: { type: "string", enum: ["minimal", "modern", "professional", "premium", "elegant"] },
+    pdfTheme: { type: "string", enum: ["default", "epure"] },
     primaryColor: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
     pdfTypography: { type: "string", enum: ["sans", "serif", "mono"] },
     pdfMargin: { type: "string", enum: ["compact", "comfortable", "spacious"] },

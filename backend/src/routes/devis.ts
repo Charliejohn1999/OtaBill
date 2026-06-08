@@ -18,6 +18,8 @@ type DevisBody = {
   date?: string | null;
   payment?: string | null;
   legal?: string | null;
+  subtitle?: string | null;
+  showSubtitle?: boolean;
   clientId: string;
   lines?: LineInput[];
   pdfSettings?: any;
@@ -45,6 +47,8 @@ const devisBodySchema = {
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
+    subtitle: { type: ["string", "null"] },
+    showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1 },
     lines: { type: "array", items: lineInputSchema },
     pdfSettings: { type: ["object", "null"] },
@@ -89,6 +93,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             date: body.date,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle ?? null,
+            showSubtitle: body.showSubtitle ?? false,
             clientId: body.clientId,
             userId,
             pdfSettings: body.pdfSettings ?? null,
@@ -152,6 +158,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             date: body.date,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle,
+            showSubtitle: body.showSubtitle,
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
             lines: body.lines
@@ -255,6 +263,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
               date: d.date,
               payment: d.payment,
               legal: d.legal,
+              subtitle: d.subtitle ?? null,
+              showSubtitle: d.showSubtitle ?? false,
               clientId: d.clientId,
               devisId: d.id,
               userId,

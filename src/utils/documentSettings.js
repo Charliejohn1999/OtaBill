@@ -1,7 +1,7 @@
 export const DOCUMENT_SETTINGS_STORAGE_KEY = "otabill_document_settings";
 
 export const DEFAULT_DOCUMENT_SETTINGS = {
-  pdfTheme: "modern",
+  pdfTheme: "default",
   primaryColor: "#5B57E0",
   secondaryColor: "#6E6A63",
   decorationStyle: "none",
@@ -110,7 +110,7 @@ const BOOLEAN_FIELDS = new Set([
 ]);
 
 const ALLOWED_VALUES = {
-  pdfTheme: new Set(["minimal", "modern", "professional", "premium", "elegant"]),
+  pdfTheme: new Set(["default", "epure"]),
   decorationStyle: new Set(["none", "geometric", "sidebar", "abstract", "header-deco", "footer-deco"]),
   pdfTypography: new Set(["sans", "serif", "mono"]),
   pdfMargin: new Set(["compact", "comfortable", "spacious"]),

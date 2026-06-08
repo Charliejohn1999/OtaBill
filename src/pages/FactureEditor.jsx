@@ -49,6 +49,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [suggestions, setSuggestions] = useState([]);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
+  const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
+  const [showSubtitle, setShowSubtitle] = useState(existing?.showSubtitle || false);
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
 
@@ -91,6 +93,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       fromDevis: mode === "convert" ? src : null, amount: total, status,
       date: existing?.date || today(), due: status === "payé" ? "Réglée" : "À réception",
       payment, legal, pdfSettings,
+      subtitle: subtitle || null, showSubtitle,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
     };
     try {
@@ -116,6 +119,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       client: client || { name: "—" }, amount: total, status,
       fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
       lines: validLines, payment, legal, pdfSettings,
+      subtitle: showSubtitle ? subtitle : null,
     });
     setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
   };
@@ -225,6 +229,16 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                         {existing.fromDevisNumber}
                       </div>
                     </div>
+                  )}
+                </div>
+                <div className="mt-3">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Sous-titre</label>
+                    <Switch checked={showSubtitle} onChange={setShowSubtitle} />
+                  </div>
+                  {showSubtitle && (
+                    <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Développement du site"
+                      className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   )}
                 </div>
                 {existing && (
@@ -349,9 +363,8 @@ function ToggleLine({ label, checked, onChange }) {
 }
 
 const THEMES = [
-  { value: "modern", label: "Business" },
-  { value: "elegant", label: "Premium" },
-  { value: "minimal", label: "Minimal" },
+  { value: "default", label: "Classique" },
+  { value: "epure", label: "Épuré" },
 ];
 
 const DECORATIONS = [
@@ -367,6 +380,7 @@ const COLORS = ["#5B57E0", "#2563EB", "#0F766E", "#C2410C", "#7C3AED", "#111827"
 
 function ApparenceTab({ pdfSettings, setPdfSettings, globalSettings }) {
   const set = (key, value) => setPdfSettings(p => ({ ...p, [key]: value }));
+  const isEpure = pdfSettings.pdfTheme === "epure";
   return (
     <div className="flex flex-col gap-5">
       <div>
@@ -382,40 +396,44 @@ function ApparenceTab({ pdfSettings, setPdfSettings, globalSettings }) {
         </div>
       </div>
 
-      <div>
-        <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--muted)" }}>Couleur</div>
-        <div className="flex flex-wrap gap-1.5">
-          {COLORS.map(c => (
-            <button key={c} onClick={() => set("primaryColor", c)} className="w-7 h-7 rounded-lg transition-transform hover:scale-110"
-              style={{ background: c, border: pdfSettings.primaryColor === c ? "2.5px solid var(--text)" : "1px solid var(--border)", boxShadow: pdfSettings.primaryColor === c ? "0 0 0 2px var(--bg)" : "none" }} />
-          ))}
-          <label className="inline-flex items-center rounded-lg px-2 cursor-pointer" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
-            <input type="color" value={pdfSettings.primaryColor || "#5B57E0"} onChange={e => set("primaryColor", e.target.value)} className="w-5 h-5 bg-transparent cursor-pointer" />
-          </label>
-        </div>
-      </div>
+      {!isEpure && (
+        <>
+          <div>
+            <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--muted)" }}>Couleur</div>
+            <div className="flex flex-wrap gap-1.5">
+              {COLORS.map(c => (
+                <button key={c} onClick={() => set("primaryColor", c)} className="w-7 h-7 rounded-lg transition-transform hover:scale-110"
+                  style={{ background: c, border: pdfSettings.primaryColor === c ? "2.5px solid var(--text)" : "1px solid var(--border)", boxShadow: pdfSettings.primaryColor === c ? "0 0 0 2px var(--bg)" : "none" }} />
+              ))}
+              <label className="inline-flex items-center rounded-lg px-2 cursor-pointer" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+                <input type="color" value={pdfSettings.primaryColor || "#5B57E0"} onChange={e => set("primaryColor", e.target.value)} className="w-5 h-5 bg-transparent cursor-pointer" />
+              </label>
+            </div>
+          </div>
 
-      <div>
-        <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--muted)" }}>Décoration</div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {DECORATIONS.map(d => (
-            <button key={d.value} onClick={() => set("decorationStyle", d.value)}
-              className="px-2 py-1.5 rounded-lg text-[11px] font-medium text-center transition-all"
-              style={{ border: `1.5px solid ${pdfSettings.decorationStyle === d.value ? "var(--accent)" : "var(--border)"}`, background: pdfSettings.decorationStyle === d.value ? "var(--accent-soft)" : "var(--surface2)", color: pdfSettings.decorationStyle === d.value ? "var(--accent-text)" : "var(--muted)" }}>
-              {d.label}
-            </button>
-          ))}
-        </div>
-      </div>
+          <div>
+            <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--muted)" }}>Décoration</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {DECORATIONS.map(d => (
+                <button key={d.value} onClick={() => set("decorationStyle", d.value)}
+                  className="px-2 py-1.5 rounded-lg text-[11px] font-medium text-center transition-all"
+                  style={{ border: `1.5px solid ${pdfSettings.decorationStyle === d.value ? "var(--accent)" : "var(--border)"}`, background: pdfSettings.decorationStyle === d.value ? "var(--accent-soft)" : "var(--surface2)", color: pdfSettings.decorationStyle === d.value ? "var(--accent-text)" : "var(--muted)" }}>
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
-      <div>
-        <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--muted)" }}>Colonnes du tableau</div>
-        <div className="flex flex-col gap-1.5">
-          <ToggleLine label="Numéro (#)" checked={pdfSettings.showColumnNumber !== false} onChange={v => set("showColumnNumber", v)} />
-          <ToggleLine label="Unité" checked={!!pdfSettings.showColumnUnit} onChange={v => set("showColumnUnit", v)} />
-          <ToggleLine label="Montant TTC" checked={!!pdfSettings.showColumnAmountTTC} onChange={v => set("showColumnAmountTTC", v)} />
-        </div>
-      </div>
+          <div>
+            <div className="text-[12px] font-semibold mb-2" style={{ color: "var(--muted)" }}>Colonnes du tableau</div>
+            <div className="flex flex-col gap-1.5">
+              <ToggleLine label="Numéro (#)" checked={pdfSettings.showColumnNumber !== false} onChange={v => set("showColumnNumber", v)} />
+              <ToggleLine label="Unité" checked={!!pdfSettings.showColumnUnit} onChange={v => set("showColumnUnit", v)} />
+              <ToggleLine label="Montant TTC" checked={!!pdfSettings.showColumnAmountTTC} onChange={v => set("showColumnAmountTTC", v)} />
+            </div>
+          </div>
+        </>
+      )}
 
       <button onClick={() => setPdfSettings(normalizeDocumentSettings(globalSettings))}
         className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg self-start"

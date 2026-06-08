@@ -33,6 +33,18 @@ let ACTIVE_FONT = "helvetica";
 let SHOW_DECO = true;
 let DECO_STYLE = "geometric";
 let THEME = {};
+let IS_EPURE = false;
+
+const EPURE = {
+  navy: [21, 35, 63],
+  blue: [37, 99, 235],
+  ink: [31, 41, 55],
+  soft: [107, 114, 128],
+  hair: [236, 239, 244],
+  grey: [245, 247, 250],
+  subMention: [154, 163, 178],
+  sigLine: [214, 219, 228],
+};
 
 function pw() { return PAGE_W - ML - MR; }
 function rx() { return PAGE_W - MR; }
@@ -65,7 +77,7 @@ function toNumber(value) {
 }
 
 function formatCurrencyPdf(amount) {
-  return _fmt.format(toNumber(amount)).replace(/[  ]/g, " ");
+  return _fmt.format(toNumber(amount)).replace(/[  \s]/g, " ");
 }
 
 function cleanText(value) {
@@ -81,10 +93,73 @@ function getUser() {
 function getSettings() { return getCachedDocumentSettings(); }
 
 /* ═══════════════════════════════════════════════════
+   Manrope font loading (lazy, for epure theme)
+   ═══════════════════════════════════════════════════ */
+
+let _manropeLoaded = false;
+
+async function loadManropeData() {
+  if (_manropeLoaded) return;
+  const [{ manropeRegularBase64 }, { manropeBoldBase64 }] = await Promise.all([
+    import("../assets/fonts/manrope-regular.js"),
+    import("../assets/fonts/manrope-bold.js"),
+  ]);
+  _manropeRegular = manropeRegularBase64;
+  _manropeBold = manropeBoldBase64;
+  _manropeLoaded = true;
+}
+
+let _manropeRegular = "";
+let _manropeBold = "";
+
+function registerManropeSync(doc) {
+  if (!_manropeLoaded) return;
+  doc.addFileToVFS("Manrope-Regular.ttf", _manropeRegular);
+  doc.addFont("Manrope-Regular.ttf", "Manrope", "normal");
+  doc.addFileToVFS("Manrope-ExtraBold.ttf", _manropeBold);
+  doc.addFont("Manrope-ExtraBold.ttf", "Manrope", "bold");
+}
+
+/* ═══════════════════════════════════════════════════
    Settings + Theme configuration
    ═══════════════════════════════════════════════════ */
 
 function applyDesignSettings(settings) {
+  const t = settings.pdfTheme || "default";
+  IS_EPURE = t === "epure";
+
+  if (IS_EPURE) {
+    BLUE_PRIMARY = EPURE.navy;
+    TOTAL_BAR = EPURE.blue;
+    BLUE_ACCENT_FILL = EPURE.blue;
+    TABLE_HEAD_BG = EPURE.navy;
+    LINE_CLR = EPURE.hair;
+    ALT_ROW_BG = EPURE.grey;
+    DECO = { d1: EPURE.hair, d2: EPURE.hair, d3: EPURE.hair, d4: EPURE.hair, d5: EPURE.hair };
+
+    ACTIVE_FONT = "Manrope";
+    ML = 18;
+    MR = 18;
+    DECO_STYLE = "none";
+    SHOW_DECO = false;
+
+    THEME = {
+      name: "epure",
+      headerSize: 33,
+      tableHeadFill: EPURE.navy,
+      tableHeadTextColor: WHITE,
+      tableBorderWidth: 0.26,
+      tableAlternate: false,
+      tableFontSize: 8,
+      tableHeadFontSize: 7,
+      tablePadY: 3,
+      totalBarH: 10,
+      approvalHeaderBar: false,
+      footerLine: false,
+    };
+    return;
+  }
+
   const p = hexToRgb(settings.primaryColor, [26, 115, 232]);
   BLUE_PRIMARY = p;
 
@@ -113,54 +188,20 @@ function applyDesignSettings(settings) {
   DECO_STYLE = settings.decorationStyle || "geometric";
   SHOW_DECO = settings.showDecorations !== false;
 
-  const t = settings.pdfTheme || "modern";
-  if (t === "minimal") {
-    THEME = {
-      name: "minimal",
-      headerSize: 24,
-      tableHeadFill: null,
-      tableHeadTextColor: BLUE_PRIMARY,
-      tableBorderWidth: 0.15,
-      tableAlternate: false,
-      tableFontSize: 8,
-      tableHeadFontSize: 7.5,
-      tablePadY: 2,
-      totalBarH: 0,
-      approvalHeaderBar: false,
-      footerLine: false,
-    };
-    SHOW_DECO = false;
-  } else if (t === "premium" || t === "elegant") {
-    THEME = {
-      name: "premium",
-      headerSize: 34,
-      tableHeadFill: BLUE_PRIMARY,
-      tableHeadTextColor: WHITE,
-      tableBorderWidth: 0.5,
-      tableAlternate: settings.tableStyle !== "simple",
-      tableFontSize: 8.5,
-      tableHeadFontSize: 8.5,
-      tablePadY: 3.2,
-      totalBarH: 11,
-      approvalHeaderBar: true,
-      footerLine: true,
-    };
-  } else {
-    THEME = {
-      name: "modern",
-      headerSize: 30,
-      tableHeadFill: TABLE_HEAD_BG,
-      tableHeadTextColor: BLUE_PRIMARY,
-      tableBorderWidth: 0.35,
-      tableAlternate: settings.tableStyle === "striped",
-      tableFontSize: 8,
-      tableHeadFontSize: 8,
-      tablePadY: 2.5,
-      totalBarH: 9,
-      approvalHeaderBar: false,
-      footerLine: settings.footerStyle === "band",
-    };
-  }
+  THEME = {
+    name: "default",
+    headerSize: 30,
+    tableHeadFill: TABLE_HEAD_BG,
+    tableHeadTextColor: BLUE_PRIMARY,
+    tableBorderWidth: 0.35,
+    tableAlternate: settings.tableStyle === "striped",
+    tableFontSize: 8,
+    tableHeadFontSize: 8,
+    tablePadY: 2.5,
+    totalBarH: 9,
+    approvalHeaderBar: false,
+    footerLine: settings.footerStyle === "band",
+  };
 }
 
 /* ═══════════════════════════════════════════════════
@@ -298,10 +339,10 @@ function ensureSpace(doc, y, needed = 24) {
 }
 
 /* ═══════════════════════════════════════════════════
-   Header — title + number, right-aligned
+   Header — default theme: title + number, right-aligned
    ═══════════════════════════════════════════════════ */
 
-function drawHeader(doc, docType, docNumber, settings, customTitle) {
+function drawHeaderDefault(doc, docType, docNumber, settings, customTitle) {
   let y = MT;
   const right = rx();
 
@@ -334,10 +375,69 @@ function drawHeader(doc, docType, docNumber, settings, customTitle) {
 }
 
 /* ═══════════════════════════════════════════════════
-   Subtitle — optional project line, centered blue
+   Header — epure theme: left-aligned title, subtitle, number
+   Right-aligned date
+   ═══════════════════════════════════════════════════ */
+
+function drawHeaderEpure(doc, docType, docNumber, subtitle, dateLabel, dateValue) {
+  let y = 20;
+
+  if (docType) {
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(33);
+    doc.setTextColor(...EPURE.navy);
+    doc.text(docType, ML, y + 10);
+    y += 14;
+  }
+
+  const subText = cleanText(subtitle);
+  if (subText) {
+    doc.setFont("Manrope", "normal");
+    doc.setFontSize(11);
+    doc.setTextColor(...EPURE.ink);
+    doc.text(subText, ML, y + 4);
+    y += 7;
+  }
+
+  const number = cleanText(docNumber);
+  if (number) {
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(...EPURE.blue);
+    doc.text(number, ML, y + 4);
+    y += 8;
+  }
+
+  const right = rx();
+  const dLabel = cleanText(dateLabel) || "Date d'émission";
+  const dValue = cleanText(dateValue);
+  if (dValue) {
+    doc.setFont("Manrope", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...EPURE.soft);
+    doc.text(dLabel, right, 24, { align: "right" });
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...EPURE.navy);
+    doc.text(dValue, right, 28.5, { align: "right" });
+  }
+
+  return y + 6;
+}
+
+function drawHeader(doc, docType, docNumber, settings, customTitle, { subtitle, dateLabel, dateValue } = {}) {
+  if (IS_EPURE) {
+    return drawHeaderEpure(doc, cleanText(customTitle) || docType, docNumber, subtitle, dateLabel, dateValue);
+  }
+  return drawHeaderDefault(doc, docType, docNumber, settings, customTitle);
+}
+
+/* ═══════════════════════════════════════════════════
+   Subtitle — default theme: optional project line, centered blue
    ═══════════════════════════════════════════════════ */
 
 function drawSubtitle(doc, subtitle, y) {
+  if (IS_EPURE) return y;
   const text = cleanText(subtitle);
   if (!text) return y;
   doc.setFont(ACTIVE_FONT, "bold");
@@ -349,7 +449,6 @@ function drawSubtitle(doc, subtitle, y) {
 
 /* ═══════════════════════════════════════════════════
    Info block — emitter (left) + dates, client (right)
-   With ÉMETTEUR / CLIENT section labels
    ═══════════════════════════════════════════════════ */
 
 function buildEmitterLines(user, settings) {
@@ -383,7 +482,121 @@ function buildClientLines(client) {
   ].filter(Boolean);
 }
 
-function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind }, startY, settings) {
+/* ═══════════════════════════════════════════════════
+   Info block — epure theme: two columns, rounded labels, no separator
+   ═══════════════════════════════════════════════════ */
+
+function drawBadgeLabel(doc, label, x, y) {
+  const padding = 2.5;
+  const textW = doc.getTextWidth(label);
+  const badgeW = textW + padding * 2;
+  const badgeH = 5;
+  doc.setFillColor(...EPURE.navy);
+  doc.roundedRect(x, y - 3.5, badgeW, badgeH, 1, 1, "F");
+  doc.setFont("Manrope", "bold");
+  doc.setFontSize(7);
+  doc.setTextColor(...WHITE);
+  doc.text(label, x + padding, y);
+  return y + badgeH + 2;
+}
+
+function drawInfoBlockEpure(doc, client, startY, settings) {
+  const user = getUser();
+  const showEmitter = settings.showCompanyInfo !== false;
+  const showClient = settings.showClientInfo !== false;
+  if (!showEmitter && !showClient) return startY;
+
+  const gap = 17;
+  const colW = (pw() - gap) / 2;
+  const leftX = ML;
+  const rightX = ML + colW + gap;
+  let ly = startY;
+  let ry = startY;
+
+  if (showEmitter) {
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(7);
+    ly = drawBadgeLabel(doc, "ÉMETTEUR", leftX, ly);
+
+    const companyName = cleanText(user.company) || cleanText(user.name) || "Entreprise";
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...EPURE.navy);
+    doc.text(companyName, leftX, ly);
+    ly += 5;
+
+    doc.setFont("Manrope", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...EPURE.ink);
+    const emitterLines = buildEmitterLines(user, settings);
+    const siretVatLines = [];
+    const contactLines = [];
+    emitterLines.forEach(line => {
+      if (line.startsWith("N° SIRET") || line.startsWith("N° TVA")) siretVatLines.push(line);
+      else contactLines.push(line);
+    });
+    contactLines.forEach(line => {
+      const split = doc.splitTextToSize(line, colW);
+      split.forEach(s => { doc.text(s, leftX, ly); ly += 3.8; });
+    });
+    if (siretVatLines.length) {
+      ly += 1;
+      doc.setFont("Manrope", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...EPURE.soft);
+      siretVatLines.forEach(line => {
+        doc.text(line, leftX, ly);
+        ly += 3.5;
+      });
+    }
+  }
+
+  if (showClient) {
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(7);
+    ry = drawBadgeLabel(doc, "CLIENT", rightX, ry);
+
+    const clientName = cleanText(client?.name) || "Client";
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(...EPURE.navy);
+    doc.text(clientName, rightX, ry);
+    ry += 5;
+
+    doc.setFont("Manrope", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...EPURE.ink);
+    const clientContactLines = buildClientLines(client);
+    const clientSiretLines = [];
+    const clientMainLines = [];
+    clientContactLines.forEach(line => {
+      if (line.startsWith("N° SIRET") || line.startsWith("N° TVA")) clientSiretLines.push(line);
+      else clientMainLines.push(line);
+    });
+    clientMainLines.forEach(line => {
+      const split = doc.splitTextToSize(line, colW);
+      split.forEach(s => { doc.text(s, rightX, ry); ry += 3.8; });
+    });
+    if (clientSiretLines.length) {
+      ry += 1;
+      doc.setFont("Manrope", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...EPURE.soft);
+      clientSiretLines.forEach(line => {
+        doc.text(line, rightX, ry);
+        ry += 3.5;
+      });
+    }
+  }
+
+  return Math.max(ly, ry) + 8;
+}
+
+/* ═══════════════════════════════════════════════════
+   Info block — default theme
+   ═══════════════════════════════════════════════════ */
+
+function drawInfoBlockDefault(doc, client, { date, secondDate, secondDateLabel, docKind }, startY, settings) {
   const user = getUser();
   const showEmitter = settings.showCompanyInfo !== false;
   const showClient = settings.showClientInfo !== false;
@@ -471,12 +684,12 @@ function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind
     });
   }
 
-  if (showEmitter && showClient && THEME.name !== "minimal") {
+  if (showEmitter && showClient) {
     const sepX = ML + colW + gap / 2;
     const topY = startY - 1;
     const botY = Math.max(ly, ry) - 2;
     doc.setDrawColor(...LINE_CLR);
-    doc.setLineWidth(THEME.name === "premium" ? 0.4 : 0.2);
+    doc.setLineWidth(0.2);
     doc.line(sepX, topY, sepX, botY);
   }
 
@@ -485,6 +698,11 @@ function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind
     nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY);
   }
   return nextY;
+}
+
+function drawInfoBlock(doc, client, dateInfo, startY, settings) {
+  if (IS_EPURE) return drawInfoBlockEpure(doc, client, startY, settings);
+  return drawInfoBlockDefault(doc, client, dateInfo, startY, settings);
 }
 
 /* ═══════════════════════════════════════════════════
@@ -506,6 +724,16 @@ function normalizedLines(lines = []) {
 }
 
 function buildTableColumns(settings) {
+  if (IS_EPURE) {
+    return [
+      { key: "num", header: "#", width: 8, halign: "center" },
+      { key: "label", header: "Désignation et description", width: "auto" },
+      { key: "qty", header: "Quantité", width: 20, halign: "center" },
+      { key: "price", header: "Prix unitaire", width: 25, halign: "right" },
+      { key: "ht", header: "Montant HT", width: 25, halign: "right", fontStyle: "bold" },
+    ];
+  }
+
   const cols = [];
   if (settings.showColumnNumber !== false) cols.push({ key: "num", header: "#", width: 8, halign: "center" });
   if (settings.showColumnDesignation !== false) cols.push({ key: "label", header: "Désignation et description", width: "auto" });
@@ -547,6 +775,10 @@ function drawLinesTable(doc, lines, y, settings) {
     if (c.halign) s.halign = c.halign;
     if (c.fontStyle) s.fontStyle = c.fontStyle;
     s.valign = (c.key === "label") ? "top" : "middle";
+    if (c.key === "label") {
+      s.cellWidth = "wrap";
+      s.overflow = "linebreak";
+    }
     colStyles[i] = s;
   });
 
@@ -554,18 +786,18 @@ function drawLinesTable(doc, lines, y, settings) {
   const headText = THEME.tableHeadTextColor;
   const bw = THEME.tableBorderWidth;
 
-  const tableStartY = y;
+  const tableFont = IS_EPURE ? "Manrope" : ACTIVE_FONT;
 
   autoTable(doc, {
     startY: y,
     margin: { left: ML, right: MR },
     head, body,
     styles: {
-      font: ACTIVE_FONT,
+      font: tableFont,
       fontSize: THEME.tableFontSize,
       cellPadding: { top: THEME.tablePadY, bottom: THEME.tablePadY, left: 2, right: 2 },
-      textColor: TEXT,
-      lineColor: LINE_CLR,
+      textColor: IS_EPURE ? EPURE.ink : TEXT,
+      lineColor: IS_EPURE ? EPURE.hair : LINE_CLR,
       lineWidth: bw,
       overflow: "linebreak",
       valign: "middle",
@@ -575,17 +807,26 @@ function drawLinesTable(doc, lines, y, settings) {
       textColor: headText,
       fontStyle: "bold",
       fontSize: THEME.tableHeadFontSize,
-      lineColor: headFill ? LINE_CLR : BLUE_PRIMARY,
-      lineWidth: headFill ? bw : (THEME.name === "minimal" ? 0.3 : bw),
+      lineColor: IS_EPURE ? EPURE.navy : (headFill ? LINE_CLR : BLUE_PRIMARY),
+      lineWidth: IS_EPURE ? 0 : bw,
       cellPadding: { top: THEME.tablePadY, bottom: THEME.tablePadY, left: 2, right: 2 },
+      ...(IS_EPURE ? { textColor: WHITE, halign: undefined } : {}),
     },
     alternateRowStyles: THEME.tableAlternate ? { fillColor: ALT_ROW_BG } : undefined,
     columnStyles: colStyles,
+    tableLineColor: IS_EPURE ? EPURE.hair : LINE_CLR,
+    tableLineWidth: IS_EPURE ? 0 : bw,
     willDrawCell(data) {
       if (data.section === "body") {
         if (numIdx >= 0 && data.column.index === numIdx) {
-          data.cell.styles.textColor = BLUE_PRIMARY;
+          data.cell.styles.textColor = IS_EPURE ? EPURE.blue : BLUE_PRIMARY;
           data.cell.styles.fontStyle = "bold";
+        }
+        if (IS_EPURE) {
+          const htIdx = columns.findIndex(c => c.key === "ht");
+          if (htIdx >= 0 && data.column.index === htIdx) {
+            data.cell.styles.textColor = EPURE.navy;
+          }
         }
       }
     },
@@ -606,22 +847,22 @@ function drawLinesTable(doc, lines, y, settings) {
       const tx = cell.x + 3;
       let ty = cell.y + 5;
 
-      doc.setFont(ACTIVE_FONT, "bold");
+      doc.setFont(tableFont, "bold");
       doc.setFontSize(THEME.tableFontSize);
-      doc.setTextColor(...NUM_CLR);
+      doc.setTextColor(...(IS_EPURE ? EPURE.navy : NUM_CLR));
       const titleLines = doc.splitTextToSize(row.label, maxW);
       doc.text(titleLines, tx, ty);
       ty += titleLines.length * 3.5 + 1.5;
 
-      doc.setFont(ACTIVE_FONT, "italic");
+      doc.setFont(tableFont, "normal");
       doc.setFontSize(7);
-      doc.setTextColor(...TEXT_SUB);
+      doc.setTextColor(...(IS_EPURE ? EPURE.subMention : TEXT_SUB));
       doc.text("Prestation de service", tx, ty);
       ty += 4;
 
-      doc.setFont(ACTIVE_FONT, "normal");
+      doc.setFont(tableFont, "normal");
       doc.setFontSize(THEME.tableFontSize);
-      doc.setTextColor(...TEXT_SOFT);
+      doc.setTextColor(...(IS_EPURE ? EPURE.soft : TEXT_SOFT));
       const parts = row.description.split("\n").filter(Boolean);
       parts.forEach(part => {
         const bl = doc.splitTextToSize("• " + part.trim(), maxW);
@@ -632,19 +873,11 @@ function drawLinesTable(doc, lines, y, settings) {
     didDrawPage() { drawPageDecorations(doc); },
   });
 
-  const tableEndY = doc.lastAutoTable.finalY;
-
-  if (THEME.name === "premium") {
-    doc.setDrawColor(...BLUE_PRIMARY);
-    doc.setLineWidth(0.7);
-    doc.rect(ML, tableStartY, pw(), tableEndY - tableStartY, "S");
-  }
-
-  return tableEndY + 4;
+  return doc.lastAutoTable.finalY + 4;
 }
 
 /* ═══════════════════════════════════════════════════
-   Total — prominent bar, TTC-focused
+   Total — with TTC always shown
    ═══════════════════════════════════════════════════ */
 
 function getVatMention(settings, fallbackLegal) {
@@ -652,22 +885,120 @@ function getVatMention(settings, fallbackLegal) {
   return cleanText(settings.vatMention) || cleanText(fallbackLegal) || "TVA non applicable, art. 293 B du CGI";
 }
 
-function drawTotalBar(doc, label, amount, y) {
+function drawTotalBlock(doc, total, y, settings, fallbackLegal) {
+  y = ensureSpace(doc, y, 40);
   const right = rx();
-  const barW = Math.round(pw() * 0.48);
+  const barW = Math.round(pw() * (IS_EPURE ? 0.46 : 0.48));
   const barX = right - barW;
+
+  const vatMention = getVatMention(settings, fallbackLegal);
+  const isTVAExempt = vatMention.includes("293 B") || vatMention.includes("non applicable");
+
+  const font = IS_EPURE ? "Manrope" : ACTIVE_FONT;
+
+  if (!isTVAExempt) {
+    const vatAmount = total * 0.2;
+    const ttcAmount = total + vatAmount;
+
+    doc.setFont(font, "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...(IS_EPURE ? EPURE.ink : TEXT_SOFT));
+    doc.text("Sous-total HT", barX + 4, y + 4);
+    doc.setFont(font, "bold");
+    doc.setTextColor(...(IS_EPURE ? EPURE.navy : TEXT));
+    doc.text(formatCurrencyPdf(total), right - 4, y + 4, { align: "right" });
+    y += 7;
+
+    doc.setFont(font, "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...(IS_EPURE ? EPURE.ink : TEXT_SOFT));
+    doc.text("TVA (20%)", barX + 4, y + 4);
+    doc.setFont(font, "bold");
+    doc.setTextColor(...(IS_EPURE ? EPURE.navy : TEXT));
+    doc.text(formatCurrencyPdf(vatAmount), right - 4, y + 4, { align: "right" });
+    y += 8;
+
+    y = drawTotalTTCBar(doc, ttcAmount, y, barX, barW);
+  } else {
+    if (IS_EPURE) {
+      doc.setFillColor(...EPURE.grey);
+      doc.rect(barX, y, barW, 8, "F");
+      doc.setFont(font, "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(...EPURE.ink);
+      doc.text("Total HT", barX + 4, y + 5.5);
+      doc.setFont(font, "bold");
+      doc.setTextColor(...EPURE.navy);
+      doc.text(formatCurrencyPdf(total), right - 4, y + 5.5, { align: "right" });
+      y += 10;
+
+      doc.setFillColor(...EPURE.grey);
+      doc.rect(barX, y, barW, 8, "F");
+      doc.setFont(font, "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(...EPURE.soft);
+      doc.text(vatMention, barX + 4, y + 5.5);
+      doc.setFont(font, "bold");
+      doc.setTextColor(...EPURE.navy);
+      doc.text(formatCurrencyPdf(0), right - 4, y + 5.5, { align: "right" });
+      y += 10;
+
+      y = drawTotalTTCBar(doc, total, y, barX, barW);
+    } else {
+      doc.setFont(font, "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(...TEXT_SOFT);
+      doc.text("Total HT", barX + 4, y + 4);
+      doc.setFont(font, "bold");
+      doc.setTextColor(...TEXT);
+      doc.text(formatCurrencyPdf(total), right - 4, y + 4, { align: "right" });
+      y += 7;
+
+      if (vatMention) {
+        doc.setFont(font, "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(...TEXT_MUTED);
+        const mentionLines = doc.splitTextToSize(vatMention, barW - 30);
+        doc.text(mentionLines, barX + 4, y + 4);
+        doc.setFont(font, "bold");
+        doc.setTextColor(...TEXT);
+        doc.text(formatCurrencyPdf(0), right - 4, y + 4, { align: "right" });
+        y += 8;
+      }
+
+      y = drawTotalTTCBar(doc, total, y, barX, barW);
+    }
+  }
+
+  return y + 4;
+}
+
+function drawTotalTTCBar(doc, amount, y, barX, barW) {
+  const right = barX + barW;
+  const font = IS_EPURE ? "Manrope" : ACTIVE_FONT;
+
+  if (IS_EPURE) {
+    const h = 10;
+    doc.setFillColor(...EPURE.blue);
+    doc.roundedRect(barX, y, barW, h, 1.3, 1.3, "F");
+    doc.setFont("Manrope", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(...WHITE);
+    const textY = y + h * 0.65;
+    doc.text("Total TTC", barX + 5, textY);
+    doc.text(formatCurrencyPdf(amount), right - 5, textY, { align: "right" });
+    return y + h + 3;
+  }
 
   if (THEME.totalBarH > 0) {
     const h = THEME.totalBarH;
-    const barColor = THEME.name === "premium" ? darken(BLUE_PRIMARY, 0.08) : BLUE_PRIMARY;
-    doc.setFillColor(...barColor);
+    doc.setFillColor(...BLUE_PRIMARY);
     doc.roundedRect(barX, y, barW, h, 0.8, 0.8, "F");
-    const fontSize = THEME.name === "premium" ? 12 : 10;
-    doc.setFont(ACTIVE_FONT, "bold");
-    doc.setFontSize(fontSize);
+    doc.setFont(font, "bold");
+    doc.setFontSize(10);
     doc.setTextColor(...WHITE);
     const textY = y + h * 0.62;
-    doc.text(label, barX + 5, textY);
+    doc.text("Total TTC", barX + 5, textY);
     doc.text(formatCurrencyPdf(amount), right - 5, textY, { align: "right" });
     return y + h + 3;
   }
@@ -676,60 +1007,13 @@ function drawTotalBar(doc, label, amount, y) {
   doc.setLineWidth(0.3);
   doc.line(barX, y, right, y);
   y += 2;
-  doc.setFont(ACTIVE_FONT, "bold");
+  doc.setFont(font, "bold");
   doc.setFontSize(10);
   doc.setTextColor(...BLUE_PRIMARY);
-  doc.text(label, barX + 2, y + 4);
+  doc.text("Total TTC", barX + 2, y + 4);
   doc.setTextColor(...NUM_CLR);
   doc.text(formatCurrencyPdf(amount), right, y + 4, { align: "right" });
   return y + 9;
-}
-
-function drawTotalBlock(doc, total, y, settings, fallbackLegal) {
-  y = ensureSpace(doc, y, 30);
-  const right = rx();
-  const barW = Math.round(pw() * 0.48);
-  const barX = right - barW;
-
-  const vatMention = getVatMention(settings, fallbackLegal);
-  const isTVAExempt = vatMention.includes("293 B") || vatMention.includes("non applicable");
-
-  if (!isTVAExempt) {
-    const vatAmount = total * 0.2;
-    const ttcAmount = total + vatAmount;
-
-    doc.setFont(ACTIVE_FONT, "normal");
-    doc.setFontSize(8.5);
-    doc.setTextColor(...TEXT_SOFT);
-    doc.text("Sous-total HT", barX + 4, y + 4);
-    doc.setFont(ACTIVE_FONT, "bold");
-    doc.setTextColor(...TEXT);
-    doc.text(formatCurrencyPdf(total), right - 4, y + 4, { align: "right" });
-    y += 7;
-
-    doc.setFont(ACTIVE_FONT, "normal");
-    doc.setFontSize(8.5);
-    doc.setTextColor(...TEXT_SOFT);
-    doc.text("TVA (20%)", barX + 4, y + 4);
-    doc.setFont(ACTIVE_FONT, "bold");
-    doc.setTextColor(...TEXT);
-    doc.text(formatCurrencyPdf(vatAmount), right - 4, y + 4, { align: "right" });
-    y += 8;
-
-    y = drawTotalBar(doc, "Total TTC", ttcAmount, y);
-  } else {
-    y = drawTotalBar(doc, "Total HT", total, y);
-  }
-
-  if (vatMention) {
-    doc.setFont(ACTIVE_FONT, "italic");
-    doc.setFontSize(7.5);
-    doc.setTextColor(...TEXT_MUTED);
-    doc.text(vatMention, right, y, { align: "right" });
-    y += 5;
-  }
-
-  return y + 4;
 }
 
 /* ═══════════════════════════════════════════════════
@@ -739,19 +1023,20 @@ function drawTotalBlock(doc, total, y, settings, fallbackLegal) {
 function drawTextPanel(doc, title, text, y) {
   const content = cleanText(text);
   if (!content) return y;
+  const font = IS_EPURE ? "Manrope" : ACTIVE_FONT;
   const maxW = pw() - 8;
   const lines = doc.splitTextToSize(content, maxW);
   const h = lines.length * 3.8 + 10;
   y = ensureSpace(doc, y, h);
 
-  doc.setFont(ACTIVE_FONT, "bold");
+  doc.setFont(font, "bold");
   doc.setFontSize(7);
-  doc.setTextColor(...BLUE_PRIMARY);
+  doc.setTextColor(...(IS_EPURE ? EPURE.blue : BLUE_PRIMARY));
   doc.text(title.toUpperCase(), ML + 4, y + 5);
 
-  doc.setFont(ACTIVE_FONT, "normal");
+  doc.setFont(font, "normal");
   doc.setFontSize(7.5);
-  doc.setTextColor(...TEXT);
+  doc.setTextColor(...(IS_EPURE ? EPURE.ink : TEXT));
   doc.text(lines, ML + 4, y + 10);
   return y + h + 3;
 }
@@ -778,33 +1063,51 @@ function bankRowsForDocument(user, settings, docKind) {
    ═══════════════════════════════════════════════════ */
 
 function drawPaymentField(doc, label, value, x, y, maxW) {
-  doc.setFont(ACTIVE_FONT, "bold");
+  const font = IS_EPURE ? "Manrope" : ACTIVE_FONT;
+  doc.setFont(font, "bold");
   doc.setFontSize(8);
-  doc.setTextColor(...NUM_CLR);
+  doc.setTextColor(...(IS_EPURE ? EPURE.navy : NUM_CLR));
   doc.text(label, x, y);
   const lw = doc.getTextWidth(label + " ");
-  doc.setFont(ACTIVE_FONT, "normal");
-  doc.setTextColor(...TEXT_SOFT);
+  doc.setFont(font, "normal");
+  doc.setTextColor(...(IS_EPURE ? EPURE.ink : TEXT_SOFT));
   const vLines = doc.splitTextToSize(value, maxW - lw);
   doc.text(vLines[0] || "", x + lw, y);
   for (let i = 1; i < vLines.length; i++) doc.text(vLines[i], x + lw, y + i * 3.5);
   return y + Math.max(1, vLines.length) * 3.5 + 2;
 }
 
-function drawApprovalBox(doc, x, y, w, settings) {
+function drawApprovalBoxEpure(doc, x, y, w, settings) {
   const mention = cleanText(settings.approvalMention) || "Bon pour accord";
+  const font = "Manrope";
 
-  if (THEME.name === "minimal") {
-    doc.setFont(ACTIVE_FONT, "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(...BLUE_PRIMARY);
-    doc.text(mention, x, y + 5);
-    doc.setFont(ACTIVE_FONT, "normal");
+  doc.setFont(font, "bold");
+  doc.setFontSize(7);
+  doc.setTextColor(...EPURE.navy);
+  doc.text(mention.toUpperCase(), x, y + 5);
+  y += 12;
+
+  const lineW = w - 4;
+  const fields = ["Signé le", "À", "Signature"];
+  fields.forEach(label => {
+    doc.setFont(font, "normal");
     doc.setFontSize(8);
-    doc.setTextColor(...TEXT_SOFT);
-    doc.text("Signé le : ______________    À : ______________", x, y + 14);
-    return y + 22;
-  }
+    doc.setTextColor(...EPURE.soft);
+    doc.text(label, x, y);
+    const lw = doc.getTextWidth(label + "  ");
+    doc.setDrawColor(...EPURE.sigLine);
+    doc.setLineWidth(0.26);
+    doc.line(x + lw, y + 1, x + lineW, y + 1);
+    y += 8;
+  });
+
+  return y + 2;
+}
+
+function drawApprovalBox(doc, x, y, w, settings) {
+  if (IS_EPURE) return drawApprovalBoxEpure(doc, x, y, w, settings);
+
+  const mention = cleanText(settings.approvalMention) || "Bon pour accord";
 
   if (THEME.approvalHeaderBar) {
     const boxH = 52;
@@ -859,16 +1162,18 @@ function drawApprovalBox(doc, x, y, w, settings) {
 function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
   y = ensureSpace(doc, y, 55);
   const user = getUser();
+  const font = IS_EPURE ? "Manrope" : ACTIVE_FONT;
   const leftX = ML;
   const leftW = Math.round(pw() * 0.50);
   const gap = 8;
   const rightX = leftX + leftW + gap;
   const rightW = pw() - leftW - gap;
 
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(10.5);
-  doc.setTextColor(...BLUE_PRIMARY);
-  doc.text("Conditions de paiement", leftX, y);
+  doc.setFont(font, "bold");
+  doc.setFontSize(IS_EPURE ? 7 : 10.5);
+  doc.setTextColor(...(IS_EPURE ? EPURE.blue : BLUE_PRIMARY));
+  const payTitle = IS_EPURE ? "CONDITIONS DE PAIEMENT" : "Conditions de paiement";
+  doc.text(payTitle, leftX, y);
   let payY = y + 7;
 
   const payText = cleanText(payment) || cleanText(user.paymentTerms) || "À réception";
@@ -879,20 +1184,20 @@ function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
   const bankRows = bankRowsForDocument(user, settings, docKind);
   if (bankRows.length) {
     payY += 1;
-    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFont(font, "bold");
     doc.setFontSize(8);
-    doc.setTextColor(...NUM_CLR);
+    doc.setTextColor(...(IS_EPURE ? EPURE.navy : NUM_CLR));
     doc.text("Relevé d'identité Bancaire :", leftX, payY);
     payY += 5;
 
     bankRows.forEach(row => {
-      doc.setFont(ACTIVE_FONT, "normal");
+      doc.setFont(font, "normal");
       doc.setFontSize(8);
-      doc.setTextColor(...TEXT_SOFT);
+      doc.setTextColor(...(IS_EPURE ? EPURE.soft : TEXT_SOFT));
       const lw = doc.getTextWidth(row.label + "  ");
       doc.text(row.label, leftX + 4, payY);
-      doc.setFont(ACTIVE_FONT, "bold");
-      doc.setTextColor(...NUM_CLR);
+      doc.setFont(font, "bold");
+      doc.setTextColor(...(IS_EPURE ? EPURE.navy : NUM_CLR));
       doc.text(row.value, leftX + 4 + lw, payY);
       payY += 4.5;
     });
@@ -930,9 +1235,50 @@ function drawPageFooter(doc, settings) {
   const footerText = cleanText(settings.footerText);
   const logos = parseFooterLogos(settings.footerLogos);
   const pages = doc.getNumberOfPages();
+  const font = IS_EPURE ? "Manrope" : ACTIVE_FONT;
 
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
+
+    if (IS_EPURE) {
+      doc.setDrawColor(...EPURE.hair);
+      doc.setLineWidth(0.26);
+      doc.line(ML, 283, rx(), 283);
+
+      if (footerText) {
+        const otabillIdx = footerText.indexOf("OtaBill");
+        if (otabillIdx >= 0) {
+          const before = footerText.substring(0, otabillIdx);
+          const after = footerText.substring(otabillIdx + 7);
+
+          doc.setFont("Manrope", "normal");
+          doc.setFontSize(6.5);
+          doc.setTextColor(...EPURE.soft);
+          const fullW = doc.getTextWidth(footerText);
+          const startX = PAGE_W / 2 - fullW / 2;
+
+          doc.text(before, startX, 289);
+          const beforeW = doc.getTextWidth(before);
+          doc.setTextColor(...EPURE.blue);
+          doc.text("OtaBill", startX + beforeW, 289);
+          const otaW = doc.getTextWidth("OtaBill");
+          doc.setTextColor(...EPURE.soft);
+          doc.text(after, startX + beforeW + otaW, 289);
+        } else {
+          doc.setFont("Manrope", "normal");
+          doc.setFontSize(6.5);
+          doc.setTextColor(...EPURE.soft);
+          doc.text(footerText, PAGE_W / 2, 289, { align: "center" });
+        }
+      }
+      if (pages > 1) {
+        doc.setFont("Manrope", "normal");
+        doc.setFontSize(6.5);
+        doc.setTextColor(...EPURE.soft);
+        doc.text("Page " + i + "/" + pages, rx(), 289, { align: "right" });
+      }
+      continue;
+    }
 
     if (THEME.footerLine) {
       doc.setDrawColor(...BLUE_PRIMARY);
@@ -950,7 +1296,7 @@ function drawPageFooter(doc, settings) {
       }
     }
 
-    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFont(font, "normal");
     doc.setFontSize(6.5);
     doc.setTextColor(...TEXT_MUTED);
     if (footerText) doc.text(footerText, PAGE_W / 2, 289, { align: "center" });
@@ -977,9 +1323,12 @@ function resolveSettings(pdfSettings) {
 function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfSettings, validityDate, subtitle, title }) {
   const settings = resolveSettings(pdfSettings);
   const doc = new jsPDF();
+  if (IS_EPURE) registerManropeSync(doc);
   const rowData = normalizedLines(lines);
   drawPageDecorations(doc);
-  let y = drawHeader(doc, "Devis", docId, settings, title);
+  let y = drawHeader(doc, "Devis", docId, settings, title, {
+    subtitle, dateLabel: "Date d'émission", dateValue: date,
+  });
   y = drawSubtitle(doc, subtitle, y);
   y = drawInfoBlock(doc, client || {}, { date, secondDate: validityDate, secondDateLabel: "Date de validité", docKind: "devis" }, y, settings);
   y = drawLinesTable(doc, rowData, y, settings);
@@ -992,29 +1341,57 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfS
 function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal, pdfSettings, dueDate, subtitle, title }) {
   const settings = resolveSettings(pdfSettings);
   const doc = new jsPDF();
+  if (IS_EPURE) registerManropeSync(doc);
   const rowData = normalizedLines(lines);
   drawPageDecorations(doc);
-  let y = drawHeader(doc, "Facture", docId, settings, title);
+  let y = drawHeader(doc, "Facture", docId, settings, title, {
+    subtitle, dateLabel: "Date d'échéance", dateValue: dueDate || date,
+  });
   y = drawSubtitle(doc, subtitle, y);
   y = drawInfoBlock(doc, client || {}, { date, secondDate: dueDate, secondDateLabel: "Date d'échéance", docKind: "facture" }, y, settings);
   y = drawLinesTable(doc, rowData, y, settings);
-  const total = totalFromLines(rowData, amount);
-  y = drawTotalBlock(doc, total, y, settings, legal);
+  const computedTotal = totalFromLines(rowData, amount);
+  y = drawTotalBlock(doc, computedTotal, y, settings, legal);
   y = drawPaymentAndNotes(doc, { docKind: "facture", payment, settings }, y);
   drawPageFooter(doc, settings);
   return doc;
 }
 
 /* ═══════════════════════════════════════════════════
-   Exports — same interface, no consumer changes needed
+   Async builders (load Manrope on first epure use)
    ═══════════════════════════════════════════════════ */
 
-export function generateDevisPdf(params) {
-  buildDevisDoc(params).save(cleanText(params.docId) + ".pdf");
+async function ensureManropeLoaded(pdfSettings) {
+  const settings = pdfSettings && typeof pdfSettings === "object" && Object.keys(pdfSettings).length > 0
+    ? normalizeDocumentSettings(pdfSettings) : getSettings();
+  if ((settings.pdfTheme || "default") === "epure" && !_manropeLoaded) {
+    await loadManropeData();
+  }
 }
 
-export function generateFacturePdf(params) {
-  buildFactureDoc(params).save(cleanText(params.docId) + ".pdf");
+async function buildDevisDocAsync(params) {
+  await ensureManropeLoaded(params.pdfSettings);
+  return buildDevisDoc(params);
+}
+
+async function buildFactureDocAsync(params) {
+  await ensureManropeLoaded(params.pdfSettings);
+  return buildFactureDoc(params);
+}
+
+/* ═══════════════════════════════════════════════════
+   Exports — same interface, no consumer changes needed
+   Sync versions fall back to helvetica if Manrope not yet loaded
+   ═══════════════════════════════════════════════════ */
+
+export async function generateDevisPdf(params) {
+  const doc = await buildDevisDocAsync(params);
+  doc.save(cleanText(params.docId) + ".pdf");
+}
+
+export async function generateFacturePdf(params) {
+  const doc = await buildFactureDocAsync(params);
+  doc.save(cleanText(params.docId) + ".pdf");
 }
 
 export function previewDevisPdf(params) {
@@ -1025,10 +1402,14 @@ export function previewFacturePdf(params) {
   return URL.createObjectURL(buildFactureDoc(params).output("blob"));
 }
 
-export function getDevisPdfBlob(params) {
-  return buildDevisDoc(params).output("blob");
+export async function getDevisPdfBlob(params) {
+  const doc = await buildDevisDocAsync(params);
+  return doc.output("blob");
 }
 
-export function getFacturePdfBlob(params) {
-  return buildFactureDoc(params).output("blob");
+export async function getFacturePdfBlob(params) {
+  const doc = await buildFactureDocAsync(params);
+  return doc.output("blob");
 }
+
+export { loadManropeData as preloadManrope };

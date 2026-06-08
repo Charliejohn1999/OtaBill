@@ -151,6 +151,25 @@ Calme et confiant. Entrees ease-out (`cubic-bezier(0.22,1,0.36,1)`), 120–320ms
 - Mascotte : respiration lente (scale 1→1.045), jamais de wiggle
 - Respecter `prefers-reduced-motion`
 
+## PDF — Theme epure (tokens)
+
+Tokens specifiques au theme PDF `epure`. Ne pas coder en dur : utiliser ces noms semantiques.
+
+| Role | Token | Valeur | RGB |
+|---|---|---|---|
+| Marine (titres, en-tete tableau, noms, montants) | `--ep-navy` | `#15233F` | `21, 35, 63` |
+| Bleu accent (numero, barre TTC, titres section) | `--ep-blue` | `#2563EB` | `37, 99, 235` |
+| Encre (texte courant) | `--ep-ink` | `#1F2937` | `31, 41, 55` |
+| Texte doux (adresses, SIRET/TVA) | `--ep-soft` | `#6B7280` | `107, 114, 128` |
+| Filets (separateurs tableau) | `--ep-hair` | `#ECEFF4` | `236, 239, 244` |
+| Fond lignes de totaux | `--ep-grey` | `#F5F7FA` | `245, 247, 250` |
+| Sous-mention italique | `--ep-sub` | `#9AA3B2` | `154, 163, 178` |
+| Lignes de signature | `--ep-sig` | `#D6DBE4` | `214, 219, 228` |
+
+Police : **Manrope** (embarquee dans le PDF via base64, Regular 400 + ExtraBold 800).
+
+Spec complete : `docs/theme-epure-spec.md`
+
 ## Dark mode
 
 Active via la classe `.dark` ou l'attribut `[data-theme="dark"]`. Les overrides sont definis dans `OtaBill Design System/tokens/colors.css` en bas du fichier. Le toggle est dans la Topbar.
