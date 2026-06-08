@@ -440,11 +440,11 @@ function drawSubtitle(doc, subtitle, y) {
   if (IS_EPURE) return y;
   const text = cleanText(subtitle);
   if (!text) return y;
-  doc.setFont(ACTIVE_FONT, "bold");
-  doc.setFontSize(13.5);
-  doc.setTextColor(...BLUE_PRIMARY);
-  doc.text(text, PAGE_W / 2, y, { align: "center" });
-  return y + 8;
+  doc.setFont(ACTIVE_FONT, "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(...TEXT);
+  doc.text(text, rx(), y, { align: "right" });
+  return y + 6;
 }
 
 /* ═══════════════════════════════════════════════════

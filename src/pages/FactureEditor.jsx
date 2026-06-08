@@ -196,7 +196,16 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
                 {/* Client */}
                 {(mode === "manual" || existing) ? (
-                  <ClientCard client={client} clients={clients} clientId={clientId} onChangeClient={setClientId} />
+                  existing?.fromDevis ? (
+                    <div className="mb-5">
+                      <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
+                      <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+                        {client?.name || "—"}
+                      </div>
+                    </div>
+                  ) : (
+                    <ClientCard client={client} clients={clients} clientId={clientId} onChangeClient={setClientId} />
+                  )
                 ) : (
                   mode === "convert" && srcDevis && (
                     <div className="mb-5">
