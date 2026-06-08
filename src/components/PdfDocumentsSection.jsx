@@ -3,10 +3,10 @@ import { FileText, Palette, Type, PanelBottom, Rows3, Image, LayoutTemplate, Sav
 import { Btn, Card, Switch } from "./primitives";
 
 const THEMES = [
-  { value: "minimal", label: "Minimal", description: "Sobre, beaucoup d'air, parfait pour les devis simples." },
-  { value: "modern", label: "Moderne", description: "Plus visuel, couleur assumée et rythme clair." },
+  { value: "minimal", label: "Minimal", description: "Sobre et épuré, maximum d'espace blanc." },
+  { value: "modern", label: "Business", description: "Mise en page professionnelle, couleurs équilibrées." },
   { value: "professional", label: "Professionnel", description: "Dense, structuré, rassurant pour les clients B2B." },
-  { value: "premium", label: "Premium", description: "Signature élégante, détails plus soignés." },
+  { value: "premium", label: "Premium", description: "En-têtes sombres, bordures marquées, rendu haut de gamme." },
 ];
 
 const COLOR_SWATCHES = ["#5B57E0", "#2563EB", "#0F766E", "#C2410C", "#BE123C", "#111827"];

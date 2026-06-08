@@ -19,9 +19,9 @@ const TABS = [
 ];
 
 const THEMES = [
-  { value: "modern", label: "Moderne", description: "Couleur assumée, rythme clair et mise en page aérée." },
-  { value: "elegant", label: "Élégant", description: "Typographie raffinée, tons sobres, détails soignés." },
-  { value: "minimal", label: "Minimaliste", description: "Sobre, beaucoup d'espace blanc, essentiel uniquement." },
+  { value: "modern", label: "Business", description: "Mise en page professionnelle avec couleurs et décorations équilibrées." },
+  { value: "elegant", label: "Premium", description: "En-têtes sombres, bordures marquées, alternance de lignes pour un rendu haut de gamme." },
+  { value: "minimal", label: "Minimal", description: "Sobre et épuré, maximum d'espace blanc, rendu ultra-clean." },
 ];
 
 const DECORATIONS = [

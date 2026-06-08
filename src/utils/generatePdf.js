@@ -12,6 +12,7 @@ let TOTAL_BAR = [91, 155, 213];
 let BLUE_ACCENT_FILL = [47, 111, 224];
 let TABLE_HEAD_BG = [234, 241, 251];
 let LINE_CLR = [215, 227, 244];
+let ALT_ROW_BG = [247, 250, 254];
 let DECO = { d1: [215, 230, 251], d2: [194, 217, 247], d3: [185, 210, 244], d4: [157, 192, 240], d5: [127, 176, 238] };
 
 const TEXT = [51, 51, 51];
@@ -30,6 +31,8 @@ const PAGE_BOTTOM = PAGE_H - 20;
 
 let ACTIVE_FONT = "helvetica";
 let SHOW_DECO = true;
+let DECO_STYLE = "geometric";
+let THEME = {};
 
 function pw() { return PAGE_W - ML - MR; }
 function rx() { return PAGE_W - MR; }
@@ -52,13 +55,17 @@ function mix(rgb, t = 0.88) {
   return rgb.map(c => Math.round(c + (255 - c) * t));
 }
 
+function darken(rgb, factor = 0.15) {
+  return rgb.map(c => Math.round(c * (1 - factor)));
+}
+
 function toNumber(value) {
   if (typeof value === "string") { const n = Number(value.trim().replace(",", ".")); return Number.isFinite(n) ? n : 0; }
   const n = Number(value); return Number.isFinite(n) ? n : 0;
 }
 
 function formatCurrencyPdf(amount) {
-  return _fmt.format(toNumber(amount)).replace(/[  ]/g, " ");
+  return _fmt.format(toNumber(amount)).replace(/[  ]/g, " ");
 }
 
 function cleanText(value) {
@@ -74,7 +81,7 @@ function getUser() {
 function getSettings() { return getCachedDocumentSettings(); }
 
 /* ═══════════════════════════════════════════════════
-   Settings
+   Settings + Theme configuration
    ═══════════════════════════════════════════════════ */
 
 function applyDesignSettings(settings) {
@@ -87,12 +94,14 @@ function applyDesignSettings(settings) {
     BLUE_ACCENT_FILL = [47, 111, 224];
     TABLE_HEAD_BG = [234, 241, 251];
     LINE_CLR = [215, 227, 244];
+    ALT_ROW_BG = [247, 250, 254];
     DECO = { d1: [215, 230, 251], d2: [194, 217, 247], d3: [185, 210, 244], d4: [157, 192, 240], d5: [127, 176, 238] };
   } else {
     TOTAL_BAR = mix(p, 0.45);
     BLUE_ACCENT_FILL = p.map(c => Math.min(255, Math.round(c * 0.85 + 30)));
     TABLE_HEAD_BG = mix(p, 0.92);
     LINE_CLR = mix(p, 0.85);
+    ALT_ROW_BG = mix(p, 0.97);
     DECO = { d1: mix(p, 0.88), d2: mix(p, 0.82), d3: mix(p, 0.78), d4: mix(p, 0.68), d5: mix(p, 0.58) };
   }
 
@@ -100,12 +109,63 @@ function applyDesignSettings(settings) {
   const margin = settings.pdfMargin || "comfortable";
   ML = margin === "compact" ? 16 : margin === "spacious" ? 22 : 18;
   MR = ML;
+
+  DECO_STYLE = settings.decorationStyle || "geometric";
   SHOW_DECO = settings.showDecorations !== false;
+
+  const t = settings.pdfTheme || "modern";
+  if (t === "minimal") {
+    THEME = {
+      name: "minimal",
+      headerSize: 24,
+      tableHeadFill: null,
+      tableHeadTextColor: BLUE_PRIMARY,
+      tableBorderWidth: 0.15,
+      tableAlternate: false,
+      tableFontSize: 8,
+      tableHeadFontSize: 7.5,
+      tablePadY: 2,
+      totalBarH: 0,
+      approvalHeaderBar: false,
+      footerLine: false,
+    };
+    SHOW_DECO = false;
+  } else if (t === "premium" || t === "elegant") {
+    THEME = {
+      name: "premium",
+      headerSize: 34,
+      tableHeadFill: BLUE_PRIMARY,
+      tableHeadTextColor: WHITE,
+      tableBorderWidth: 0.5,
+      tableAlternate: settings.tableStyle !== "simple",
+      tableFontSize: 8.5,
+      tableHeadFontSize: 8.5,
+      tablePadY: 3.2,
+      totalBarH: 11,
+      approvalHeaderBar: true,
+      footerLine: true,
+    };
+  } else {
+    THEME = {
+      name: "modern",
+      headerSize: 30,
+      tableHeadFill: TABLE_HEAD_BG,
+      tableHeadTextColor: BLUE_PRIMARY,
+      tableBorderWidth: 0.35,
+      tableAlternate: settings.tableStyle === "striped",
+      tableFontSize: 8,
+      tableHeadFontSize: 8,
+      tablePadY: 2.5,
+      totalBarH: 9,
+      approvalHeaderBar: false,
+      footerLine: settings.footerStyle === "band",
+    };
+  }
 }
 
 /* ═══════════════════════════════════════════════════
    Decorations — docs/pdf-spec.md §8
-   SVG coords → mm : factor S = 25.4 / 96
+   SVG coords -> mm : factor S = 25.4 / 96
    ═══════════════════════════════════════════════════ */
 
 const S = 25.4 / 96;
@@ -113,29 +173,22 @@ const S = 25.4 / 96;
 function drawDecoTopLeft(doc) {
   doc.setFillColor(...DECO.d1);
   doc.circle(40 * S, 35 * S, 34 * S, "F");
-
   doc.setFillColor(...DECO.d2);
   doc.circle(95 * S, 28 * S, 20 * S, "F");
-
   doc.setDrawColor(...DECO.d4);
   doc.setLineWidth(2 * S);
   doc.circle(120 * S, 70 * S, 11 * S, "S");
-
   doc.setFillColor(...DECO.d5);
   doc.circle(150 * S, 20 * S, 5 * S, "F");
-
   doc.setFillColor(...BLUE_ACCENT_FILL);
   doc.circle(22 * S, 78 * S, 6 * S, "F");
-
   doc.setDrawColor(...DECO.d4);
   doc.setLineWidth(2 * S);
   doc.circle(78 * S, 72 * S, 8 * S, "S");
-
   doc.setDrawColor(...DECO.d4);
   doc.setLineWidth(2 * S);
   doc.line(150 * S, 58 * S, 162 * S, 70 * S);
   doc.line(162 * S, 58 * S, 150 * S, 70 * S);
-
   doc.setFillColor(...DECO.d3);
   for (let r = 0; r < 4; r++)
     for (let c = 0; c < 4; c++)
@@ -195,10 +248,42 @@ function drawWave(doc, x1, yBase, x2, amp, period) {
   doc.lines(segs, x1, yBase, [1, 1], "S", false);
 }
 
+function drawDecoSidebar(doc) {
+  doc.setFillColor(...BLUE_PRIMARY);
+  doc.rect(0, 0, 3, PAGE_H, "F");
+  doc.setFillColor(...mix(BLUE_PRIMARY, 0.5));
+  doc.rect(3, 0, 0.5, PAGE_H, "F");
+}
+
+function drawDecoAbstract(doc) {
+  doc.setFillColor(...mix(BLUE_PRIMARY, 0.94));
+  doc.ellipse(PAGE_W - 20, 50, 50, 35, "F");
+  doc.setFillColor(...mix(BLUE_PRIMARY, 0.96));
+  doc.ellipse(40, PAGE_H - 40, 45, 25, "F");
+}
+
+function drawDecoHeaderDeco(doc) {
+  doc.setFillColor(...BLUE_PRIMARY);
+  doc.rect(0, 0, PAGE_W, 2.5, "F");
+  doc.setFillColor(...mix(BLUE_PRIMARY, 0.6));
+  doc.rect(0, 2.5, PAGE_W, 1, "F");
+}
+
+function drawDecoFooterDeco(doc) {
+  doc.setFillColor(...mix(BLUE_PRIMARY, 0.6));
+  doc.rect(0, PAGE_H - 3.5, PAGE_W, 1, "F");
+  doc.setFillColor(...BLUE_PRIMARY);
+  doc.rect(0, PAGE_H - 2.5, PAGE_W, 2.5, "F");
+}
+
 function drawPageDecorations(doc) {
   if (!SHOW_DECO) return;
-  drawDecoTopLeft(doc);
-  drawDecoBottomRight(doc);
+  const style = DECO_STYLE || "geometric";
+  if (style === "geometric") { drawDecoTopLeft(doc); drawDecoBottomRight(doc); }
+  else if (style === "sidebar") drawDecoSidebar(doc);
+  else if (style === "abstract") drawDecoAbstract(doc);
+  else if (style === "header-deco") drawDecoHeaderDeco(doc);
+  else if (style === "footer-deco") drawDecoFooterDeco(doc);
 }
 
 /* ═══════════════════════════════════════════════════
@@ -213,10 +298,10 @@ function ensureSpace(doc, y, needed = 24) {
 }
 
 /* ═══════════════════════════════════════════════════
-   Header — docs/pdf-spec.md §3.1: title + number, right-aligned
+   Header — title + number, right-aligned
    ═══════════════════════════════════════════════════ */
 
-function drawHeader(doc, docType, docNumber, settings) {
+function drawHeader(doc, docType, docNumber, settings, customTitle) {
   let y = MT;
   const right = rx();
 
@@ -228,15 +313,16 @@ function drawHeader(doc, docType, docNumber, settings) {
   }
 
   if (settings.showDocumentTitle !== false) {
+    const title = cleanText(customTitle) || docType;
     doc.setFont(ACTIVE_FONT, "bold");
-    doc.setFontSize(30);
+    doc.setFontSize(THEME.headerSize);
     doc.setTextColor(...BLUE_PRIMARY);
-    doc.text(docType, right, y + 8, { align: "right" });
-    y += 14;
+    doc.text(title, right, y + 8, { align: "right" });
+    y += THEME.headerSize * 0.45 + 1;
   }
 
   const number = cleanText(docNumber);
-  if (number && number !== "APERÇU") {
+  if (number) {
     doc.setFont(ACTIVE_FONT, "bold");
     doc.setFontSize(12);
     doc.setTextColor(...NUM_CLR);
@@ -262,7 +348,8 @@ function drawSubtitle(doc, subtitle, y) {
 }
 
 /* ═══════════════════════════════════════════════════
-   Info block — emitter (left) + dates, client (right, right-aligned)
+   Info block — emitter (left) + dates, client (right)
+   With ÉMETTEUR / CLIENT section labels
    ═══════════════════════════════════════════════════ */
 
 function buildEmitterLines(user, settings) {
@@ -310,6 +397,12 @@ function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind
   let ry = startY;
 
   if (showEmitter) {
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(...BLUE_PRIMARY);
+    doc.text("ÉMETTEUR", leftX, ly);
+    ly += 5;
+
     const companyName = cleanText(user.company) || cleanText(user.name) || "Entreprise";
     doc.setFont(ACTIVE_FONT, "bold");
     doc.setFontSize(10);
@@ -355,6 +448,12 @@ function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind
   }
 
   if (showClient) {
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(...BLUE_PRIMARY);
+    doc.text("CLIENT", rightEdge, ry, { align: "right" });
+    ry += 5;
+
     const clientName = cleanText(client?.name) || "Client";
     doc.setFont(ACTIVE_FONT, "bold");
     doc.setFontSize(10);
@@ -372,6 +471,15 @@ function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind
     });
   }
 
+  if (showEmitter && showClient && THEME.name !== "minimal") {
+    const sepX = ML + colW + gap / 2;
+    const topY = startY - 1;
+    const botY = Math.max(ly, ry) - 2;
+    doc.setDrawColor(...LINE_CLR);
+    doc.setLineWidth(THEME.name === "premium" ? 0.4 : 0.2);
+    doc.line(sepX, topY, sepX, botY);
+  }
+
   let nextY = Math.max(ly, ry) + 8;
   if (settings.showNotes !== false && cleanText(settings.headerNotes)) {
     nextY = drawTextPanel(doc, "Notes", settings.headerNotes, nextY);
@@ -380,7 +488,7 @@ function drawInfoBlock(doc, client, { date, secondDate, secondDateLabel, docKind
 }
 
 /* ═══════════════════════════════════════════════════
-   Table — docs/pdf-spec.md §4
+   Table — theme-aware rendering
    ═══════════════════════════════════════════════════ */
 
 function normalizedLines(lines = []) {
@@ -442,29 +550,36 @@ function drawLinesTable(doc, lines, y, settings) {
     colStyles[i] = s;
   });
 
+  const headFill = THEME.tableHeadFill;
+  const headText = THEME.tableHeadTextColor;
+  const bw = THEME.tableBorderWidth;
+
+  const tableStartY = y;
+
   autoTable(doc, {
     startY: y,
     margin: { left: ML, right: MR },
     head, body,
     styles: {
       font: ACTIVE_FONT,
-      fontSize: 8,
-      cellPadding: { top: 2.5, bottom: 2.5, left: 2, right: 2 },
+      fontSize: THEME.tableFontSize,
+      cellPadding: { top: THEME.tablePadY, bottom: THEME.tablePadY, left: 2, right: 2 },
       textColor: TEXT,
       lineColor: LINE_CLR,
-      lineWidth: 0.35,
+      lineWidth: bw,
       overflow: "linebreak",
       valign: "middle",
     },
     headStyles: {
-      fillColor: TABLE_HEAD_BG,
-      textColor: BLUE_PRIMARY,
+      fillColor: headFill || WHITE,
+      textColor: headText,
       fontStyle: "bold",
-      fontSize: 8,
-      lineColor: LINE_CLR,
-      lineWidth: 0.35,
-      cellPadding: { top: 2.2, bottom: 2.2, left: 2, right: 2 },
+      fontSize: THEME.tableHeadFontSize,
+      lineColor: headFill ? LINE_CLR : BLUE_PRIMARY,
+      lineWidth: headFill ? bw : (THEME.name === "minimal" ? 0.3 : bw),
+      cellPadding: { top: THEME.tablePadY, bottom: THEME.tablePadY, left: 2, right: 2 },
     },
+    alternateRowStyles: THEME.tableAlternate ? { fillColor: ALT_ROW_BG } : undefined,
     columnStyles: colStyles,
     willDrawCell(data) {
       if (data.section === "body") {
@@ -482,7 +597,9 @@ function drawLinesTable(doc, lines, y, settings) {
       if (!row.description) return;
 
       const cell = data.cell;
-      doc.setFillColor(255, 255, 255);
+      const isAlt = THEME.tableAlternate && data.row.index % 2 === 1;
+      const bgColor = isAlt ? ALT_ROW_BG : WHITE;
+      doc.setFillColor(...bgColor);
       doc.rect(cell.x + 0.4, cell.y + 0.4, cell.width - 0.8, cell.height - 0.8, "F");
 
       const maxW = cell.width - 6;
@@ -490,7 +607,7 @@ function drawLinesTable(doc, lines, y, settings) {
       let ty = cell.y + 5;
 
       doc.setFont(ACTIVE_FONT, "bold");
-      doc.setFontSize(8);
+      doc.setFontSize(THEME.tableFontSize);
       doc.setTextColor(...NUM_CLR);
       const titleLines = doc.splitTextToSize(row.label, maxW);
       doc.text(titleLines, tx, ty);
@@ -503,7 +620,7 @@ function drawLinesTable(doc, lines, y, settings) {
       ty += 4;
 
       doc.setFont(ACTIVE_FONT, "normal");
-      doc.setFontSize(8);
+      doc.setFontSize(THEME.tableFontSize);
       doc.setTextColor(...TEXT_SOFT);
       const parts = row.description.split("\n").filter(Boolean);
       parts.forEach(part => {
@@ -515,11 +632,19 @@ function drawLinesTable(doc, lines, y, settings) {
     didDrawPage() { drawPageDecorations(doc); },
   });
 
-  return doc.lastAutoTable.finalY + 4;
+  const tableEndY = doc.lastAutoTable.finalY;
+
+  if (THEME.name === "premium") {
+    doc.setDrawColor(...BLUE_PRIMARY);
+    doc.setLineWidth(0.7);
+    doc.rect(ML, tableStartY, pw(), tableEndY - tableStartY, "S");
+  }
+
+  return tableEndY + 4;
 }
 
 /* ═══════════════════════════════════════════════════
-   Total — docs/pdf-spec.md §5
+   Total — prominent bar, TTC-focused
    ═══════════════════════════════════════════════════ */
 
 function getVatMention(settings, fallbackLegal) {
@@ -527,21 +652,44 @@ function getVatMention(settings, fallbackLegal) {
   return cleanText(settings.vatMention) || cleanText(fallbackLegal) || "TVA non applicable, art. 293 B du CGI";
 }
 
-function drawTotalBlock(doc, total, y, settings, fallbackLegal) {
-  y = ensureSpace(doc, y, 22);
+function drawTotalBar(doc, label, amount, y) {
   const right = rx();
-  const barW = Math.round(pw() * 0.46);
+  const barW = Math.round(pw() * 0.48);
   const barX = right - barW;
-  const barH = 9;
 
-  doc.setFillColor(...TOTAL_BAR);
-  doc.rect(barX, y, barW, barH, "F");
+  if (THEME.totalBarH > 0) {
+    const h = THEME.totalBarH;
+    const barColor = THEME.name === "premium" ? darken(BLUE_PRIMARY, 0.08) : BLUE_PRIMARY;
+    doc.setFillColor(...barColor);
+    doc.roundedRect(barX, y, barW, h, 0.8, 0.8, "F");
+    const fontSize = THEME.name === "premium" ? 12 : 10;
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(fontSize);
+    doc.setTextColor(...WHITE);
+    const textY = y + h * 0.62;
+    doc.text(label, barX + 5, textY);
+    doc.text(formatCurrencyPdf(amount), right - 5, textY, { align: "right" });
+    return y + h + 3;
+  }
+
+  doc.setDrawColor(...LINE_CLR);
+  doc.setLineWidth(0.3);
+  doc.line(barX, y, right, y);
+  y += 2;
   doc.setFont(ACTIVE_FONT, "bold");
   doc.setFontSize(10);
-  doc.setTextColor(...WHITE);
-  doc.text("Total HT", barX + 4, y + 6.2);
-  doc.text(formatCurrencyPdf(total), right - 4, y + 6.2, { align: "right" });
-  y += barH + 3;
+  doc.setTextColor(...BLUE_PRIMARY);
+  doc.text(label, barX + 2, y + 4);
+  doc.setTextColor(...NUM_CLR);
+  doc.text(formatCurrencyPdf(amount), right, y + 4, { align: "right" });
+  return y + 9;
+}
+
+function drawTotalBlock(doc, total, y, settings, fallbackLegal) {
+  y = ensureSpace(doc, y, 30);
+  const right = rx();
+  const barW = Math.round(pw() * 0.48);
+  const barX = right - barW;
 
   const vatMention = getVatMention(settings, fallbackLegal);
   const isTVAExempt = vatMention.includes("293 B") || vatMention.includes("non applicable");
@@ -549,17 +697,28 @@ function drawTotalBlock(doc, total, y, settings, fallbackLegal) {
   if (!isTVAExempt) {
     const vatAmount = total * 0.2;
     const ttcAmount = total + vatAmount;
+
     doc.setFont(ACTIVE_FONT, "normal");
-    doc.setFontSize(8);
+    doc.setFontSize(8.5);
     doc.setTextColor(...TEXT_SOFT);
-    doc.text("TVA (20%)", barX + 4, y + 3);
+    doc.text("Sous-total HT", barX + 4, y + 4);
     doc.setFont(ACTIVE_FONT, "bold");
     doc.setTextColor(...TEXT);
-    doc.text(formatCurrencyPdf(vatAmount), right - 4, y + 3, { align: "right" });
+    doc.text(formatCurrencyPdf(total), right - 4, y + 4, { align: "right" });
     y += 7;
-    doc.text("Total TTC", barX + 4, y + 3);
-    doc.text(formatCurrencyPdf(ttcAmount), right - 4, y + 3, { align: "right" });
-    y += 7;
+
+    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(...TEXT_SOFT);
+    doc.text("TVA (20%)", barX + 4, y + 4);
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setTextColor(...TEXT);
+    doc.text(formatCurrencyPdf(vatAmount), right - 4, y + 4, { align: "right" });
+    y += 8;
+
+    y = drawTotalBar(doc, "Total TTC", ttcAmount, y);
+  } else {
+    y = drawTotalBar(doc, "Total HT", total, y);
   }
 
   if (vatMention) {
@@ -615,7 +774,7 @@ function bankRowsForDocument(user, settings, docKind) {
 }
 
 /* ═══════════════════════════════════════════════════
-   Payment & notes — docs/pdf-spec.md §6
+   Payment & notes — with theme-aware approval box
    ═══════════════════════════════════════════════════ */
 
 function drawPaymentField(doc, label, value, x, y, maxW) {
@@ -630,6 +789,71 @@ function drawPaymentField(doc, label, value, x, y, maxW) {
   doc.text(vLines[0] || "", x + lw, y);
   for (let i = 1; i < vLines.length; i++) doc.text(vLines[i], x + lw, y + i * 3.5);
   return y + Math.max(1, vLines.length) * 3.5 + 2;
+}
+
+function drawApprovalBox(doc, x, y, w, settings) {
+  const mention = cleanText(settings.approvalMention) || "Bon pour accord";
+
+  if (THEME.name === "minimal") {
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...BLUE_PRIMARY);
+    doc.text(mention, x, y + 5);
+    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...TEXT_SOFT);
+    doc.text("Signé le : ______________    À : ______________", x, y + 14);
+    return y + 22;
+  }
+
+  if (THEME.approvalHeaderBar) {
+    const boxH = 52;
+    doc.setDrawColor(...BLUE_PRIMARY);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(x, y, w, boxH, 1.5, 1.5, "S");
+
+    doc.setFillColor(...BLUE_PRIMARY);
+    doc.rect(x + 0.5, y + 0.5, w - 1, 11, "F");
+
+    doc.setFont(ACTIVE_FONT, "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...WHITE);
+    doc.text(mention, x + 5, y + 7.5);
+
+    doc.setFont(ACTIVE_FONT, "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(...TEXT_SOFT);
+
+    doc.text("Signé le :", x + 5, y + 20);
+    doc.setDrawColor(...LINE_CLR);
+    doc.setLineWidth(0.2);
+    doc.line(x + 5 + doc.getTextWidth("Signé le :  "), y + 21, x + w - 5, y + 21);
+
+    doc.text("À :", x + 5, y + 30);
+    doc.line(x + 5 + doc.getTextWidth("À :  "), y + 31, x + w - 5, y + 31);
+
+    doc.text("Signature :", x + 5, y + 40);
+
+    return y + boxH + 4;
+  }
+
+  const boxH = 42;
+  doc.setDrawColor(...LINE_CLR);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(x, y, w, boxH, 1.5, 1.5, "S");
+
+  doc.setFont(ACTIVE_FONT, "bold");
+  doc.setFontSize(9);
+  doc.setTextColor(...BLUE_PRIMARY);
+  doc.text(mention, x + 5, y + 8);
+
+  doc.setFont(ACTIVE_FONT, "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(...TEXT_SOFT);
+  doc.text("Signé le : ______________", x + 5, y + 22);
+  doc.text("À : ____________________", x + 5, y + 30);
+
+  return y + boxH + 4;
 }
 
 function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
@@ -679,22 +903,8 @@ function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
     ? (settings.showApprovalMention !== false)
     : (settings.showApprovalMention === true);
 
-  if (showApproval && cleanText(settings.approvalMention)) {
-    const boxH = 42;
-    doc.setDrawColor(...LINE_CLR);
-    doc.setLineWidth(0.35);
-    doc.roundedRect(rightX, rightY, rightW, boxH, 1, 1, "S");
-
-    doc.setFont(ACTIVE_FONT, "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(...TEXT);
-    doc.text(cleanText(settings.approvalMention), rightX + 5, rightY + 8);
-
-    doc.setFont(ACTIVE_FONT, "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(...TEXT_SOFT);
-    doc.text("Signé le :                    À :", rightX + 5, rightY + boxH - 8);
-    rightY += boxH + 4;
+  if (showApproval) {
+    rightY = drawApprovalBox(doc, rightX, rightY, rightW, settings);
   }
 
   y = Math.max(payY, rightY) + 4;
@@ -706,7 +916,7 @@ function drawPaymentAndNotes(doc, { docKind, payment, settings }, y) {
 }
 
 /* ═══════════════════════════════════════════════════
-   Footer
+   Footer — theme-aware
    ═══════════════════════════════════════════════════ */
 
 function parseFooterLogos(raw) {
@@ -723,6 +933,12 @@ function drawPageFooter(doc, settings) {
 
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
+
+    if (THEME.footerLine) {
+      doc.setDrawColor(...BLUE_PRIMARY);
+      doc.setLineWidth(0.4);
+      doc.line(ML, 282, rx(), 282);
+    }
 
     if (logos.length) {
       const lh = 10, lw = 18, gap = 4;
@@ -758,12 +974,12 @@ function resolveSettings(pdfSettings) {
   return settings;
 }
 
-function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfSettings, validityDate, subtitle }) {
+function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfSettings, validityDate, subtitle, title }) {
   const settings = resolveSettings(pdfSettings);
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
   drawPageDecorations(doc);
-  let y = drawHeader(doc, "Devis", docId, settings);
+  let y = drawHeader(doc, "Devis", docId, settings, title);
   y = drawSubtitle(doc, subtitle, y);
   y = drawInfoBlock(doc, client || {}, { date, secondDate: validityDate, secondDateLabel: "Date de validité", docKind: "devis" }, y, settings);
   y = drawLinesTable(doc, rowData, y, settings);
@@ -773,12 +989,12 @@ function buildDevisDoc({ docId, date, client, lines, total, payment, legal, pdfS
   return doc;
 }
 
-function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal, pdfSettings, dueDate, subtitle }) {
+function buildFactureDoc({ docId, date, client, amount, status, fromDevis, lines, payment, legal, pdfSettings, dueDate, subtitle, title }) {
   const settings = resolveSettings(pdfSettings);
   const doc = new jsPDF();
   const rowData = normalizedLines(lines);
   drawPageDecorations(doc);
-  let y = drawHeader(doc, "Facture", docId, settings);
+  let y = drawHeader(doc, "Facture", docId, settings, title);
   y = drawSubtitle(doc, subtitle, y);
   y = drawInfoBlock(doc, client || {}, { date, secondDate: dueDate, secondDateLabel: "Date d'échéance", docKind: "facture" }, y, settings);
   y = drawLinesTable(doc, rowData, y, settings);

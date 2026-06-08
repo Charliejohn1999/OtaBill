@@ -255,9 +255,9 @@ function ToggleLine({ label, checked, onChange }) {
 }
 
 const THEMES = [
-  { value: "modern", label: "Moderne" },
-  { value: "elegant", label: "Élégant" },
-  { value: "minimal", label: "Minimaliste" },
+  { value: "modern", label: "Business" },
+  { value: "elegant", label: "Premium" },
+  { value: "minimal", label: "Minimal" },
 ];
 
 const DECORATIONS = [
