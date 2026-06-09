@@ -1,214 +1,516 @@
-import React from "react";
-import {
-  AlertCircle,
-  ArrowRight,
-  Banknote,
-  CheckCircle2,
-  FileText,
-  HandCoins,
-  ReceiptText,
-  Send,
-  Sparkles,
-} from "lucide-react";
-import { Badge, Button, Card, ProgressBar, StatCard as DesignStatCard } from "../design-system";
-import { InvoiceQuickActions } from "../components/InvoiceQuickActions";
+import React, { useState } from "react";
 import { getDashboardStats, getStoredDashboardUser } from "../utils/dashboardStats";
+import { Icons, OtarieOrb } from "../components/Icons";
+import { AreaChart } from "../components/charts/AreaChart";
+import { Donut } from "../components/charts/Donut";
+import { Bars } from "../components/charts/Bars";
 
-const CARD_ICONS = {
-  cashed: Banknote,
-  to_cash: HandCoins,
-  quotes: FileText,
-  late: AlertCircle,
+const eur = (n) => {
+  if (typeof n === "string") {
+    const cleaned = n.replace(/[^0-9,.]/g, "").replace(",", ".");
+    n = parseFloat(cleaned) || 0;
+  }
+  return Number(n).toLocaleString("fr-FR") + " €";
 };
 
-const TONE_VARIANT = {
-  green: "success",
-  accent: "brand",
-  amber: "warning",
-  red: "danger",
+const parseAmount = (val) => {
+  if (typeof val === "number") return val;
+  if (typeof val === "string") {
+    return parseFloat(val.replace(/[^0-9,.]/g, "").replace(",", ".")) || 0;
+  }
+  return 0;
 };
 
-const STATUS_VARIANT = {
-  brouillon: "neutral",
-  envoyé: "info",
-  envoyée: "info",
-  accepté: "success",
-  refusé: "danger",
-  payé: "success",
-  payée: "success",
-  impayé: "warning",
-  retard: "danger",
-  "en retard": "danger",
-};
+function getMonthlyRevenue(factures) {
+  const now = new Date();
+  const months = [];
+  const labels = [];
+  const FR_MONTHS = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
 
-function statusVariant(status) {
-  return STATUS_VARIANT[status] || "neutral";
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ year: d.getFullYear(), month: d.getMonth(), total: 0 });
+    labels.push(FR_MONTHS[d.getMonth()]);
+  }
+
+  const paidStatuses = new Set(["payé", "payée", "paye", "paid", "réglée"]);
+  factures.forEach((f) => {
+    if (!paidStatuses.has((f.status || "").toLowerCase())) return;
+    const date = new Date(f.paidAt || f.date || "");
+    if (isNaN(date.getTime())) return;
+    const idx = months.findIndex((m) => m.year === date.getFullYear() && m.month === date.getMonth());
+    if (idx >= 0) months[idx].total += parseAmount(f.amount);
+  });
+
+  return { data: months.map((m) => m.total), labels };
 }
 
-function DashboardStatCard({ stat }) {
-  const Icon = CARD_ICONS[stat.key] || Sparkles;
-  const variant = TONE_VARIANT[stat.tone] || "brand";
+function getKpis(devis, factures) {
+  const paidStatuses = new Set(["payé", "payée", "paye", "paid", "réglée"]);
+  const sentStatuses = new Set(["envoyé", "envoyée", "envoye", "sent", "accepté", "accepte", "accepted"]);
+  const acceptedStatuses = new Set(["accepté", "accepte", "accepted"]);
 
-  return (
-    <DesignStatCard
-      label={stat.label}
-      value={stat.value}
-      sub={stat.detail}
-      trend="flat"
-      icon={<Icon />}
-      className={`otb-dashboard-stat otb-dashboard-stat--${variant}`}
-    />
-  );
+  const paidFactures = factures.filter((f) => paidStatuses.has((f.status || "").toLowerCase()));
+  const sentDevis = devis.filter((d) => sentStatuses.has((d.status || "").toLowerCase()));
+  const acceptedDevis = devis.filter((d) => acceptedStatuses.has((d.status || "").toLowerCase()));
+
+  const acceptRate = sentDevis.length > 0 ? Math.round((acceptedDevis.length / sentDevis.length) * 100) : 0;
+  const totalCA = paidFactures.reduce((s, f) => s + parseAmount(f.amount), 0);
+  const avgBasket = paidFactures.length > 0 ? Math.round(totalCA / paidFactures.length) : 0;
+
+  return { acceptRate, avgBasket };
 }
 
-function SectionTitle({ title, subtitle, icon }) {
+function getEventColor(status) {
+  const s = (status || "").toLowerCase();
+  if (["payé", "payée", "paye", "paid", "réglée"].includes(s)) return "linear-gradient(135deg,#16B57F,#0C7A55)";
+  if (["retard", "en retard", "overdue"].includes(s)) return "linear-gradient(135deg,#F0506A,#C32742)";
+  if (["envoyé", "envoyée", "sent"].includes(s)) return "linear-gradient(135deg,#39A9FF,#2E6BFF)";
+  if (["accepté", "accepte", "accepted"].includes(s)) return "linear-gradient(135deg,#16B57F,#0C7A55)";
+  return "linear-gradient(135deg,#7C6BF5,#5B3FE0)";
+}
+
+function getBadgeKind(status) {
+  const s = (status || "").toLowerCase();
+  if (["payé", "payée", "paye", "paid", "réglée", "accepté", "accepte"].includes(s)) return "ok";
+  if (["retard", "en retard", "overdue"].includes(s)) return "warn";
+  if (["envoyé", "envoyée", "sent"].includes(s)) return "info";
+  return "info";
+}
+
+function getInitials(str) {
+  if (!str) return "?";
+  const parts = str.trim().split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+    : str.slice(0, 2).toUpperCase();
+}
+
+const PANELS_CSS = `
+.canvas{flex:1; overflow-y:auto; overflow-x:hidden; padding:26px 30px 80px; position:relative; z-index:1}
+.stack{display:flex; flex-direction:column; gap:var(--gap); max-width:1320px; margin:0 auto}
+.card{background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);
+  backdrop-filter:blur(var(--glass-blur)) saturate(150%); border:1px solid var(--glass-border);
+  border-radius:var(--radius); box-shadow:var(--glass-shadow)}
+.card__h{display:flex; align-items:center; gap:12px; padding:var(--pad) var(--pad) 0}
+.card__h h3{margin:0; font-size:15.5px; font-weight:650; letter-spacing:-.02em; color:var(--text-strong)}
+.card__h .sub{font-size:12px; color:var(--text-muted)}
+.card__h .sp{flex:1}
+.icBtn{width:34px; height:34px; flex:none; display:grid; place-items:center; border:1px solid var(--chip-border);
+  background:var(--chip-bg); color:var(--text-muted); border-radius:10px; cursor:pointer; transition:.16s}
+.icBtn:hover{color:var(--text-strong); transform:translateY(-1px)}
+.seg{display:flex; gap:2px; padding:3px; border-radius:11px; background:var(--chip-bg); border:1px solid var(--chip-border)}
+.seg button{border:none; background:transparent; color:var(--text-muted); font-family:inherit; font-size:12px; font-weight:550;
+  padding:5px 11px; border-radius:8px; cursor:pointer; transition:.16s; letter-spacing:-.01em}
+.seg button.on{background:var(--bg-app); color:var(--text-strong); box-shadow:0 2px 6px -2px rgba(20,30,70,.18)}
+.hero{position:relative; overflow:hidden; border-radius:var(--radius); padding:var(--pad);
+  color:#fff; border:1px solid rgba(255,255,255,.14);
+  background:
+    radial-gradient(120% 130% at 88% -10%, rgba(255,255,255,.22), transparent 46%),
+    radial-gradient(90% 120% at 8% 120%, color-mix(in srgb, var(--accent-to) 70%, transparent), transparent 55%),
+    linear-gradient(122deg, var(--ota-navy-900) 0%, var(--accent-from) 56%, var(--accent-to) 112%);
+  box-shadow:0 30px 60px -24px var(--accent-glow), 0 10px 28px -16px rgba(10,16,40,.5)}
+.hero__grain{position:absolute; inset:0; opacity:.5; pointer-events:none;
+  background:radial-gradient(closest-side at 70% 30%, rgba(255,255,255,.12), transparent)}
+.hero__grid{position:relative; display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,42%); gap:var(--gap); align-items:stretch}
+.hero__eyebrow{display:flex; align-items:center; gap:9px; font-size:13px; color:rgba(255,255,255,.78); font-weight:500}
+.hero__eyebrow .dot{width:6px; height:6px; border-radius:50%; background:#7CFFC4; box-shadow:0 0 0 4px rgba(124,255,196,.18)}
+.hero__hi{margin:12px 0 2px; font-size:30px; font-weight:700; letter-spacing:-.04em; line-height:1.04}
+.hero__ca-lb{margin-top:22px; font-size:13px; color:rgba(255,255,255,.72); display:flex; align-items:center; gap:8px}
+.hero__ca{display:flex; align-items:flex-end; gap:14px; margin-top:6px; flex-wrap:wrap}
+.hero__ca b{font-family:var(--mono); font-weight:700; font-size:clamp(40px,4.4vw,54px); letter-spacing:-.05em; line-height:.92; font-variant-numeric:tabular-nums; white-space:nowrap}
+.hero__sub{display:flex; gap:10px; margin-top:26px; flex-wrap:wrap}
+.hero__metric{flex:1; min-width:150px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.16);
+  border-radius:16px; padding:14px 16px; backdrop-filter:blur(6px); transition:.2s; cursor:default}
+.hero__metric:hover{background:rgba(255,255,255,.16); transform:translateY(-2px)}
+.hero__metric .l{font-size:12px; color:rgba(255,255,255,.74); display:flex; align-items:center; gap:7px}
+.hero__metric .v{font-family:var(--mono); font-weight:700; font-size:23px; letter-spacing:-.03em; margin-top:8px; font-variant-numeric:tabular-nums; color:#fff}
+.hero__metric .m{font-size:11.5px; color:rgba(255,255,255,.6); margin-top:3px}
+.hero__cta{display:flex; gap:10px; margin-top:22px; flex-wrap:wrap}
+.btn{display:inline-flex; align-items:center; gap:8px; height:44px; padding:0 18px; border-radius:13px; cursor:pointer;
+  font-family:inherit; font-size:14px; font-weight:600; letter-spacing:-.01em; border:1px solid transparent; transition:.18s}
+.btn--light{background:#fff; color:#1A2240; box-shadow:0 10px 24px -10px rgba(0,0,0,.4)}
+.btn--light:hover{transform:translateY(-2px); box-shadow:0 16px 30px -12px rgba(0,0,0,.5)}
+.btn--ghostW{background:rgba(255,255,255,.1); color:#fff; border-color:rgba(255,255,255,.22)}
+.btn--ghostW:hover{background:rgba(255,255,255,.18)}
+.hero__chart{position:relative; background:linear-gradient(180deg, rgba(7,11,30,.34), rgba(7,11,30,.12)); border:1px solid rgba(255,255,255,.16); border-radius:18px;
+  padding:14px 16px 10px; display:flex; flex-direction:column}
+.hero__chart .ct{display:flex; align-items:center; justify-content:space-between; font-size:12px; color:rgba(255,255,255,.74)}
+.hero__chart .ct b{color:#fff; font-weight:600}
+.hero__months{display:flex; justify-content:space-between; font-family:var(--mono); font-size:10px; color:rgba(255,255,255,.55); margin-top:2px}
+.ai{position:relative; overflow:hidden; border-radius:var(--radius); border:1px solid var(--glass-border);
+  background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);
+  backdrop-filter:blur(var(--glass-blur)) saturate(150%); box-shadow:var(--glass-shadow); padding:var(--pad)}
+.ai::before{content:""; position:absolute; inset:0; pointer-events:none; opacity:.9;
+  background:radial-gradient(60% 120% at 0% 0%, var(--accent-soft), transparent 60%)}
+.ai__top{position:relative; display:flex; align-items:center; gap:15px}
+.ai__title{display:flex; flex-direction:column; min-width:0}
+.ai__title h2{margin:0; font-size:19px; font-weight:700; letter-spacing:-.03em; color:var(--text-strong); display:flex; align-items:center; gap:9px}
+.ai__title .tag{font-family:var(--mono); font-size:10px; font-weight:600; letter-spacing:.06em; padding:3px 8px; border-radius:99px;
+  background:var(--accent-soft); color:var(--accent-fg)}
+.ai__title p{margin:4px 0 0; font-size:13.5px; color:var(--text-muted)}
+.ai__compose{position:relative; display:flex; align-items:center; gap:10px; margin-top:16px; padding:8px 8px 8px 16px;
+  border-radius:16px; border:1px solid var(--chip-border); background:var(--chip-bg); transition:.18s}
+.ai__compose:focus-within{border-color:var(--accent-from); box-shadow:0 0 0 3px var(--accent-soft)}
+.ai__compose input{flex:1; min-width:0; border:none; background:transparent; outline:none; font-family:inherit; font-size:14.5px;
+  color:var(--text-body); letter-spacing:-.01em}
+.ai__compose input::placeholder{color:var(--text-subtle)}
+.ai__send{flex:none; width:44px; height:44px; border-radius:12px; border:none; cursor:pointer; display:grid; place-items:center;
+  color:#fff; background:var(--accent-grad); box-shadow:0 10px 22px -8px var(--accent-glow); transition:.18s}
+.ai__send:hover{filter:brightness(1.06); transform:translateY(-1px)}
+.ai__chips{position:relative; display:flex; gap:9px; margin-top:14px; flex-wrap:wrap}
+.chip{display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 14px; border-radius:12px; cursor:pointer;
+  font-family:inherit; font-size:13.5px; font-weight:550; letter-spacing:-.01em; transition:.18s;
+  border:1px solid var(--chip-border); background:var(--chip-bg); color:var(--text-body)}
+.chip:hover{transform:translateY(-2px); color:var(--text-strong); border-color:var(--accent-soft); box-shadow:0 10px 22px -12px var(--accent-glow)}
+.chip svg{color:var(--accent-fg)}
+.chip--primary{background:var(--accent-grad); color:#fff; border-color:transparent; box-shadow:0 12px 26px -10px var(--accent-glow)}
+.chip--primary svg{color:#fff}
+.chip--primary:hover{color:#fff; filter:brightness(1.05)}
+.r3{display:grid; grid-template-columns:1.5fr 1fr; gap:var(--gap); align-items:start}
+.r3 .lcol{display:flex; flex-direction:column; gap:var(--gap)}
+.r3 .lcol .sub2{display:grid; grid-template-columns:auto 1fr; gap:var(--gap)}
+.kpis{display:flex; flex-direction:column; gap:0; padding:6px var(--pad) var(--pad)}
+.kpi{display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid var(--hairline)}
+.kpi:last-child{border-bottom:none}
+.kpi__txt{flex:1}
+.kpi__l{font-size:12.5px; color:var(--text-muted)}
+.kpi__v{font-family:var(--mono); font-weight:700; font-size:21px; letter-spacing:-.03em; color:var(--text-strong); margin-top:2px; white-space:nowrap}
+.kpi__spark{width:78px; flex:none}
+.legend{display:flex; flex-direction:column; gap:11px; flex:1; min-width:0}
+.lg{display:flex; align-items:center; gap:10px; font-size:13px}
+.lg .sw{width:10px; height:10px; border-radius:3px; flex:none}
+.lg .lgl{flex:1; color:var(--text-body)}
+.lg .lgv{font-family:var(--mono); font-weight:600; color:var(--text-strong); font-variant-numeric:tabular-nums; white-space:nowrap; padding-left:12px}
+.tl{padding:6px var(--pad) var(--pad); position:relative}
+.tl__line{position:absolute; left:calc(var(--pad) + 19px); top:14px; bottom:18px; width:2px; background:var(--hairline)}
+.ev{position:relative; display:flex; gap:14px; padding:11px 0; animation:fadeUp .45s var(--ease) both}
+.ev__node{flex:none; width:40px; height:40px; border-radius:13px; display:grid; place-items:center; position:relative; z-index:1;
+  font-family:var(--mono); font-weight:600; font-size:13px; color:#fff; box-shadow:0 6px 14px -6px rgba(20,30,70,.4); border:2px solid var(--bg-app)}
+.ev__body{flex:1; min-width:0; padding-top:1px}
+.ev__top{display:flex; align-items:center; gap:8px}
+.ev__title{font-size:13.8px; font-weight:550; color:var(--text-strong); letter-spacing:-.01em; line-height:1.3}
+.ev__meta{font-size:12px; color:var(--text-muted); margin-top:3px; display:flex; align-items:center; gap:7px}
+.ev__amt{margin-left:auto; font-family:var(--mono); font-weight:600; font-size:13.5px; white-space:nowrap; font-variant-numeric:tabular-nums}
+.ev__amt.pos{color:var(--success-fg)}
+.bdg{font-size:11px; font-weight:600; padding:3px 9px; border-radius:99px; white-space:nowrap; letter-spacing:-.01em}
+.bdg--ok{background:var(--success-subtle); color:var(--success-fg)}
+.bdg--info{background:var(--info-subtle); color:var(--info)}
+.bdg--warn{background:var(--warning-subtle); color:var(--warning-fg)}
+.bdg--ia{background:var(--accent-grad); color:#fff}
+@keyframes fadeUp{from{transform:translateY(12px)}to{transform:none}}
+@media (max-width:1080px){
+  .hero__grid{grid-template-columns:1fr} .r3{grid-template-columns:1fr} .r3 .lcol .sub2{grid-template-columns:1fr}
+}
+`;
+
+function Hero({ dashboard, monthlyRevenue, go, toast }) {
+  const now = new Date();
+  const dayNames = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
+  const monthNames = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  const dateStr = `${dayNames[now.getDay()]} ${now.getDate()} ${monthNames[now.getMonth()]}`;
+  const companyName = getStoredDashboardUser()?.company || "";
+  const eyebrow = companyName ? `${dateStr} · ${companyName}` : dateStr;
+
+  const caCard = dashboard.cards[0];
+  const toCashCard = dashboard.cards[1];
+  const quotesCard = dashboard.cards[2];
+
   return (
-    <div className="flex items-start justify-between gap-3">
-      <div>
-        <div className="text-[15px] font-semibold" style={{ color: "var(--text-strong)", letterSpacing: "var(--ls-h3)" }}>{title}</div>
-        {subtitle && <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>{subtitle}</div>}
+    <section className="hero">
+      <div className="hero__grain" />
+      <div className="hero__grid">
+        <div>
+          <div className="hero__eyebrow"><span className="dot" /> {eyebrow}</div>
+          <h1 className="hero__hi">Bonjour {dashboard.userName}</h1>
+          <div className="hero__ca-lb">Chiffre d'affaires encaissé</div>
+          <div className="hero__ca">
+            <b>{caCard?.value || "0 €"}</b>
+          </div>
+          <div className="hero__sub">
+            <div className="hero__metric">
+              <div className="l">{Icons.paiements({ size: 15 })} A encaisser</div>
+              <div className="v">{toCashCard?.value || "0 €"}</div>
+              <div className="m">{toCashCard?.detail || ""}</div>
+            </div>
+            <div className="hero__metric">
+              <div className="l">{Icons.devis({ size: 15 })} Devis en attente</div>
+              <div className="v">{quotesCard?.value || "0"}</div>
+              <div className="m">{quotesCard?.detail || ""}</div>
+            </div>
+          </div>
+          <div className="hero__cta">
+            <button className="btn btn--light" onClick={() => go("devis-new")}>
+              {Icons.plus({ size: 17 })} Nouveau devis
+            </button>
+            <button className="btn btn--ghostW" onClick={() => toast("Rapports bientot disponibles")}>
+              {Icons.rapports({ size: 16 })} Voir le rapport
+            </button>
+          </div>
+        </div>
+        <div className="hero__chart">
+          <div className="ct"><span>Revenus · 6 mois</span></div>
+          <div style={{ flex: 1, minHeight: 0, marginTop: 6, display: "flex", alignItems: "center" }}>
+            <AreaChart
+              data={monthlyRevenue.data.length > 0 ? monthlyRevenue.data : [0, 0, 0, 0, 0, 0]}
+              height={200} showAxis={false}
+              accent="rgba(255,255,255,.98)" accent2="rgba(255,255,255,.85)"
+            />
+          </div>
+          <div className="hero__months">
+            {monthlyRevenue.labels.map((m) => <span key={m}>{m}</span>)}
+          </div>
+        </div>
       </div>
-      {icon && <span style={{ color: "var(--text-subtle)" }}>{icon}</span>}
-    </div>
+    </section>
   );
 }
 
-function ActionRow({ action }) {
-  const variant = TONE_VARIANT[action.tone] || "brand";
+const AI_ACTIONS = [
+  { id: "devis-new", label: "Generer un devis", icon: "devis", primary: true },
+  { id: "facture-new", label: "Generer une facture", icon: "factures" },
+  { id: "factures", label: "Transformer devis en facture", icon: "swap" },
+  { id: "summary", label: "Resumer l'activite du jour", icon: "sparkText" },
+  { id: "factures-late", label: "Relancer un client", icon: "send" },
+];
+
+function AIZone({ dashboard, go, toast }) {
+  const [text, setText] = useState("");
+  const [showSummary, setShowSummary] = useState(false);
+
+  const handleAction = (id) => {
+    if (id === "summary") { setShowSummary(true); return; }
+    if (id === "factures-late") { go("factures"); return; }
+    go(id);
+  };
+
+  const handleSubmit = () => {
+    if (!text.trim()) return;
+    go("devis-new", null, { description: text });
+    setText("");
+  };
 
   return (
-    <button
-      onClick={action.onClick}
-      className="w-full flex items-center gap-3 py-3 text-left transition-colors"
-      style={{ borderTop: "1px solid var(--divider)", color: "var(--text-body)" }}
-    >
-      <span className={`otb-dashboard-action-icon otb-dashboard-action-icon--${variant}`}>
-        <ArrowRight size={16} />
-      </span>
-      <span className="flex-1 min-w-0">
-        <span className="block text-sm font-semibold truncate" style={{ color: "var(--text-strong)" }}>{action.label}</span>
-        <span className="block text-xs truncate" style={{ color: "var(--text-muted)" }}>{action.detail}</span>
-      </span>
-    </button>
-  );
-}
-
-function EmptyActions() {
-  return (
-    <div className="flex items-center gap-3 py-5">
-      <span className="otb-dashboard-action-icon otb-dashboard-action-icon--success">
-        <CheckCircle2 size={18} />
-      </span>
-      <div>
-        <div className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Rien d'urgent</div>
-        <div className="text-xs" style={{ color: "var(--text-muted)" }}>Le bureau est rangé pour aujourd'hui.</div>
+    <section className="ai">
+      <div className="ai__top">
+        <OtarieOrb size={52} state="idle" />
+        <div className="ai__title">
+          <h2>Otarie IA <span className="tag">COPILOTE</span></h2>
+          <p>Decrivez ce dont vous avez besoin — Otarie prepare le document, vous validez.</p>
+        </div>
       </div>
-    </div>
-  );
-}
 
-function MovementRow({ movement, go, clients, onUpdateFactureStatus, toast }) {
-  return (
-    <div className="px-5 py-4" style={{ borderTop: "1px solid var(--divider)" }}>
-      <div className="w-full grid items-center gap-3 text-left text-sm" style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
-        <button onClick={() => go(movement.route, movement.id)} className="min-w-0 text-left">
-          <span className="flex items-center gap-2 min-w-0">
-            <span className="otb-id text-[13px] font-semibold truncate" style={{ color: "var(--brand-fg)" }}>{movement.number}</span>
-            <Badge variant="outline" size="sm">{movement.kind}</Badge>
-          </span>
-          <span className="mt-1 grid gap-1 sm:flex sm:items-center sm:gap-2 min-w-0 text-xs" style={{ color: "var(--text-muted)" }}>
-            <span className="truncate">{movement.client}</span>
-            <span className="hidden sm:inline" style={{ color: "var(--text-subtle)" }}>·</span>
-            <span>{movement.date}</span>
-          </span>
+      <div className="ai__compose">
+        {Icons.sparkText({ size: 18 })}
+        <input value={text} onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) handleSubmit(); }}
+          placeholder="Ex : Devis de 3 jours de design pour Studio Marius a 650 €/jour…" />
+        <button className="ai__send" title="Demander a Otarie" onClick={handleSubmit}>
+          {Icons.send({ size: 19 })}
         </button>
-        <span className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
-          <span className="otb-money font-semibold" style={{ color: "var(--text-strong)" }}>{movement.amount}</span>
-          <Badge variant={statusVariant(movement.status)} dot>{movement.status}</Badge>
-        </span>
       </div>
-      {movement.invoice && (
-        <div className="mt-3 flex justify-end">
-          <InvoiceQuickActions invoice={movement.invoice} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />
+
+      <div className="ai__chips">
+        {AI_ACTIONS.map((a) => (
+          <button key={a.id} className={"chip" + (a.primary ? " chip--primary" : "")} onClick={() => handleAction(a.id)}>
+            {Icons[a.icon]({ size: 16 })} {a.label}
+          </button>
+        ))}
+      </div>
+
+      {showSummary && (
+        <div style={{ position: "relative", marginTop: 16, borderRadius: 16, border: "1px solid var(--glass-border)",
+          background: "var(--bg-app-2)", overflow: "hidden", animation: "fadeUp .45s var(--ease)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 11, padding: "15px 17px", borderBottom: "1px solid var(--hairline)" }}>
+            <OtarieOrb size={30} state="idle" />
+            <div style={{ flex: 1 }}>
+              <b style={{ display: "block", fontSize: 14.5, fontWeight: 650, color: "var(--text-strong)", letterSpacing: "-.02em" }}>Resume de l'activite</b>
+              <span style={{ fontSize: 12, color: "var(--text-muted)", fontFamily: "var(--mono)" }}>Aujourd'hui</span>
+            </div>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "var(--mono)", fontSize: 10, fontWeight: 600,
+              letterSpacing: ".04em", padding: "4px 9px", borderRadius: 99, background: "var(--accent-grad)", color: "#fff" }}>
+              {Icons.bolt({ size: 11 })} OTARIE
+            </span>
+          </div>
+          <div style={{ padding: "16px 17px", fontSize: 14, lineHeight: 1.55, color: "var(--text-body)" }}>
+            {dashboard.summary.map((line, i) => (
+              <p key={i} style={{ margin: "0 0 8px" }}>{line}</p>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 9, padding: "13px 17px", borderTop: "1px solid var(--hairline)" }}>
+            <button className="chip chip--primary" onClick={() => setShowSummary(false)}>
+              {Icons.check({ size: 16 })} C'est note
+            </button>
+          </div>
         </div>
       )}
+    </section>
+  );
+}
+
+function RevenusCard({ monthlyRevenue }) {
+  return (
+    <div className="card">
+      <div className="card__h">
+        <div>
+          <h3>Revenus</h3>
+          <div className="sub">Evolution sur 6 mois</div>
+        </div>
+        <div className="sp" />
+      </div>
+      <div style={{ padding: "10px var(--pad) var(--pad)" }}>
+        <AreaChart
+          data={monthlyRevenue.data.length > 0 ? monthlyRevenue.data : [0, 0, 0, 0, 0, 0]}
+          labels={monthlyRevenue.labels} height={210}
+        />
+      </div>
+    </div>
+  );
+}
+
+function EncaissementsCard({ dashboard }) {
+  const cashedCard = dashboard.cards[0];
+  const toCashCard = dashboard.cards[1];
+  const lateCard = dashboard.cards[3];
+
+  const cashed = parseAmount(cashedCard?.value);
+  const toCash = parseAmount(toCashCard?.value);
+  const late = parseAmount(lateCard?.value);
+  const total = cashed + toCash || 1;
+  const pct = Math.round((cashed / total) * 100);
+
+  const segs = [
+    { label: "Encaisse", value: cashed || 0.001, color: "var(--success)" },
+    { label: "En attente", value: toCash || 0.001, color: "var(--accent-from)" },
+    { label: "En retard", value: Number(lateCard?.value) || 0.001, color: "var(--danger)" },
+  ];
+
+  return (
+    <div className="card">
+      <div className="card__h"><h3>Encaissements</h3></div>
+      <div style={{ display: "flex", gap: 20, alignItems: "center", padding: "14px var(--pad) var(--pad)" }}>
+        <Donut segments={segs} centerTop={pct + " %"} centerSub="encaisse" />
+        <div className="legend">
+          {[
+            { label: "Encaisse", value: cashedCard?.value || "0 €", color: "var(--success)" },
+            { label: "En attente", value: toCashCard?.value || "0 €", color: "var(--accent-from)" },
+            { label: "En retard", value: `${lateCard?.value || "0"} facture${Number(lateCard?.value) !== 1 ? "s" : ""}`, color: "var(--danger)" },
+          ].map((s) => (
+            <div className="lg" key={s.label}>
+              <span className="sw" style={{ background: s.color }} />
+              <span className="lgl">{s.label}</span>
+              <span className="lgv">{s.value}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KpisCard({ devis, factures }) {
+  const { acceptRate, avgBasket } = getKpis(devis, factures);
+  return (
+    <div className="card">
+      <div className="card__h"><h3>Indicateurs</h3></div>
+      <div className="kpis">
+        <div className="kpi">
+          <div className="kpi__txt">
+            <div className="kpi__l">Devis acceptes</div>
+            <div className="kpi__v">{acceptRate} %</div>
+          </div>
+          <div className="kpi__spark"><Bars data={[40, 52, 48, 60, 66, acceptRate]} /></div>
+        </div>
+        <div className="kpi">
+          <div className="kpi__txt">
+            <div className="kpi__l">Panier moyen</div>
+            <div className="kpi__v">{avgBasket.toLocaleString("fr-FR")} €</div>
+          </div>
+          <div className="kpi__spark"><Bars data={[900, 1050, 980, 1180, 1120, avgBasket || 1]} /></div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Activity({ movements, go }) {
+  const events = movements.slice(0, 8).map((m) => ({
+    id: `${m.kind}-${m.id}`,
+    title: `${m.kind === "devis" ? "Devis" : "Facture"} ${m.number}`,
+    client: m.client,
+    time: m.date,
+    amount: parseAmount(m.amount),
+    pos: ["payé", "payée", "paye", "paid", "réglée"].includes((m.status || "").toLowerCase()),
+    initials: getInitials(m.client),
+    color: getEventColor(m.status),
+    badge: { kind: getBadgeKind(m.status), label: m.status },
+    route: m.route,
+    docId: m.id,
+  }));
+
+  return (
+    <div className="card" style={{ alignSelf: "stretch" }}>
+      <div className="card__h">
+        <h3>Activite recente</h3><div className="sp" />
+        <button className="icBtn" title="Tout voir" onClick={() => go("factures")}>
+          {Icons.more({ size: 18 })}
+        </button>
+      </div>
+      <div className="tl">
+        <div className="tl__line" />
+        {events.length === 0 && (
+          <div style={{ padding: "24px 0", color: "var(--text-subtle)", fontSize: 13 }}>Aucun mouvement pour le moment.</div>
+        )}
+        {events.map((e, i) => (
+          <div className="ev" key={e.id} style={{ animationDelay: (i * 0.05) + "s" }}>
+            <div className="ev__node" style={{ background: e.color }}>{e.initials}</div>
+            <div className="ev__body">
+              <div className="ev__top">
+                <button style={{ background: "none", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}
+                  onClick={() => go(e.route, e.docId)}>
+                  <span className="ev__title">{e.title}</span>
+                </button>
+                {e.amount > 0 && (
+                  <span className={"ev__amt" + (e.pos ? " pos" : "")}>
+                    {e.pos ? "+" : ""}{eur(e.amount)}
+                  </span>
+                )}
+              </div>
+              <div className="ev__meta">
+                <span>{e.client}</span><span>·</span><span>{e.time}</span>
+                {e.badge && <span className={"bdg bdg--" + e.badge.kind}>{e.badge.label}</span>}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus, toast }) {
   const dashboard = getDashboardStats({ clients, devis, factures, user: getStoredDashboardUser(), go });
+  const monthlyRevenue = getMonthlyRevenue(factures);
+
+  if (typeof document !== "undefined" && !document.getElementById("panels-css")) {
+    const s = document.createElement("style"); s.id = "panels-css"; s.textContent = PANELS_CSS; document.head.appendChild(s);
+  }
 
   return (
-    <div className="otb-ds-scope p-5 md:p-8 max-w-[1180px] mx-auto w-full pb-24">
-      <style>{`
-        .otb-dashboard-stat--success .otb-stat__icon{ background:var(--success-subtle); color:var(--success-fg); }
-        .otb-dashboard-stat--warning .otb-stat__icon{ background:var(--warning-subtle); color:var(--warning-fg); }
-        .otb-dashboard-stat--danger .otb-stat__icon{ background:var(--danger-subtle); color:var(--danger-fg); }
-        .otb-dashboard-action-icon{ width:36px; height:36px; border-radius:var(--radius-md); display:grid; place-items:center; flex:none; background:var(--brand-subtle); color:var(--brand-fg); }
-        .otb-dashboard-action-icon--success{ background:var(--success-subtle); color:var(--success-fg); }
-        .otb-dashboard-action-icon--warning{ background:var(--warning-subtle); color:var(--warning-fg); }
-        .otb-dashboard-action-icon--danger{ background:var(--danger-subtle); color:var(--danger-fg); }
-      `}</style>
-
-      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
-        <div className="max-w-2xl">
-          <Badge variant="brand" icon={<Sparkles size={12} />}>Tableau de bord du jour</Badge>
-          <h1 className="mt-3 text-2xl md:text-3xl font-semibold" style={{ color: "var(--text-strong)", letterSpacing: "var(--ls-h1)" }}>
-            Salut {dashboard.userName}
-          </h1>
-          <p className="mt-1 text-sm md:text-base" style={{ color: "var(--text-muted)" }}>Voilà où en est ton business aujourd'hui.</p>
-          <p className="mt-3 text-sm font-medium" style={{ color: "var(--text-body)" }}>{dashboard.motivation}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" iconLeft={<FileText />} onClick={() => go("devis-new")}>Nouveau devis</Button>
-          <Button iconLeft={<ReceiptText />} onClick={() => go("facture-new")}>Nouvelle facture</Button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {dashboard.cards.map((stat) => <DashboardStatCard key={stat.key} stat={stat} />)}
-      </div>
-
-      <div className="mt-4 grid lg:grid-cols-[0.95fr_1.35fr] gap-4">
-        <div className="flex flex-col gap-4">
-          <Card>
-            <SectionTitle title="À faire" subtitle="Les petites actions qui font rentrer l'argent." icon={<Send size={18} />} />
-            <div className="mt-2">
-              {dashboard.actions.length > 0
-                ? dashboard.actions.map((action) => <ActionRow key={`${action.label}-${action.detail}`} action={action} />)
-                : <EmptyActions />}
+    <div className="canvas">
+      <div className="stack">
+        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} />
+        <AIZone dashboard={dashboard} go={go} toast={toast} />
+        <div className="r3">
+          <div className="lcol">
+            <RevenusCard monthlyRevenue={monthlyRevenue} />
+            <div className="sub2">
+              <EncaissementsCard dashboard={dashboard} />
+              <KpisCard devis={devis} factures={factures} />
             </div>
-          </Card>
-
-          <Card>
-            <SectionTitle title="Petit résumé" />
-            <div className="mt-3 flex flex-col gap-2">
-              {dashboard.summary.map((line) => (
-                <p key={line} className="text-sm leading-6" style={{ color: "var(--text-muted)" }}>{line}</p>
-              ))}
-            </div>
-            <div className="mt-4">
-              <div className="flex items-center justify-between text-xs mb-2" style={{ color: "var(--text-subtle)" }}>
-                <span>Déjà encaissé</span>
-                <span className="otb-money">{dashboard.paidRatio}%</span>
-              </div>
-              <ProgressBar value={dashboard.paidRatio} tone="success" size="md" />
-            </div>
-          </Card>
-        </div>
-
-        <Card padding="none">
-          <div className="px-5 py-4 flex items-center justify-between gap-3">
-            <SectionTitle title="Derniers mouvements" subtitle="Devis et factures, sans grand cirque." />
-            <Button variant="ghost" size="sm" iconRight={<ArrowRight />} onClick={() => go("factures")}>Tout voir</Button>
           </div>
-          <div>
-            {dashboard.movements.length > 0
-              ? dashboard.movements.map((movement) => <MovementRow key={`${movement.kind}-${movement.id}`} movement={movement} go={go} clients={clients} onUpdateFactureStatus={onUpdateFactureStatus} toast={toast} />)
-              : <div className="px-5 py-10 text-sm text-center" style={{ color: "var(--text-subtle)" }}>Aucun mouvement pour le moment.</div>}
-          </div>
-        </Card>
+          <Activity movements={dashboard.movements} go={go} />
+        </div>
       </div>
     </div>
   );

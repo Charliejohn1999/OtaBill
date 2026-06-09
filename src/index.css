@@ -6,6 +6,52 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ─── Aurora 2026 design tokens ─── */
+:root {
+  --ota-navy-950:#0A1730; --ota-navy-900:#0E1F3D; --ota-navy-800:#122A50;
+  --ota-electric:#2E6BFF; --ota-sky:#39A9FF;
+  --success:#16B57F; --success-fg:#0C7A55; --success-subtle:rgba(22,181,127,.14);
+  --warning:#F4A93C; --warning-fg:#A56708; --warning-subtle:rgba(244,169,60,.16);
+  --danger:#F0506A; --danger-fg:#C32742; --danger-subtle:rgba(240,80,106,.14);
+  --info:#4C82FF; --info-subtle:rgba(76,130,255,.14);
+  --bg-app:#EBEDF8; --bg-app-2:#F2F1FB;
+  --text-strong:#14182A; --text-body:#333B54; --text-muted:#697287; --text-subtle:#97A0B4;
+  --glass-bg:rgba(255,255,255,.62); --glass-bg-2:rgba(255,255,255,.46);
+  --glass-border:rgba(255,255,255,.85); --glass-blur:20px;
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 18px 40px -18px rgba(28,40,90,.34), 0 4px 14px -8px rgba(28,40,90,.18);
+  --hairline:rgba(20,30,70,.08); --chip-bg:rgba(255,255,255,.55); --chip-border:rgba(20,30,70,.08);
+  --accent-from:#3B6BFF; --accent-to:#8B5CF6; --accent-solid:#5566FF;
+  --accent-grad:linear-gradient(135deg,var(--accent-from),var(--accent-to));
+  --accent-fg:#5B5BE6; --accent-glow:rgba(108,94,245,.45); --accent-soft:rgba(108,94,245,.12);
+  --pad:22px; --gap:18px; --ih:46px; --radius:22px; --radius-sm:14px;
+  --font:'Geist', system-ui, -apple-system, sans-serif;
+  --mono:'Geist Mono', ui-monospace, monospace;
+  --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.34,1.32,.5,1);
+}
+[data-theme="dark"] {
+  --bg-app:#070A16; --bg-app-2:#0B1024;
+  --text-strong:#F1F4FF; --text-body:#C7CEE2; --text-muted:#8590AC; --text-subtle:#5E688A;
+  --glass-bg:rgba(20,26,46,.82); --glass-bg-2:rgba(15,20,38,.76);
+  --glass-border:rgba(160,176,235,.14);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 24px 50px -22px rgba(0,0,0,.7), 0 6px 18px -10px rgba(0,0,0,.5);
+  --hairline:rgba(160,176,235,.1); --chip-bg:rgba(146,162,220,.08); --chip-border:rgba(160,176,235,.12);
+  --accent-fg:#A7A0FF; --accent-soft:rgba(123,107,255,.2);
+  --success-subtle:rgba(22,181,127,.18); --warning-subtle:rgba(244,169,60,.18);
+  --danger-subtle:rgba(240,80,106,.2); --info-subtle:rgba(76,130,255,.2);
+}
+
+/* ─── Aurora background orbs ─── */
+.aurora{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.aurora i{position:absolute;border-radius:50%;filter:blur(75px);opacity:.4;will-change:transform}
+[data-theme="dark"] .aurora i{opacity:.55;filter:blur(90px)}
+.aurora .b1{width:46vw;height:46vw;left:-8vw;top:-12vw;background:var(--accent-from);animation:drift1 24s var(--ease) infinite alternate}
+.aurora .b2{width:40vw;height:40vw;right:-6vw;top:-10vw;background:var(--accent-to);animation:drift2 28s var(--ease) infinite alternate}
+.aurora .b3{width:38vw;height:38vw;left:24vw;bottom:-16vw;background:var(--ota-sky);opacity:.28;animation:drift3 30s var(--ease) infinite alternate}
+.aurora .b4{width:30vw;height:30vw;right:6vw;bottom:-10vw;background:var(--accent-to);animation:drift1 26s var(--ease) infinite alternate}
+@keyframes drift1{to{transform:translate(6vw,5vh) scale(1.12)}}
+@keyframes drift2{to{transform:translate(-5vw,7vh) scale(1.08)}}
+@keyframes drift3{to{transform:translate(4vw,-6vh) scale(1.15)}}
+
 @layer base {
   :root {
     --background: 0 0% 100%;
@@ -84,7 +130,9 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground;
+    font-family: var(--font);
+    background: var(--bg-app);
+    color: var(--text-body);
     margin: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

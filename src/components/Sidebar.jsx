@@ -1,71 +1,182 @@
-import React from "react";
-import {
-  LayoutDashboard, Users, FileText, ReceiptText, Settings, Sparkles, LogOut, Palette
-} from "lucide-react";
-import { Avatar, Badge, IconButton } from "../design-system";
-import { BrandMark } from "./BrandMark";
+import React, { useEffect } from "react";
+import { Icons, OtaMark, OtarieOrb } from "./Icons";
 
 export const NAV = [
-  { id: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
-  { id: "clients", label: "Clients", icon: Users },
-  { id: "devis", label: "Devis", icon: FileText },
-  { id: "factures", label: "Factures", icon: ReceiptText },
-  { id: "apparence", label: "Apparence", icon: Palette },
-  { id: "settings", label: "Paramètres", icon: Settings },
-  { id: "assistant", label: "Assistant IA", icon: Sparkles, badge: "IA" },
+  { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
+  { id: "clients", label: "Clients", icon: "clients" },
+  { id: "devis", label: "Devis", icon: "devis" },
+  { id: "factures", label: "Factures", icon: "factures" },
+  { id: "settings", label: "Réglages", icon: "parametres" },
 ];
 
-export function Sidebar({ view, go, user, onLogout }) {
-  const root = view.split("-")[0] === "devis" ? "devis" : view.split("-")[0] === "facture" ? "factures" : view;
-  const norm = { client: "clients", clients: "clients", facture: "factures", factures: "factures", devis: "devis", dashboard: "dashboard", apparence: "apparence", settings: "settings", assistant: "assistant" };
-  const active = norm[view.split("-")[0]] || norm[view] || root;
+const NAV_GROUPS = [
+  { group: "Pilotage", items: [
+    { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
+    { id: "clients", label: "Clients", icon: "clients" },
+  ]},
+  { group: "Facturation", items: [
+    { id: "devis", label: "Devis", icon: "devis" },
+    { id: "factures", label: "Factures", icon: "factures" },
+  ]},
+  { group: "Espace", items: [
+    { id: "settings", label: "Réglages", icon: "parametres" },
+  ]},
+];
+
+const SIDEBAR_CSS = `
+.sb{flex:none; display:flex; flex-direction:column; position:relative; z-index:3;
+  width:266px; transition:width .36s var(--ease);
+  background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);
+  backdrop-filter:blur(var(--glass-blur)) saturate(150%);
+  border-right:1px solid var(--glass-border); overflow:hidden}
+.sb.is-rail{width:80px}
+
+.sb__top{display:flex; align-items:center; gap:11px; padding:18px 16px 14px}
+.sb__brand{display:flex; align-items:center; gap:11px; min-width:0; flex:1}
+.sb__mark{flex:none; border-radius:13px; transition:transform .4s var(--spring);
+  box-shadow:0 8px 20px -8px rgba(46,107,255,.5)}
+.sb__mark:hover{transform:rotate(-7deg) scale(1.06)}
+.sb__wm{min-width:0; overflow:hidden; white-space:nowrap}
+.sb__name{font-weight:700; font-size:17px; letter-spacing:-.04em; color:var(--text-strong); line-height:1.05}
+.sb__name b{background:var(--accent-grad); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.sb__sub{font-size:11px; color:var(--text-subtle); font-weight:450; margin-top:2px; letter-spacing:0}
+.sb__burger{flex:none; width:32px; height:32px; display:grid; place-items:center; border:none; cursor:pointer;
+  background:transparent; color:var(--text-muted); border-radius:9px; transition:.16s}
+.sb__burger:hover{background:var(--chip-bg); color:var(--text-strong)}
+
+.sb__nav{flex:1; overflow-y:auto; overflow-x:hidden; padding:2px 12px 8px}
+.sb__grp{font-family:var(--mono); font-size:10px; font-weight:500; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--text-subtle); padding:14px 10px 7px; white-space:nowrap; overflow:hidden}
+.item{position:relative; display:flex; align-items:center; gap:12px; height:var(--ih); padding:0 12px; margin-bottom:3px;
+  border-radius:13px; cursor:pointer; color:var(--text-muted); background:transparent; border:none; width:100%;
+  font-family:inherit; font-size:14px; font-weight:500; letter-spacing:-.01em; text-align:left; white-space:nowrap;
+  transition:color .2s, background .26s var(--ease), box-shadow .26s var(--ease)}
+.item:hover{color:var(--text-strong); background:var(--chip-bg)}
+.item__ic{flex:none; display:grid; place-items:center; width:24px; height:24px; transition:transform .3s var(--spring)}
+.item:hover .item__ic{transform:translateX(1px) scale(1.1)}
+.item__lb{flex:1; overflow:hidden; text-overflow:ellipsis}
+.item.on{color:#fff; font-weight:600; background:var(--accent-grad);
+  box-shadow:0 12px 26px -10px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.22)}
+.item.on .item__ic{filter:drop-shadow(0 1px 2px rgba(0,0,0,.22))}
+
+.sb__ia{margin:8px 14px 4px; position:relative}
+.iaBtn{position:relative; display:flex; align-items:center; gap:12px; width:100%; height:var(--ih); padding:0 12px;
+  border-radius:14px; cursor:pointer; border:1px solid transparent; overflow:hidden;
+  background:linear-gradient(135deg, var(--accent-soft), transparent 80%);
+  box-shadow:inset 0 0 0 1px var(--accent-soft);
+  font-family:inherit; font-size:14px; font-weight:600; letter-spacing:-.01em; color:var(--accent-fg); transition:.22s}
+.iaBtn:hover{transform:translateY(-1px); box-shadow:0 12px 26px -10px var(--accent-glow), inset 0 0 0 1px var(--accent-soft)}
+.iaBtn.on{color:#fff; background:var(--accent-grad); box-shadow:0 14px 30px -10px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.22)}
+.iaBtn__lb{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; flex-direction:column; line-height:1.1}
+.iaBtn__lb small{font-size:10.5px; font-weight:500; opacity:.72; letter-spacing:0; margin-top:2px}
+.iaBtn__shine{position:absolute; inset:0; background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.4) 50%,transparent 65%);
+  transform:translateX(-130%)}
+.iaBtn:hover .iaBtn__shine{animation:iaShine 1s var(--ease)}
+@keyframes iaShine{to{transform:translateX(130%)}}
+
+.sb__foot{flex:none; padding:10px 12px 14px; border-top:1px solid var(--hairline)}
+.usr{display:flex; align-items:center; gap:11px; padding:8px; border-radius:14px; cursor:pointer; transition:.16s; border:1px solid transparent}
+.usr:hover{background:var(--chip-bg); border-color:var(--chip-border)}
+.usr__av{flex:none; position:relative; width:38px; height:38px; border-radius:12px; display:grid; place-items:center;
+  font-weight:700; font-size:14px; color:#fff; letter-spacing:-.02em; background:var(--accent-grad); box-shadow:0 6px 16px -6px var(--accent-glow)}
+.usr__dot{position:absolute; right:-2px; bottom:-2px; width:11px; height:11px; border-radius:50%; background:var(--success); border:2.5px solid var(--bg-app)}
+.usr__meta{flex:1; min-width:0; overflow:hidden}
+.usr__nm{font-weight:600; font-size:13.5px; color:var(--text-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.2}
+.usr__org{font-size:11.5px; color:var(--text-subtle); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.usr__out{flex:none; width:32px; height:32px; display:grid; place-items:center; border:none; cursor:pointer; background:transparent;
+  color:var(--text-subtle); border-radius:9px; transition:.16s}
+.usr__out:hover{background:var(--danger-subtle); color:var(--danger)}
+
+.sb.is-rail .sb__wm, .sb.is-rail .sb__sub, .sb.is-rail .sb__grp, .sb.is-rail .item__lb,
+.sb.is-rail .iaBtn__lb, .sb.is-rail .usr__meta, .sb.is-rail .usr__out{opacity:0; pointer-events:none; width:0; flex:0}
+.sb.is-rail .sb__top{justify-content:center}
+.sb.is-rail .item, .sb.is-rail .iaBtn, .sb.is-rail .usr{justify-content:center; padding:0}
+`;
+
+function getInitials(name) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/);
+  return parts.length >= 2
+    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+    : name.slice(0, 2).toUpperCase();
+}
+
+function normalizeRoute(view) {
+  if (!view) return "dashboard";
+  const base = view.split("-")[0];
+  const map = {
+    dashboard: "dashboard", clients: "clients", client: "clients",
+    devis: "devis", factures: "factures", facture: "factures",
+    settings: "settings", apparence: "settings",
+    assistant: "assistant",
+  };
+  return map[base] || map[view] || base;
+}
+
+export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
+  const active = normalizeRoute(view);
+
+  useEffect(() => {
+    if (document.getElementById("sb-css")) return;
+    const s = document.createElement("style"); s.id = "sb-css"; s.textContent = SIDEBAR_CSS; document.head.appendChild(s);
+  }, []);
 
   return (
-    <aside
-      className="otb-ds-scope hidden md:flex flex-col w-[248px] shrink-0 h-full px-3 py-4"
-      style={{ background: "var(--surface)", borderRight: "1px solid var(--border)" }}
-    >
-      <style>{`
-        .otb-sidebar-brand-mark{ width:36px; height:36px; display:block; filter:drop-shadow(0 8px 14px rgba(15, 23, 42, .14)); }
-        .otb-sidebar-nav-item{ display:flex; align-items:center; gap:12px; width:100%; padding:9px 10px; border-radius:var(--radius-md); font-size:var(--fs-body); font-weight:var(--fw-medium); color:var(--text-muted); transition:var(--transition-colors); }
-        .otb-sidebar-nav-item:hover{ background:var(--surface-hover); color:var(--text-strong); }
-        .otb-sidebar-nav-item[aria-current="page"]{ background:var(--brand-subtle); color:var(--brand-fg); }
-        .otb-sidebar-nav-item svg{ width:18px; height:18px; }
-      `}</style>
-
-      <div className="flex items-center gap-2.5 px-2.5 pb-5">
-        <BrandMark className="otb-sidebar-brand-mark" />
-        <div className="leading-tight">
-          <div style={{ fontFamily: "var(--font-sans)", fontWeight: "var(--fw-bold)", color: "var(--text-strong)" }}>Ota<span style={{ color: "var(--brand)" }}>Bill</span></div>
-          <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>Devis & factures</div>
+    <aside className={"sb" + (rail ? " is-rail" : "")}>
+      <div className="sb__top">
+        <div className="sb__brand">
+          <div className="sb__mark"><OtaMark size={40} /></div>
+          <div className="sb__wm">
+            <div className="sb__name">Ota<b>Bill</b></div>
+            <div className="sb__sub">Devis &amp; factures · IA</div>
+          </div>
         </div>
+        {!rail && (
+          <button className="sb__burger" onClick={onToggleRail} title="Réduire">
+            {Icons.collapse({ size: 19 })}
+          </button>
+        )}
       </div>
 
-      <nav className="flex flex-col gap-1 flex-1">
-        {NAV.map((n) => {
-          const on = active === n.id;
-          return (
-            <button key={n.id} onClick={() => go(n.id)} className="otb-sidebar-nav-item" aria-current={on ? "page" : undefined}>
-              <n.icon />
-              <span className="flex-1 text-left">{n.label}</span>
-              {n.badge && <Badge variant="ai" size="sm">{n.badge}</Badge>}
-            </button>
-          );
-        })}
+      <nav className="sb__nav">
+        {NAV_GROUPS.map((g) => (
+          <div key={g.group}>
+            <div className="sb__grp">{g.group}</div>
+            {g.items.map((it) => (
+              <button key={it.id} className={"item" + (active === it.id ? " on" : "")} onClick={() => go(it.id)} title={it.label}>
+                <span className="item__ic">{Icons[it.icon]({ size: 20 })}</span>
+                <span className="item__lb">{it.label}</span>
+              </button>
+            ))}
+          </div>
+        ))}
       </nav>
 
-      <div
-        className="px-2.5 py-3 rounded-xl flex items-center gap-2.5"
-        style={{ background: "var(--surface-sunken)", border: "1px solid var(--border)" }}
-      >
-        <Avatar name={user?.name || user?.initials || "Utilisateur"} size="sm" />
-        <div className="leading-tight flex-1 min-w-0">
-          <div className="text-[13px] font-medium truncate" style={{ color: "var(--text-strong)" }}>{user?.name || "Utilisateur"}</div>
-          <div className="text-[11px] truncate" style={{ color: "var(--text-subtle)" }}>{user?.company || ""}</div>
+      <div className="sb__ia">
+        <button className={"iaBtn" + (active === "assistant" ? " on" : "")} onClick={() => go("assistant")} title="Assistant Otarie IA">
+          <span className="iaBtn__shine" />
+          <OtarieOrb size={26} state={active === "assistant" ? "generating" : "idle"} />
+          <span className="iaBtn__lb">
+            Otarie IA
+            {!rail && <small>Votre copilote</small>}
+          </span>
+        </button>
+      </div>
+
+      <div className="sb__foot">
+        <div className="usr">
+          <div className="usr__av">
+            {getInitials(user?.name)}
+            <span className="usr__dot" />
+          </div>
+          <div className="usr__meta">
+            <div className="usr__nm">{user?.name || "Utilisateur"}</div>
+            <div className="usr__org">{user?.company || ""}</div>
+          </div>
+          <button className="usr__out" title="Se déconnecter" onClick={onLogout}>
+            {Icons.logout({ size: 18 })}
+          </button>
         </div>
-        <IconButton onClick={onLogout} title="Déconnexion" aria-label="Déconnexion" size="sm">
-          <LogOut />
-        </IconButton>
       </div>
     </aside>
   );

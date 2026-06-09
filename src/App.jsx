@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { LIGHT, DARK } from "./data/theme";
 import { api, setToken, getToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar, NAV } from "./components/Sidebar";
@@ -16,36 +15,40 @@ import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
+import { Icons } from "./components/Icons";
 
 const TITLES = {
-  dashboard: ["Tableau de bord", "Vue d'ensemble de votre activité"],
-  clients: ["Clients", "Gérez vos clients et leur historique"],
-  client: ["Fiche client", null],
-  devis: ["Devis", "Brouillons, envoyés, acceptés et refusés"],
-  "devis-new": ["Nouveau devis", "Client, lignes de prestation et conditions"],
-  "devis-edit": ["Modifier le devis", null],
-  factures: ["Factures", "Suivi des paiements"],
-  "facture-new": ["Nouvelle facture", "Manuelle ou conversion d'un devis accepté"],
-  "facture-edit": ["Modifier la facture", null],
-  apparence: ["Apparence", "Personnalisez l'apparence de vos documents PDF"],
-  settings: ["Paramètres", "Profil, paiement et section PDF & Documents"],
-  assistant: ["Assistant IA", "Préremplissage intelligent de vos devis"],
+  dashboard: ["Tableau de bord", "Vue d'ensemble"],
+  clients: ["Clients", "Espace"],
+  client: ["Fiche client", "Clients"],
+  devis: ["Devis", "Facturation"],
+  "devis-new": ["Nouveau devis", "Facturation"],
+  "devis-edit": ["Modifier le devis", "Facturation"],
+  factures: ["Factures", "Facturation"],
+  "facture-new": ["Nouvelle facture", "Facturation"],
+  "facture-edit": ["Modifier la facture", "Facturation"],
+  apparence: ["Apparence", "Espace"],
+  settings: ["Reglages", "Espace"],
+  assistant: ["Otarie IA", "Copilote"],
 };
 
 export default function App() {
   const [dark, setDark] = useState(false);
+  const [rail, setRail] = useState(false);
   const [user, setUser] = useState(null);
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authView, setAuthView] = useState("login");
-  const t = dark ? DARK : LIGHT;
-  const themeMode = dark ? "dark" : "light";
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
   const [factures, setFactures] = useState([]);
   const [documentSettings, setDocumentSettings] = useState(() => getCachedDocumentSettings());
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  }, [dark]);
 
   const doLogout = useCallback(() => {
     setToken(null);
@@ -141,21 +144,16 @@ export default function App() {
         setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
         return updated;
       }
-
       const created = await api.devis.create(d);
       setDevis(prev => [created, ...prev]);
       return created;
-    } catch (err) {
-      throw err;
-    }
+    } catch (err) { throw err; }
   };
   const deleteDevis = async (id) => {
     try {
       await api.devis.remove(id);
       setDevis(prev => prev.filter(x => x.id !== id));
-    } catch (err) {
-      throw err;
-    }
+    } catch (err) { throw err; }
   };
 
   const saveFacture = async (f) => {
@@ -177,7 +175,7 @@ export default function App() {
       setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
       return updated;
     } catch (err) {
-      toast("Erreur : " + (err.message || "Mise à jour du statut impossible"));
+      toast("Erreur : " + (err.message || "Mise a jour du statut impossible"));
       throw err;
     }
   };
@@ -194,9 +192,7 @@ export default function App() {
     try {
       await api.factures.remove(id);
       setFactures(prev => prev.filter(x => x.id !== id));
-    } catch (err) {
-      throw err;
-    }
+    } catch (err) { throw err; }
   };
 
   const bulkDevisUpdate = (updatedList) => {
@@ -205,14 +201,12 @@ export default function App() {
       return prev.map(d => map.get(d.id) || d);
     });
   };
-
   const bulkFactureUpdate = (updatedList) => {
     setFactures(prev => {
       const map = new Map(updatedList.map(f => [f.id, f]));
       return prev.map(f => map.get(f.id) || f);
     });
   };
-
   const bulkConvertResult = (results) => {
     const newFactures = results.filter(r => r.success && r.facture).map(r => r.facture);
     if (newFactures.length) {
@@ -231,7 +225,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}>
+      <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
         <AppLoader />
       </div>
     );
@@ -239,7 +233,7 @@ export default function App() {
 
   const page = () => {
     switch (route.view) {
-      case "dashboard": return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} toast={toast} />;
@@ -251,44 +245,38 @@ export default function App() {
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
-      default: return <Dashboard go={go} t={t} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
 
   return (
-    <div data-theme={themeMode} style={{ ...t, background: "var(--bg)", fontFamily: "var(--body)", minHeight: "100vh" }}>
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&family=Hanken+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap');
-        :root{--display:'Schibsted Grotesk',-apple-system,sans-serif;--body:'Hanken Grotesk',-apple-system,sans-serif;}
-        .font-mono{font-family:'JetBrains Mono',monospace !important;}
-        *::-webkit-scrollbar{width:10px;height:10px}
-        *::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px;border:3px solid var(--bg)}
-        *::-webkit-scrollbar-track{background:transparent}
-        select{appearance:none;background-image:none}
-        button{transition:opacity .15s, background .15s, transform .1s}
-        @keyframes slideUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
-      `}</style>
+    <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)" }}>
+      <div className="aurora">
+        <i className="b1" /><i className="b2" /><i className="b3" /><i className="b4" />
+      </div>
 
-      <div className="flex h-screen overflow-hidden">
-        <Sidebar view={route.view} go={go} user={user} onLogout={logout} />
-        <div className="flex-1 flex flex-col overflow-hidden">
-          <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} />
-          <main className="flex-1 overflow-y-auto" style={{ animation: "slideUp .25s ease" }}>
+      <div style={{ display: "flex", height: "100vh", overflow: "hidden", position: "relative", zIndex: 1 }}>
+        <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+          <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
+          <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             {page()}
           </main>
         </div>
       </div>
 
-      <div className="otb-ds-scope md:hidden fixed bottom-0 inset-x-0 z-30 flex justify-around py-2" style={{ background: "var(--surface)", borderTop: "1px solid var(--border)" }}>
-        {NAV.slice(0, 4).map(n => {
-          const on = route.view.startsWith(n.id) || (n.id === "clients" && route.view === "client");
-          return (
-            <button key={n.id} onClick={() => go(n.id)} className="grid place-items-center gap-0.5 px-2 py-1">
-              <n.icon size={20} style={{ color: on ? "var(--brand)" : "var(--text-subtle)" }} />
-              <span className="text-[9px]" style={{ color: on ? "var(--brand)" : "var(--text-subtle)" }}>{n.label.split(" ")[0]}</span>
-            </button>
-          );
-        })}
+      <div className="md:hidden" style={{ display: "none" }}>
+        <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 30, display: "flex", justifyContent: "space-around", padding: "8px 0", background: "var(--glass-bg)", borderTop: "1px solid var(--hairline)", backdropFilter: "blur(var(--glass-blur))" }}>
+          {NAV.slice(0, 4).map(n => {
+            const on = route.view.startsWith(n.id) || (n.id === "clients" && route.view === "client");
+            return (
+              <button key={n.id} onClick={() => go(n.id)} style={{ display: "grid", placeItems: "center", gap: 2, padding: "4px 8px", background: "none", border: "none", cursor: "pointer" }}>
+                {Icons[n.icon]({ size: 20, style: { color: on ? "var(--accent-fg)" : "var(--text-subtle)" } })}
+                <span style={{ fontSize: 9, color: on ? "var(--accent-fg)" : "var(--text-subtle)" }}>{n.label.split(" ")[0]}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <AppToast
