@@ -42,6 +42,34 @@
   --card-bg:rgba(16,20,44,.88); --card-border:rgba(160,176,235,.14);
 }
 
+/* ─── Legacy token bridge — old --surface/--border/etc. → Aurora ─── */
+:root {
+  --bg: var(--bg-app); --surface: var(--card-bg); --surface2: var(--chip-bg);
+  --border: var(--card-border); --border2: var(--hairline);
+  --text: var(--text-strong); --muted: var(--text-muted); --faint: var(--text-subtle);
+  --display: var(--font); --body: var(--font);
+  --accent: var(--accent-solid); --accent-hover: #4444DD;
+  --accent-soft: rgba(108,94,245,.12); --accent-text: var(--accent-fg);
+  --green: var(--success); --green-soft: var(--success-subtle);
+  --amber: var(--warning); --amber-soft: var(--warning-subtle);
+  --red: var(--danger); --red-soft: var(--danger-subtle);
+  --shadow: 0 1px 3px rgba(28,40,90,.06), 0 4px 12px rgba(28,40,90,.06);
+  --shadow-lg: 0 8px 32px rgba(28,40,90,.12);
+}
+[data-theme="dark"] {
+  --bg: var(--bg-app); --surface: var(--card-bg); --surface2: var(--chip-bg);
+  --border: var(--card-border); --border2: var(--hairline);
+  --text: var(--text-strong); --muted: var(--text-muted); --faint: var(--text-subtle);
+  --display: var(--font); --body: var(--font);
+  --accent: var(--accent-fg); --accent-hover: #B8B4FF;
+  --accent-soft: rgba(123,107,255,.2); --accent-text: var(--accent-fg);
+  --green: var(--success); --green-soft: var(--success-subtle);
+  --amber: var(--warning); --amber-soft: var(--warning-subtle);
+  --red: var(--danger); --red-soft: var(--danger-subtle);
+  --shadow: 0 2px 8px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
+  --shadow-lg: 0 12px 48px rgba(0,0,0,.6);
+}
+
 /* ─── Aurora background — static gradient, zero animation overhead ─── */
 .aurora{position:fixed;inset:0;z-index:0;pointer-events:none;
   background:

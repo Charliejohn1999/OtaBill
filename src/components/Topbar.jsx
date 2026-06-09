@@ -54,13 +54,13 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
           <h1>{title}</h1>
         </div>
         <div className="tb-sp" />
-        <button className="tbBtn" onClick={openSearch} title="Rechercher (⌘K)">
+        <button className="tbBtn" onClick={openSearch} title="Rechercher (⌘K)" aria-label="Rechercher (⌘K)">
           {Icons.search({ size: 18 })}
         </button>
-        <button className="tbBtn" onClick={() => setDark(!dark)} title={dark ? "Mode clair" : "Mode sombre"}>
+        <button className="tbBtn" onClick={() => setDark(!dark)} title={dark ? "Mode clair" : "Mode sombre"} aria-label={dark ? "Passer en mode clair" : "Passer en mode sombre"}>
           {dark ? Icons.sun({ size: 18 }) : Icons.moon({ size: 18 })}
         </button>
-        <button className="tbBtn" title="Notifications">
+        <button className="tbBtn" title="Notifications" aria-label="Notifications">
           {Icons.bell({ size: 18 })}
           <span className="ndot" />
         </button>
