@@ -333,6 +333,38 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.post("/bulk/delete", {
+    schema: {
+      body: {
+        type: "object",
+        required: ["ids"],
+        additionalProperties: false,
+        properties: {
+          ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const { ids } = request.body as { ids: string[] };
+
+    const facturesList = await app.prisma.facture.findMany({
+      where: { id: { in: ids }, userId },
+      select: { id: true },
+    });
+
+    const toDelete = facturesList.map(f => f.id);
+
+    if (toDelete.length > 0) {
+      await app.prisma.$transaction(async (tx) => {
+        await tx.factureLine.deleteMany({ where: { factureId: { in: toDelete } } });
+        await tx.facture.deleteMany({ where: { id: { in: toDelete } } });
+      });
+    }
+
+    return { deleted: toDelete.length };
+  });
+
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {
     const { userId } = request.user;
     try {

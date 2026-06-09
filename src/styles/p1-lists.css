@@ -289,7 +289,7 @@
 
 .otb-doc-row--devis,
 .otb-doc-head--devis {
-  grid-template-columns: 32px 1.1fr 1.5fr .75fr .8fr .8fr auto 36px;
+  grid-template-columns: 32px 1fr 1.2fr .65fr .7fr .75fr auto minmax(180px, 1.5fr) 36px;
 }
 
 .otb-doc-row--factures,

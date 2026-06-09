@@ -3,6 +3,7 @@ import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText }
 import { Button, Card, IconButton } from "../design-system";
 import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { InvoiceQuickActions } from "../components/InvoiceQuickActions";
+import { DevisQuickActions } from "../components/DevisQuickActions";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { BulkConfirmModal } from "../modals/BulkConfirmModal";
@@ -11,7 +12,7 @@ import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 
-export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, toast }) {
+export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, toast }) {
   const [tab, setTab] = useState("tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
@@ -96,6 +97,16 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
       return;
     }
 
+    if (action === "bulkDelete") {
+      setBulkConfirm({
+        action: "bulkDelete",
+        title: `Supprimer ${count} ${isDevis ? "devis" : "facture" + (count > 1 ? "s" : "")}`,
+        message: `Supprimer définitivement ${count} ${isDevis ? "devis" : "facture" + (count > 1 ? "s" : "")} ? Cette action est irréversible.`,
+        confirmLabel: "Supprimer",
+      });
+      return;
+    }
+
     if (isDevis) {
       if (action === "markSent") {
         setBulkConfirm({ action, title: "Marquer comme envoyés", message: `Marquer ${count} devis comme envoyés ?`, confirmLabel: "Marquer envoyés" });
@@ -151,7 +162,19 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
     if (bulkLoading) return;
     setBulkLoading(true);
     try {
-      if (action === "downloadPdf") {
+      if (action === "bulkDelete") {
+        const ids = [...selected];
+        if (isDevis) {
+          const result = await onBulkDeleteDevis(ids);
+          const msg = result.deleted > 0 ? `${result.deleted} devis supprimé${result.deleted > 1 ? "s" : ""}` : "Aucun devis supprimé";
+          if (result.skipped?.length) toast(`${msg}. ${result.skipped.length} ignoré(s) car liés à une facture.`);
+          else toast(msg);
+        } else {
+          const result = await onBulkDeleteFactures(ids);
+          toast(`${result.deleted} facture${result.deleted > 1 ? "s" : ""} supprimée${result.deleted > 1 ? "s" : ""}`);
+        }
+        clearSelection();
+      } else if (action === "downloadPdf") {
         await downloadBulkPdf(selectedDocs, clients, isDevis ? "devis" : "factures");
         toast(`${selectedDocs.length} PDF téléchargés`);
         clearSelection();
@@ -249,7 +272,9 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         <span className="otb-doc-muted">{d.date}</span>
         <Money className="text-right">{EUR(d.amount)}</Money>
         <span className="flex justify-end"><StatusBadge status={displayStatus} /></span>
-        {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
+        {isDevis
+          ? <DevisQuickActions devis={d} onUpdateStatus={onUpdateDevisStatus} toast={toast} compact />
+          : <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
         <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
           <Trash2 />
         </IconButton>
@@ -282,7 +307,9 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <Money>{EUR(d.amount)}</Money>
         </div>
         <div className="otb-doc-mobile-card__actions">
-          {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
+          {isDevis
+            ? <DevisQuickActions devis={d} onUpdateStatus={onUpdateDevisStatus} toast={toast} compact />
+            : <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
           <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
             <Trash2 />
           </IconButton>
@@ -332,7 +359,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
               <span>Date</span>
               <span className="text-right">Montant</span>
               <span className="text-right">Statut</span>
-              {!isDevis && <span className="text-right">Actions</span>}
+              <span className="text-right">Actions</span>
               <span></span>
             </div>
             {rows.map(renderRow)}
