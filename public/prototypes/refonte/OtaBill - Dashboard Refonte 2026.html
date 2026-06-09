@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OtaBill — Dashboard · Refonte 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;450;500;600;700;800&family=Geist+Mono:wght@400;500;600&display=swap');
+
+/* =====================================================================
+   OtaBill — Aurora 2026.  Blue→violet glass direction.
+   Light is default; dark overrides under [data-theme="dark"].
+   Glass + accent + density are driven by JS-set CSS vars (Tweaks).
+   ===================================================================== */
+:root{
+  /* ocean / brand primitives (from the design system) */
+  --ota-navy-950:#0A1730; --ota-navy-900:#0E1F3D; --ota-navy-800:#122A50; --ota-navy-700:#173461;
+  --ota-electric:#2E6BFF; --ota-electric-400:#5288FF; --ota-sky:#39A9FF; --violet-500:#7C6BF5;
+
+  /* cool neutrals */
+  --ink-900:#0B1020; --ink-800:#141A2E; --ink-700:#222A42;
+  --slate-700:#2C3650; --slate-600:#48536F; --slate-500:#697287; --slate-400:#8E97AC; --slate-300:#B7BECE;
+
+  /* semantic */
+  --success:#16B57F; --success-fg:#0C7A55; --success-subtle:rgba(22,181,127,.14);
+  --warning:#F4A93C; --warning-fg:#A56708; --warning-subtle:rgba(244,169,60,.16);
+  --danger:#F0506A;  --danger-fg:#C32742;  --danger-subtle:rgba(240,80,106,.14);
+  --info:#4C82FF;    --info-subtle:rgba(76,130,255,.14);
+
+  /* ---- canvas + surfaces (LIGHT) ---- */
+  --bg-app:#EBEDF8;
+  --bg-app-2:#F2F1FB;
+  --text-strong:#14182A;
+  --text-body:#333B54;
+  --text-muted:#697287;
+  --text-subtle:#97A0B4;
+  --on-accent:#FFFFFF;
+
+  /* glass — overridden live by the glass-intensity tweak */
+  --glass-bg:rgba(255,255,255,.62);
+  --glass-bg-2:rgba(255,255,255,.46);
+  --glass-border:rgba(255,255,255,.85);
+  --glass-blur:20px;
+  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 18px 40px -18px rgba(28,40,90,.34), 0 4px 14px -8px rgba(28,40,90,.18);
+  --hairline:rgba(20,30,70,.08);
+  --chip-bg:rgba(255,255,255,.55);
+  --chip-border:rgba(20,30,70,.08);
+
+  /* accent gradient — overridden by the accent tweak */
+  --accent-from:#3B6BFF;
+  --accent-to:#8B5CF6;
+  --accent-solid:#5566FF;
+  --accent-grad:linear-gradient(135deg,var(--accent-from),var(--accent-to));
+  --accent-fg:#5B5BE6;
+  --accent-glow:rgba(108,94,245,.45);
+  --accent-soft:rgba(108,94,245,.12);
+
+  /* density — overridden by the density tweak */
+  --pad:22px; --gap:18px; --ih:46px; --radius:22px; --radius-sm:14px;
+
+  --font:'Geist', system-ui, -apple-system, sans-serif;
+  --mono:'Geist Mono', ui-monospace, monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --spring:cubic-bezier(.34,1.32,.5,1);
+}
+
+[data-theme="dark"]{
+  --bg-app:#070A16;
+  --bg-app-2:#0B1024;
+  --text-strong:#F1F4FF;
+  --text-body:#C7CEE2;
+  --text-muted:#8590AC;
+  --text-subtle:#5E688A;
+
+  --glass-bg:rgba(146,162,220,.07);
+  --glass-bg-2:rgba(146,162,220,.045);
+  --glass-border:rgba(160,176,235,.14);
+  --glass-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 24px 50px -22px rgba(0,0,0,.7), 0 6px 18px -10px rgba(0,0,0,.5);
+  --hairline:rgba(160,176,235,.1);
+  --chip-bg:rgba(146,162,220,.08);
+  --chip-border:rgba(160,176,235,.12);
+
+  --accent-fg:#A7A0FF;
+  --accent-soft:rgba(123,107,255,.2);
+
+  --success-subtle:rgba(22,181,127,.18);
+  --warning-subtle:rgba(244,169,60,.18);
+  --danger-subtle:rgba(240,80,106,.2);
+  --info-subtle:rgba(76,130,255,.2);
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0; font-family:var(--font); background:var(--bg-app); color:var(--text-body);
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; letter-spacing:-.011em; overflow:hidden}
+#root{height:100%}
+button{font-family:inherit}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--chip-border);border-radius:99px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:var(--text-subtle);background-clip:content-box}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:3px solid var(--accent-glow); outline-offset:2px; border-radius:6px}
+@media (prefers-reduced-motion: reduce){*{animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel" src="refonte-icons.jsx"></script>
+<script type="text/babel" src="refonte-charts.jsx"></script>
+<script type="text/babel" src="refonte-sidebar.jsx"></script>
+<script type="text/babel" src="refonte-panels.jsx"></script>
+<script type="text/babel" src="refonte-app.jsx"></script>
+</body>
+</html>
