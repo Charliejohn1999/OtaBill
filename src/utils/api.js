@@ -103,6 +103,8 @@ function mapDevis(d) {
     payment: d.payment || "",
     legal: d.legal || "",
     pdfSettings: d.pdfSettings || null,
+    subtitle: d.subtitle || "",
+    showSubtitle: d.showSubtitle || false,
     lines: (d.lines || []).map(mapLine),
   };
 }
@@ -115,6 +117,8 @@ function toApiDevis(d) {
     payment: d.payment || null,
     legal: d.legal || null,
     pdfSettings: d.pdfSettings || null,
+    subtitle: d.subtitle || null,
+    showSubtitle: d.showSubtitle || false,
     clientId: d.clientId,
     lines: (d.lines || []).map((l) => ({
       label: l.label,
@@ -142,6 +146,8 @@ function mapFacture(f) {
     payment: f.payment || "",
     legal: f.legal || "",
     pdfSettings: f.pdfSettings || null,
+    subtitle: f.subtitle || "",
+    showSubtitle: f.showSubtitle || false,
     lines: (f.lines || []).map(mapLine),
   };
 }
@@ -159,6 +165,8 @@ function toApiFacture(f) {
     legal: f.legal || null,
     clientId: f.clientId,
     pdfSettings: f.pdfSettings || null,
+    subtitle: f.subtitle || null,
+    showSubtitle: f.showSubtitle || false,
     devisId: f.fromDevis || null,
     lines: (f.lines || []).map((l) => ({
       label: l.label,
@@ -192,6 +200,7 @@ export const api = {
     bulkStatus: (ids, status) => request("/devis/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, status }) })
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
+    bulkDelete: (ids) => request("/devis/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
   },
 
   factures: {
@@ -202,6 +211,7 @@ export const api = {
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
+    bulkDelete: (ids) => request("/factures/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
   },
 
   ai: {

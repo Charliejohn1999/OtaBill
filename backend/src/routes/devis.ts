@@ -18,6 +18,8 @@ type DevisBody = {
   date?: string | null;
   payment?: string | null;
   legal?: string | null;
+  subtitle?: string | null;
+  showSubtitle?: boolean;
   clientId: string;
   lines?: LineInput[];
   pdfSettings?: any;
@@ -45,6 +47,8 @@ const devisBodySchema = {
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
+    subtitle: { type: ["string", "null"] },
+    showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1 },
     lines: { type: "array", items: lineInputSchema },
     pdfSettings: { type: ["object", "null"] },
@@ -89,6 +93,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             date: body.date,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle ?? null,
+            showSubtitle: body.showSubtitle ?? false,
             clientId: body.clientId,
             userId,
             pdfSettings: body.pdfSettings ?? null,
@@ -152,6 +158,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             date: body.date,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle,
+            showSubtitle: body.showSubtitle,
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
             lines: body.lines
@@ -255,6 +263,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
               date: d.date,
               payment: d.payment,
               legal: d.legal,
+              subtitle: d.subtitle ?? null,
+              showSubtitle: d.showSubtitle ?? false,
               clientId: d.clientId,
               devisId: d.id,
               userId,
@@ -305,6 +315,51 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     }
 
     return { results };
+  });
+
+  app.post("/bulk/delete", {
+    schema: {
+      body: {
+        type: "object",
+        required: ["ids"],
+        additionalProperties: false,
+        properties: {
+          ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const { ids } = request.body as { ids: string[] };
+
+    const devisList = await app.prisma.devis.findMany({
+      where: { id: { in: ids }, userId },
+      include: { facture: { select: { id: true, number: true } } },
+    });
+
+    const skipped: string[] = [];
+    const toDelete: string[] = [];
+
+    for (const d of devisList) {
+      if (d.facture) {
+        skipped.push(d.number);
+      } else {
+        toDelete.push(d.id);
+      }
+    }
+
+    if (toDelete.length > 0) {
+      await app.prisma.$transaction(async (tx) => {
+        await tx.aiDraft.updateMany({
+          where: { devisId: { in: toDelete }, userId },
+          data: { devisId: null },
+        });
+        await tx.devisLine.deleteMany({ where: { devisId: { in: toDelete } } });
+        await tx.devis.deleteMany({ where: { id: { in: toDelete } } });
+      });
+    }
+
+    return { deleted: toDelete.length, skipped };
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {

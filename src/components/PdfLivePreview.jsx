@@ -1,15 +1,23 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Download, Maximize2, Loader2, AlertCircle } from "lucide-react";
-import { previewDevisPdf, previewFacturePdf } from "../utils/generatePdf";
+import { previewDevisPdf, previewFacturePdf, preloadManrope } from "../utils/generatePdf";
 
 export function PdfLivePreview({ type, params, fileName, disabled, onFullscreen }) {
   const [url, setUrl] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(false);
+  const [fontReady, setFontReady] = useState(false);
   const prevUrlRef = useRef(null);
 
+  const isEpure = params?.pdfSettings?.pdfTheme === "epure";
   const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
   const serialized = canGenerate ? JSON.stringify(params) : null;
+
+  useEffect(() => {
+    if (isEpure && !fontReady) {
+      preloadManrope().then(() => setFontReady(true)).catch(() => setFontReady(true));
+    }
+  }, [isEpure]);
 
   useEffect(() => {
     if (!canGenerate) {
@@ -22,6 +30,8 @@ export function PdfLivePreview({ type, params, fileName, disabled, onFullscreen 
       setError(false);
       return;
     }
+
+    if (isEpure && !fontReady) return;
 
     setGenerating(true);
     setError(false);
@@ -45,7 +55,7 @@ export function PdfLivePreview({ type, params, fileName, disabled, onFullscreen 
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [serialized, type]);
+  }, [serialized, type, fontReady]);
 
   useEffect(() => {
     return () => {

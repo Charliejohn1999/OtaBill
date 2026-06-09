@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Download, Send, CheckCircle2, XCircle, FileOutput, Mail } from "lucide-react";
+import { X, Download, Send, CheckCircle2, XCircle, FileOutput, Mail, Trash2 } from "lucide-react";
 import { Btn } from "./primitives";
 import { PaymentModal } from "../modals/PaymentModal";
 
@@ -61,6 +61,13 @@ export function BulkActionBar({ kind, count, selected, rows, clients, onAction, 
               </Btn>
             </>
           )}
+        </div>
+
+        <div className="pl-2" style={{ borderLeft: "1px solid var(--border)" }}>
+          <Btn size="sm" variant="ghost" icon={Trash2} onClick={() => onAction("bulkDelete")}
+            style={{ color: "var(--danger-fg)" }}>
+            Supprimer
+          </Btn>
         </div>
 
         <button onClick={onClear} className="ml-1 p-1.5 rounded-lg transition-colors hover:bg-[var(--surface2)]">

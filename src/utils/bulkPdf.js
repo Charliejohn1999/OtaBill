@@ -38,8 +38,8 @@ export async function downloadBulkPdf(docs, clients, kind) {
   for (const doc of docs) {
     const client = getClient(doc.clientId);
     const blob = kind === "devis"
-      ? getDevisPdfBlob(buildDevisParams(doc, client))
-      : getFacturePdfBlob(buildFactureParams(doc, client));
+      ? await getDevisPdfBlob(buildDevisParams(doc, client))
+      : await getFacturePdfBlob(buildFactureParams(doc, client));
     zip.file(doc.number + ".pdf", blob);
   }
 

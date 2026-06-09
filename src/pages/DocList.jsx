@@ -1,22 +1,24 @@
 import React, { useState, useMemo, useCallback } from "react";
 import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText } from "lucide-react";
 import { Button, Card, IconButton } from "../design-system";
-import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
-import { InvoiceQuickActions } from "../components/InvoiceQuickActions";
+import { EmptyState, Money } from "../components/ListFoundations";
+import { StatusDropdown } from "../components/StatusDropdown";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { BulkConfirmModal } from "../modals/BulkConfirmModal";
+import { PaymentModal } from "../modals/PaymentModal";
 import { EUR } from "../utils";
 import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../utils/invoiceActions";
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 
-export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, toast }) {
+export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, toast }) {
   const [tab, setTab] = useState("tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
   const [bulkConfirm, setBulkConfirm] = useState(null);
   const [bulkLoading, setBulkLoading] = useState(false);
+  const [payingInvoice, setPayingInvoice] = useState(null);
 
   const isDevis = kind === "devis";
   const data = isDevis ? devis : factures;
@@ -96,6 +98,16 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
       return;
     }
 
+    if (action === "bulkDelete") {
+      setBulkConfirm({
+        action: "bulkDelete",
+        title: `Supprimer ${count} ${isDevis ? "devis" : "facture" + (count > 1 ? "s" : "")}`,
+        message: `Supprimer définitivement ${count} ${isDevis ? "devis" : "facture" + (count > 1 ? "s" : "")} ? Cette action est irréversible.`,
+        confirmLabel: "Supprimer",
+      });
+      return;
+    }
+
     if (isDevis) {
       if (action === "markSent") {
         setBulkConfirm({ action, title: "Marquer comme envoyés", message: `Marquer ${count} devis comme envoyés ?`, confirmLabel: "Marquer envoyés" });
@@ -151,7 +163,19 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
     if (bulkLoading) return;
     setBulkLoading(true);
     try {
-      if (action === "downloadPdf") {
+      if (action === "bulkDelete") {
+        const ids = [...selected];
+        if (isDevis) {
+          const result = await onBulkDeleteDevis(ids);
+          const msg = result.deleted > 0 ? `${result.deleted} devis supprimé${result.deleted > 1 ? "s" : ""}` : "Aucun devis supprimé";
+          if (result.skipped?.length) toast(`${msg}. ${result.skipped.length} ignoré(s) car liés à une facture.`);
+          else toast(msg);
+        } else {
+          const result = await onBulkDeleteFactures(ids);
+          toast(`${result.deleted} facture${result.deleted > 1 ? "s" : ""} supprimée${result.deleted > 1 ? "s" : ""}`);
+        }
+        clearSelection();
+      } else if (action === "downloadPdf") {
         await downloadBulkPdf(selectedDocs, clients, isDevis ? "devis" : "factures");
         toast(`${selectedDocs.length} PDF téléchargés`);
         clearSelection();
@@ -226,6 +250,38 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
     ? "Créez un devis pour commencer à structurer vos prestations."
     : "Créez une facture ou convertissez un devis accepté.";
 
+  const handleStatusChange = async (doc, newStatus) => {
+    try {
+      if (isDevis) {
+        await onUpdateDevisStatus(doc.id, newStatus);
+        toast(`Devis marqué comme ${newStatus}`);
+      } else {
+        if (newStatus === "payée") {
+          setPayingInvoice(doc);
+          return;
+        }
+        await onUpdateFactureStatus(doc.id, {
+          status: newStatus,
+          ...(newStatus !== "payée" && { paidAt: null, paymentMethod: null }),
+        });
+        toast(`Facture marquée comme ${newStatus}`);
+      }
+    } catch (err) {
+      toast("Erreur : " + (err.message || "mise à jour impossible"));
+    }
+  };
+
+  const handlePaymentConfirm = async ({ paidAt, paymentMethod }) => {
+    if (!payingInvoice) return;
+    try {
+      await onUpdateFactureStatus(payingInvoice.id, { status: "payée", paidAt, paymentMethod });
+      toast("Paiement enregistré");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "mise à jour impossible"));
+    }
+    setPayingInvoice(null);
+  };
+
   const renderRow = (d) => {
     const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
     const isSelected = selected.has(d.id);
@@ -241,12 +297,16 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
         <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number otb-doc-truncate">{d.number}</button>
-        <span className="otb-doc-truncate" style={{ color: "var(--text-strong)" }}>{clientName(d.clientId)}</span>
+        <span className="otb-doc-truncate" style={{ color: "var(--text-strong)" }}>
+          {clientName(d.clientId)}
+          {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
+        </span>
         <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
         <span className="otb-doc-muted">{d.date}</span>
         <Money className="text-right">{EUR(d.amount)}</Money>
-        <span className="flex justify-end"><StatusBadge status={displayStatus} /></span>
-        {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
+        <span className="flex justify-end">
+          <StatusDropdown status={displayStatus} kind={kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
+        </span>
         <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
           <Trash2 />
         </IconButton>
@@ -266,17 +326,19 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
             <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
           </button>
           <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number">{d.number}</button>
-          <StatusBadge status={displayStatus} />
+          <StatusDropdown status={displayStatus} kind={kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </div>
         <div className="otb-doc-mobile-card__meta">
           <div className="min-w-0">
-            <div className="otb-doc-truncate" style={{ color: "var(--text-strong)", fontWeight: "var(--fw-medium)" }}>{clientName(d.clientId)}</div>
+            <div className="otb-doc-truncate" style={{ color: "var(--text-strong)", fontWeight: "var(--fw-medium)" }}>
+              {clientName(d.clientId)}
+              {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
+            </div>
             <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
           </div>
           <Money>{EUR(d.amount)}</Money>
         </div>
         <div className="otb-doc-mobile-card__actions">
-          {!isDevis && <InvoiceQuickActions invoice={d} clients={clients} onUpdateStatus={onUpdateFactureStatus} toast={toast} compact />}
           <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
             <Trash2 />
           </IconButton>
@@ -326,7 +388,6 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
               <span>Date</span>
               <span className="text-right">Montant</span>
               <span className="text-right">Statut</span>
-              {!isDevis && <span className="text-right">Actions</span>}
               <span></span>
             </div>
             {rows.map(renderRow)}
@@ -361,6 +422,14 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           confirmLabel={bulkConfirm.confirmLabel}
           onCancel={() => setBulkConfirm(null)}
           onConfirm={() => executeBulkAction(bulkConfirm.action, bulkConfirm.extra)}
+        />
+      )}
+
+      {payingInvoice && (
+        <PaymentModal
+          invoice={payingInvoice}
+          onSave={handlePaymentConfirm}
+          onCancel={() => setPayingInvoice(null)}
         />
       )}
     </div>

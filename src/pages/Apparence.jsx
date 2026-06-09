@@ -5,7 +5,7 @@ import {
   Eye, EyeOff, Upload, X, Plus
 } from "lucide-react";
 import { Card, Btn, Switch } from "../components/primitives";
-import { previewDevisPdf, previewFacturePdf, generateDevisPdf, generateFacturePdf } from "../utils/generatePdf";
+import { previewDevisPdf, previewFacturePdf, generateDevisPdf, generateFacturePdf, preloadManrope } from "../utils/generatePdf";
 import { DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
 const TABS = [
@@ -19,9 +19,8 @@ const TABS = [
 ];
 
 const THEMES = [
-  { value: "modern", label: "Moderne", description: "Couleur assumée, rythme clair et mise en page aérée." },
-  { value: "elegant", label: "Élégant", description: "Typographie raffinée, tons sobres, détails soignés." },
-  { value: "minimal", label: "Minimaliste", description: "Sobre, beaucoup d'espace blanc, essentiel uniquement." },
+  { value: "default", label: "Classique", description: "Mise en page professionnelle avec couleurs et décorations personnalisables." },
+  { value: "epure", label: "Épuré", description: "Corporate épuré : bleu marine, filets fins, police Manrope." },
 ];
 
 const DECORATIONS = [
@@ -201,10 +200,19 @@ function LivePdfPreview({ type, settings }) {
   const [url, setUrl] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(false);
+  const [fontReady, setFontReady] = useState(false);
   const prevUrlRef = useRef(null);
+  const isEpure = settings?.pdfTheme === "epure";
   const serialized = JSON.stringify({ type, ...settings });
 
   useEffect(() => {
+    if (isEpure && !fontReady) {
+      preloadManrope().then(() => setFontReady(true)).catch(() => setFontReady(true));
+    }
+  }, [isEpure]);
+
+  useEffect(() => {
+    if (isEpure && !fontReady) return;
     setGenerating(true);
     setError(false);
     const timer = setTimeout(() => {
@@ -226,7 +234,7 @@ function LivePdfPreview({ type, settings }) {
       setGenerating(false);
     }, 350);
     return () => clearTimeout(timer);
-  }, [serialized, type]);
+  }, [serialized, type, fontReady]);
 
   useEffect(() => {
     return () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current); };
@@ -435,13 +443,19 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
     toast("Apparence réinitialisée");
   };
 
-  const handleDownloadSample = () => {
+  const handleDownloadSample = async () => {
     const params = buildSampleParams(previewType, settings);
-    if (previewType === "devis") generateDevisPdf(params);
-    else generateFacturePdf(params);
+    if (previewType === "devis") await generateDevisPdf(params);
+    else await generateFacturePdf(params);
     toast("PDF exemple téléchargé");
   };
 
+  const isEpure = settings.pdfTheme === "epure";
+  const epureHiddenTabs = new Set(["couleur", "colonnes", "decoration"]);
+  const visibleTabs = isEpure ? TABS.filter(t => !epureHiddenTabs.has(t.id)) : TABS;
+  useEffect(() => {
+    if (isEpure && epureHiddenTabs.has(activeTab)) setActiveTab("theme");
+  }, [isEpure, activeTab]);
   const TabContent = TAB_COMPONENTS[activeTab];
 
   return (
@@ -471,7 +485,7 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
 
           {/* Icon tab bar */}
           <div className="flex items-center justify-around border-t px-2 py-2" style={{ borderColor: "var(--border)", background: "var(--surface2)" }}>
-            {TABS.map(tab => {
+            {visibleTabs.map(tab => {
               const active = activeTab === tab.id;
               return (
                 <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-lg transition-colors" style={{ color: active ? "var(--accent)" : "var(--muted)", background: active ? "var(--accent-soft)" : "transparent" }}>

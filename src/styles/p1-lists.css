@@ -294,7 +294,7 @@
 
 .otb-doc-row--factures,
 .otb-doc-head--factures {
-  grid-template-columns: 32px .9fr 1.1fr .65fr .7fr .75fr auto minmax(380px, 2.5fr) 36px;
+  grid-template-columns: 32px 1.1fr 1.5fr .75fr .8fr .8fr auto 36px;
 }
 
 .otb-doc-number {

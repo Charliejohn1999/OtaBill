@@ -22,6 +22,8 @@ type FactureBody = {
   paymentMethod?: string | null;
   payment?: string | null;
   legal?: string | null;
+  subtitle?: string | null;
+  showSubtitle?: boolean;
   clientId: string;
   devisId?: string | null;
   lines?: LineInput[];
@@ -61,6 +63,8 @@ const factureBodySchema = {
     paymentMethod: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
+    subtitle: { type: ["string", "null"] },
+    showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
     lines: { type: "array", items: lineInputSchema },
@@ -151,6 +155,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             paymentMethod: body.paymentMethod,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle ?? null,
+            showSubtitle: body.showSubtitle ?? false,
             clientId: body.clientId,
             devisId: body.devisId,
             userId,
@@ -301,6 +307,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             paymentMethod: body.paymentMethod,
             payment: body.payment,
             legal: body.legal,
+            subtitle: body.subtitle,
+            showSubtitle: body.showSubtitle,
             clientId: body.clientId,
             devisId: body.devisId,
             pdfSettings: body.pdfSettings,
@@ -323,6 +331,38 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     } catch (error) {
       return prismaError(reply, error);
     }
+  });
+
+  app.post("/bulk/delete", {
+    schema: {
+      body: {
+        type: "object",
+        required: ["ids"],
+        additionalProperties: false,
+        properties: {
+          ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const { ids } = request.body as { ids: string[] };
+
+    const facturesList = await app.prisma.facture.findMany({
+      where: { id: { in: ids }, userId },
+      select: { id: true },
+    });
+
+    const toDelete = facturesList.map(f => f.id);
+
+    if (toDelete.length > 0) {
+      await app.prisma.$transaction(async (tx) => {
+        await tx.factureLine.deleteMany({ where: { factureId: { in: toDelete } } });
+        await tx.facture.deleteMany({ where: { id: { in: toDelete } } });
+      });
+    }
+
+    return { deleted: toDelete.length };
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {

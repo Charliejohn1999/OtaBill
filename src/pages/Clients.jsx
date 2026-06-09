@@ -8,13 +8,14 @@ import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
 import { EUR } from "../utils";
+import { isInvoicePaid } from "../utils/invoiceActions";
 
 export function Clients({ go, clients, devis, factures, onAdd, onDelete, toast }) {
   const [modal, setModal] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const clientDevis = (cId) => devis.filter(d => d.clientId === cId);
   const clientFactures = (cId) => factures.filter(f => f.clientId === cId);
-  const clientCA = (cId) => clientFactures(cId).filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
+  const clientCA = (cId) => clientFactures(cId).filter(isInvoicePaid).reduce((s, f) => s + f.amount, 0);
 
   const handleAdd = async (client) => {
     const saved = await onAdd(client);
@@ -108,7 +109,7 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
 
   const cd = devis.filter(d => d.clientId === c.id);
   const cf = factures.filter(f => f.clientId === c.id);
-  const ca = cf.filter(f => f.status === "payé").reduce((s, f) => s + f.amount, 0);
+  const ca = cf.filter(isInvoicePaid).reduce((s, f) => s + f.amount, 0);
   const handleUpdate = async (client) => {
     await onUpdate(client);
     setEditing(false);
