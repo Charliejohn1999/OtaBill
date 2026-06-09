@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import { Badge } from "../design-system";
 
@@ -20,32 +21,50 @@ const FACTURE_STATUSES = ["brouillon", "envoyée", "payée"];
 
 export function StatusDropdown({ status, kind, onChangeStatus }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef(null);
+  const btnRef = useRef(null);
+  const menuRef = useRef(null);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
   const label = status || "brouillon";
   const variant = STATUS_VARIANTS[label] || "neutral";
   const options = kind === "devis" ? DEVIS_STATUSES : FACTURE_STATUSES;
 
+  const updatePos = useCallback(() => {
+    if (!btnRef.current) return;
+    const r = btnRef.current.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, left: r.right });
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    const close = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    updatePos();
+    const close = (e) => {
+      if (menuRef.current?.contains(e.target)) return;
+      if (btnRef.current?.contains(e.target)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
-  }, [open]);
+  }, [open, updatePos]);
 
   return (
-    <div ref={ref} className="relative inline-flex" onClick={e => e.stopPropagation()}>
+    <div className="inline-flex" onClick={e => e.stopPropagation()}>
       <button
-        onClick={() => setOpen(!open)}
+        ref={btnRef}
+        onClick={() => setOpen(v => !v)}
         className="inline-flex items-center gap-0.5 cursor-pointer transition-opacity hover:opacity-80"
       >
         <Badge variant={variant} size="sm" dot>{label}</Badge>
         <ChevronDown size={12} style={{ color: "var(--text-subtle)" }} />
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
-          className="absolute right-0 top-full mt-1 z-50 min-w-[130px] rounded-lg py-1"
+          ref={menuRef}
+          className="fixed z-[9999] min-w-[130px] rounded-lg py-1"
           style={{
+            top: pos.top,
+            left: pos.left,
+            transform: "translateX(-100%)",
             background: "var(--surface)",
             border: "1px solid var(--border)",
             boxShadow: "0 4px 16px rgba(0,0,0,.12)",
@@ -70,7 +89,8 @@ export function StatusDropdown({ status, kind, onChangeStatus }) {
               {opt}
             </button>
           ))}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
