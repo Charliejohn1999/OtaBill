@@ -285,7 +285,7 @@ export function Assistant({ go }) {
   };
 
   return (
-    <div className="otb-ds-scope max-w-[1180px] mx-auto w-full p-5 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
+    <div className="otb-ds-scope max-w-[1180px] mx-auto w-full p-5 pb-24 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
       <style>{`
         .otb-assistant-mascot{ display:flex; align-items:center; gap:14px; margin-top:16px; padding:16px; border:1px solid rgba(255,122,92,.22); border-radius:var(--radius-xl); background:var(--ai-grad-soft); }
         .otb-assistant-example{ padding:7px 12px; border-radius:var(--radius-pill); border:1px solid var(--border); background:var(--surface-sunken); color:var(--text-muted); font-size:var(--fs-caption); text-align:left; }

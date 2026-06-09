@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api, setToken, getToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
-import { Sidebar, NAV } from "./components/Sidebar";
+import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
+import { MobileTabBar } from "./components/MobileTabBar";
 import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { LoginPage } from "./pages/LoginPage";
@@ -15,7 +16,6 @@ import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
-import { Icons } from "./components/Icons";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
@@ -266,7 +266,7 @@ export default function App() {
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
-      case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} toast={toast} go={go} />;
+      case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
       default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
@@ -286,19 +286,9 @@ export default function App() {
         </div>
       </div>
 
-      <div className="md:hidden" style={{ display: "none" }}>
-        <div style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 30, display: "flex", justifyContent: "space-around", padding: "8px 0", background: "var(--glass-bg)", borderTop: "1px solid var(--hairline)", backdropFilter: "blur(var(--glass-blur))" }}>
-          {NAV.slice(0, 4).map(n => {
-            const on = route.view.startsWith(n.id) || (n.id === "clients" && route.view === "client");
-            return (
-              <button key={n.id} onClick={() => go(n.id)} style={{ display: "grid", placeItems: "center", gap: 2, padding: "4px 8px", background: "none", border: "none", cursor: "pointer" }}>
-                {Icons[n.icon]({ size: 20, style: { color: on ? "var(--accent-fg)" : "var(--text-subtle)" } })}
-                <span style={{ fontSize: 9, color: on ? "var(--accent-fg)" : "var(--text-subtle)" }}>{n.label.split(" ")[0]}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      {!["devis-new", "devis-edit", "facture-new", "facture-edit"].includes(route.view) && (
+        <MobileTabBar view={route.view} go={go} />
+      )}
 
       <AppToast
         message={toastMsg}

@@ -92,6 +92,10 @@ const SIDEBAR_CSS = `
 .sb.is-rail .sb__top{justify-content:center}
 .sb.is-rail .sb__brand{flex:0 0 auto; gap:0}
 .sb.is-rail .item, .sb.is-rail .iaBtn, .sb.is-rail .usr{justify-content:center; padding:0; gap:0}
+
+@media (max-width:767px){
+  .sb{display:none}
+}
 `;
 
 function getInitials(name) {
@@ -102,7 +106,7 @@ function getInitials(name) {
     : name.slice(0, 2).toUpperCase();
 }
 
-function normalizeRoute(view) {
+export function normalizeRoute(view) {
   if (!view) return "dashboard";
   const base = view.split("-")[0];
   const map = {
