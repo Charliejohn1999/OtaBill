@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import {
   ChevronLeft, X, Eye, GripVertical, Trash2, Copy, Plus,
-  Loader2, AlertCircle, ChevronDown, Pen
+  Loader2, AlertCircle, ChevronDown, Pen, Check
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
 import { EUR } from "../utils";
@@ -27,7 +27,7 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
 
   return (
     <div className="flex items-center h-14 px-4 gap-3 shrink-0" style={{ borderBottom: "1px solid var(--border)", background: "var(--surface)" }}>
-      <button onClick={onBack} className="flex items-center gap-1 text-sm shrink-0 rounded-lg px-1.5 py-1 transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
+      <button onClick={onBack} aria-label="Retour" className="flex items-center gap-1 text-sm shrink-0 rounded-lg px-1.5 py-1 transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
         <ChevronLeft size={18} />
       </button>
       <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -39,7 +39,7 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
           </div>
         )}
         {status && statusOptions && (
-          <select value={status} onChange={e => onStatusChange(e.target.value)} className="text-xs px-2 py-1 rounded-lg outline-none capitalize" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+          <select value={status} onChange={e => onStatusChange(e.target.value)} aria-label="Statut du document" className="text-xs px-2 py-1 rounded-lg outline-none capitalize" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
             {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         )}
@@ -50,9 +50,9 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
           <span className="hidden sm:inline">Aperçu PDF</span>
         </Btn>}
         <Btn size="sm" onClick={() => onSave(false)} disabled={saving}>
-          {saving ? "…" : "Enregistrer"}
+          {saving ? <><Loader2 size={14} className="animate-spin" /> Enregistrement…</> : "Enregistrer"}
         </Btn>
-        <button onClick={onBack} className="hidden md:grid place-items-center w-8 h-8 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
+        <button onClick={onBack} aria-label="Fermer l'éditeur" className="hidden md:grid place-items-center w-8 h-8 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
           <X size={18} />
         </button>
       </div>
@@ -91,8 +91,10 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }
   useEffect(() => {
     if (!open) return;
     const handler = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === "Escape") setOpen(false); };
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", handler); document.removeEventListener("keydown", onKey); };
   }, [open]);
 
   return (
@@ -107,21 +109,23 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {onEdit && (
-                <button onClick={onEdit} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)", background: "var(--surface)" }}>
+                <button onClick={onEdit} aria-label="Modifier les informations du client" className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)", background: "var(--surface)" }}>
                   <Pen size={12} />
                 </button>
               )}
               <div ref={ref} className="relative">
-                <button onClick={() => setOpen(!open)} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)", background: "var(--surface)" }}>
+                <button onClick={() => setOpen(!open)} aria-label="Changer de client" aria-haspopup="listbox" aria-expanded={open}
+                  className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)", background: "var(--surface)" }}>
                   <ChevronDown size={13} />
                 </button>
                 {open && (
-                  <div className="absolute right-0 top-full mt-1 w-56 rounded-xl py-1 z-30 max-h-[200px] overflow-y-auto" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
+                  <div role="listbox" aria-label="Clients" className="dropdown-anim absolute right-0 top-full mt-1 w-56 rounded-xl py-1 z-30 max-h-[200px] overflow-y-auto" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
                     {clients.map(c => (
-                      <button key={c.id} onClick={() => { onChangeClient(c.id); setOpen(false); }}
-                        className="w-full text-left px-3 py-2 text-sm transition-colors hover:opacity-80"
+                      <button key={c.id} role="option" aria-selected={c.id === clientId} onClick={() => { onChangeClient(c.id); setOpen(false); }}
+                        className="w-full flex items-center justify-between gap-2 text-left px-3 py-2 text-sm transition-colors hover:opacity-80"
                         style={{ color: c.id === clientId ? "var(--accent-text)" : "var(--text)", background: c.id === clientId ? "var(--accent-soft)" : "transparent" }}>
                         {c.name}
+                        {c.id === clientId && <Check size={13} />}
                       </button>
                     ))}
                   </div>
@@ -134,7 +138,7 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }
           </div>
         </div>
       ) : (
-        <select value={clientId} onChange={e => onChangeClient(e.target.value)}
+        <select value={clientId} onChange={e => onChangeClient(e.target.value)} aria-label="Sélectionner un client"
           className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
           style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
           <option value="">Sélectionner un client</option>
@@ -150,7 +154,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
   return (
     <div
       {...dragHandlers}
-      className="rounded-xl p-3 transition-all"
+      className="article-card rounded-xl p-3 transition-all"
       style={{
         background: "var(--surface)",
         border: `1.5px solid ${isDragOver ? "var(--accent)" : "var(--border)"}`,
@@ -160,21 +164,21 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
     >
       <div className="flex items-start gap-2">
         <div className="flex items-center gap-1.5 shrink-0 pt-1.5">
-          <GripVertical size={14} style={{ color: "var(--faint)" }} />
+          <GripVertical size={14} aria-hidden="true" style={{ color: "var(--faint)" }} />
           <span className="text-[11px] font-bold w-5 h-5 rounded-md grid place-items-center" style={{ background: "var(--surface2)", color: "var(--muted)" }}>{index + 1}</span>
         </div>
         <div className="flex-1 min-w-0">
-          <input value={line.label} onChange={e => onUpdate("label", e.target.value)} placeholder="Titre de la prestation"
+          <input value={line.label} onChange={e => onUpdate("label", e.target.value)} placeholder="Titre de la prestation" aria-label={`Titre de la ligne ${index + 1}`}
             className="w-full text-sm font-medium outline-none bg-transparent mb-0.5" style={{ color: "var(--text)" }} />
-          <input value={line.description || ""} onChange={e => onUpdate("description", e.target.value)} placeholder="Description (optionnel)"
+          <input value={line.description || ""} onChange={e => onUpdate("description", e.target.value)} placeholder="Description (optionnel)" aria-label={`Description de la ligne ${index + 1}`}
             className="w-full text-[11px] outline-none bg-transparent" style={{ color: "var(--faint)" }} />
         </div>
         <div className="text-right shrink-0 pt-0.5">
           <div className="text-sm font-semibold font-mono" style={{ color: "var(--text)" }}>{EUR(lineTotal)}</div>
         </div>
         <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
-          <button onClick={onDuplicate} className="grid place-items-center w-6 h-6 rounded-md transition-colors hover:opacity-70" style={{ color: "var(--faint)" }} title="Dupliquer"><Copy size={11} /></button>
-          <button onClick={onRemove} className="grid place-items-center w-6 h-6 rounded-md transition-colors hover:opacity-70" style={{ color: "var(--faint)" }} title="Supprimer"><Trash2 size={11} /></button>
+          <button onClick={onDuplicate} aria-label={`Dupliquer la ligne ${index + 1}`} className="grid place-items-center w-6 h-6 rounded-md transition-colors hover:opacity-70" style={{ color: "var(--faint)" }} title="Dupliquer"><Copy size={11} /></button>
+          <button onClick={onRemove} aria-label={`Supprimer la ligne ${index + 1}`} className="grid place-items-center w-6 h-6 rounded-md transition-colors hover:opacity-70" style={{ color: "var(--faint)" }} title="Supprimer"><Trash2 size={11} /></button>
         </div>
       </div>
       <div className="flex items-center gap-2 mt-2 ml-8">
