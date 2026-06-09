@@ -91,7 +91,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     const f = {
       id: existing?.id || null, clientId: effectiveClient,
       fromDevis: mode === "convert" ? src : null, amount: total, status,
-      date: existing?.date || today(), due: status === "payé" ? "Réglée" : "À réception",
+      date: existing?.date || today(), due: status === "payée" || status === "payé" ? "Réglée" : "À réception",
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
