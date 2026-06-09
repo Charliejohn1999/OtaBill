@@ -17,7 +17,8 @@
   --bg-app:#EBEDF8; --bg-app-2:#F2F1FB;
   --text-strong:#14182A; --text-body:#333B54; --text-muted:#697287; --text-subtle:#97A0B4;
   --glass-bg:rgba(255,255,255,.62); --glass-bg-2:rgba(255,255,255,.46);
-  --glass-border:rgba(255,255,255,.85); --glass-blur:20px;
+  --glass-border:rgba(255,255,255,.85); --glass-blur:14px;
+  --card-bg:rgba(255,255,255,.90); --card-border:rgba(200,210,240,.55);
   --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 18px 40px -18px rgba(28,40,90,.34), 0 4px 14px -8px rgba(28,40,90,.18);
   --hairline:rgba(20,30,70,.08); --chip-bg:rgba(255,255,255,.55); --chip-border:rgba(20,30,70,.08);
   --accent-from:#3B6BFF; --accent-to:#8B5CF6; --accent-solid:#5566FF;
@@ -38,19 +39,20 @@
   --accent-fg:#A7A0FF; --accent-soft:rgba(123,107,255,.2);
   --success-subtle:rgba(22,181,127,.18); --warning-subtle:rgba(244,169,60,.18);
   --danger-subtle:rgba(240,80,106,.2); --info-subtle:rgba(76,130,255,.2);
+  --card-bg:rgba(16,20,44,.88); --card-border:rgba(160,176,235,.14);
 }
 
-/* ─── Aurora background orbs ─── */
-.aurora{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
-.aurora i{position:absolute;border-radius:50%;filter:blur(75px);opacity:.4;will-change:transform}
-[data-theme="dark"] .aurora i{opacity:.55;filter:blur(90px)}
-.aurora .b1{width:46vw;height:46vw;left:-8vw;top:-12vw;background:var(--accent-from);animation:drift1 24s var(--ease) infinite alternate}
-.aurora .b2{width:40vw;height:40vw;right:-6vw;top:-10vw;background:var(--accent-to);animation:drift2 28s var(--ease) infinite alternate}
-.aurora .b3{width:38vw;height:38vw;left:24vw;bottom:-16vw;background:var(--ota-sky);opacity:.28;animation:drift3 30s var(--ease) infinite alternate}
-.aurora .b4{width:30vw;height:30vw;right:6vw;bottom:-10vw;background:var(--accent-to);animation:drift1 26s var(--ease) infinite alternate}
-@keyframes drift1{to{transform:translate(6vw,5vh) scale(1.12)}}
-@keyframes drift2{to{transform:translate(-5vw,7vh) scale(1.08)}}
-@keyframes drift3{to{transform:translate(4vw,-6vh) scale(1.15)}}
+/* ─── Aurora background — static gradient, zero animation overhead ─── */
+.aurora{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse 80% 60% at 5% 0%, rgba(59,107,255,.14) 0%, transparent 55%),
+    radial-gradient(ellipse 60% 55% at 100% 0%, rgba(139,92,246,.11) 0%, transparent 50%),
+    radial-gradient(ellipse 50% 40% at 55% 110%, rgba(57,169,255,.08) 0%, transparent 50%)}
+[data-theme="dark"] .aurora{
+  background:
+    radial-gradient(ellipse 80% 60% at 5% 0%, rgba(59,107,255,.28) 0%, transparent 55%),
+    radial-gradient(ellipse 60% 55% at 100% 0%, rgba(139,92,246,.22) 0%, transparent 50%),
+    radial-gradient(ellipse 50% 40% at 55% 110%, rgba(57,169,255,.14) 0%, transparent 50%)}
 
 @layer base {
   :root {

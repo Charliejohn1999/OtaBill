@@ -89,8 +89,7 @@ function getInitials(str) {
 const PANELS_CSS = `
 .canvas{flex:1; overflow-y:auto; overflow-x:hidden; padding:26px 30px 80px; position:relative; z-index:1}
 .stack{display:flex; flex-direction:column; gap:var(--gap); max-width:1320px; margin:0 auto}
-.card{background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);
-  backdrop-filter:blur(var(--glass-blur)) saturate(150%); border:1px solid var(--glass-border);
+.card{background:var(--card-bg); border:1px solid var(--card-border);
   border-radius:var(--radius); box-shadow:var(--glass-shadow)}
 .card__h{display:flex; align-items:center; gap:12px; padding:var(--pad) var(--pad) 0}
 .card__h h3{margin:0; font-size:15.5px; font-weight:650; letter-spacing:-.02em; color:var(--text-strong)}
@@ -121,7 +120,7 @@ const PANELS_CSS = `
 .hero__ca b{font-family:var(--mono); font-weight:700; font-size:clamp(40px,4.4vw,54px); letter-spacing:-.05em; line-height:.92; font-variant-numeric:tabular-nums; white-space:nowrap}
 .hero__sub{display:flex; gap:10px; margin-top:26px; flex-wrap:wrap}
 .hero__metric{flex:1; min-width:150px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.16);
-  border-radius:16px; padding:14px 16px; backdrop-filter:blur(6px); transition:.2s; cursor:default}
+  border-radius:16px; padding:14px 16px; transition:.2s; cursor:default}
 .hero__metric:hover{background:rgba(255,255,255,.16); transform:translateY(-2px)}
 .hero__metric .l{font-size:12px; color:rgba(255,255,255,.74); display:flex; align-items:center; gap:7px}
 .hero__metric .v{font-family:var(--mono); font-weight:700; font-size:23px; letter-spacing:-.03em; margin-top:8px; font-variant-numeric:tabular-nums; color:#fff}
@@ -138,9 +137,8 @@ const PANELS_CSS = `
 .hero__chart .ct{display:flex; align-items:center; justify-content:space-between; font-size:12px; color:rgba(255,255,255,.74)}
 .hero__chart .ct b{color:#fff; font-weight:600}
 .hero__months{display:flex; justify-content:space-between; font-family:var(--mono); font-size:10px; color:rgba(255,255,255,.55); margin-top:2px}
-.ai{position:relative; overflow:hidden; border-radius:var(--radius); border:1px solid var(--glass-border);
-  background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);
-  backdrop-filter:blur(var(--glass-blur)) saturate(150%); box-shadow:var(--glass-shadow); padding:var(--pad)}
+.ai{position:relative; overflow:hidden; border-radius:var(--radius); border:1px solid var(--card-border);
+  background:var(--card-bg); box-shadow:var(--glass-shadow); padding:var(--pad)}
 .ai::before{content:""; position:absolute; inset:0; pointer-events:none; opacity:.9;
   background:radial-gradient(60% 120% at 0% 0%, var(--accent-soft), transparent 60%)}
 .ai__top{position:relative; display:flex; align-items:center; gap:15px}

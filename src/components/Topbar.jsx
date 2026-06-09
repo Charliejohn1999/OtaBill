@@ -5,7 +5,7 @@ import { SearchPanel } from "./SearchPanel";
 const TOPBAR_CSS = `
 .topbar{flex:none; height:66px; display:flex; align-items:center; gap:14px; padding:0 30px; position:relative; z-index:2;
   border-bottom:1px solid var(--hairline); background:var(--glass-bg);
-  -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%); backdrop-filter:blur(var(--glass-blur)) saturate(150%)}
+  -webkit-backdrop-filter:blur(var(--glass-blur)); backdrop-filter:blur(var(--glass-blur))}
 .topbar .crumb{font-family:var(--mono); font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-subtle)}
 .topbar h1{margin:2px 0 0; font-size:18px; font-weight:650; letter-spacing:-.03em; color:var(--text-strong)}
 .tb-sp{flex:1}

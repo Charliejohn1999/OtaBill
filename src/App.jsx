@@ -251,9 +251,7 @@ export default function App() {
 
   return (
     <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)" }}>
-      <div className="aurora">
-        <i className="b1" /><i className="b2" /><i className="b3" /><i className="b4" />
-      </div>
+      <div className="aurora" />
 
       <div style={{ display: "flex", height: "100vh", overflow: "hidden", position: "relative", zIndex: 1 }}>
         <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />

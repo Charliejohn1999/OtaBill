@@ -26,8 +26,8 @@ const NAV_GROUPS = [
 const SIDEBAR_CSS = `
 .sb{flex:none; display:flex; flex-direction:column; position:relative; z-index:3;
   width:266px; transition:width .36s var(--ease);
-  background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(150%);
-  backdrop-filter:blur(var(--glass-blur)) saturate(150%);
+  background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur));
+  backdrop-filter:blur(var(--glass-blur));
   border-right:1px solid var(--glass-border); overflow:hidden}
 .sb.is-rail{width:80px}
 
