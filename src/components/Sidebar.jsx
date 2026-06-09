@@ -90,7 +90,8 @@ const SIDEBAR_CSS = `
 .sb.is-rail .sb__wm, .sb.is-rail .sb__sub, .sb.is-rail .sb__grp, .sb.is-rail .item__lb,
 .sb.is-rail .iaBtn__lb, .sb.is-rail .usr__meta, .sb.is-rail .usr__out{opacity:0; pointer-events:none; width:0; flex:0}
 .sb.is-rail .sb__top{justify-content:center}
-.sb.is-rail .item, .sb.is-rail .iaBtn, .sb.is-rail .usr{justify-content:center; padding:0}
+.sb.is-rail .sb__brand{flex:0 0 auto; gap:0}
+.sb.is-rail .item, .sb.is-rail .iaBtn, .sb.is-rail .usr{justify-content:center; padding:0; gap:0}
 `;
 
 function getInitials(name) {

@@ -39,6 +39,7 @@
   --accent-fg:#A7A0FF; --accent-soft:rgba(123,107,255,.2);
   --success-subtle:rgba(22,181,127,.18); --warning-subtle:rgba(244,169,60,.18);
   --danger-subtle:rgba(240,80,106,.2); --info-subtle:rgba(76,130,255,.2);
+  --danger-fg:#FF8FA3;
   --card-bg:rgba(16,20,44,.88); --card-border:rgba(160,176,235,.14);
 }
 

@@ -1,19 +1,19 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
-import { Badge } from "../design-system";
+import { Badge } from "./primitives";
 
-const STATUS_VARIANTS = {
-  brouillon: "neutral",
-  "envoyé": "brand",
-  "envoyée": "brand",
-  "accepté": "success",
-  "refusé": "danger",
-  "payé": "success",
-  "payée": "success",
-  "impayé": "warning",
-  retard: "danger",
-  "en retard": "danger",
+const STATUS_DOTS = {
+  brouillon: "--text-muted",
+  "envoyé": "--accent-fg",
+  "envoyée": "--accent-fg",
+  "accepté": "--green",
+  "refusé": "--red",
+  "payé": "--green",
+  "payée": "--green",
+  "impayé": "--amber",
+  retard: "--red",
+  "en retard": "--red",
 };
 
 const DEVIS_STATUSES = ["brouillon", "envoyé", "accepté", "refusé"];
@@ -25,7 +25,6 @@ export function StatusDropdown({ status, kind, onChangeStatus }) {
   const menuRef = useRef(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const label = status || "brouillon";
-  const variant = STATUS_VARIANTS[label] || "neutral";
   const options = kind === "devis" ? DEVIS_STATUSES : FACTURE_STATUSES;
 
   const updatePos = useCallback(() => {
@@ -53,7 +52,7 @@ export function StatusDropdown({ status, kind, onChangeStatus }) {
         onClick={() => setOpen(v => !v)}
         className="inline-flex items-center gap-0.5 cursor-pointer transition-opacity hover:opacity-80"
       >
-        <Badge variant={variant} size="sm" dot>{label}</Badge>
+        <Badge kind={label}>{label}</Badge>
         <ChevronDown size={12} style={{ color: "var(--text-subtle)" }} />
       </button>
 
@@ -76,15 +75,15 @@ export function StatusDropdown({ status, kind, onChangeStatus }) {
               onClick={() => { onChangeStatus(opt); setOpen(false); }}
               className="w-full text-left px-3 py-1.5 text-[12px] flex items-center gap-2 transition-colors"
               style={{
-                color: opt === label ? "var(--brand-fg)" : "var(--text-body)",
-                background: opt === label ? "var(--brand-subtle)" : "transparent",
+                color: opt === label ? "var(--accent-fg)" : "var(--text-body)",
+                background: opt === label ? "var(--accent-soft)" : "transparent",
               }}
-              onMouseEnter={e => { if (opt !== label) e.currentTarget.style.background = "var(--gray-50)"; }}
+              onMouseEnter={e => { if (opt !== label) e.currentTarget.style.background = "var(--surface2)"; }}
               onMouseLeave={e => { if (opt !== label) e.currentTarget.style.background = "transparent"; }}
             >
               <span
                 className="w-1.5 h-1.5 rounded-full"
-                style={{ background: `var(--${STATUS_VARIANTS[opt] === "neutral" ? "text-muted" : STATUS_VARIANTS[opt]})` }}
+                style={{ background: `var(${STATUS_DOTS[opt] || "--text-muted"})` }}
               />
               {opt}
             </button>
