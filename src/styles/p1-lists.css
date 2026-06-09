@@ -405,7 +405,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .otb-page {
     padding: var(--space-5, 20px) var(--space-4, 16px) calc(var(--space-8, 32px) + 64px);
   }

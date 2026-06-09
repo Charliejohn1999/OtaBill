@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Save, Loader2, Palette, ArrowRight } from "lucide-react";
+import { Save, Loader2, Palette, ArrowRight, LogOut } from "lucide-react";
 import { Btn, Card } from "../components/primitives";
 import { api } from "../utils/api";
 
@@ -51,7 +51,7 @@ function Section({ title, description, children }) {
   );
 }
 
-export function Settings({ user, onUserUpdate, toast, go }) {
+export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -184,6 +184,27 @@ export function Settings({ user, onUserUpdate, toast, go }) {
           )}
         </div>
       </Card>
+
+      {onLogout && (
+        <Card>
+          <div className="flex items-center gap-3">
+            <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}>
+              <LogOut size={18} />
+            </div>
+            <div className="flex-1">
+              <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>Déconnexion</h3>
+              <p className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>Mettre fin à votre session sur cet appareil.</p>
+            </div>
+            <button
+              onClick={onLogout}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all"
+              style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}
+            >
+              Se déconnecter
+            </button>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

@@ -17,6 +17,21 @@ const TOPBAR_CSS = `
   background:var(--accent-grad); color:#fff; font-family:inherit; font-weight:600; font-size:13.5px; letter-spacing:-.01em;
   box-shadow:0 10px 24px -10px var(--accent-glow); transition:.16s}
 .tbCta:hover{filter:brightness(1.05); transform:translateY(-1px)}
+.tbBtn--ia{display:none}
+
+@media (max-width:767px){
+  .tbBtn--rail{display:none}
+  .tbBtn--ia{display:grid}
+}
+@media (max-width:860px){
+  .topbar{padding:0 16px; gap:8px}
+  .tbCta span{display:none}
+  .tbCta{width:40px; padding:0; gap:0}
+}
+@media (max-width:480px){
+  .topbar .crumb{display:none}
+  .topbar h1{font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:38vw}
+}
 `;
 
 export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
@@ -45,7 +60,7 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
     <>
       <header className="topbar">
         {rail && (
-          <button className="tbBtn" onClick={onExpandRail} title="Déployer la barre laterale">
+          <button className="tbBtn tbBtn--rail" onClick={onExpandRail} title="Déployer la barre laterale">
             {Icons.collapse({ size: 18 })}
           </button>
         )}
@@ -57,6 +72,9 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
         <button className="tbBtn" onClick={openSearch} title="Rechercher (⌘K)" aria-label="Rechercher (⌘K)">
           {Icons.search({ size: 18 })}
         </button>
+        <button className="tbBtn tbBtn--ia" onClick={() => go("assistant")} title="Otarie IA" aria-label="Ouvrir Otarie IA">
+          {Icons.ia({ size: 18 })}
+        </button>
         <button className="tbBtn" onClick={() => setDark(!dark)} title={dark ? "Mode clair" : "Mode sombre"} aria-label={dark ? "Passer en mode clair" : "Passer en mode sombre"}>
           {dark ? Icons.sun({ size: 18 }) : Icons.moon({ size: 18 })}
         </button>
@@ -64,8 +82,8 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
           {Icons.bell({ size: 18 })}
           <span className="ndot" />
         </button>
-        <button className="tbCta" onClick={() => go("devis-new")}>
-          {Icons.plus({ size: 17 })} Nouveau devis
+        <button className="tbCta" onClick={() => go("devis-new")} title="Nouveau devis" aria-label="Nouveau devis">
+          {Icons.plus({ size: 17 })} <span>Nouveau devis</span>
         </button>
       </header>
       {searchOpen && <SearchPanel go={go} onClose={closeSearch} />}

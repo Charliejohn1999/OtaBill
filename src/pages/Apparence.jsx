@@ -459,7 +459,7 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   const TabContent = TAB_COMPONENTS[activeTab];
 
   return (
-    <div className="p-5 md:p-8 max-w-[1400px] mx-auto w-full">
+    <div className="p-5 pb-24 md:p-8 max-w-[1400px] mx-auto w-full">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
         <div>
