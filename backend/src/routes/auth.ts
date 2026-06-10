@@ -50,7 +50,7 @@ const registerSchema = {
   additionalProperties: false,
   properties: {
     email: { type: "string", format: "email" },
-    password: { type: "string", minLength: 6 },
+    password: { type: "string", minLength: 8 },
     name: { type: "string", minLength: 1 },
     initials: { type: "string", minLength: 1, maxLength: 4 },
     company: { type: "string" },

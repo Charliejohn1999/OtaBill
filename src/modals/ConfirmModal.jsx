@@ -3,7 +3,7 @@ import { Trash2 } from "lucide-react";
 import { Btn } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 
-export function ConfirmModal({ title, message, onConfirm, onCancel }) {
+export function ConfirmModal({ title, message, onConfirm, onCancel, confirmLabel = "Supprimer", confirmIcon = Trash2 }) {
   return (
     <DialogShell
       open
@@ -13,7 +13,7 @@ export function ConfirmModal({ title, message, onConfirm, onCancel }) {
       footer={
         <>
           <Btn variant="ghost" onClick={onCancel}>Annuler</Btn>
-          <Btn variant="danger" icon={Trash2} onClick={onConfirm}>Supprimer</Btn>
+          <Btn variant="danger" icon={confirmIcon || undefined} onClick={onConfirm}>{confirmLabel}</Btn>
         </>
       }
     >

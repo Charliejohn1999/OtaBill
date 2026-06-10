@@ -14,8 +14,11 @@ import { DocList } from "./pages/DocList";
 import { DevisEditor } from "./pages/DevisEditor";
 import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
+import { Services } from "./pages/Services";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
+import { ConfirmModal } from "./modals/ConfirmModal";
+import { isEditorDirty, clearEditorDirty } from "./hooks/useUnsavedGuard";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
@@ -27,10 +30,13 @@ const TITLES = {
   factures: ["Factures", "Facturation"],
   "facture-new": ["Nouvelle facture", "Facturation"],
   "facture-edit": ["Modifier la facture", "Facturation"],
+  services: ["Prestations", "Facturation"],
   apparence: ["Apparence", "Espace"],
   settings: ["Reglages", "Espace"],
   assistant: ["Otarie IA", "Copilote"],
 };
+
+const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
 
 export default function App() {
   const [dark, setDark] = useState(false);
@@ -40,6 +46,7 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authView, setAuthView] = useState("login");
+  const [pendingNav, setPendingNav] = useState(null);
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -107,7 +114,21 @@ export default function App() {
     return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
   }
 
-  const go = (view, id = null, prefill = null) => { setRoute({ view, id, prefill }); window.scrollTo(0, 0); };
+  const go = (view, id = null, prefill = null) => {
+    if (EDITOR_VIEWS.includes(route.view) && isEditorDirty()) {
+      setPendingNav({ view, id, prefill });
+      return;
+    }
+    setRoute({ view, id, prefill });
+    window.scrollTo(0, 0);
+  };
+  const confirmPendingNav = () => {
+    if (!pendingNav) return;
+    clearEditorDirty();
+    setRoute(pendingNav);
+    setPendingNav(null);
+    window.scrollTo(0, 0);
+  };
   const toast = (m) => { setToastMsg(m); };
   const [title, sub] = TITLES[route.view] || ["", ""];
 
@@ -259,15 +280,16 @@ export default function App() {
       case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
+      case "devis": return <DocList kind="devis" go={go} initialTab={route.prefill?.tab} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
-      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
-      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
+      case "factures": return <DocList kind="factures" go={go} initialTab={route.prefill?.tab} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
+      case "facture-new": return <FactureEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
+      case "services": return <Services toast={toast} />;
       default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
@@ -288,6 +310,17 @@ export default function App() {
 
       {!["devis-new", "devis-edit", "facture-new", "facture-edit"].includes(route.view) && (
         <MobileTabBar view={route.view} go={go} />
+      )}
+
+      {pendingNav && (
+        <ConfirmModal
+          title="Modifications non enregistrées"
+          message="Quitter sans enregistrer ? Les modifications seront perdues."
+          confirmLabel="Quitter sans enregistrer"
+          confirmIcon={null}
+          onCancel={() => setPendingNav(null)}
+          onConfirm={confirmPendingNav}
+        />
       )}
 
       <AppToast

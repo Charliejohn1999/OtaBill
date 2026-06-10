@@ -14,8 +14,8 @@ export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
-    if (form.password.length < 6) {
-      setError("Le mot de passe doit contenir au moins 6 caractères.");
+    if (form.password.length < 8) {
+      setError("Le mot de passe doit contenir au moins 8 caractères.");
       return;
     }
     if (!form.initials || form.initials.length > 4) {

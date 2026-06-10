@@ -479,6 +479,7 @@ function buildClientLines(client) {
     [cleanText(c.postalCode), cleanText(c.city)].filter(Boolean).join(" "),
     cleanText(c.country),
     cleanText(c.siret) ? "N° SIRET : " + cleanText(c.siret) : "",
+    cleanText(c.vatNumber) ? "N° TVA : " + cleanText(c.vatNumber) : "",
   ].filter(Boolean);
 }
 

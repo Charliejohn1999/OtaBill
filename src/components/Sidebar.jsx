@@ -17,6 +17,7 @@ const NAV_GROUPS = [
   { group: "Facturation", items: [
     { id: "devis", label: "Devis", icon: "devis" },
     { id: "factures", label: "Factures", icon: "factures" },
+    { id: "services", label: "Prestations", icon: "prestations" },
   ]},
   { group: "Espace", items: [
     { id: "settings", label: "Réglages", icon: "parametres" },
@@ -112,6 +113,7 @@ export function normalizeRoute(view) {
   const map = {
     dashboard: "dashboard", clients: "clients", client: "clients",
     devis: "devis", factures: "factures", facture: "factures",
+    services: "services",
     settings: "settings", apparence: "settings",
     assistant: "assistant",
   };

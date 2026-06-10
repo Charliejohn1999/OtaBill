@@ -12,13 +12,14 @@ import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 
-export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, toast }) {
-  const [tab, setTab] = useState("tous");
+export function DocList({ kind, go, initialTab, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, toast }) {
+  const [tab, setTab] = useState(() => initialTab || "tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
   const [bulkConfirm, setBulkConfirm] = useState(null);
   const [bulkLoading, setBulkLoading] = useState(false);
   const [payingInvoice, setPayingInvoice] = useState(null);
+  const [convertingId, setConvertingId] = useState(null);
 
   const isDevis = kind === "devis";
   const data = isDevis ? devis : factures;
@@ -271,6 +272,24 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
     }
   };
 
+  const canConvert = (d) => isDevis && d.status === "accepté" && !factures.some(f => f.fromDevis === d.id);
+
+  const convertOne = async (d) => {
+    if (convertingId) return;
+    setConvertingId(d.id);
+    try {
+      const result = await api.devis.bulkConvert([d.id]);
+      const ok = result.results.find(r => r.success);
+      if (onBulkConvertResult) onBulkConvertResult(result.results);
+      if (ok) toast(ok.facture?.number ? `Facture ${ok.facture.number} créée depuis ${d.number}` : `Facture créée depuis ${d.number}`);
+      else toast("Erreur : " + (result.results[0]?.error || "conversion impossible"));
+    } catch (err) {
+      toast("Erreur : " + (err.message || "conversion impossible"));
+    } finally {
+      setConvertingId(null);
+    }
+  };
+
   const handlePaymentConfirm = async ({ paidAt, paymentMethod }) => {
     if (!payingInvoice) return;
     try {
@@ -307,9 +326,22 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         <span className="flex justify-end">
           <StatusDropdown status={displayStatus} kind={kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </span>
-        <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
-          <Trash2 />
-        </IconButton>
+        <span className="otb-doc-actions">
+          {canConvert(d) && (
+            <IconButton
+              aria-label={`Convertir ${d.number} en facture`}
+              title="Convertir en facture"
+              size="sm"
+              disabled={convertingId === d.id}
+              onClick={() => convertOne(d)}
+            >
+              <ReceiptText />
+            </IconButton>
+          )}
+          <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
+            <Trash2 />
+          </IconButton>
+        </span>
       </div>
     );
   };
@@ -339,6 +371,17 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <Money>{EUR(d.amount)}</Money>
         </div>
         <div className="otb-doc-mobile-card__actions">
+          {canConvert(d) && (
+            <IconButton
+              aria-label={`Convertir ${d.number} en facture`}
+              title="Convertir en facture"
+              size="sm"
+              disabled={convertingId === d.id}
+              onClick={() => convertOne(d)}
+            >
+              <ReceiptText />
+            </IconButton>
+          )}
           <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
             <Trash2 />
           </IconButton>

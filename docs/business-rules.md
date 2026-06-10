@@ -106,11 +106,11 @@ brouillon → envoyee → payee
 | email | Optionnel | — |
 | phone | Optionnel | — |
 | city | Optionnel | — |
-| **address** | **Absent du schema** | **A ajouter** |
-| **postalCode** | **Absent du schema** | **A ajouter** |
-| **country** | **Absent du schema** | **A ajouter** |
-| **siret** | **Absent du schema** | **A ajouter** |
-| **vatNumber** | **Absent du schema** | **A ajouter** |
+| address | Optionnel | Affiche dans le bloc client du PDF |
+| postalCode | Optionnel | Affiche avec la ville |
+| country | Optionnel | Affiche dans le bloc client du PDF |
+| siret | Optionnel | Affiche en « N° SIRET : … » |
+| vatNumber | Optionnel | Affiche en « N° TVA : … » |
 
 ### Champ `unit` sur les lignes
 

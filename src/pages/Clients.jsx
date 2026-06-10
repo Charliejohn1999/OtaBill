@@ -135,8 +135,14 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
             <div className="otb-client-profile__name">{c.name}</div>
             <div className="otb-client-meta">
               {c.type && <span className="otb-client-meta__item"><Building2 size={14} /><span>{c.type}</span></span>}
-              {c.city && <span className="otb-client-meta__item"><MapPin size={14} /><span>{c.city}</span></span>}
+              {(c.address || c.city) && (
+                <span className="otb-client-meta__item">
+                  <MapPin size={14} />
+                  <span>{[c.address, [c.postalCode, c.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")}</span>
+                </span>
+              )}
               {c.email && <span className="otb-client-meta__item"><Mail size={14} /><span>{c.email}</span></span>}
+              {c.siret && <span className="otb-client-meta__item"><span>SIRET {c.siret}</span></span>}
             </div>
           </div>
           <div className="otb-profile-actions">

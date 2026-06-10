@@ -66,7 +66,12 @@ function mapClient(c) {
     contact: c.contact || "",
     email: c.email || "",
     phone: c.phone || "",
+    address: c.address || "",
+    postalCode: c.postalCode || "",
     city: c.city || "",
+    country: c.country || "",
+    siret: c.siret || "",
+    vatNumber: c.vatNumber || "",
     color: c.color || "#5B57E0",
   };
 }
@@ -78,7 +83,12 @@ function toApiClient(c) {
     contact: c.contact || null,
     email: c.email || null,
     phone: c.phone || null,
+    address: c.address || null,
+    postalCode: c.postalCode || null,
     city: c.city || null,
+    country: c.country || null,
+    siret: c.siret || null,
+    vatNumber: c.vatNumber || null,
     color: c.color || null,
   };
 }

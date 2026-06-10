@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight
@@ -12,6 +12,7 @@ import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
+import { useUnsavedGuard, clearEditorDirty } from "../hooks/useUnsavedGuard";
 import { previewFacturePdf } from "../utils/generatePdf";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
@@ -24,13 +25,13 @@ const TABS = [
   { id: "apparence", icon: Palette, label: "Apparence" },
 ];
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete }) {
+export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, onSave, onDelete }) {
   const existing = id && factures.find(x => x.id === id);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
 
   const [tab, setTab] = useState("document");
-  const [mode, setMode] = useState(existing?.fromDevis ? "convert" : "manual");
-  const [src, setSrc] = useState(existing?.fromDevis || acceptedDevis[0]?.id || "");
+  const [mode, setMode] = useState(existing?.fromDevis || prefill?.fromDevis ? "convert" : "manual");
+  const [src, setSrc] = useState(existing?.fromDevis || prefill?.fromDevis || acceptedDevis[0]?.id || "");
   const [clientId, setClientId] = useState(existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(l => ({ ...l, unit: l.unit || "" }));
@@ -53,6 +54,11 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [showSubtitle, setShowSubtitle] = useState(existing?.showSubtitle || false);
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
+
+  const formSnapshot = JSON.stringify({ mode, src, clientId, lines, payment, legal, status, subtitle, showSubtitle, pdfSettings });
+  const baselineRef = useRef(null);
+  if (baselineRef.current === null) baselineRef.current = formSnapshot;
+  useUnsavedGuard(formSnapshot !== baselineRef.current && !saving);
 
   const srcDevis = devis.find(d => d.id === src);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
@@ -99,6 +105,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     try {
       const result = await onSave(f);
       setLastSaved(new Date());
+      if (result?.id) baselineRef.current = formSnapshot;
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else toast("Sauvegardé");
@@ -108,7 +115,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
-    try { await onDelete(existing.id); setConfirm(false); toast("Facture supprimée"); go("factures"); }
+    try { await onDelete(existing.id); setConfirm(false); clearEditorDirty(); toast("Facture supprimée"); go("factures"); }
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 

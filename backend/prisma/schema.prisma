@@ -149,14 +149,19 @@ model AiDraft {
 }
 
 model Client {
-  id        String    @id @default(cuid())
-  name      String
-  type      String?
-  contact   String?
-  email     String?
-  phone     String?
-  city      String?
-  color     String?
+  id         String    @id @default(cuid())
+  name       String
+  type       String?
+  contact    String?
+  email      String?
+  phone      String?
+  address    String?
+  postalCode String?
+  city       String?
+  country    String?
+  siret      String?
+  vatNumber  String?
+  color      String?
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   devis     Devis[]
