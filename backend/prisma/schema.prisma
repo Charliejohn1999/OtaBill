@@ -27,6 +27,9 @@ model User {
   paymentTerms     String?
   legalMentions    String?
   defaultCurrency  String?           @default("EUR")
+  emailVerifiedAt  DateTime?
+  autoRemind       Boolean           @default(false)
+  remindAfterDays  Int               @default(7)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   clients          Client[]
@@ -35,6 +38,38 @@ model User {
   services         LineSuggestion[]
   documentSettings DocumentSettings?
   aiDrafts         AiDraft[]
+  authTokens       AuthToken[]
+  emailLogs        EmailLog[]
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String // "verify_email" | "reset_password"
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
+}
+
+model EmailLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // "verify" | "reset" | "send_devis" | "send_facture" | "relance" | "relance_auto"
+  to        String
+  subject   String
+  devisId   String?
+  factureId String?
+  status    String // "sent" | "failed"
+  error     String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([factureId])
 }
 
 model LineSuggestion {
@@ -190,6 +225,11 @@ model Devis {
   subtitle    String?
   showSubtitle Boolean  @default(false)
   pdfSettings Json?
+  shareToken         String?   @unique
+  shareViewCount     Int       @default(0)
+  shareFirstViewedAt DateTime?
+  shareLastViewedAt  DateTime?
+  sentAt             DateTime?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
 
@@ -232,6 +272,13 @@ model Facture {
   subtitle      String?
   showSubtitle  Boolean       @default(false)
   pdfSettings   Json?
+  shareToken         String?   @unique
+  shareViewCount     Int       @default(0)
+  shareFirstViewedAt DateTime?
+  shareLastViewedAt  DateTime?
+  sentAt             DateTime?
+  lastReminderAt     DateTime?
+  reminderCount      Int       @default(0)
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 

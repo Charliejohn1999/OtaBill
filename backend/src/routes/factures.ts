@@ -1,7 +1,20 @@
 import type { FastifyPluginAsync } from "fastify";
+import { config } from "../config.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
+import { ensureShareToken, shareUrl } from "../utils/tokens.js";
+import { sendDocumentByEmail, sendFactureReminder } from "../services/documentEmail.js";
+
+const PAID_STATUSES = new Set(["payé", "payée", "paye", "réglée", "reglee", "paid"]);
+
+const sendBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    message: { type: ["string", "null"], maxLength: 2000 },
+  },
+};
 
 type IdParams = { id: string };
 
@@ -116,6 +129,79 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       orderBy: { createdAt: "desc" },
     });
     return factures.map(serializeFactureWithRelations);
+  });
+
+  app.post<{ Params: IdParams }>("/:id/share", async (request, reply) => {
+    const { userId } = request.user;
+    const facture = await app.prisma.facture.findFirst({ where: { id: request.params.id, userId } });
+    if (!facture) return notFound(reply, "Facture");
+    const token = await ensureShareToken(app.prisma.facture as any, facture);
+    return { token, url: shareUrl(config.appBaseUrl, token) };
+  });
+
+  app.post<{ Params: IdParams; Body: { message?: string | null } }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const facture = await app.prisma.facture.findFirst({
+      where: { id: request.params.id, userId },
+      include: { client: true },
+    });
+    if (!facture) return notFound(reply, "Facture");
+
+    const user = await app.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return reply.code(401).send({ error: "Non authentifié." });
+
+    const result = await sendDocumentByEmail({
+      prisma: app.prisma,
+      kind: "facture",
+      doc: facture,
+      client: facture.client,
+      user,
+      message: request.body?.message ?? null,
+      log: request.log,
+    });
+    if (!result.ok) return reply.code(result.notConfigured ? 503 : 400).send({ error: result.error });
+
+    const isPaid = PAID_STATUSES.has((facture.status || "").toLowerCase());
+    const updated = await app.prisma.facture.update({
+      where: { id: facture.id },
+      data: {
+        sentAt: new Date(),
+        ...(isPaid ? {} : { status: "envoyée" }),
+      },
+      include: includeRelations,
+    });
+    return { ok: true, link: result.link, facture: serializeFactureWithRelations(updated) };
+  });
+
+  app.post<{ Params: IdParams }>("/:id/remind", async (request, reply) => {
+    const { userId } = request.user;
+    const facture = await app.prisma.facture.findFirst({
+      where: { id: request.params.id, userId },
+      include: { client: true },
+    });
+    if (!facture) return notFound(reply, "Facture");
+    if (PAID_STATUSES.has((facture.status || "").toLowerCase())) {
+      return reply.code(400).send({ error: "Cette facture est déjà payée." });
+    }
+
+    const user = await app.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return reply.code(401).send({ error: "Non authentifié." });
+
+    const result = await sendFactureReminder({
+      prisma: app.prisma,
+      facture,
+      client: facture.client,
+      user,
+      kind: "relance",
+      log: request.log,
+    });
+    if (!result.ok) return reply.code(result.notConfigured ? 503 : 400).send({ error: result.error });
+
+    const updated = await app.prisma.facture.findFirst({
+      where: { id: facture.id },
+      include: includeRelations,
+    });
+    return { ok: true, link: result.link, facture: updated ? serializeFactureWithRelations(updated) : null };
   });
 
   app.post("/", { schema: { body: factureBodySchema } }, async (request, reply) => {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Save, Loader2, Palette, ArrowRight, LogOut } from "lucide-react";
-import { Btn, Card } from "../components/primitives";
+import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
 
 function Field({ label, value, onChange, placeholder, type = "text", half, disabled }) {
@@ -76,6 +76,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         paymentTerms: user.paymentTerms || "",
         legalMentions: user.legalMentions || "",
         defaultCurrency: user.defaultCurrency || "EUR",
+        autoRemind: Boolean(user.autoRemind),
+        remindAfterDays: user.remindAfterDays || 7,
       });
       setDirty(false);
     }
@@ -91,6 +93,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
     try {
       const payload = { ...form };
       delete payload.email;
+      payload.autoRemind = Boolean(form.autoRemind);
+      payload.remindAfterDays = Math.min(90, Math.max(1, parseInt(form.remindAfterDays, 10) || 7));
       const updated = await api.auth.updateProfile(payload);
       onUserUpdate(updated);
       setDirty(false);
@@ -143,6 +147,34 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
           <Field label="IBAN" value={form.iban} onChange={set("iban")} placeholder="FR76 3000 4009 6400 0007 6591 344" half />
           <Field label="BIC" value={form.bic} onChange={set("bic")} placeholder="BNPAFRPPXXX" half />
           <TextArea label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Paiement à réception par virement bancaire." />
+        </Section>
+
+        <Section
+          title="Relances automatiques"
+          description="OtaBill relance par email les factures en retard, jusqu'à trois fois."
+        >
+          <div className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)" }}>
+            <div>
+              <div className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Activer les relances automatiques</div>
+              <div className="text-[11px]" style={{ color: "var(--faint)" }}>
+                {user?.emailFeaturesEnabled
+                  ? "Le client reçoit un email avec le lien de la facture."
+                  : "Nécessite un serveur d'email configuré (SMTP) sur l'instance."}
+              </div>
+            </div>
+            <Switch
+              checked={Boolean(form.autoRemind)}
+              onChange={user?.emailFeaturesEnabled ? set("autoRemind") : () => {}}
+            />
+          </div>
+          <Field
+            label="Délai entre deux relances (jours)"
+            value={String(form.remindAfterDays ?? 7)}
+            onChange={set("remindAfterDays")}
+            placeholder="7"
+            type="number"
+            half
+          />
         </Section>
       </div>
 

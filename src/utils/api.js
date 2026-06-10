@@ -115,6 +115,8 @@ function mapDevis(d) {
     pdfSettings: d.pdfSettings || null,
     subtitle: d.subtitle || "",
     showSubtitle: d.showSubtitle || false,
+    sentAt: d.sentAt || "",
+    shareViewCount: d.shareViewCount || 0,
     lines: (d.lines || []).map(mapLine),
   };
 }
@@ -158,6 +160,8 @@ function mapFacture(f) {
     pdfSettings: f.pdfSettings || null,
     subtitle: f.subtitle || "",
     showSubtitle: f.showSubtitle || false,
+    sentAt: f.sentAt || "",
+    shareViewCount: f.shareViewCount || 0,
     lines: (f.lines || []).map(mapLine),
   };
 }
@@ -193,6 +197,14 @@ export const api = {
     register: (data) => request("/auth/register", { method: "POST", body: JSON.stringify(data) }),
     me: () => request("/auth/me"),
     updateProfile: (data) => request("/auth/me", { method: "PUT", body: JSON.stringify(data) }),
+    verifyEmail: (token) => request("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+    resendVerification: () => request("/auth/resend-verification", { method: "POST", body: JSON.stringify({}) }),
+    forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
+    resetPassword: (token, password) => request("/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) }),
+  },
+
+  public: {
+    getDocument: (token) => request(`/public/documents/${encodeURIComponent(token)}`),
   },
 
   clients: {
@@ -211,6 +223,9 @@ export const api = {
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
     bulkDelete: (ids) => request("/devis/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+    share: (id) => request(`/devis/${id}/share`, { method: "POST" }),
+    send: (id, message = null) => request(`/devis/${id}/send`, { method: "POST", body: JSON.stringify({ message }) })
+      .then((res) => ({ ...res, devis: res.devis ? mapDevis(res.devis) : null })),
   },
 
   factures: {
@@ -222,6 +237,11 @@ export const api = {
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
     bulkDelete: (ids) => request("/factures/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+    share: (id) => request(`/factures/${id}/share`, { method: "POST" }),
+    send: (id, message = null) => request(`/factures/${id}/send`, { method: "POST", body: JSON.stringify({ message }) })
+      .then((res) => ({ ...res, facture: res.facture ? mapFacture(res.facture) : null })),
+    remind: (id) => request(`/factures/${id}/remind`, { method: "POST" })
+      .then((res) => ({ ...res, facture: res.facture ? mapFacture(res.facture) : null })),
   },
 
   ai: {

@@ -12,7 +12,6 @@ export const Icons = {
   clients: (p) => <_I {...p}><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><path d="M16 5.2a3.2 3.2 0 0 1 0 6"/><path d="M17.5 14.4a5.5 5.5 0 0 1 3 5.1"/></_I>,
   devis: (p) => <_I {...p}><path d="M6 2.75h7.5L19 8.25v11A2 2 0 0 1 17 21.25H6A2 2 0 0 1 4 19.25V4.75A2 2 0 0 1 6 2.75Z"/><path d="M13 2.75V8.25h5.5"/><path d="M8 13h6M8 16.5h4"/></_I>,
   factures: (p) => <_I {...p}><path d="M5 2.75h11A1.5 1.5 0 0 1 17.5 4.25V21.25l-2.4-1.6-2.4 1.6-2.4-1.6-2.4 1.6-2.4-1.6V4.25A1.5 1.5 0 0 1 5 2.75Z"/><path d="M8 8h6M8 11.5h6M8 15h3.5"/></_I>,
-  prestations: (p) => <_I {...p}><path d="M20.6 13.2 13.2 20.6a2 2 0 0 1-2.8 0L3 13.2V3h10.2l7.4 7.4a2 2 0 0 1 0 2.8Z"/><circle cx="7.6" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></_I>,
   paiements: (p) => <_I {...p}><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19"/><path d="M6 14.5h3"/></_I>,
   rapports: (p) => <_I {...p}><path d="M4 20V10M9.3 20V5M14.6 20v-7M20 20V8"/></_I>,
   apparence: (p) => <_I {...p}><path d="M12 3.2a8.8 8.8 0 1 0 0 17.6c1.2 0 1.9-.9 1.9-1.9 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-1 .8-1.8 1.8-1.8H17a3.8 3.8 0 0 0 3.8-3.8C20.8 6.4 16.9 3.2 12 3.2Z"/><circle cx="7.7" cy="11" r="1.05" fill="currentColor" stroke="none"/><circle cx="12" cy="7.8" r="1.05" fill="currentColor" stroke="none"/><circle cx="16.2" cy="10.6" r="1.05" fill="currentColor" stroke="none"/></_I>,

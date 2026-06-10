@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText } from "lucide-react";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Send } from "lucide-react";
+import { getStoredDashboardUser } from "../utils/dashboardStats";
 import { Button, Card, IconButton } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { StatusDropdown } from "../components/StatusDropdown";
@@ -20,6 +21,9 @@ export function DocList({ kind, go, initialTab, devis, factures, clients, onDele
   const [bulkLoading, setBulkLoading] = useState(false);
   const [payingInvoice, setPayingInvoice] = useState(null);
   const [convertingId, setConvertingId] = useState(null);
+  const [sendTarget, setSendTarget] = useState(null);
+  const [sendingId, setSendingId] = useState(null);
+  const emailEnabled = Boolean(getStoredDashboardUser()?.emailFeaturesEnabled);
 
   const isDevis = kind === "devis";
   const data = isDevis ? devis : factures;
@@ -274,6 +278,29 @@ export function DocList({ kind, go, initialTab, devis, factures, clients, onDele
 
   const canConvert = (d) => isDevis && d.status === "accepté" && !factures.some(f => f.fromDevis === d.id);
 
+  const clientEmail = (d) => clients.find(c => c.id === d.clientId)?.email || "";
+  const canSendByEmail = (d) => emailEnabled && Boolean(clientEmail(d));
+
+  const sendOne = async (d) => {
+    if (sendingId) return;
+    setSendingId(d.id);
+    try {
+      if (isDevis) {
+        const res = await api.devis.send(d.id);
+        if (res.devis && onBulkDevisUpdate) onBulkDevisUpdate([res.devis]);
+        toast(`Devis ${d.number} envoyé à ${clientEmail(d)}`);
+      } else {
+        const res = await api.factures.send(d.id);
+        if (res.facture && onBulkFactureUpdate) onBulkFactureUpdate([res.facture]);
+        toast(`Facture ${d.number} envoyée à ${clientEmail(d)}`);
+      }
+    } catch (err) {
+      toast("Erreur : " + (err.message || "envoi impossible"));
+    } finally {
+      setSendingId(null);
+    }
+  };
+
   const convertOne = async (d) => {
     if (convertingId) return;
     setConvertingId(d.id);
@@ -320,13 +347,27 @@ export function DocList({ kind, go, initialTab, devis, factures, clients, onDele
           {clientName(d.clientId)}
           {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
         </span>
-        <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
+        <span className="otb-doc-muted otb-doc-truncate">
+          {isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}
+          {d.shareViewCount > 0 && <span title={`Lien consulté ${d.shareViewCount} fois`}> · Vu {d.shareViewCount}×</span>}
+        </span>
         <span className="otb-doc-muted">{d.date}</span>
         <Money className="text-right">{EUR(d.amount)}</Money>
         <span className="flex justify-end">
           <StatusDropdown status={displayStatus} kind={kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </span>
         <span className="otb-doc-actions">
+          {canSendByEmail(d) && (
+            <IconButton
+              aria-label={`Envoyer ${d.number} par email`}
+              title="Envoyer par email"
+              size="sm"
+              disabled={sendingId === d.id}
+              onClick={() => setSendTarget(d)}
+            >
+              <Send />
+            </IconButton>
+          )}
           {canConvert(d) && (
             <IconButton
               aria-label={`Convertir ${d.number} en facture`}
@@ -366,11 +407,25 @@ export function DocList({ kind, go, initialTab, devis, factures, clients, onDele
               {clientName(d.clientId)}
               {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
             </div>
-            <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
+            <div>
+              {isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}
+              {d.shareViewCount > 0 && <span> · Vu {d.shareViewCount}×</span>}
+            </div>
           </div>
           <Money>{EUR(d.amount)}</Money>
         </div>
         <div className="otb-doc-mobile-card__actions">
+          {canSendByEmail(d) && (
+            <IconButton
+              aria-label={`Envoyer ${d.number} par email`}
+              title="Envoyer par email"
+              size="sm"
+              disabled={sendingId === d.id}
+              onClick={() => setSendTarget(d)}
+            >
+              <Send />
+            </IconButton>
+          )}
           {canConvert(d) && (
             <IconButton
               aria-label={`Convertir ${d.number} en facture`}
@@ -473,6 +528,18 @@ export function DocList({ kind, go, initialTab, devis, factures, clients, onDele
           invoice={payingInvoice}
           onSave={handlePaymentConfirm}
           onCancel={() => setPayingInvoice(null)}
+        />
+      )}
+
+      {sendTarget && (
+        <ConfirmModal
+          title={isDevis ? "Envoyer le devis" : "Envoyer la facture"}
+          message={`Envoyer ${sendTarget.number} à ${clientEmail(sendTarget)} ? Votre client recevra un lien de consultation du document.`}
+          confirmLabel="Envoyer"
+          confirmIcon={Send}
+          confirmVariant="primary"
+          onCancel={() => setSendTarget(null)}
+          onConfirm={() => { const d = sendTarget; setSendTarget(null); sendOne(d); }}
         />
       )}
     </div>

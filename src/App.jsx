@@ -8,13 +8,14 @@ import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
+import { PublicDocPage } from "./pages/PublicDocPage";
 import { Dashboard } from "./pages/Dashboard";
 import { Clients, ClientDetail } from "./pages/Clients";
 import { DocList } from "./pages/DocList";
 import { DevisEditor } from "./pages/DevisEditor";
 import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
-import { Services } from "./pages/Services";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
 import { ConfirmModal } from "./modals/ConfirmModal";
@@ -30,13 +31,25 @@ const TITLES = {
   factures: ["Factures", "Facturation"],
   "facture-new": ["Nouvelle facture", "Facturation"],
   "facture-edit": ["Modifier la facture", "Facturation"],
-  services: ["Prestations", "Facturation"],
   apparence: ["Apparence", "Espace"],
   settings: ["Reglages", "Espace"],
   assistant: ["Otarie IA", "Copilote"],
 };
 
 const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
+
+function readUrlIntents() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    doc: params.get("doc"),
+    reset: params.get("reset"),
+    verify: params.get("verify"),
+  };
+}
+
+function clearUrlParams() {
+  window.history.replaceState({}, "", window.location.pathname);
+}
 
 export default function App() {
   const [dark, setDark] = useState(false);
@@ -47,6 +60,10 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [authView, setAuthView] = useState("login");
   const [pendingNav, setPendingNav] = useState(null);
+  const [urlIntents] = useState(readUrlIntents);
+  const [resetToken, setResetToken] = useState(urlIntents.reset);
+  const [authNotice, setAuthNotice] = useState(null);
+  const [verifyBannerHidden, setVerifyBannerHidden] = useState(false);
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -67,6 +84,22 @@ export default function App() {
   useEffect(() => {
     onAuthError(doLogout);
   }, [doLogout]);
+
+  useEffect(() => {
+    if (!urlIntents.verify || urlIntents.doc) return;
+    api.auth.verifyEmail(urlIntents.verify)
+      .then((res) => {
+        setAuthNotice("Adresse email vérifiée.");
+        if (res?.user) {
+          setUser((prev) => (prev ? res.user : prev));
+          if (localStorage.getItem("otabill_user")) {
+            localStorage.setItem("otabill_user", JSON.stringify(res.user));
+          }
+        }
+      })
+      .catch(() => setAuthNotice("Lien de vérification invalide ou expiré."))
+      .finally(clearUrlParams);
+  }, [urlIntents]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -107,11 +140,27 @@ export default function App() {
   const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); loadAll(); };
   const logout = doLogout;
 
+  // Consultation publique d'un document partage — accessible sans compte
+  if (urlIntents.doc) {
+    return <PublicDocPage token={urlIntents.doc} dark={dark} setDark={setDark} />;
+  }
+
+  if (!user && resetToken) {
+    return (
+      <ResetPasswordPage
+        token={resetToken}
+        dark={dark}
+        setDark={setDark}
+        onDone={() => { clearUrlParams(); setResetToken(null); setAuthView("login"); }}
+      />
+    );
+  }
+
   if (!user) {
     if (authView === "register") {
       return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
     }
-    return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
+    return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} notice={authNotice} />;
   }
 
   const go = (view, id = null, prefill = null) => {
@@ -289,7 +338,6 @@ export default function App() {
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
-      case "services": return <Services toast={toast} />;
       default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
@@ -302,6 +350,27 @@ export default function App() {
         <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
           <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
+          {user.emailFeaturesEnabled && !user.emailVerifiedAt && !verifyBannerHidden && (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 20px", fontSize: 13,
+              background: "var(--warning-subtle)", color: "var(--warning-fg)", borderBottom: "1px solid var(--hairline)" }}>
+              <span style={{ flex: 1 }}>Vérifiez votre adresse email pour sécuriser votre compte.</span>
+              <button
+                onClick={() => {
+                  api.auth.resendVerification()
+                    .then(() => toast("Email de vérification envoyé"))
+                    .catch((err) => toast("Erreur : " + err.message));
+                }}
+                style={{ border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: 13, fontWeight: 600, color: "var(--warning-fg)", textDecoration: "underline" }}>
+                Renvoyer l'email
+              </button>
+              <button onClick={() => setVerifyBannerHidden(true)} aria-label="Masquer"
+                style={{ border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: 13, color: "var(--warning-fg)" }}>
+                ✕
+              </button>
+            </div>
+          )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             {page()}
           </main>
