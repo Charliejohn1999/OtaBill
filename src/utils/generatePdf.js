@@ -86,7 +86,16 @@ function cleanText(value) {
   return (!t || t === "undefined" || t === "null" || t === "NaN") ? "" : t;
 }
 
+let _userOverride = null;
+
+// Permet de generer un PDF avec un emetteur fourni par l'API (vue publique d'un
+// document partage) au lieu de l'utilisateur connecte en localStorage.
+export function setPdfUserOverride(user) {
+  _userOverride = user || null;
+}
+
 function getUser() {
+  if (_userOverride) return _userOverride;
   try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; }
 }
 
@@ -479,6 +488,7 @@ function buildClientLines(client) {
     [cleanText(c.postalCode), cleanText(c.city)].filter(Boolean).join(" "),
     cleanText(c.country),
     cleanText(c.siret) ? "N° SIRET : " + cleanText(c.siret) : "",
+    cleanText(c.vatNumber) ? "N° TVA : " + cleanText(c.vatNumber) : "",
   ].filter(Boolean);
 }
 

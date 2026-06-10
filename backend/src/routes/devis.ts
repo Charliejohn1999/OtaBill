@@ -1,7 +1,18 @@
 import type { FastifyPluginAsync } from "fastify";
+import { config } from "../config.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
+import { ensureShareToken, shareUrl } from "../utils/tokens.js";
+import { sendDocumentByEmail } from "../services/documentEmail.js";
+
+const sendBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    message: { type: ["string", "null"], maxLength: 2000 },
+  },
+};
 
 type IdParams = { id: string };
 
@@ -69,6 +80,47 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
       orderBy: { createdAt: "desc" },
     });
     return devis.map(serializeDevis);
+  });
+
+  app.post<{ Params: IdParams }>("/:id/share", async (request, reply) => {
+    const { userId } = request.user;
+    const devis = await app.prisma.devis.findFirst({ where: { id: request.params.id, userId } });
+    if (!devis) return notFound(reply, "Devis");
+    const token = await ensureShareToken(app.prisma.devis as any, devis);
+    return { token, url: shareUrl(config.appBaseUrl, token) };
+  });
+
+  app.post<{ Params: IdParams; Body: { message?: string | null } }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const devis = await app.prisma.devis.findFirst({
+      where: { id: request.params.id, userId },
+      include: { client: true },
+    });
+    if (!devis) return notFound(reply, "Devis");
+
+    const user = await app.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return reply.code(401).send({ error: "Non authentifié." });
+
+    const result = await sendDocumentByEmail({
+      prisma: app.prisma,
+      kind: "devis",
+      doc: devis,
+      client: devis.client,
+      user,
+      message: request.body?.message ?? null,
+      log: request.log,
+    });
+    if (!result.ok) return reply.code(result.notConfigured ? 503 : 400).send({ error: result.error });
+
+    const updated = await app.prisma.devis.update({
+      where: { id: devis.id },
+      data: {
+        sentAt: new Date(),
+        ...(devis.status === "brouillon" ? { status: "envoyé" } : {}),
+      },
+      include: includeRelations,
+    });
+    return { ok: true, link: result.link, devis: serializeDevis(updated) };
   });
 
   app.post("/", { schema: { body: devisBodySchema } }, async (request, reply) => {

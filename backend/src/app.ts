@@ -4,6 +4,7 @@ import Fastify from "fastify";
 import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { authRoutes } from "./routes/auth.js";
+import { publicRoutes } from "./routes/public.js";
 import { registerRoutes } from "./routes/index.js";
 
 function parseCorsOrigin(origin: string): string | string[] | boolean {
@@ -19,6 +20,13 @@ export function buildApp() {
 
   app.register(cors, {
     origin: parseCorsOrigin(config.corsOrigin),
+  });
+
+  app.addHook("onSend", async (_request, reply) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
   });
 
   app.register(jwt, {
@@ -37,10 +45,11 @@ export function buildApp() {
   app.register(prismaPlugin);
 
   app.register(authRoutes, { prefix: "/api/auth" });
+  app.register(publicRoutes, { prefix: "/api/public" });
 
   app.addHook("onRequest", async (request, reply) => {
     const url = request.url;
-    if (url === "/health" || url.startsWith("/api/auth/")) {
+    if (url === "/health" || url.startsWith("/api/auth/") || url.startsWith("/api/public/")) {
       return;
     }
     if (url.startsWith("/api/")) {

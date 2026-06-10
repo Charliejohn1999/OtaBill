@@ -8,6 +8,8 @@ import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
+import { PublicDocPage } from "./pages/PublicDocPage";
 import { Dashboard } from "./pages/Dashboard";
 import { Clients, ClientDetail } from "./pages/Clients";
 import { DocList } from "./pages/DocList";
@@ -16,6 +18,8 @@ import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
+import { ConfirmModal } from "./modals/ConfirmModal";
+import { isEditorDirty, clearEditorDirty } from "./hooks/useUnsavedGuard";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
@@ -32,6 +36,21 @@ const TITLES = {
   assistant: ["Otarie IA", "Copilote"],
 };
 
+const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
+
+function readUrlIntents() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    doc: params.get("doc"),
+    reset: params.get("reset"),
+    verify: params.get("verify"),
+  };
+}
+
+function clearUrlParams() {
+  window.history.replaceState({}, "", window.location.pathname);
+}
+
 export default function App() {
   const [dark, setDark] = useState(false);
   const [rail, setRail] = useState(false);
@@ -40,6 +59,11 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authView, setAuthView] = useState("login");
+  const [pendingNav, setPendingNav] = useState(null);
+  const [urlIntents] = useState(readUrlIntents);
+  const [resetToken, setResetToken] = useState(urlIntents.reset);
+  const [authNotice, setAuthNotice] = useState(null);
+  const [verifyBannerHidden, setVerifyBannerHidden] = useState(false);
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -60,6 +84,22 @@ export default function App() {
   useEffect(() => {
     onAuthError(doLogout);
   }, [doLogout]);
+
+  useEffect(() => {
+    if (!urlIntents.verify || urlIntents.doc) return;
+    api.auth.verifyEmail(urlIntents.verify)
+      .then((res) => {
+        setAuthNotice("Adresse email vérifiée.");
+        if (res?.user) {
+          setUser((prev) => (prev ? res.user : prev));
+          if (localStorage.getItem("otabill_user")) {
+            localStorage.setItem("otabill_user", JSON.stringify(res.user));
+          }
+        }
+      })
+      .catch(() => setAuthNotice("Lien de vérification invalide ou expiré."))
+      .finally(clearUrlParams);
+  }, [urlIntents]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -100,14 +140,44 @@ export default function App() {
   const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); loadAll(); };
   const logout = doLogout;
 
+  // Consultation publique d'un document partage — accessible sans compte
+  if (urlIntents.doc) {
+    return <PublicDocPage token={urlIntents.doc} dark={dark} setDark={setDark} />;
+  }
+
+  if (!user && resetToken) {
+    return (
+      <ResetPasswordPage
+        token={resetToken}
+        dark={dark}
+        setDark={setDark}
+        onDone={() => { clearUrlParams(); setResetToken(null); setAuthView("login"); }}
+      />
+    );
+  }
+
   if (!user) {
     if (authView === "register") {
       return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
     }
-    return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
+    return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} notice={authNotice} />;
   }
 
-  const go = (view, id = null, prefill = null) => { setRoute({ view, id, prefill }); window.scrollTo(0, 0); };
+  const go = (view, id = null, prefill = null) => {
+    if (EDITOR_VIEWS.includes(route.view) && isEditorDirty()) {
+      setPendingNav({ view, id, prefill });
+      return;
+    }
+    setRoute({ view, id, prefill });
+    window.scrollTo(0, 0);
+  };
+  const confirmPendingNav = () => {
+    if (!pendingNav) return;
+    clearEditorDirty();
+    setRoute(pendingNav);
+    setPendingNav(null);
+    window.scrollTo(0, 0);
+  };
   const toast = (m) => { setToastMsg(m); };
   const [title, sub] = TITLES[route.view] || ["", ""];
 
@@ -259,11 +329,11 @@ export default function App() {
       case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
+      case "devis": return <DocList kind="devis" go={go} initialTab={route.prefill?.tab} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onDelete={deleteDevis} />;
-      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
-      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
+      case "factures": return <DocList kind="factures" go={go} initialTab={route.prefill?.tab} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
+      case "facture-new": return <FactureEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} onLogout={logout} toast={toast} go={go} />;
@@ -280,6 +350,27 @@ export default function App() {
         <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
           <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
+          {user.emailFeaturesEnabled && !user.emailVerifiedAt && !verifyBannerHidden && (
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 20px", fontSize: 13,
+              background: "var(--warning-subtle)", color: "var(--warning-fg)", borderBottom: "1px solid var(--hairline)" }}>
+              <span style={{ flex: 1 }}>Vérifiez votre adresse email pour sécuriser votre compte.</span>
+              <button
+                onClick={() => {
+                  api.auth.resendVerification()
+                    .then(() => toast("Email de vérification envoyé"))
+                    .catch((err) => toast("Erreur : " + err.message));
+                }}
+                style={{ border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: 13, fontWeight: 600, color: "var(--warning-fg)", textDecoration: "underline" }}>
+                Renvoyer l'email
+              </button>
+              <button onClick={() => setVerifyBannerHidden(true)} aria-label="Masquer"
+                style={{ border: "none", background: "transparent", cursor: "pointer", fontFamily: "inherit",
+                  fontSize: 13, color: "var(--warning-fg)" }}>
+                ✕
+              </button>
+            </div>
+          )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             {page()}
           </main>
@@ -288,6 +379,17 @@ export default function App() {
 
       {!["devis-new", "devis-edit", "facture-new", "facture-edit"].includes(route.view) && (
         <MobileTabBar view={route.view} go={go} />
+      )}
+
+      {pendingNav && (
+        <ConfirmModal
+          title="Modifications non enregistrées"
+          message="Quitter sans enregistrer ? Les modifications seront perdues."
+          confirmLabel="Quitter sans enregistrer"
+          confirmIcon={null}
+          onCancel={() => setPendingNav(null)}
+          onConfirm={confirmPendingNav}
+        />
       )}
 
       <AppToast

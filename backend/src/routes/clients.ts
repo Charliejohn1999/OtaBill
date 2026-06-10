@@ -9,7 +9,12 @@ type ClientBody = {
   contact?: string | null;
   email?: string | null;
   phone?: string | null;
+  address?: string | null;
+  postalCode?: string | null;
   city?: string | null;
+  country?: string | null;
+  siret?: string | null;
+  vatNumber?: string | null;
   color?: string | null;
 };
 
@@ -23,7 +28,12 @@ const clientBodySchema = {
     contact: { type: ["string", "null"] },
     email: { type: ["string", "null"] },
     phone: { type: ["string", "null"] },
+    address: { type: ["string", "null"] },
+    postalCode: { type: ["string", "null"] },
     city: { type: ["string", "null"] },
+    country: { type: ["string", "null"] },
+    siret: { type: ["string", "null"] },
+    vatNumber: { type: ["string", "null"] },
     color: { type: ["string", "null"] },
   },
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History, Save,
   Eye, EyeOff, RotateCcw, Trash2
@@ -12,6 +12,7 @@ import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
+import { useUnsavedGuard, clearEditorDirty } from "../hooks/useUnsavedGuard";
 import { previewDevisPdf } from "../utils/generatePdf";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
@@ -53,6 +54,11 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
 
+  const formSnapshot = JSON.stringify({ clientId, lines, payment, legal, status, subtitle, showSubtitle, pdfSettings });
+  const baselineRef = useRef(null);
+  if (baselineRef.current === null) baselineRef.current = formSnapshot;
+  useUnsavedGuard(formSnapshot !== baselineRef.current && !saving);
+
   const client = clients.find(c => c.id === clientId);
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
@@ -85,6 +91,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
         try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch {}
       }
       setLastSaved(new Date());
+      baselineRef.current = formSnapshot;
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
       else toast("Sauvegardé");
@@ -94,7 +101,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
-    try { await onDelete(existing.id); setConfirm(false); toast("Devis supprimé"); go("devis"); }
+    try { await onDelete(existing.id); setConfirm(false); clearEditorDirty(); toast("Devis supprimé"); go("devis"); }
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 

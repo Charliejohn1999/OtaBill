@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { getDashboardStats, getStoredDashboardUser } from "../utils/dashboardStats";
+import { usePersistedState } from "../hooks/usePersistedState";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { AreaChart } from "../components/charts/AreaChart";
 import { Donut } from "../components/charts/Donut";
@@ -120,7 +121,7 @@ const PANELS_CSS = `
 .hero__ca b{font-family:var(--mono); font-weight:700; font-size:clamp(40px,4.4vw,54px); letter-spacing:-.05em; line-height:.92; font-variant-numeric:tabular-nums; white-space:nowrap}
 .hero__sub{display:flex; gap:10px; margin-top:26px; flex-wrap:wrap}
 .hero__metric{flex:1; min-width:150px; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.16);
-  border-radius:16px; padding:14px 16px; transition:.2s; cursor:default}
+  border-radius:16px; padding:14px 16px; transition:.2s; cursor:pointer; font-family:inherit; text-align:left; color:inherit}
 .hero__metric:hover{background:rgba(255,255,255,.16); transform:translateY(-2px)}
 .hero__metric .l{font-size:12px; color:rgba(255,255,255,.74); display:flex; align-items:center; gap:7px}
 .hero__metric .v{font-family:var(--mono); font-weight:700; font-size:23px; letter-spacing:-.03em; margin-top:8px; font-variant-numeric:tabular-nums; color:#fff}
@@ -177,6 +178,8 @@ const PANELS_CSS = `
 .kpi__spark{width:78px; flex:none}
 .legend{display:flex; flex-direction:column; gap:11px; flex:1; min-width:0}
 .lg{display:flex; align-items:center; gap:10px; font-size:13px}
+.lg--btn{border:none; background:transparent; cursor:pointer; font-family:inherit; padding:0; width:100%; text-align:left}
+.lg--btn:hover .lgl{color:var(--text-strong)}
 .lg .sw{width:10px; height:10px; border-radius:3px; flex:none}
 .lg .lgl{flex:1; color:var(--text-body)}
 .lg .lgv{font-family:var(--mono); font-weight:600; color:var(--text-strong); font-variant-numeric:tabular-nums; white-space:nowrap; padding-left:12px}
@@ -196,11 +199,77 @@ const PANELS_CSS = `
 .bdg--info{background:var(--info-subtle); color:var(--info)}
 .bdg--warn{background:var(--warning-subtle); color:var(--warning-fg)}
 .bdg--ia{background:var(--accent-grad); color:#fff}
+.onb{padding:var(--pad)}
+.onb__head{display:flex; align-items:flex-start; gap:12px}
+.onb__head h3{margin:0; font-size:15.5px; font-weight:650; letter-spacing:-.02em; color:var(--text-strong)}
+.onb__head .sub{font-size:12.5px; color:var(--text-muted); margin-top:3px}
+.onb__count{margin-left:auto; font-family:var(--mono); font-size:12px; font-weight:600; color:var(--accent-fg);
+  background:var(--accent-soft); padding:4px 10px; border-radius:99px; white-space:nowrap}
+.onb__hide{border:none; background:transparent; cursor:pointer; font-family:inherit; font-size:12px; font-weight:500;
+  color:var(--text-subtle); padding:4px 8px; border-radius:8px; transition:.16s}
+.onb__hide:hover{background:var(--chip-bg); color:var(--text-strong)}
+.onb__bar{height:6px; border-radius:99px; background:var(--chip-bg); overflow:hidden; margin:14px 0 8px}
+.onb__bar i{display:block; height:100%; border-radius:99px; background:var(--accent-grad); transition:width .4s var(--ease)}
+.onb__step{display:flex; align-items:center; gap:13px; width:100%; padding:11px 10px; border:none; background:transparent;
+  border-radius:12px; cursor:pointer; text-align:left; font-family:inherit; transition:.16s}
+.onb__step:hover{background:var(--chip-bg)}
+.onb__step[disabled]{cursor:default}
+.onb__step[disabled]:hover{background:transparent}
+.onb__dot{width:27px; height:27px; border-radius:50%; display:grid; place-items:center; flex:none;
+  border:1.5px dashed var(--chip-border); color:var(--text-subtle)}
+.onb__dot.done{border:none; background:var(--success-subtle); color:var(--success-fg)}
+.onb__lb{flex:1; min-width:0}
+.onb__t{font-size:14px; font-weight:600; letter-spacing:-.01em; color:var(--text-strong)}
+.onb__step[disabled] .onb__t{color:var(--text-muted); text-decoration:line-through}
+.onb__d{font-size:12px; color:var(--text-muted); margin-top:1px}
+.onb__go{flex:none; color:var(--text-subtle)}
 @keyframes fadeUp{from{transform:translateY(12px)}to{transform:none}}
 @media (max-width:1080px){
   .hero__grid{grid-template-columns:1fr} .r3{grid-template-columns:1fr} .r3 .lcol .sub2{grid-template-columns:1fr}
 }
 `;
+
+function OnboardingChecklist({ go, clients, devis, factures }) {
+  const [dismissed, setDismissed] = usePersistedState("otabill_onboarding_dismissed", false);
+  const user = getStoredDashboardUser();
+  const profileDone = ["address", "postalCode", "city", "siret"].every((f) => String(user?.[f] || "").trim());
+
+  const steps = [
+    { id: "profile", done: profileDone, label: "Complétez votre profil d'entreprise", detail: "Adresse et SIRET — requis sur vos factures", route: "settings" },
+    { id: "client", done: clients.length > 0, label: "Ajoutez votre premier client", detail: "Avec son adresse pour des documents conformes", route: "clients" },
+    { id: "devis", done: devis.length > 0, label: "Créez votre premier devis", detail: "Décrivez la prestation, Otarie peut le rédiger", route: "devis-new" },
+    { id: "facture", done: factures.length > 0, label: "Créez votre première facture", detail: "Convertissez un devis accepté en un clic", route: "facture-new" },
+  ];
+  const doneCount = steps.filter((s) => s.done).length;
+
+  if (dismissed || doneCount === steps.length) return null;
+
+  return (
+    <section className="card onb">
+      <div className="onb__head">
+        <div>
+          <h3>Premiers pas</h3>
+          <div className="sub">Quatre étapes pour envoyer votre première facture.</div>
+        </div>
+        <span className="onb__count">{doneCount}/{steps.length}</span>
+        <button className="onb__hide" onClick={() => setDismissed(true)}>Masquer</button>
+      </div>
+      <div className="onb__bar"><i style={{ width: `${(doneCount / steps.length) * 100}%` }} /></div>
+      {steps.map((s) => (
+        <button key={s.id} className="onb__step" disabled={s.done} onClick={() => go(s.route)}>
+          <span className={"onb__dot" + (s.done ? " done" : "")}>
+            {s.done ? Icons.check({ size: 14 }) : null}
+          </span>
+          <span className="onb__lb">
+            <span className="onb__t">{s.label}</span>
+            <div className="onb__d">{s.detail}</div>
+          </span>
+          {!s.done && <span className="onb__go">{Icons.chevron({ size: 16 })}</span>}
+        </button>
+      ))}
+    </section>
+  );
+}
 
 function Hero({ dashboard, monthlyRevenue, go, toast }) {
   const now = new Date();
@@ -226,16 +295,16 @@ function Hero({ dashboard, monthlyRevenue, go, toast }) {
             <b>{caCard?.value || "0 €"}</b>
           </div>
           <div className="hero__sub">
-            <div className="hero__metric">
+            <button className="hero__metric" onClick={() => go("factures")} title="Voir les factures à encaisser">
               <div className="l">{Icons.paiements({ size: 15 })} A encaisser</div>
               <div className="v">{toCashCard?.value || "0 €"}</div>
               <div className="m">{toCashCard?.detail || ""}</div>
-            </div>
-            <div className="hero__metric">
+            </button>
+            <button className="hero__metric" onClick={() => go("devis", null, { tab: "envoyé" })} title="Voir les devis en attente">
               <div className="l">{Icons.devis({ size: 15 })} Devis en attente</div>
               <div className="v">{quotesCard?.value || "0"}</div>
               <div className="m">{quotesCard?.detail || ""}</div>
-            </div>
+            </button>
           </div>
           <div className="hero__cta">
             <button className="btn btn--light" onClick={() => go("devis-new")}>
@@ -366,7 +435,7 @@ function RevenusCard({ monthlyRevenue }) {
   );
 }
 
-function EncaissementsCard({ dashboard }) {
+function EncaissementsCard({ dashboard, go }) {
   const cashedCard = dashboard.cards[0];
   const toCashCard = dashboard.cards[1];
   const lateCard = dashboard.cards[3];
@@ -390,15 +459,15 @@ function EncaissementsCard({ dashboard }) {
         <Donut segments={segs} centerTop={pct + " %"} centerSub="encaisse" />
         <div className="legend">
           {[
-            { label: "Encaisse", value: cashedCard?.value || "0 €", color: "var(--success)" },
-            { label: "En attente", value: toCashCard?.value || "0 €", color: "var(--accent-from)" },
-            { label: "En retard", value: `${lateCard?.value || "0"} facture${Number(lateCard?.value) !== 1 ? "s" : ""}`, color: "var(--danger)" },
+            { label: "Encaisse", value: cashedCard?.value || "0 €", color: "var(--success)", tab: "payée" },
+            { label: "En attente", value: toCashCard?.value || "0 €", color: "var(--accent-from)", tab: "envoyée" },
+            { label: "En retard", value: `${lateCard?.value || "0"} facture${Number(lateCard?.value) !== 1 ? "s" : ""}`, color: "var(--danger)", tab: "en retard" },
           ].map((s) => (
-            <div className="lg" key={s.label}>
+            <button className="lg lg--btn" key={s.label} onClick={() => go("factures", null, { tab: s.tab })} title={`Voir les factures · ${s.label.toLowerCase()}`}>
               <span className="sw" style={{ background: s.color }} />
               <span className="lgl">{s.label}</span>
               <span className="lgv">{s.value}</span>
-            </div>
+            </button>
           ))}
         </div>
       </div>
@@ -498,12 +567,13 @@ export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus,
     <div className="canvas">
       <div className="stack">
         <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} />
+        <OnboardingChecklist go={go} clients={clients} devis={devis} factures={factures} />
         <AIZone dashboard={dashboard} go={go} toast={toast} />
         <div className="r3">
           <div className="lcol">
             <RevenusCard monthlyRevenue={monthlyRevenue} />
             <div className="sub2">
-              <EncaissementsCard dashboard={dashboard} />
+              <EncaissementsCard dashboard={dashboard} go={go} />
               <KpisCard devis={devis} factures={factures} />
             </div>
           </div>

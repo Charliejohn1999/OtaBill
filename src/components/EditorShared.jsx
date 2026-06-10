@@ -134,7 +134,10 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }
             </div>
           </div>
           <div className="text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>
-            {[client.contact, client.email, client.phone, client.city].filter(Boolean).map((v, i) => <div key={i}>{v}</div>)}
+            {[
+              client.contact, client.email, client.phone, client.address,
+              [client.postalCode, client.city].filter(Boolean).join(" "),
+            ].filter(Boolean).map((v, i) => <div key={i}>{v}</div>)}
           </div>
         </div>
       ) : (

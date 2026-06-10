@@ -46,6 +46,14 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-otabill2026}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
+      APP_BASE_URL: ${APP_BASE_URL:-${CORS_ORIGIN:-https://otabill.com}}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      REMINDERS_ENABLED: ${REMINDERS_ENABLED:-true}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
 
