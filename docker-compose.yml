@@ -53,7 +53,6 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
       CORS_ORIGIN: ${CORS_ORIGIN:-https://otabill.com}
       JWT_SECRET: ${JWT_SECRET}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-otabill2026}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
       PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
