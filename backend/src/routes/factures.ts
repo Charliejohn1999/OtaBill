@@ -27,7 +27,7 @@ type FactureBody = {
   showSubtitle?: boolean;
   clientId: string;
   devisId?: string | null;
-  lines?: LineInput[];
+  lines: LineInput[];
   pdfSettings?: any;
 };
 
@@ -38,13 +38,15 @@ type FactureStatusBody = {
   dueDate?: string | null;
 };
 
+const VALID_FACTURE_STATUSES = ["brouillon", "envoyée", "envoyé", "payée", "payé", "impayé"];
+
 const lineInputSchema = {
   type: "object",
   required: ["label", "quantity", "unitPrice"],
   additionalProperties: false,
   properties: {
-    label: { type: "string", minLength: 1 },
-    description: { type: ["string", "null"] },
+    label: { type: "string", minLength: 1, maxLength: 200 },
+    description: { type: ["string", "null"], maxLength: 5000 },
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
   },
@@ -52,11 +54,11 @@ const lineInputSchema = {
 
 const factureBodySchema = {
   type: "object",
-  required: ["status", "amount", "clientId"],
+  required: ["status", "amount", "clientId", "lines"],
   additionalProperties: false,
   properties: {
-    status: { type: "string", minLength: 1 },
-    amount: { type: "number" },
+    status: { type: "string", enum: VALID_FACTURE_STATUSES },
+    amount: { type: "number", minimum: 0 },
     date: { type: ["string", "null"] },
     due: { type: ["string", "null"] },
     dueDate: { type: ["string", "null"] },
@@ -68,7 +70,7 @@ const factureBodySchema = {
     showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1 },
     devisId: { type: ["string", "null"] },
-    lines: { type: "array", items: lineInputSchema },
+    lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
     pdfSettings: { type: ["object", "null"] },
   },
 };
@@ -78,7 +80,7 @@ const factureStatusBodySchema = {
   required: ["status"],
   additionalProperties: false,
   properties: {
-    status: { type: "string", minLength: 1 },
+    status: { type: "string", enum: VALID_FACTURE_STATUSES },
     paidAt: { type: ["string", "null"] },
     paymentMethod: { type: ["string", "null"] },
     dueDate: { type: ["string", "null"] },
@@ -89,6 +91,20 @@ function parseNullableDate(value: string | null | undefined) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function normalizeLines(lines: LineInput[]) {
+  return lines.map((line) => ({
+    label: line.label.trim(),
+    description: line.description?.trim() || null,
+    quantity: line.quantity,
+    unitPrice: line.unitPrice,
+  }));
+}
+
+function amountFromLines(lines: LineInput[]) {
+  const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+  return Math.round(total * 100) / 100;
 }
 
 const includeRelations = {
@@ -156,19 +172,27 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   app.post("/", { schema: { body: factureBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
+    const lines = normalizeLines(body.lines);
+    const amount = amountFromLines(lines);
 
-    if (!Number.isFinite(body.amount) || body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be a positive number" });
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
     }
-    const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
+
+    const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
     if (body.devisId) {
-      const existing = await app.prisma.facture.findFirst({
-        where: { devisId: body.devisId, userId },
+      const sourceDevis = await app.prisma.devis.findFirst({
+        where: { id: body.devisId, userId },
+        include: { facture: { select: { id: true } } },
       });
-      if (existing) {
-        return reply.code(409).send({ error: "This devis has already been converted to a facture" });
+      if (!sourceDevis) return reply.code(400).send({ error: "Devis not found" });
+      if (sourceDevis.clientId !== body.clientId) {
+        return reply.code(400).send({ error: "Le client de la facture doit correspondre au devis source." });
+      }
+      if (sourceDevis.facture) {
+        return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });
       }
     }
 
@@ -182,7 +206,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
           data: {
             number,
             status: body.status,
-            amount: body.amount,
+            amount,
             date: body.date,
             due: body.due,
             dueDate: parseNullableDate(body.dueDate),
@@ -196,16 +220,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             devisId: body.devisId,
             userId,
             pdfSettings: body.pdfSettings ?? null,
-            lines: body.lines?.length
-              ? {
-                  create: body.lines.map((l) => ({
-                    label: l.label,
-                    description: l.description,
-                    quantity: l.quantity,
-                    unitPrice: l.unitPrice,
-                  })),
-                }
-              : undefined,
+            lines: { create: lines },
           },
           include: includeRelations,
         }),
@@ -314,7 +329,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
         additionalProperties: false,
         properties: {
           ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
-          status: { type: "string", minLength: 1 },
+          status: { type: "string", enum: VALID_FACTURE_STATUSES },
           paidAt: { type: ["string", "null"] },
           paymentMethod: { type: ["string", "null"] },
         },
@@ -349,9 +364,11 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: IdParams }>("/:id", { schema: { body: factureBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
+    const lines = normalizeLines(body.lines);
+    const amount = amountFromLines(lines);
 
-    if (!Number.isFinite(body.amount) || body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be a positive number" });
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
     }
 
     try {
@@ -360,25 +377,31 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
-      if (body.devisId && body.devisId !== existing.devisId) {
-        const conflict = await app.prisma.facture.findFirst({
-          where: { devisId: body.devisId, userId },
+      const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
+      if (!client) return reply.code(400).send({ error: "Client not found" });
+
+      if (body.devisId) {
+        const sourceDevis = await app.prisma.devis.findFirst({
+          where: { id: body.devisId, userId },
+          include: { facture: { select: { id: true } } },
         });
-        if (conflict) {
-          return reply.code(409).send({ error: "This devis has already been converted to a facture" });
+        if (!sourceDevis) return reply.code(400).send({ error: "Devis not found" });
+        if (sourceDevis.clientId !== body.clientId) {
+          return reply.code(400).send({ error: "Le client de la facture doit correspondre au devis source." });
+        }
+        if (sourceDevis.facture && sourceDevis.facture.id !== existing.id) {
+          return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });
         }
       }
 
       const facture = await app.prisma.$transaction(async (tx) => {
-        if (body.lines) {
-          await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
-        }
+        await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
 
         return tx.facture.update({
           where: { id: existing.id },
           data: {
             status: body.status,
-            amount: body.amount,
+            amount,
             date: body.date,
             due: body.due,
             dueDate: parseNullableDate(body.dueDate),
@@ -391,16 +414,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
             clientId: body.clientId,
             devisId: body.devisId,
             pdfSettings: body.pdfSettings,
-            lines: body.lines
-              ? {
-                  create: body.lines.map((l) => ({
-                    label: l.label,
-                    description: l.description,
-                    quantity: l.quantity,
-                    unitPrice: l.unitPrice,
-                  })),
-                }
-              : undefined,
+            lines: { create: lines },
           },
           include: includeRelations,
         });
@@ -423,7 +437,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-  }, async (request, reply) => {
+  }, async (request) => {
     const { userId } = request.user;
     const { ids } = request.body as { ids: string[] };
 
