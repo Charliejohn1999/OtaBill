@@ -26,6 +26,14 @@ services:
     volumes:
       - /mnt/data/ollama:/root/.ollama
 
+  pdf-service:
+    build:
+      context: ./pdf-service
+    container_name: otabill-pdf-service
+    restart: unless-stopped
+    expose:
+      - "8000"
+
   backend:
     build:
       context: ./backend
@@ -35,6 +43,8 @@ services:
       postgres:
         condition: service_healthy
       ollama:
+        condition: service_started
+      pdf-service:
         condition: service_started
     environment:
       NODE_ENV: production
@@ -46,6 +56,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-otabill2026}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
+      PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
 

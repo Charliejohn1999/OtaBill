@@ -1,0 +1,34 @@
+{
+  "docType": "facture",
+  "document": {
+    "number": "F-2026-0001",
+    "date": "2026-06-10",
+    "amount": 2500,
+    "payment": "Paiement à réception par virement bancaire",
+    "dueDate": "2026-07-10T00:00:00.000Z",
+    "subtitle": "Développement application web",
+    "showSubtitle": true,
+    "sourceQuote": "D-2026-0010",
+    "lines": [
+      {
+        "label": "Développement web",
+        "description": "Application complète sur mesure",
+        "quantity": 1,
+        "unitPrice": 2500
+      }
+    ]
+  },
+  "client": {
+    "name": "Acme Corp",
+    "city": "Paris"
+  },
+  "emitter": {
+    "name": "Jean Dupont",
+    "company": "JD Studio",
+    "email": "jean@jd.fr"
+  },
+  "settings": {
+    "vatMention": "TVA non applicable, art. 293 B du CGI",
+    "showVatMention": true
+  }
+}

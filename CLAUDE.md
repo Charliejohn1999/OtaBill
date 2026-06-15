@@ -53,7 +53,9 @@ npm run prisma:generate  # Prisma generate
 
 | Fichier | Role |
 |---|---|
-| `src/utils/generatePdf.js` | Moteur de generation PDF (876 lignes) |
+| `pdf-service/` | Microservice WeasyPrint (Python/FastAPI) — rendu PDF de reference, template fige |
+| `backend/src/services/pdfService.ts` | Pont Fastify -> pdf-service (Prisma -> payload -> PDF) |
+| `src/utils/generatePdf.js` | Ancien moteur PDF client (jsPDF) — supersede par pdf-service |
 | `src/App.jsx` | Routeur + state global |
 | `backend/prisma/schema.prisma` | Schema de donnees |
 | `backend/src/utils/documentNumbers.ts` | Numerotation D-/F- |

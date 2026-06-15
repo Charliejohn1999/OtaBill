@@ -14,4 +14,5 @@ export const config = {
   jwtSecret: process.env.JWT_SECRET ?? "otabill-dev-secret-change-in-production",
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
+  pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
 };

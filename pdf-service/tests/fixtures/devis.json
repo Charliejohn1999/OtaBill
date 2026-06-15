@@ -1,0 +1,48 @@
+{
+  "docType": "devis",
+  "document": {
+    "number": "D-2026-0013",
+    "date": "2026-06-09",
+    "amount": 1200,
+    "payment": "30 jours",
+    "subtitle": "Maintenance technique et accompagnement du site web",
+    "showSubtitle": true,
+    "validityDays": 30,
+    "lines": [
+      {
+        "label": "Maintenance et sécurité",
+        "description": "Surveillance des performances et de l'état du site\nMises à jour du cœur WordPress\nSauvegardes régulières",
+        "quantity": 1,
+        "unitPrice": 400,
+        "unit": "Forfait"
+      },
+      {
+        "label": "Support et accompagnement opérationnel",
+        "description": "Cette prestation est limitée à un volume de 12 heures.",
+        "quantity": 1,
+        "unitPrice": 800,
+        "unit": "Forfait"
+      }
+    ]
+  },
+  "client": {
+    "name": "CPTS MONTREUIL",
+    "city": "93100 MONTREUIL France",
+    "siret": "92338767400016"
+  },
+  "emitter": {
+    "name": "Charles SARFATI",
+    "company": "SARFATI Charles-Henri EI",
+    "email": "sarfaticharlie@gmail.com",
+    "phone": "+33 6 26 15 95 93",
+    "address": "42 Avenue de cour",
+    "postalCode": "1007",
+    "city": "Lausanne",
+    "country": "Suisse"
+  },
+  "settings": {
+    "vatMention": "TVA non applicable, art. 293 B du CGI",
+    "showVatMention": true,
+    "showApprovalMention": true
+  }
+}
