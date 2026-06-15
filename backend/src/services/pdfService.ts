@@ -21,38 +21,114 @@ export type GeneratedPdf = {
   filename: string;
 };
 
+type RawLine = { label: string; description?: string | null; quantity: any; unitPrice: any };
+
+export type PdfPreviewInput = {
+  number?: string | null;
+  date?: string | null;
+  payment?: string | null;
+  legal?: string | null;
+  subtitle?: string | null;
+  showSubtitle?: boolean;
+  amount?: number;
+  due?: string | null;
+  dueDate?: string | null;
+  sourceQuote?: string | null;
+  theme?: string;
+  client?: { name?: string; city?: string | null; contact?: string | null; email?: string | null; phone?: string | null };
+  lines?: RawLine[];
+  settings?: { vatMention?: string | null; showVatMention?: boolean; approvalMention?: string | null; showApprovalMention?: boolean };
+};
+
 const lineInclude = { orderBy: { id: "asc" as const } };
 
-function serializeLines(lines: Array<{ label: string; description: string | null; quantity: any; unitPrice: any }>) {
+const userSelect = {
+  name: true, company: true, email: true, phone: true,
+  address: true, postalCode: true, city: true, country: true,
+  siret: true, vatNumber: true, paymentTerms: true,
+} as const;
+
+function serializeLines(lines: RawLine[]) {
   return lines.map((l) => ({
     label: l.label,
-    description: l.description,
+    description: l.description ?? null,
     quantity: moneyToNumber(l.quantity),
     unitPrice: moneyToNumber(l.unitPrice),
   }));
 }
 
+/** Appelle le microservice WeasyPrint et renvoie les octets du PDF. */
+async function renderPayload(payload: Record<string, unknown>): Promise<Buffer> {
+  let response: Response;
+  try {
+    response = await fetch(`${config.pdfServiceUrl}/render`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    throw new PdfServiceError(`Service PDF injoignable: ${(error as Error).message}`);
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new PdfServiceError(`Service PDF a renvoyé ${response.status}: ${detail}`, response.status);
+  }
+
+  return Buffer.from(await response.arrayBuffer());
+}
+
+async function loadEmitterAndSettings(prisma: PrismaClient, userId: string) {
+  return Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: userSelect }),
+    prisma.documentSettings.findUnique({ where: { userId } }),
+  ]);
+}
+
+type Emitter = Awaited<ReturnType<typeof loadEmitterAndSettings>>[0];
+type Settings = Awaited<ReturnType<typeof loadEmitterAndSettings>>[1];
+
+function buildPayload(args: {
+  docType: DocType;
+  theme: string;
+  document: Record<string, unknown>;
+  client: { name?: string | null; city?: string | null; contact?: string | null; email?: string | null; phone?: string | null };
+  emitter: Emitter;
+  settings: { vatMention?: string | null; showVatMention?: boolean; approvalMention?: string | null; showApprovalMention?: boolean };
+  paymentTerms?: string | null;
+}) {
+  return {
+    docType: args.docType,
+    theme: args.theme,
+    document: args.document,
+    client: {
+      name: args.client.name ?? "",
+      city: args.client.city ?? null,
+      contact: args.client.contact ?? null,
+      email: args.client.email ?? null,
+      phone: args.client.phone ?? null,
+    },
+    emitter: args.emitter ?? {},
+    settings: {
+      vatMention: args.settings.vatMention,
+      showVatMention: args.settings.showVatMention,
+      approvalMention: args.settings.approvalMention,
+      showApprovalMention: args.settings.showApprovalMention,
+      paymentTerms: args.paymentTerms ?? null,
+    },
+  };
+}
+
 /**
- * Récupère un devis/facture, le sérialise au format attendu par le microservice
- * Python (build_context) et renvoie les octets du PDF rendu par WeasyPrint.
+ * Récupère un devis/facture enregistré, le sérialise au format attendu par le
+ * microservice Python (build_context) et renvoie les octets du PDF WeasyPrint.
  */
 export async function generateDocumentPdf(
   prisma: PrismaClient,
   opts: { userId: string; docType: DocType; docId: string; theme?: string },
 ): Promise<GeneratedPdf> {
   const { userId, docType, docId } = opts;
-
-  const [user, settings] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        name: true, company: true, email: true, phone: true,
-        address: true, postalCode: true, city: true, country: true,
-        siret: true, vatNumber: true, paymentTerms: true,
-      },
-    }),
-    prisma.documentSettings.findUnique({ where: { userId } }),
-  ]);
+  const [user, settings] = await loadEmitterAndSettings(prisma, userId);
 
   let document: Record<string, unknown>;
   let client: { name: string; city: string | null; contact: string | null; email: string | null; phone: string | null };
@@ -96,45 +172,66 @@ export async function generateDocumentPdf(
     };
   }
 
-  const theme = opts.theme || settings?.pdfTheme || "default";
-
-  const payload = {
+  const payload = buildPayload({
     docType,
-    theme,
+    theme: opts.theme || settings?.pdfTheme || "default",
     document,
-    client: {
-      name: client.name,
-      city: client.city,
-      contact: client.contact,
-      email: client.email,
-      phone: client.phone,
-    },
-    emitter: user ?? {},
-    settings: {
-      vatMention: settings?.vatMention,
-      showVatMention: settings?.showVatMention,
-      approvalMention: settings?.approvalMention,
-      showApprovalMention: settings?.showApprovalMention,
-      paymentTerms: user?.paymentTerms ?? null,
-    },
+    client,
+    emitter: user,
+    settings: settings ?? {},
+    paymentTerms: user?.paymentTerms ?? null,
+  });
+
+  const buffer = await renderPayload(payload);
+  return { buffer, filename: `${document.number ?? docType}.pdf` };
+}
+
+/**
+ * Rend un PDF d'aperçu à partir de l'état courant de l'éditeur (non enregistré).
+ * Mêmes émetteur/réglages que le document final, mais document/client/lignes
+ * proviennent du corps de la requête. N'écrit rien en base.
+ */
+export async function generateDocumentPdfPreview(
+  prisma: PrismaClient,
+  opts: { userId: string; docType: DocType; input: PdfPreviewInput },
+): Promise<GeneratedPdf> {
+  const { userId, docType, input } = opts;
+  const [user, settings] = await loadEmitterAndSettings(prisma, userId);
+
+  const document: Record<string, unknown> = {
+    number: input.number ?? "",
+    date: input.date ?? null,
+    amount: input.amount ?? 0,
+    payment: input.payment ?? null,
+    legal: input.legal ?? null,
+    subtitle: input.subtitle ?? null,
+    showSubtitle: input.showSubtitle ?? false,
+    lines: serializeLines(input.lines ?? []),
+  };
+  if (docType === "facture") {
+    document.due = input.due ?? null;
+    document.dueDate = input.dueDate ?? null;
+    document.sourceQuote = input.sourceQuote ?? null;
+  }
+
+  // Réglages enregistrés, surchargés par les éventuels overrides par-document.
+  const mergedSettings = {
+    vatMention: input.settings?.vatMention ?? settings?.vatMention,
+    showVatMention: input.settings?.showVatMention ?? settings?.showVatMention,
+    approvalMention: input.settings?.approvalMention ?? settings?.approvalMention,
+    showApprovalMention: input.settings?.showApprovalMention ?? settings?.showApprovalMention,
   };
 
-  let response: Response;
-  try {
-    response = await fetch(`${config.pdfServiceUrl}/render`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  } catch (error) {
-    throw new PdfServiceError(`Service PDF injoignable: ${(error as Error).message}`);
-  }
+  const payload = buildPayload({
+    docType,
+    theme: input.theme || settings?.pdfTheme || "default",
+    document,
+    client: input.client ?? {},
+    emitter: user,
+    settings: mergedSettings,
+    paymentTerms: user?.paymentTerms ?? null,
+  });
 
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new PdfServiceError(`Service PDF a renvoyé ${response.status}: ${detail}`, response.status);
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer());
-  return { buffer, filename: `${document.number ?? docType}.pdf` };
+  const buffer = await renderPayload(payload);
+  return { buffer, filename: `${input.number || docType}.pdf` };
 }

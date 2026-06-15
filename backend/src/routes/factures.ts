@@ -2,7 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
-import { generateDocumentPdf, PdfDocumentNotFoundError, PdfServiceError } from "../services/pdfService.js";
+import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
 
@@ -98,6 +98,40 @@ const includeRelations = {
     include: {
       lines: { orderBy: { id: "asc" as const } },
     },
+  },
+};
+
+const pdfPreviewBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    number: { type: ["string", "null"] },
+    date: { type: ["string", "null"] },
+    payment: { type: ["string", "null"] },
+    legal: { type: ["string", "null"] },
+    subtitle: { type: ["string", "null"] },
+    showSubtitle: { type: "boolean" },
+    amount: { type: "number" },
+    due: { type: ["string", "null"] },
+    dueDate: { type: ["string", "null"] },
+    sourceQuote: { type: ["string", "null"] },
+    theme: { type: "string" },
+    client: { type: "object", additionalProperties: true },
+    lines: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["label", "quantity", "unitPrice"],
+        additionalProperties: false,
+        properties: {
+          label: { type: "string" },
+          description: { type: ["string", "null"] },
+          quantity: { type: "number" },
+          unitPrice: { type: "number" },
+        },
+      },
+    },
+    settings: { type: "object", additionalProperties: true },
   },
 };
 
@@ -219,6 +253,27 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Échec de génération du PDF (facture)");
         return reply.code(502).send({ error: "Génération du PDF indisponible. Réessaie plus tard." });
+      }
+      return prismaError(reply, error);
+    }
+  });
+
+  app.post("/preview-pdf", { schema: { body: pdfPreviewBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    try {
+      const { buffer, filename } = await generateDocumentPdfPreview(app.prisma, {
+        userId,
+        docType: "facture",
+        input: request.body as PdfPreviewInput,
+      });
+      return reply
+        .header("Content-Type", "application/pdf")
+        .header("Content-Disposition", `inline; filename="${filename}"`)
+        .send(buffer);
+    } catch (error) {
+      if (error instanceof PdfServiceError) {
+        request.log.error({ err: error }, "Échec de l'aperçu PDF (facture)");
+        return reply.code(502).send({ error: "Aperçu PDF indisponible. Réessaie plus tard." });
       }
       return prismaError(reply, error);
     }

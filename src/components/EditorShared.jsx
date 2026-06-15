@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
 import { EUR } from "../utils";
-import { previewDevisPdf, previewFacturePdf, preloadManrope } from "../utils/generatePdf";
+import { fetchPreviewPdfBlob, buildPreviewBody } from "../utils/serverPdf";
 
 function getElapsed(date) {
   const diff = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -226,17 +226,9 @@ export function DocPreview({ type, params, disabled }) {
   const [url, setUrl] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(false);
-  const [fontReady, setFontReady] = useState(false);
   const prevUrlRef = useRef(null);
-  const isEpure = params?.pdfSettings?.pdfTheme === "epure";
   const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
   const serialized = canGenerate ? JSON.stringify(params) : null;
-
-  useEffect(() => {
-    if (isEpure && !fontReady) {
-      preloadManrope().then(() => setFontReady(true)).catch(() => setFontReady(true));
-    }
-  }, [isEpure]);
 
   useEffect(() => {
     if (!canGenerate) {
@@ -246,28 +238,31 @@ export function DocPreview({ type, params, disabled }) {
       setError(false);
       return;
     }
-    if (isEpure && !fontReady) return;
     setGenerating(true);
     setError(false);
-    const timer = setTimeout(() => {
+    const controller = new AbortController();
+    const kind = type === "devis" ? "devis" : "factures";
+    const timer = setTimeout(async () => {
       try {
-        const fn = type === "devis" ? previewDevisPdf : previewFacturePdf;
-        const newUrl = fn(params);
+        const blob = await fetchPreviewPdfBlob(kind, buildPreviewBody(type, params), { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const newUrl = URL.createObjectURL(blob);
         if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
         prevUrlRef.current = newUrl;
         setUrl(newUrl);
         setError(false);
       } catch (e) {
-        console.error("[DocPreview] PDF generation failed:", e);
-        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = null;
+        if (controller.signal.aborted) return;
+        console.error("[DocPreview] PDF preview failed:", e);
+        if (prevUrlRef.current) { URL.revokeObjectURL(prevUrlRef.current); prevUrlRef.current = null; }
         setUrl(null);
         setError(true);
+      } finally {
+        if (!controller.signal.aborted) setGenerating(false);
       }
-      setGenerating(false);
     }, 400);
-    return () => clearTimeout(timer);
-  }, [serialized, type, fontReady]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [serialized, type]);
 
   useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current); }, []);
 
