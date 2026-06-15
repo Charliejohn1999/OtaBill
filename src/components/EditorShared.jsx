@@ -223,17 +223,25 @@ export function FinancialSummary({ total, validCount }) {
 }
 
 export function DocPreview({ type, params, disabled }) {
-  const [url, setUrl] = useState(null);
+  const [displayUrl, setDisplayUrl] = useState(null);
+  const [pendingUrl, setPendingUrl] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState(false);
-  const prevUrlRef = useRef(null);
+  const displayUrlRef = useRef(null); // aperçu actuellement affiché (à révoquer ensuite)
+  const pendingUrlRef = useRef(null); // PDF en cours de chargement dans l'iframe cachée
   const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
   const serialized = canGenerate ? JSON.stringify(params) : null;
 
+  const revokePending = () => {
+    if (pendingUrlRef.current) { URL.revokeObjectURL(pendingUrlRef.current); pendingUrlRef.current = null; }
+    setPendingUrl(null);
+  };
+
   useEffect(() => {
     if (!canGenerate) {
-      if (prevUrlRef.current) { URL.revokeObjectURL(prevUrlRef.current); prevUrlRef.current = null; }
-      setUrl(null);
+      revokePending();
+      if (displayUrlRef.current) { URL.revokeObjectURL(displayUrlRef.current); displayUrlRef.current = null; }
+      setDisplayUrl(null);
       setGenerating(false);
       setError(false);
       return;
@@ -246,25 +254,39 @@ export function DocPreview({ type, params, disabled }) {
       try {
         const blob = await fetchPreviewPdfBlob(kind, buildPreviewBody(type, params), { signal: controller.signal });
         if (controller.signal.aborted) return;
-        const newUrl = URL.createObjectURL(blob);
-        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = newUrl;
-        setUrl(newUrl);
-        setError(false);
+        // On charge le nouveau PDF dans une iframe cachée ; il ne remplacera
+        // l'aperçu visible qu'une fois entièrement chargé (zéro flash).
+        if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
+        const nextUrl = URL.createObjectURL(blob);
+        pendingUrlRef.current = nextUrl;
+        setPendingUrl(nextUrl);
       } catch (e) {
         if (controller.signal.aborted) return;
         console.error("[DocPreview] PDF preview failed:", e);
-        if (prevUrlRef.current) { URL.revokeObjectURL(prevUrlRef.current); prevUrlRef.current = null; }
-        setUrl(null);
         setError(true);
-      } finally {
-        if (!controller.signal.aborted) setGenerating(false);
+        setGenerating(false);
       }
-    }, 400);
+    }, 700);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [serialized, type]);
 
-  useEffect(() => () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current); }, []);
+  // Promotion de l'aperçu en attente une fois l'iframe cachée chargée.
+  const handlePendingLoaded = () => {
+    if (!pendingUrlRef.current) return;
+    const promoted = pendingUrlRef.current;
+    pendingUrlRef.current = null;
+    if (displayUrlRef.current) URL.revokeObjectURL(displayUrlRef.current);
+    displayUrlRef.current = promoted;
+    setDisplayUrl(promoted);
+    setPendingUrl(null);
+    setGenerating(false);
+    setError(false);
+  };
+
+  useEffect(() => () => {
+    if (displayUrlRef.current) URL.revokeObjectURL(displayUrlRef.current);
+    if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
+  }, []);
 
   return (
     <div className="flex-1 flex flex-col items-center justify-start p-4 lg:p-6 overflow-y-auto" style={{ background: "var(--surface2)" }}>
@@ -277,12 +299,26 @@ export function DocPreview({ type, params, disabled }) {
               </div>
             </div>
           )}
-          {canGenerate && generating && (
-            <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "rgba(255,255,255,.7)" }}>
+
+          {/* Aperçu visible (reste affiché pendant la régénération) */}
+          {displayUrl && <iframe src={displayUrl} className="w-full h-full border-0" title="Aperçu PDF" />}
+
+          {/* Premier rendu : pas encore d'aperçu, on montre un loader plein */}
+          {canGenerate && generating && !displayUrl && !error && (
+            <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "#fafafa" }}>
               <Loader2 size={22} className="animate-spin" style={{ color: "var(--accent)" }} />
             </div>
           )}
-          {canGenerate && error && !generating && (
+
+          {/* Régénération : petite puce discrète, l'aperçu courant reste visible */}
+          {canGenerate && generating && displayUrl && (
+            <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5 px-2 py-1 rounded-full" style={{ background: "rgba(0,0,0,.55)" }}>
+              <Loader2 size={11} className="animate-spin" style={{ color: "#fff" }} />
+              <span className="text-[10px] text-white/90">Mise à jour…</span>
+            </div>
+          )}
+
+          {canGenerate && error && !displayUrl && (
             <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "#fafafa" }}>
               <div className="flex flex-col items-center gap-1.5">
                 <AlertCircle size={20} style={{ color: "#ef4444" }} />
@@ -290,7 +326,19 @@ export function DocPreview({ type, params, disabled }) {
               </div>
             </div>
           )}
-          {url && <iframe src={url} className="w-full h-full border-0" title="Aperçu PDF" />}
+
+          {/* Double buffer : iframe cachée qui charge le prochain PDF */}
+          {pendingUrl && (
+            <iframe
+              src={pendingUrl}
+              onLoad={handlePendingLoaded}
+              title="Aperçu PDF (préchargement)"
+              aria-hidden="true"
+              tabIndex={-1}
+              className="border-0"
+              style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none", left: -9999 }}
+            />
+          )}
         </div>
       </div>
     </div>
