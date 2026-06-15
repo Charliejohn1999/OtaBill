@@ -29,7 +29,7 @@ export async function fetchDocumentPdfBlob(kind, id, { theme } = {}) {
   return res.blob();
 }
 
-function triggerDownload(blob, filename) {
+export function triggerDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

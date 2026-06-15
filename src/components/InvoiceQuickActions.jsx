@@ -35,7 +35,7 @@ export function InvoiceQuickActions({ invoice, clients, onUpdateStatus, toast, c
 
   const downloadPdf = async () => {
     try {
-      await downloadInvoicePdf(invoice);
+      await downloadInvoicePdf(invoice, client);
     } catch (err) {
       toast("Erreur : " + (err.message || "PDF indisponible"));
     }
