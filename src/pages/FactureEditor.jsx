@@ -12,7 +12,7 @@ import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
-import { previewFacturePdf } from "../utils/generatePdf";
+import { fetchPreviewPdfUrl } from "../utils/serverPdf";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
@@ -112,16 +112,20 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
-  const openPreview = () => {
+  const openPreview = async () => {
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
-    const url = previewFacturePdf({
-      docId: existing?.number || "APERÇU", date: existing?.date || today(),
-      client: client || { name: "—" }, amount: total, status,
-      fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
-      lines: validLines, payment, legal, pdfSettings,
-      subtitle: showSubtitle ? subtitle : null,
-    });
-    setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
+    try {
+      const url = await fetchPreviewPdfUrl("facture", {
+        docId: existing?.number || "APERÇU", date: existing?.date || today(),
+        client: client || { name: "—" }, amount: total, status,
+        fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
+        lines: validLines, payment, legal, pdfSettings,
+        subtitle: showSubtitle ? subtitle : null,
+      });
+      setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
+    }
   };
 
   const pdfParams = {
