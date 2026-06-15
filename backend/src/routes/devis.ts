@@ -22,17 +22,19 @@ type DevisBody = {
   subtitle?: string | null;
   showSubtitle?: boolean;
   clientId: string;
-  lines?: LineInput[];
+  lines: LineInput[];
   pdfSettings?: any;
 };
+
+const VALID_DEVIS_STATUSES = ["brouillon", "envoyé", "accepté", "refusé"];
 
 const lineInputSchema = {
   type: "object",
   required: ["label", "quantity", "unitPrice"],
   additionalProperties: false,
   properties: {
-    label: { type: "string", minLength: 1 },
-    description: { type: ["string", "null"] },
+    label: { type: "string", minLength: 1, maxLength: 200 },
+    description: { type: ["string", "null"], maxLength: 5000 },
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
   },
@@ -40,18 +42,18 @@ const lineInputSchema = {
 
 const devisBodySchema = {
   type: "object",
-  required: ["status", "amount", "clientId"],
+  required: ["status", "amount", "clientId", "lines"],
   additionalProperties: false,
   properties: {
-    status: { type: "string", minLength: 1 },
-    amount: { type: "number" },
+    status: { type: "string", enum: VALID_DEVIS_STATUSES },
+    amount: { type: "number", minimum: 0 },
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
     subtitle: { type: ["string", "null"] },
     showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1 },
-    lines: { type: "array", items: lineInputSchema },
+    lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
     pdfSettings: { type: ["object", "null"] },
   },
 };
@@ -92,6 +94,20 @@ const includeRelations = {
   lines: { orderBy: { id: "asc" as const } },
 };
 
+function normalizeLines(lines: LineInput[]) {
+  return lines.map((line) => ({
+    label: line.label.trim(),
+    description: line.description?.trim() || null,
+    quantity: line.quantity,
+    unitPrice: line.unitPrice,
+  }));
+}
+
+function amountFromLines(lines: LineInput[]) {
+  const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
+  return Math.round(total * 100) / 100;
+}
+
 export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.get("/", async (request) => {
     const { userId } = request.user;
@@ -106,11 +122,16 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.post("/", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
-    if (!Number.isFinite(body.amount) || body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be a positive number" });
+    const lines = normalizeLines(body.lines);
+    const amount = amountFromLines(lines);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return reply.code(400).send({ error: "Le montant du devis doit être strictement positif." });
     }
+
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
+
     try {
       const devis = await createWithDocumentNumber({
         delegate: app.prisma.devis,
@@ -121,7 +142,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
           data: {
             number,
             status: body.status,
-            amount: body.amount,
+            amount,
             date: body.date,
             payment: body.payment,
             legal: body.legal,
@@ -130,16 +151,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             clientId: body.clientId,
             userId,
             pdfSettings: body.pdfSettings ?? null,
-            lines: body.lines?.length
-              ? {
-                  create: body.lines.map((l) => ({
-                    label: l.label,
-                    description: l.description,
-                    quantity: l.quantity,
-                    unitPrice: l.unitPrice,
-                  })),
-                }
-              : undefined,
+            lines: { create: lines },
           },
           include: includeRelations,
         }),
@@ -212,25 +224,30 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: IdParams }>("/:id", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
-    if (!Number.isFinite(body.amount) || body.amount <= 0) {
-      return reply.code(400).send({ error: "Amount must be a positive number" });
+    const lines = normalizeLines(body.lines);
+    const amount = amountFromLines(lines);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return reply.code(400).send({ error: "Le montant du devis doit être strictement positif." });
     }
+
     try {
       const existing = await app.prisma.devis.findFirst({
         where: { id: request.params.id, userId },
       });
       if (!existing) return notFound(reply, "Devis");
 
+      const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
+      if (!client) return reply.code(400).send({ error: "Client not found" });
+
       const devis = await app.prisma.$transaction(async (tx) => {
-        if (body.lines) {
-          await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
-        }
+        await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
 
         return tx.devis.update({
           where: { id: existing.id },
           data: {
             status: body.status,
-            amount: body.amount,
+            amount,
             date: body.date,
             payment: body.payment,
             legal: body.legal,
@@ -238,16 +255,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
             showSubtitle: body.showSubtitle,
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
-            lines: body.lines
-              ? {
-                  create: body.lines.map((l) => ({
-                    label: l.label,
-                    description: l.description,
-                    quantity: l.quantity,
-                    unitPrice: l.unitPrice,
-                  })),
-                }
-              : undefined,
+            lines: { create: lines },
           },
           include: includeRelations,
         });
@@ -267,7 +275,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
         additionalProperties: false,
         properties: {
           ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
-          status: { type: "string", minLength: 1 },
+          status: { type: "string", enum: VALID_DEVIS_STATUSES },
         },
       },
     },
@@ -304,7 +312,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-  }, async (request, reply) => {
+  }, async (request) => {
     const { userId } = request.user;
     const { ids } = request.body as { ids: string[] };
 
@@ -404,7 +412,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
         },
       },
     },
-  }, async (request, reply) => {
+  }, async (request) => {
     const { userId } = request.user;
     const { ids } = request.body as { ids: string[] };
 
