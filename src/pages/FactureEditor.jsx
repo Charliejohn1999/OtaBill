@@ -12,7 +12,7 @@ import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
-import { fetchPreviewPdfUrl } from "../utils/serverPdf";
+import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
@@ -115,7 +115,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const openPreview = async () => {
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
     try {
-      const url = await fetchPreviewPdfUrl("facture", {
+      const url = await renderPreviewUrl("facture", {
         docId: existing?.number || "APERÇU", date: existing?.date || today(),
         client: client || { name: "—" }, amount: total, status,
         fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",

@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
 import { EUR } from "../utils";
-import { fetchPreviewPdfBlob, buildPreviewBody } from "../utils/serverPdf";
+import { renderPreviewUrl, isClassicTheme } from "../utils/pdfRender";
 
 function getElapsed(date) {
   const diff = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -249,15 +249,16 @@ export function DocPreview({ type, params, disabled }) {
     setGenerating(true);
     setError(false);
     const controller = new AbortController();
-    const kind = type === "devis" ? "devis" : "factures";
+    // Ancien design jsPDF (épuré) = local et quasi instantané -> debounce court.
+    const classic = isClassicTheme(params?.pdfSettings?.pdfTheme);
+    const debounce = classic ? 250 : 700;
     const timer = setTimeout(async () => {
       try {
-        const blob = await fetchPreviewPdfBlob(kind, buildPreviewBody(type, params), { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        // On charge le nouveau PDF dans une iframe cachée ; il ne remplacera
+        const nextUrl = await renderPreviewUrl(type, params, { signal: controller.signal });
+        if (controller.signal.aborted) { URL.revokeObjectURL(nextUrl); return; }
+        // Le nouveau PDF se charge dans une iframe cachée ; il ne remplace
         // l'aperçu visible qu'une fois entièrement chargé (zéro flash).
         if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
-        const nextUrl = URL.createObjectURL(blob);
         pendingUrlRef.current = nextUrl;
         setPendingUrl(nextUrl);
       } catch (e) {
@@ -266,7 +267,7 @@ export function DocPreview({ type, params, disabled }) {
         setError(true);
         setGenerating(false);
       }
-    }, 700);
+    }, debounce);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [serialized, type]);
 

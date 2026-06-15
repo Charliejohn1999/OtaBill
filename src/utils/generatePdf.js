@@ -1,11 +1,12 @@
 /*
- * SUPERSEDED — générateur PDF client (jsPDF).
+ * Générateur PDF client (jsPDF) — moteur du thème « épuré » (ancien design).
  *
- * La génération PDF de référence passe désormais par le microservice WeasyPrint
- * (`pdf-service/`), exposé via le backend : GET /api/devis/:id/pdf et
- * /api/factures/:id/pdf. Ce module est conservé pour compatibilité le temps de
- * basculer l'UI sur les nouveaux endpoints, puis sera retiré.
- * Ne pas y ajouter de nouvelles fonctionnalités — voir `pdf-service/README.md`.
+ * OtaBill a deux moteurs, routés par thème dans `utils/pdfRender.js` :
+ *  - thème « default » -> microservice WeasyPrint (`pdf-service/`, rendu serveur) ;
+ *  - thème « épuré »   -> ce module jsPDF (ancien design, rendu client instantané).
+ *
+ * Le routage force `pdfTheme: "default"` ici pour restituer l'ancien design
+ * « par défaut » historique. Aussi utilisé par la page Apparence (aperçu réglages).
  */
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
