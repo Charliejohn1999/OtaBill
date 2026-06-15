@@ -1,5 +1,5 @@
-import { EUR, today } from "./index";
-import { generateFacturePdf } from "./generatePdf";
+import { EUR } from "./index";
+import { downloadDocumentPdf } from "./serverPdf";
 
 export const PAYMENT_METHODS = ["Virement", "Carte", "Espèces", "Chèque", "Autre"];
 
@@ -68,18 +68,9 @@ export function getClient(clients, clientId) {
   return clients.find(client => client.id === clientId) || null;
 }
 
-export async function downloadInvoicePdf(invoice, client) {
-  await generateFacturePdf({
-    docId: invoice.number,
-    date: invoice.date || today(),
-    client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
-    amount: invoice.amount,
-    status: isInvoicePaid(invoice) ? "payé" : "envoyée",
-    fromDevis: invoice.fromDevisNumber || "",
-    lines: invoice.lines || [],
-    payment: invoice.payment,
-    legal: invoice.legal,
-  });
+export async function downloadInvoicePdf(invoice) {
+  // PDF rendu côté serveur (WeasyPrint), thème depuis les réglages utilisateur.
+  await downloadDocumentPdf("factures", invoice);
 }
 
 export function buildReminderMailto(invoice, client) {

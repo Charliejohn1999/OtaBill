@@ -33,6 +33,14 @@ export function InvoiceQuickActions({ invoice, clients, onUpdateStatus, toast, c
     return updateStatus({ status: "payée", paidAt, paymentMethod }, "Paiement enregistré");
   };
 
+  const downloadPdf = async () => {
+    try {
+      await downloadInvoicePdf(invoice);
+    } catch (err) {
+      toast("Erreur : " + (err.message || "PDF indisponible"));
+    }
+  };
+
   const remind = () => {
     const mailto = buildReminderMailto(invoice, client);
     if (!mailto) {
@@ -47,7 +55,7 @@ export function InvoiceQuickActions({ invoice, clients, onUpdateStatus, toast, c
     <div className={`flex flex-wrap gap-2 ${compact ? "justify-end" : ""}`} onClick={e => e.stopPropagation()}>
       {!paid && <Btn size={btnSize} variant="soft" icon={CheckCircle2} onClick={() => setPaying(true)}>Marquer payée</Btn>}
       {!paid && status !== "envoyée" && <Btn size={btnSize} variant="ghost" icon={Send} onClick={markSent}>Marquer envoyée</Btn>}
-      <Btn size={btnSize} variant="ghost" icon={Download} onClick={() => downloadInvoicePdf(invoice, client)}>Télécharger PDF</Btn>
+      <Btn size={btnSize} variant="ghost" icon={Download} onClick={downloadPdf}>Télécharger PDF</Btn>
       {!paid && <Btn size={btnSize} variant="ghost" icon={Mail} onClick={remind}>Relancer</Btn>}
       {paying && <PaymentModal invoice={invoice} onSave={markPaid} onCancel={() => setPaying(false)} />}
     </div>
