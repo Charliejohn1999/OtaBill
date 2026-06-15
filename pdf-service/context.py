@@ -1,0 +1,185 @@
+"""
+Mapper Prisma -> context du template OtaBill.
+
+`build_context(payload)` transforme un enregistrement (devis ou facture) tel que
+sérialisé par le backend Fastify en dict attendu par `templates/devis.html.j2`.
+Tous les montants/dates sont formatés ici (FR) : le template ne formate rien.
+
+Forme du payload (cf. backend/src/services/pdfService.ts) :
+{
+  "docType": "devis" | "facture",
+  "document": { number, date, amount, payment, legal, subtitle, showSubtitle,
+                dueDate?, due?, validityDays?, sourceQuote?,
+                lines: [{ label, description, quantity, unitPrice, unit? }] },
+  "client":  { name, city?, contact?, email?, phone?, siret?, addressLines? },
+  "emitter": { name, company?, contact?, email?, phone?, address?, postalCode?,
+               city?, country?, siret?, vatNumber? },
+  "settings": { vatMention?, showVatMention?, approvalMention?,
+                showApprovalMention?, paymentTerms? }
+}
+"""
+
+from format_fr import format_date, format_money, format_qty, add_days
+
+DEFAULT_VALIDITY_DAYS = 30
+DEFAULT_UNIT = "Forfait"
+DEFAULT_VAT_MENTION = "TVA non applicable, art. 293 B du CGI"
+DEFAULT_ESCOMPTE = "Pas d’escompte en cas de paiement anticipé"
+
+
+def _non_empty(*parts) -> list:
+    """Joint des morceaux non vides en une ligne d'adresse propre."""
+    return [p for p in (str(x).strip() if x is not None else "" for x in parts) if p]
+
+
+def _emitter_block(emitter: dict) -> dict:
+    emitter = emitter or {}
+    company = (emitter.get("company") or "").strip()
+    user_name = (emitter.get("name") or "").strip()
+    if company:
+        name, contact = company, user_name
+    else:
+        name, contact = user_name, (emitter.get("contact") or "").strip()
+
+    address_lines = []
+    raw_address = (emitter.get("address") or "").strip()
+    if raw_address:
+        address_lines.extend(line.strip() for line in raw_address.splitlines() if line.strip())
+    city_line = " ".join(_non_empty(emitter.get("postalCode"), emitter.get("city")))
+    if city_line:
+        address_lines.append(city_line)
+    if emitter.get("country"):
+        address_lines.append(str(emitter["country"]).strip())
+
+    return {
+        "name": name,
+        "contact": contact or None,
+        "email": emitter.get("email") or None,
+        "phone": emitter.get("phone") or None,
+        "address_lines": address_lines,
+    }
+
+
+def _client_block(client: dict) -> dict:
+    client = client or {}
+    address_lines = client.get("addressLines")
+    if not address_lines:
+        # le modèle Client n'a pas d'adresse détaillée -> on retombe sur la ville
+        address_lines = _non_empty(client.get("city"))
+    return {
+        "name": client.get("name") or "",
+        "address_lines": list(address_lines),
+        "siret": client.get("siret") or None,
+    }
+
+
+def _parse_description(description) -> tuple:
+    """Découpe une description multi-lignes en (bullets, note).
+
+    Plusieurs lignes -> liste à puces ; une seule ligne -> note (paragraphe).
+    Les puces décoratives en tête de ligne (•, -, *) sont retirées.
+    """
+    text = (description or "").strip()
+    if not text:
+        return [], None
+    lines = []
+    for raw in text.splitlines():
+        cleaned = raw.strip().lstrip("-*•–— ").strip()
+        if cleaned:
+            lines.append(cleaned)
+    if not lines:
+        return [], None
+    if len(lines) == 1:
+        return [], lines[0]
+    return lines, None
+
+
+def _items_block(lines: list) -> tuple:
+    items = []
+    total = 0.0
+    for idx, line in enumerate(lines or [], start=1):
+        qty = float(line.get("quantity") or 0)
+        unit_price = float(line.get("unitPrice") or 0)
+        amount = qty * unit_price
+        total += amount
+        bullets, note = _parse_description(line.get("description"))
+        items.append({
+            "num": idx,
+            "title": line.get("label") or "",
+            "subtitle": line.get("subtitle") or None,
+            "bullets": bullets,
+            "note": note,
+            "unit": line.get("unit") or DEFAULT_UNIT,
+            "qty": format_qty(qty),
+            "unit_price": format_money(unit_price),
+            "amount": format_money(amount),
+        })
+    return items, total
+
+
+def _is_vat_exempt(mention: str) -> bool:
+    text = (mention or "").lower()
+    return "293 b" in text or "non applicable" in text
+
+
+def build_context(payload: dict) -> dict:
+    """Construit le context du template à partir d'un enregistrement sérialisé."""
+    doc_type_key = (payload.get("docType") or "devis").lower()
+    is_facture = doc_type_key == "facture"
+    doc_type = "Facture" if is_facture else "Devis"
+
+    document = payload.get("document") or {}
+    settings = payload.get("settings") or {}
+
+    issue_date = format_date(document.get("date"))
+
+    if is_facture:
+        due_label = "Date d’échéance"
+        if document.get("dueDate"):
+            due_date = format_date(document.get("dueDate"))
+        else:
+            due_date = (document.get("due") or "").strip() or "À réception"
+    else:
+        due_label = "Date de validité"
+        validity_days = document.get("validityDays") or DEFAULT_VALIDITY_DAYS
+        due_date = add_days(document.get("date"), int(validity_days), fallback="")
+
+    items, computed_total = _items_block(document.get("lines"))
+    total_value = computed_total if document.get("lines") else (document.get("amount") or 0)
+
+    show_vat = settings.get("showVatMention", True)
+    vat_mention = settings.get("vatMention") or DEFAULT_VAT_MENTION
+    tva_note = vat_mention if show_vat else ""
+
+    subtitle = (document.get("subtitle") or "").strip()
+    title = subtitle if subtitle else f"{doc_type} {document.get('number', '')}".strip()
+
+    payment_delay = (
+        (document.get("payment") or "").strip()
+        or (settings.get("paymentTerms") or "").strip()
+        or "30 jours"
+    )
+
+    show_accord = (not is_facture) and bool(settings.get("showApprovalMention", True))
+
+    return {
+        "doc_type": doc_type,
+        "number": document.get("number") or "",
+        "title": title,
+        "issue_date": issue_date,
+        "due_label": due_label,
+        "due_date": due_date,
+        "emitter": _emitter_block(payload.get("emitter")),
+        "client": _client_block(payload.get("client")),
+        "items": items,
+        "total_label": "Total HT" if _is_vat_exempt(vat_mention) else "Total TTC",
+        "total": format_money(total_value),
+        "tva_note": tva_note,
+        "payment": {
+            "delay_label": "Délai de paiement",
+            "delay": payment_delay,
+            "escompte_label": "Escompte",
+            "escompte": DEFAULT_ESCOMPTE,
+        },
+        "show_accord": show_accord,
+    }

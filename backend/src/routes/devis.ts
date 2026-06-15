@@ -2,6 +2,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
+import { generateDocumentPdf, PdfDocumentNotFoundError, PdfServiceError } from "../services/pdfService.js";
 
 type IdParams = { id: string };
 
@@ -131,6 +132,29 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
       include: includeRelations,
     });
     return devis ? serializeDevis(devis) : notFound(reply, "Devis");
+  });
+
+  app.get<{ Params: IdParams; Querystring: { theme?: string } }>("/:id/pdf", async (request, reply) => {
+    const { userId } = request.user;
+    try {
+      const { buffer, filename } = await generateDocumentPdf(app.prisma, {
+        userId,
+        docType: "devis",
+        docId: request.params.id,
+        theme: request.query.theme,
+      });
+      return reply
+        .header("Content-Type", "application/pdf")
+        .header("Content-Disposition", `inline; filename="${filename}"`)
+        .send(buffer);
+    } catch (error) {
+      if (error instanceof PdfDocumentNotFoundError) return notFound(reply, "Devis");
+      if (error instanceof PdfServiceError) {
+        request.log.error({ err: error }, "Échec de génération du PDF (devis)");
+        return reply.code(502).send({ error: "Génération du PDF indisponible. Réessaie plus tard." });
+      }
+      return prismaError(reply, error);
+    }
   });
 
   app.put<{ Params: IdParams }>("/:id", { schema: { body: devisBodySchema } }, async (request, reply) => {

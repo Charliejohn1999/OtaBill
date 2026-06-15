@@ -1,3 +1,12 @@
+/*
+ * SUPERSEDED — générateur PDF client (jsPDF).
+ *
+ * La génération PDF de référence passe désormais par le microservice WeasyPrint
+ * (`pdf-service/`), exposé via le backend : GET /api/devis/:id/pdf et
+ * /api/factures/:id/pdf. Ce module est conservé pour compatibilité le temps de
+ * basculer l'UI sur les nouveaux endpoints, puis sera retiré.
+ * Ne pas y ajouter de nouvelles fonctionnalités — voir `pdf-service/README.md`.
+ */
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { getCachedDocumentSettings, normalizeDocumentSettings } from "./documentSettings";
