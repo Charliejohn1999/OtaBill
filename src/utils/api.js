@@ -2,17 +2,17 @@ import { normalizeDocumentSettings } from "./documentSettings";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
-let _token = localStorage.getItem("otabill_token") || null;
+let _legacyToken = localStorage.getItem("otabill_token") || null;
 let _onAuthError = null;
+localStorage.removeItem("otabill_token");
 
 export function setToken(token) {
-  _token = token;
-  if (token) localStorage.setItem("otabill_token", token);
-  else localStorage.removeItem("otabill_token");
+  _legacyToken = token || null;
+  localStorage.removeItem("otabill_token");
 }
 
 export function getToken() {
-  return _token;
+  return _legacyToken;
 }
 
 export function onAuthError(cb) {
@@ -39,9 +39,9 @@ async function request(path, options = {}) {
   if (!hasBody) {
     removeContentType(headers);
   }
-  if (_token) headers["Authorization"] = "Bearer " + _token;
+  if (_legacyToken) headers["Authorization"] = "Bearer " + _legacyToken;
 
-  const res = await fetch(API + path, { ...options, headers });
+  const res = await fetch(API + path, { ...options, headers, credentials: "include" });
 
   if (res.status === 401) {
     setToken(null);
@@ -49,6 +49,7 @@ async function request(path, options = {}) {
     throw new Error("Session expirée.");
   }
 
+  if (res.ok && _legacyToken) _legacyToken = null;
   if (res.status === 204) return null;
   const data = await res.json();
   if (!res.ok) {
@@ -181,6 +182,7 @@ export const api = {
   auth: {
     login: (email, password) => request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
     register: (data) => request("/auth/register", { method: "POST", body: JSON.stringify(data) }),
+    logout: () => request("/auth/logout", { method: "POST" }),
     me: () => request("/auth/me"),
     updateProfile: (data) => request("/auth/me", { method: "PUT", body: JSON.stringify(data) }),
   },
