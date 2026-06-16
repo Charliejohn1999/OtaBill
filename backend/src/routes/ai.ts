@@ -1,3 +1,4 @@
+import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
 import { registry } from "../tools/index.js";
 import { generateLineSuggestion } from "../services/lineAssistant.js";
@@ -66,6 +67,12 @@ function serializeDraft(draft: any) {
 }
 
 export const aiRoutes: FastifyPluginAsync = async (app) => {
+  await app.register(rateLimit, {
+    max: 20,
+    timeWindow: "1 minute",
+    keyGenerator: (request) => request.user?.userId || request.ip,
+  });
+
   app.get("/drafts", async (request) => {
     const { userId } = request.user;
     const drafts = await app.prisma.aiDraft.findMany({
