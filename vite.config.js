@@ -17,4 +17,14 @@ export default defineConfig({
       },
     },
   },
+  // `vite preview` (sert le build dist/) n'utilise PAS server.proxy : on le
+  // duplique ici pour que /api atteigne le backend en mode preview aussi.
+  preview: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3001',
+        changeOrigin: true,
+      },
+    },
+  },
 })
