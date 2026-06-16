@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun, User, Building2 } from "lucide-react";
-import { api, setToken } from "../utils/api";
+import { api } from "../utils/api";
 import { BrandLockup } from "../components/BrandMark";
 
 export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
@@ -31,8 +31,7 @@ export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
         initials: form.initials.toUpperCase(),
       };
       if (form.company.trim()) payload.company = form.company.trim();
-      const { token, user } = await api.auth.register(payload);
-      setToken(token);
+      const { user } = await api.auth.register(payload);
       onRegister(user);
     } catch (err) {
       setError(err.message || "Erreur lors de l'inscription.");
