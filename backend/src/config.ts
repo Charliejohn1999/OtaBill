@@ -29,4 +29,6 @@ export const config = {
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
   pdfServiceTimeoutMs: Number(process.env.PDF_SERVICE_TIMEOUT_MS ?? 15000),
+  pdfRateLimitMax: Number(process.env.PDF_RATE_LIMIT_MAX ?? 30),
+  pdfRateLimitWindowMs: Number(process.env.PDF_RATE_LIMIT_WINDOW_MS ?? 60000),
 };
