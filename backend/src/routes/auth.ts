@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
 import type { FastifyPluginAsync } from "fastify";
+import { clearSessionCookie, createSessionCookie } from "../utils/sessionCookie.js";
 
 type LoginBody = { email: string; password: string };
 type RegisterBody = {
@@ -130,7 +131,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const token = app.jwt.sign({ userId: user.id });
-    return { token, user: userPayload(user) };
+    return reply.header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(user) });
   });
 
   app.post<{ Body: RegisterBody }>("/register", { schema: { body: registerSchema } }, async (request, reply) => {
@@ -149,7 +150,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     });
 
     const token = app.jwt.sign({ userId: user.id });
-    return reply.code(201).send({ token, user: userPayload(user) });
+    return reply.code(201).header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(user) });
+  });
+
+  app.post("/logout", async (_request, reply) => {
+    return reply.header("Set-Cookie", clearSessionCookie()).code(204).send();
   });
 
   app.get("/me", { preHandler: [app.authenticate] }, async (request) => {
