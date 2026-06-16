@@ -44,8 +44,9 @@ services:
         condition: service_healthy
       ollama:
         condition: service_started
-      pdf-service:
-        condition: service_started
+    # pdf-service n'est PAS une dépendance de démarrage : le backend l'appelle en
+    # HTTP, à la demande, uniquement pour la génération PDF. Le login et le reste
+    # de l'API ne doivent pas être bloqués si pdf-service tarde ou échoue à build.
     environment:
       NODE_ENV: production
       HOST: 0.0.0.0
