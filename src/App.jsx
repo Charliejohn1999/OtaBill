@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { api, setToken, getToken, onAuthError } from "./utils/api";
+import { api, setToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
@@ -50,16 +50,26 @@ export default function App() {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   }, [dark]);
 
-  const doLogout = useCallback(() => {
+  const clearLocalSession = useCallback(() => {
     setToken(null);
     setUser(null);
     localStorage.removeItem("otabill_user");
     setRoute({ view: "dashboard", id: null, prefill: null });
   }, []);
 
+  const doLogout = useCallback(async () => {
+    try {
+      await api.auth.logout();
+    } catch {
+      // The local session still needs to be cleared if the network is unavailable.
+    } finally {
+      clearLocalSession();
+    }
+  }, [clearLocalSession]);
+
   useEffect(() => {
-    onAuthError(doLogout);
-  }, [doLogout]);
+    onAuthError(clearLocalSession);
+  }, [clearLocalSession]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -81,23 +91,16 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const token = getToken();
-    if (token) {
-      api.auth.me().then((u) => {
-        setUser(u);
-        localStorage.setItem("otabill_user", JSON.stringify(u));
-        loadAll();
-      }).catch(() => {
-        setToken(null);
-        localStorage.removeItem("otabill_user");
-        setLoading(false);
-      });
-    } else {
+    api.auth.me().then((u) => {
+      setUser(u);
+      loadAll();
+    }).catch(() => {
+      clearLocalSession();
       setLoading(false);
-    }
-  }, [loadAll]);
+    });
+  }, [clearLocalSession, loadAll]);
 
-  const login = (u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); loadAll(); };
+  const login = (u) => { setUser(u); loadAll(); };
   const logout = doLogout;
 
   if (!user) {
@@ -266,7 +269,7 @@ export default function App() {
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onDelete={deleteFacture} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
-      case "settings": return <Settings user={user} onUserUpdate={(u) => { setUser(u); localStorage.setItem("otabill_user", JSON.stringify(u)); }} onLogout={logout} toast={toast} go={go} />;
+      case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
       default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }

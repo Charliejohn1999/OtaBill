@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun } from "lucide-react";
-import { api, setToken } from "../utils/api";
+import { api } from "../utils/api";
 import { BrandLockup } from "../components/BrandMark";
 
 export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
@@ -15,8 +15,7 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
     setError("");
     setLoading(true);
     try {
-      const { token, user } = await api.auth.login(email, password);
-      setToken(token);
+      const { user } = await api.auth.login(email, password);
       onLogin(user);
     } catch (err) {
       setError(err.message || "Email ou mot de passe incorrect.");
