@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test": "find src -name '*.test.ts' -print0 | xargs -0 node --import tsx --test",
     "build": "tsc",
     "start": "node dist/server.js",
     "prisma:generate": "prisma generate",
