@@ -57,17 +57,33 @@ function serializeLines(lines: RawLine[]) {
   }));
 }
 
+function pdfTimeoutMs() {
+  return Number.isFinite(config.pdfServiceTimeoutMs) && config.pdfServiceTimeoutMs > 0
+    ? config.pdfServiceTimeoutMs
+    : 15000;
+}
+
 /** Appelle le microservice WeasyPrint et renvoie les octets du PDF. */
 async function renderPayload(payload: Record<string, unknown>): Promise<Buffer> {
+  const timeoutMs = pdfTimeoutMs();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
   let response: Response;
   try {
     response = await fetch(`${config.pdfServiceUrl}/render`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
   } catch (error) {
+    if ((error as Error).name === "AbortError") {
+      throw new PdfServiceError(`Service PDF expiré après ${timeoutMs} ms`);
+    }
     throw new PdfServiceError(`Service PDF injoignable: ${(error as Error).message}`);
+  } finally {
+    clearTimeout(timeout);
   }
 
   if (!response.ok) {
