@@ -79,7 +79,12 @@ jobs:
           npm run prisma:deploy > migrate.log 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            grep -E -A8 -B4 "Error|P[0-9]{4}|failed|ERROR:" migrate.log || tail -n 80 migrate.log
+            echo "Prisma migrate deploy failed. Last 6000 bytes of migrate.log:"
+            python3 - <<'PY'
+          from pathlib import Path
+          text = Path("migrate.log").read_text(errors="replace")
+          print(text[-6000:])
+          PY
             exit "$status"
           fi
           cat migrate.log
