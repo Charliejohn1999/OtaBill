@@ -81,15 +81,19 @@ export async function downloadDocumentPdfRouted(kind, doc, client) {
   triggerDownload(blob, `${doc.number || "document"}.pdf`);
 }
 
-// Aperçu de l'éditeur (état non enregistré) -> object URL, moteur selon le
-// thème courant des réglages PDF. type: "devis" | "facture".
-export async function renderPreviewUrl(type, params, { signal } = {}) {
+// Aperçu de l'éditeur (état non enregistré) -> Blob PDF, moteur selon le thème
+// courant des réglages PDF. type: "devis" | "facture".
+export async function renderPreviewBlob(type, params, { signal } = {}) {
   if (isClassicTheme(params?.pdfSettings?.pdfTheme)) {
     const fn = type === "devis" ? getDevisPdfBlob : getFacturePdfBlob;
-    const blob = await fn({ ...params, pdfSettings: classicPdfSettings(params.pdfSettings) });
-    return URL.createObjectURL(blob);
+    return fn({ ...params, pdfSettings: classicPdfSettings(params.pdfSettings) });
   }
   const kind = type === "devis" ? "devis" : "factures";
-  const blob = await fetchPreviewPdfBlob(kind, buildPreviewBody(type, params), { signal });
+  return fetchPreviewPdfBlob(kind, buildPreviewBody(type, params), { signal });
+}
+
+// Variante renvoyant une object URL (pour l'aperçu plein écran en iframe).
+export async function renderPreviewUrl(type, params, { signal } = {}) {
+  const blob = await renderPreviewBlob(type, params, { signal });
   return URL.createObjectURL(blob);
 }
