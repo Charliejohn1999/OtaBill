@@ -74,7 +74,15 @@ jobs:
         run: npm run prisma:generate
 
       - name: Validate Prisma migrations on empty PostgreSQL
-        run: npm run prisma:deploy
+        run: |
+          set +e
+          npm run prisma:deploy > migrate.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E -A8 -B4 "Error|P[0-9]{4}|failed|ERROR:" migrate.log || tail -n 80 migrate.log
+            exit "$status"
+          fi
+          cat migrate.log
 
       - name: Build
         run: npm run build
