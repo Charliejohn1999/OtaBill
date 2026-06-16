@@ -12,6 +12,7 @@ export async function fetchDocumentPdfBlob(kind, id, { theme } = {}) {
   const token = getToken();
   const qs = theme ? `?theme=${encodeURIComponent(theme)}` : "";
   const res = await fetch(`${API}/${kind}/${id}/pdf${qs}`, {
+    credentials: "include",
     headers: token ? { Authorization: "Bearer " + token } : {},
   });
 
@@ -95,6 +96,7 @@ export async function fetchPreviewPdfBlob(kind, body, { signal } = {}) {
   const token = getToken();
   const res = await fetch(`${API}/${kind}/preview-pdf`, {
     method: "POST",
+    credentials: "include",
     headers: {
       "Content-Type": "application/json",
       ...(token ? { Authorization: "Bearer " + token } : {}),
