@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { authRoutes } from "./routes/auth.js";
 import { registerRoutes } from "./routes/index.js";
+import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
 import { createSessionCookie, readSessionCookie } from "./utils/sessionCookie.js";
 
 function parseCorsOrigin(origin: string): string | string[] | boolean {
@@ -33,9 +34,13 @@ function isPdfRequest(method: string, url: string) {
 
 export function buildApp() {
   const app = Fastify({
-    logger: config.nodeEnv !== "test",
+    genReqId: requestIdFromRequest,
+    logger: buildLoggerOptions(config.nodeEnv),
   });
   const pdfRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  app.setErrorHandler(handleRequestError);
+  app.addHook("onRequest", setRequestIdHeader);
 
   function rateLimitPdfRequest(request: any, reply: any) {
     const max = positiveNumber(config.pdfRateLimitMax, 30);
@@ -51,6 +56,7 @@ export function buildApp() {
 
     if (current.count >= max) {
       const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+      request.log.warn({ keySource: request.user?.userId ? "user" : "ip", max, windowMs, retryAfter }, "PDF rate limit exceeded");
       reply.header("Retry-After", String(retryAfter));
       reply.code(429).send({ error: "Trop de demandes PDF. Réessaie dans un instant." });
       return true;
@@ -63,6 +69,7 @@ export function buildApp() {
   app.register(cors, {
     origin: parseCorsOrigin(config.corsOrigin),
     credentials: true,
+    exposedHeaders: ["X-Request-Id"],
   });
 
   app.register(jwt, {
@@ -81,7 +88,15 @@ export function buildApp() {
       const legacyToken = bearerToken(request.headers.authorization);
       await request.jwtVerify();
       if (legacyToken) reply.header("Set-Cookie", createSessionCookie(legacyToken));
-    } catch {
+    } catch (error) {
+      request.log.warn(
+        {
+          errorName: error instanceof Error ? error.name : "UnknownAuthError",
+          hasAuthorization: Boolean(request.headers.authorization),
+          hasSessionCookie: Boolean(readSessionCookie(request.headers.cookie)),
+        },
+        "Authentication failed",
+      );
       return reply.code(401).send({ error: "Non authentifié." });
     }
   });
@@ -98,8 +113,8 @@ export function buildApp() {
     if (url.startsWith("/api/")) {
       await app.authenticate(request, reply);
       if (reply.sent) return;
-      if (isPdfRequest(request.method, url)) {
-        rateLimitPdfRequest(request, reply);
+      if (isPdfRequest(request.method, url) && rateLimitPdfRequest(request, reply)) {
+        return;
       }
     }
   });
