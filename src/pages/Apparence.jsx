@@ -5,7 +5,9 @@ import {
   Eye, EyeOff, Upload, X, Plus
 } from "lucide-react";
 import { Card, Btn, Switch } from "../components/primitives";
-import { previewDevisPdf, previewFacturePdf, generateDevisPdf, generateFacturePdf, preloadManrope } from "../utils/generatePdf";
+import { renderPreviewBlob, isClassicTheme } from "../utils/pdfRender";
+import { triggerDownload } from "../utils/serverPdf";
+import { PdfCanvasPreview } from "../components/PdfCanvasPreview";
 import { DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
 const TABS = [
@@ -19,8 +21,8 @@ const TABS = [
 ];
 
 const THEMES = [
-  { value: "default", label: "Classique", description: "Mise en page professionnelle avec couleurs et décorations personnalisables." },
-  { value: "epure", label: "Épuré", description: "Corporate épuré : bleu marine, filets fins, police Manrope." },
+  { value: "default", label: "Moderne", description: "Nouveau rendu OtaBill (serveur) : motifs gris, arc bleu, police Lato. Mise en page figée." },
+  { value: "epure", label: "Classique", description: "Votre ancien design, entièrement personnalisable : couleurs, décorations, colonnes, logo." },
 ];
 
 const DECORATIONS = [
@@ -197,69 +199,16 @@ function MultiImageUploader({ value, onChange, label, hint, max = 5 }) {
 }
 
 function LivePdfPreview({ type, settings }) {
-  const [url, setUrl] = useState(null);
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState(false);
-  const [fontReady, setFontReady] = useState(false);
-  const prevUrlRef = useRef(null);
-  const isEpure = settings?.pdfTheme === "epure";
   const serialized = JSON.stringify({ type, ...settings });
-
-  useEffect(() => {
-    if (isEpure && !fontReady) {
-      preloadManrope().then(() => setFontReady(true)).catch(() => setFontReady(true));
-    }
-  }, [isEpure]);
-
-  useEffect(() => {
-    if (isEpure && !fontReady) return;
-    setGenerating(true);
-    setError(false);
-    const timer = setTimeout(() => {
-      try {
-        const params = buildSampleParams(type, settings);
-        const fn = type === "devis" ? previewDevisPdf : previewFacturePdf;
-        const newUrl = fn(params);
-        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = newUrl;
-        setUrl(newUrl);
-        setError(false);
-      } catch (e) {
-        console.error("[LivePdfPreview] PDF generation failed:", e);
-        if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = null;
-        setUrl(null);
-        setError(true);
-      }
-      setGenerating(false);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [serialized, type, fontReady]);
-
-  useEffect(() => {
-    return () => { if (prevUrlRef.current) URL.revokeObjectURL(prevUrlRef.current); };
-  }, []);
-
+  const debounce = isClassicTheme(settings?.pdfTheme) ? 250 : 700;
   return (
-    <div className="relative rounded-xl overflow-hidden" style={{ background: "#525659", aspectRatio: "210/297", minHeight: 400 }}>
-      {generating && (
-        <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "rgba(82,86,89,.6)" }}>
-          <div className="flex flex-col items-center gap-1.5">
-            <Loader2 size={20} className="animate-spin" style={{ color: "white" }} />
-            <span className="text-[10px] text-white/60">Mise à jour…</span>
-          </div>
-        </div>
-      )}
-      {error && !generating && (
-        <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "#525659" }}>
-          <div className="flex flex-col items-center gap-1.5">
-            <AlertCircle size={20} style={{ color: "#ef4444" }} />
-            <span className="text-[10px] text-white/50">Erreur de rendu</span>
-          </div>
-        </div>
-      )}
-      {url && <iframe src={url} className="w-full h-full border-0" title="Aperçu PDF" style={{ minHeight: 400 }} />}
-    </div>
+    <PdfCanvasPreview
+      getBlob={({ signal }) => renderPreviewBlob(type, buildSampleParams(type, settings), { signal })}
+      serialized={serialized}
+      debounce={debounce}
+      className="rounded-xl"
+      style={{ background: "#e9edf2", aspectRatio: "210/297", minHeight: 400 }}
+    />
   );
 }
 
@@ -400,7 +349,7 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   const [settings, setSettings] = useState(() => ({ ...documentSettings }));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState("couleur");
+  const [activeTab, setActiveTab] = useState("theme");
   const [previewType, setPreviewType] = useState("devis");
 
   useEffect(() => {
@@ -444,18 +393,24 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   };
 
   const handleDownloadSample = async () => {
-    const params = buildSampleParams(previewType, settings);
-    if (previewType === "devis") await generateDevisPdf(params);
-    else await generateFacturePdf(params);
-    toast("PDF exemple téléchargé");
+    try {
+      const blob = await renderPreviewBlob(previewType, buildSampleParams(previewType, settings));
+      triggerDownload(blob, `exemple-${previewType}.pdf`);
+      toast("PDF exemple téléchargé");
+    } catch (e) {
+      console.error("[Apparence] sample download failed:", e);
+      toast("Erreur : génération du PDF exemple impossible");
+    }
   };
 
-  const isEpure = settings.pdfTheme === "epure";
-  const epureHiddenTabs = new Set(["couleur", "colonnes", "decoration"]);
-  const visibleTabs = isEpure ? TABS.filter(t => !epureHiddenTabs.has(t.id)) : TABS;
+  // Personnalisation (couleurs/déco/colonnes/logo) = moteur jsPDF (thème « Classique »).
+  // Le thème « Moderne » (WeasyPrint) a une mise en page figée : on masque ces onglets.
+  const isClassic = settings.pdfTheme === "epure";
+  const weasyHiddenTabs = new Set(["couleur", "logo", "footer-logos", "colonnes", "decoration"]);
+  const visibleTabs = isClassic ? TABS : TABS.filter(t => !weasyHiddenTabs.has(t.id));
   useEffect(() => {
-    if (isEpure && epureHiddenTabs.has(activeTab)) setActiveTab("theme");
-  }, [isEpure, activeTab]);
+    if (!isClassic && weasyHiddenTabs.has(activeTab)) setActiveTab("theme");
+  }, [isClassic, activeTab]);
   const TabContent = TAB_COMPONENTS[activeTab];
 
   return (

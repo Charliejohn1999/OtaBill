@@ -5,7 +5,8 @@ import {
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
 import { EUR } from "../utils";
-import { renderPreviewUrl, isClassicTheme } from "../utils/pdfRender";
+import { renderPreviewBlob, isClassicTheme } from "../utils/pdfRender";
+import { PdfCanvasPreview } from "./PdfCanvasPreview";
 
 function getElapsed(date) {
   const diff = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -223,124 +224,26 @@ export function FinancialSummary({ total, validCount }) {
 }
 
 export function DocPreview({ type, params, disabled }) {
-  const [displayUrl, setDisplayUrl] = useState(null);
-  const [pendingUrl, setPendingUrl] = useState(null);
-  const [generating, setGenerating] = useState(false);
-  const [error, setError] = useState(false);
-  const displayUrlRef = useRef(null); // aperçu actuellement affiché (à révoquer ensuite)
-  const pendingUrlRef = useRef(null); // PDF en cours de chargement dans l'iframe cachée
   const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
-  const serialized = canGenerate ? JSON.stringify(params) : null;
-
-  const revokePending = () => {
-    if (pendingUrlRef.current) { URL.revokeObjectURL(pendingUrlRef.current); pendingUrlRef.current = null; }
-    setPendingUrl(null);
-  };
-
-  useEffect(() => {
-    if (!canGenerate) {
-      revokePending();
-      if (displayUrlRef.current) { URL.revokeObjectURL(displayUrlRef.current); displayUrlRef.current = null; }
-      setDisplayUrl(null);
-      setGenerating(false);
-      setError(false);
-      return;
-    }
-    setGenerating(true);
-    setError(false);
-    const controller = new AbortController();
-    // Ancien design jsPDF (épuré) = local et quasi instantané -> debounce court.
-    const classic = isClassicTheme(params?.pdfSettings?.pdfTheme);
-    const debounce = classic ? 250 : 700;
-    const timer = setTimeout(async () => {
-      try {
-        const nextUrl = await renderPreviewUrl(type, params, { signal: controller.signal });
-        if (controller.signal.aborted) { URL.revokeObjectURL(nextUrl); return; }
-        // Le nouveau PDF se charge dans une iframe cachée ; il ne remplace
-        // l'aperçu visible qu'une fois entièrement chargé (zéro flash).
-        if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
-        pendingUrlRef.current = nextUrl;
-        setPendingUrl(nextUrl);
-      } catch (e) {
-        if (controller.signal.aborted) return;
-        console.error("[DocPreview] PDF preview failed:", e);
-        setError(true);
-        setGenerating(false);
-      }
-    }, debounce);
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [serialized, type]);
-
-  // Promotion de l'aperçu en attente une fois l'iframe cachée chargée.
-  const handlePendingLoaded = () => {
-    if (!pendingUrlRef.current) return;
-    const promoted = pendingUrlRef.current;
-    pendingUrlRef.current = null;
-    if (displayUrlRef.current) URL.revokeObjectURL(displayUrlRef.current);
-    displayUrlRef.current = promoted;
-    setDisplayUrl(promoted);
-    setPendingUrl(null);
-    setGenerating(false);
-    setError(false);
-  };
-
-  useEffect(() => () => {
-    if (displayUrlRef.current) URL.revokeObjectURL(displayUrlRef.current);
-    if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current);
-  }, []);
+  const serialized = canGenerate ? JSON.stringify({ type, ...params }) : null;
+  // Ancien design jsPDF (épuré) = local et quasi instantané -> debounce court.
+  const debounce = isClassicTheme(params?.pdfSettings?.pdfTheme) ? 250 : 700;
 
   return (
     <div className="flex-1 flex flex-col items-center justify-start p-4 lg:p-6 overflow-y-auto" style={{ background: "var(--surface2)" }}>
       <div className="w-full max-w-[720px]">
-        <div className="relative rounded-lg overflow-hidden" style={{ background: "#fff", aspectRatio: "210/297", boxShadow: "0 4px 24px rgba(0,0,0,.12), 0 1px 4px rgba(0,0,0,.06)" }}>
-          {!canGenerate && (
-            <div className="absolute inset-0 grid place-items-center" style={{ background: "#fafafa" }}>
-              <div className="text-center px-6">
-                <div className="text-sm" style={{ color: "var(--faint)" }}>Sélectionnez un client et ajoutez des lignes pour voir l'aperçu.</div>
-              </div>
+        <PdfCanvasPreview
+          getBlob={({ signal }) => renderPreviewBlob(type, params, { signal })}
+          serialized={serialized}
+          debounce={debounce}
+          className="rounded-lg"
+          style={{ background: "#e9edf2", aspectRatio: "210/297" }}
+          placeholder={
+            <div className="text-center px-6">
+              <div className="text-sm" style={{ color: "var(--faint)" }}>Sélectionnez un client et ajoutez des lignes pour voir l'aperçu.</div>
             </div>
-          )}
-
-          {/* Aperçu visible (reste affiché pendant la régénération) */}
-          {displayUrl && <iframe src={displayUrl} className="w-full h-full border-0" title="Aperçu PDF" />}
-
-          {/* Premier rendu : pas encore d'aperçu, on montre un loader plein */}
-          {canGenerate && generating && !displayUrl && !error && (
-            <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "#fafafa" }}>
-              <Loader2 size={22} className="animate-spin" style={{ color: "var(--accent)" }} />
-            </div>
-          )}
-
-          {/* Régénération : petite puce discrète, l'aperçu courant reste visible */}
-          {canGenerate && generating && displayUrl && (
-            <div className="absolute top-2 right-2 z-10 flex items-center gap-1.5 px-2 py-1 rounded-full" style={{ background: "rgba(0,0,0,.55)" }}>
-              <Loader2 size={11} className="animate-spin" style={{ color: "#fff" }} />
-              <span className="text-[10px] text-white/90">Mise à jour…</span>
-            </div>
-          )}
-
-          {canGenerate && error && !displayUrl && (
-            <div className="absolute inset-0 grid place-items-center z-10" style={{ background: "#fafafa" }}>
-              <div className="flex flex-col items-center gap-1.5">
-                <AlertCircle size={20} style={{ color: "#ef4444" }} />
-                <span className="text-[11px]" style={{ color: "var(--faint)" }}>Aperçu indisponible</span>
-              </div>
-            </div>
-          )}
-
-          {/* Double buffer : iframe cachée qui charge le prochain PDF */}
-          {pendingUrl && (
-            <iframe
-              src={pendingUrl}
-              onLoad={handlePendingLoaded}
-              title="Aperçu PDF (préchargement)"
-              aria-hidden="true"
-              tabIndex={-1}
-              className="border-0"
-              style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none", left: -9999 }}
-            />
-          )}
-        </div>
+          }
+        />
       </div>
     </div>
   );
