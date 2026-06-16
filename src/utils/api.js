@@ -50,9 +50,22 @@ async function request(path, options = {}) {
   }
 
   if (res.status === 204) return null;
-  const data = await res.json();
+
+  const text = await res.text();
+  let data;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    // Réponse non-JSON (souvent index.html renvoyé quand /api n'est pas relayé
+    // vers le backend : backend arrêté, ou proxy /api non configuré).
+    throw new Error(
+      `Le serveur API est injoignable (réponse inattendue, HTTP ${res.status}). ` +
+      `Vérifie que le backend tourne et que /api est bien relayé vers lui.`,
+    );
+  }
+
   if (!res.ok) {
-    const message = data.error && data.error !== "Bad Request" ? data.error : data.message || data.error || `HTTP ${res.status}`;
+    const message = data?.error && data.error !== "Bad Request" ? data.error : data?.message || data?.error || `HTTP ${res.status}`;
     throw new Error(message);
   }
   return data;
