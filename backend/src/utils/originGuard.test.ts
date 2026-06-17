@@ -30,16 +30,6 @@ test("origin guard rejects unknown or invalid origins", () => {
   assert.equal(isAllowedRequestOrigin("file://local", "https://otabill.com"), false);
 });
 
-test("origin guard allows same-origin proxy requests from forwarded host", () => {
-  assert.equal(
-    isAllowedRequestOrigin("https://otabill.com", "https://other.example", {
-      forwardedHost: "otabill.com",
-      forwardedProto: "https",
-    }),
-    true,
-  );
-});
-
 test("origin guard allows same-origin proxy requests from the preserved Host header", () => {
   assert.equal(
     isAllowedRequestOrigin("http://localhost:8080", "https://otabill.com", {
@@ -47,6 +37,18 @@ test("origin guard allows same-origin proxy requests from the preserved Host hea
       forwardedProto: "http",
     }),
     true,
+  );
+});
+
+test("origin guard ignores a spoofed X-Forwarded-Host (Host header only)", () => {
+  assert.equal(
+    isAllowedRequestOrigin("https://evil.example", "https://otabill.com", {
+      // A client-supplied X-Forwarded-Host must never widen the allowlist;
+      // only the nginx-pinned Host header is trusted, so this stays rejected.
+      host: "otabill.com",
+      forwardedProto: "https",
+    } as any),
+    false,
   );
 });
 

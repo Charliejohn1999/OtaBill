@@ -2,7 +2,6 @@ const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 type OriginContext = {
   host?: string | string[];
-  forwardedHost?: string | string[];
   forwardedProto?: string | string[];
   protocol?: string;
 };
@@ -41,7 +40,10 @@ function configuredOrigins(corsOrigin: string) {
 }
 
 function requestOrigins(context: OriginContext) {
-  const host = firstForwardedValue(context.forwardedHost) || firstHeaderValue(context.host);
+  // Only trust the Host header, which nginx pins to the real frontend host
+  // ($http_host). X-Forwarded-Host is left untouched by nginx and would be
+  // client-controllable, so it must not feed the same-origin allowlist.
+  const host = firstHeaderValue(context.host);
   if (!host) return [];
 
   const proto = firstForwardedValue(context.forwardedProto) || context.protocol;
