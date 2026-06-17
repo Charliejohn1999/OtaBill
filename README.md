@@ -14,6 +14,10 @@ docker compose up --build
 
 The React frontend still uses `localStorage` in Phase 1. The Fastify API and PostgreSQL database run independently and are ready for the next migration phase.
 
+## Production database migrations
+
+Prisma migrations are the source of truth for production schema changes. Read [docs/prisma-production.md](docs/prisma-production.md) before running migrations on a production or staging database, especially if the database already has tables but no `_prisma_migrations` history.
+
 ## Ollama + Hermes 3
 
 The AI assistant uses the backend endpoint `POST /api/ai/draft-devis`, which calls the registered `draft_devis` tool. The tool asks Ollama/Hermes 3 for JSON only, validates the JSON with Zod, and returns a draft to the frontend. It never creates a quote in the database.
