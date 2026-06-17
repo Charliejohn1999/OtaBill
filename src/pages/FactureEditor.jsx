@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight
@@ -42,6 +42,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [status, setStatus] = useState(existing?.status || "impayé");
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
+  const [savedId, setSavedId] = useState(existing?.id || null);
+  const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -63,7 +65,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const client = clients.find(c => c.id === effectiveClient);
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const validLines = effectiveLines.filter(l => l.label.trim() && Number(l.price) > 0);
-  const canSave = existing ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
+  const canSave = (existing || savedId) ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
 
   const updateLine = useCallback((i, field, value) => {
     setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: value } : l));
@@ -85,11 +87,15 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     }
   };
 
-  const save = async (navigate = true) => {
+  const save = async (navigate = true, { silent = false } = {}) => {
     if (!canSave) return;
+    const targetId = existing?.id || savedId;
+    // Réutilise l'id déjà créé : un auto-save ne doit jamais recréer un doublon.
+    if (!targetId && creatingRef.current) return;
+    if (!targetId) creatingRef.current = true;
     setSaving(true);
     const f = {
-      id: existing?.id || null, clientId: effectiveClient,
+      id: targetId, clientId: effectiveClient,
       fromDevis: mode === "convert" ? src : null, amount: total, status,
       date: existing?.date || today(), due: status === "payée" || status === "payé" ? "Réglée" : "À réception",
       payment, legal, pdfSettings,
@@ -98,13 +104,27 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     };
     try {
       const result = await onSave(f);
+      if (result?.id) setSavedId(result.id);
       setLastSaved(new Date());
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
-      else toast("Sauvegardé");
-    } catch (err) { toast(err.message || "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie."); }
-    finally { setSaving(false); }
+      else if (!silent) toast("Sauvegardé");
+    } catch (err) { if (!silent) toast(err.message || "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie."); }
+    finally { creatingRef.current = false; setSaving(false); }
   };
+
+  // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
+  // On n'auto-crée pas une facture neuve issue d'une conversion (ce flux se
+  // termine par un enregistrement explicite + navigation).
+  const autoSaveFirstRun = useRef(true);
+  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, legal, subtitle, showSubtitle, pdfSettings, lines });
+  useEffect(() => {
+    if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    if (!canSave) return;
+    if (!existing && !savedId && mode === "convert") return;
+    const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
+    return () => clearTimeout(timer);
+  }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
