@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { api, setToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar } from "./components/Sidebar";
@@ -31,6 +31,8 @@ const TITLES = {
   settings: ["Reglages", "Espace"],
   assistant: ["Otarie IA", "Copilote"],
 };
+
+const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
 
 export default function App() {
   const [dark, setDark] = useState(false);
@@ -110,7 +112,17 @@ export default function App() {
     return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
   }
 
-  const go = (view, id = null, prefill = null) => { setRoute({ view, id, prefill }); window.scrollTo(0, 0); };
+  const railAutoCollapsedRef = useRef(false);
+  const go = (view, id = null, prefill = null) => {
+    const enteringEditor = EDITOR_VIEWS.includes(view);
+    const leavingEditor = EDITOR_VIEWS.includes(route.view) && !enteringEditor;
+    // Réduit la sidebar à l'entrée de l'éditeur pour gagner de la place,
+    // et la restaure en sortie uniquement si c'est nous qui l'avons réduite.
+    if (enteringEditor && !rail) { setRail(true); railAutoCollapsedRef.current = true; }
+    else if (leavingEditor && railAutoCollapsedRef.current) { setRail(false); railAutoCollapsedRef.current = false; }
+    setRoute({ view, id, prefill });
+    window.scrollTo(0, 0);
+  };
   const toast = (m) => { setToastMsg(m); };
   const [title, sub] = TITLES[route.view] || ["", ""];
 
@@ -289,7 +301,7 @@ export default function App() {
         </div>
       </div>
 
-      {!["devis-new", "devis-edit", "facture-new", "facture-edit"].includes(route.view) && (
+      {!EDITOR_VIEWS.includes(route.view) && (
         <MobileTabBar view={route.view} go={go} />
       )}
 
