@@ -73,6 +73,53 @@ jobs:
       - name: Generate Prisma client
         run: npm run prisma:generate
 
+      - name: Diagnose baseline migration SQL on empty PostgreSQL
+        run: |
+          DATABASE_URL=postgresql://ci:ci@localhost:5432/postgres node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+          import { PrismaClient } from "@prisma/client";
+
+          function splitSql(sql) {
+            return sql
+              .split(/;\s*(?:\r?\n|$)/)
+              .map((statement) => statement.trim())
+              .filter(Boolean);
+          }
+
+          function preview(statement) {
+            return statement
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter((line) => line && !line.startsWith("--"))
+              .slice(0, 4)
+              .join(" ")
+              .slice(0, 500);
+          }
+
+          const prisma = new PrismaClient();
+          const sql = readFileSync("prisma/migrations/20260616000000_init/migration.sql", "utf8");
+          const statements = splitSql(sql);
+
+          for (const [index, statement] of statements.entries()) {
+            try {
+              await prisma.$executeRawUnsafe(statement);
+            } catch (error) {
+              console.log(JSON.stringify({
+                failedStatement: index + 1,
+                preview: preview(statement),
+                message: error.message,
+                code: error.code,
+                meta: error.meta,
+              }, null, 2));
+              await prisma.$disconnect();
+              process.exit(1);
+            }
+          }
+
+          console.log(`Raw baseline migration SQL executed successfully (${statements.length} statements).`);
+          await prisma.$disconnect();
+          JS
+
       - name: Validate Prisma migrations on empty PostgreSQL
         run: |
           set +e
