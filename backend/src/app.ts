@@ -5,6 +5,7 @@ import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { authRoutes } from "./routes/auth.js";
 import { registerRoutes } from "./routes/index.js";
+import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGuard.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
 import { readSessionCookie } from "./utils/sessionCookie.js";
 
@@ -34,6 +35,22 @@ export function buildApp() {
 
   app.setErrorHandler(handleRequestError);
   app.addHook("onRequest", setRequestIdHeader);
+
+  app.addHook("onRequest", async (request, reply) => {
+    if (!request.url.startsWith("/api/") || !isStateChangingMethod(request.method)) return;
+
+    const allowed = isAllowedRequestOrigin(request.headers.origin, config.corsOrigin, {
+      host: request.headers.host,
+      forwardedHost: request.headers["x-forwarded-host"],
+      forwardedProto: request.headers["x-forwarded-proto"],
+      protocol: (request as any).protocol,
+    });
+
+    if (!allowed) {
+      request.log.warn({ origin: request.headers.origin }, "Rejected state-changing request from unexpected origin");
+      return reply.code(403).send({ error: "Origine de requête refusée." });
+    }
+  });
 
   function rateLimitPdfRequest(request: any, reply: any) {
     const max = positiveNumber(config.pdfRateLimitMax, 30);

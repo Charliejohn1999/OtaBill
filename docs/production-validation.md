@@ -37,17 +37,21 @@ Optional but recommended for production tuning:
 
 OtaBill browser authentication uses the `otabill_session` httpOnly cookie. The current cookie policy is `SameSite=Lax`, with `Secure` automatically added in production.
 
+State-changing API requests with an `Origin` header are rejected unless the origin matches `CORS_ORIGIN` or the proxied same-origin host. This is a server-side defense in depth for browser requests; it does not replace a full CSRF token strategy if the cookie policy later changes to `SameSite=None`.
+
 Supported default topologies:
 
 - frontend and API served from the same origin, with `/api` proxied to the backend;
 - frontend and API on different subdomains of the same site, with exact `CORS_ORIGIN` and `credentials: include` requests.
 
-Do not ship a cross-site topology blindly. If the frontend and API are on unrelated sites and the browser requires `SameSite=None` for cookies to work, add and validate an explicit CSRF strategy before production. At minimum, that strategy should include `Secure` cookies, strict origin checks, and a request-bound CSRF token for state-changing requests.
+Do not ship a cross-site topology blindly. If the frontend and API are on unrelated sites and the browser requires `SameSite=None` for cookies to work, add and validate an explicit request-bound CSRF token for state-changing requests before production.
 
 Validation steps:
 
 - login response sets `otabill_session` with `HttpOnly`, `SameSite=Lax`, and `Secure` in production;
 - authenticated API calls include the cookie without using an `Authorization: Bearer` header;
+- state-changing API calls from the expected frontend origin succeed;
+- state-changing API calls with an unexpected `Origin` header are rejected;
 - refresh keeps the session through `/api/auth/me`;
 - logout clears the cookie;
 - browser storage does not recreate `localStorage.otabill_token`.
