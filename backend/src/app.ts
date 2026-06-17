@@ -30,6 +30,10 @@ export function buildApp() {
   const app = Fastify({
     genReqId: requestIdFromRequest,
     logger: buildLoggerOptions(config.nodeEnv),
+    // Derive request.ip / request.protocol from the nginx proxy headers
+    // (X-Forwarded-For, X-Forwarded-Proto) so rate limiting keys on the real
+    // client instead of the proxy container address.
+    trustProxy: true,
   });
   const pdfRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -41,7 +45,6 @@ export function buildApp() {
 
     const allowed = isAllowedRequestOrigin(request.headers.origin, config.corsOrigin, {
       host: request.headers.host,
-      forwardedHost: request.headers["x-forwarded-host"],
       forwardedProto: request.headers["x-forwarded-proto"],
       protocol: (request as any).protocol,
     });
