@@ -79,12 +79,30 @@ jobs:
           npm run prisma:deploy > migrate.log 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            echo "Prisma migrate deploy failed. Last 6000 bytes of migrate.log:"
-            python3 - <<'PY'
-          from pathlib import Path
-          text = Path("migrate.log").read_text(errors="replace")
-          print(text[-6000:])
-          PY
+            echo "Prisma migrate deploy failed. Recorded migration error:"
+            node --input-type=module <<'JS'
+          import { PrismaClient } from "@prisma/client";
+
+          const prisma = new PrismaClient();
+          try {
+            const rows = await prisma.$queryRawUnsafe(`
+              SELECT
+                migration_name,
+                started_at,
+                finished_at,
+                rolled_back_at,
+                substring(COALESCE(logs, '') from 1 for 4000) AS logs
+              FROM "_prisma_migrations"
+              ORDER BY started_at DESC
+              LIMIT 5
+            `);
+            console.log(JSON.stringify(rows, null, 2));
+          } catch (error) {
+            console.log("Could not read _prisma_migrations:", error.message);
+          } finally {
+            await prisma.$disconnect();
+          }
+          JS
             exit "$status"
           fi
           cat migrate.log
