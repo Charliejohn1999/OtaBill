@@ -1,16 +1,18 @@
-# Spec PDF — Facture et Devis
+# Spec PDF - Facture et Devis
 
-Spec du rendu cible pour les documents PDF generes par OtaBill. Cette spec est agnostique de la lib de generation (voir `docs/decisions/001-jspdf-client-side.md` pour le choix technique actuel).
+Spec du rendu cible pour les documents PDF generes par OtaBill.
 
-**Etat actuel** : le generateur (`src/utils/generatePdf.js`, jsPDF) implemente un systeme de themes generique avec accent par defaut violet `#5B57E0`. La spec ci-dessous decrit le **design cible valide**, a implementer par-dessus ou en remplacement du systeme existant.
+**Architecture actuelle** : OtaBill a deux moteurs PDF. Le theme `default` passe par le backend Fastify puis le microservice WeasyPrint (`pdf-service/`). Le theme legacy `epure` passe encore par jsPDF dans le navigateur. Voir [ADR 002 - PDF rendering strategy](decisions/002-pdf-rendering-strategy.md).
+
+**Cible maintenable** : cette spec doit etre implementee d'abord dans le chemin serveur WeasyPrint. Le chemin jsPDF ne doit recevoir que des corrections de compatibilite du theme `epure` tant que ce theme n'est pas porte vers WeasyPrint ou retire.
 
 ---
 
 ## Format et marges
 
-- Format : **A4** (210 × 297 mm)
+- Format : **A4** (210 x 297 mm)
 - Marges : ~26 mm haut, ~18 mm cotes, ~20 mm bas
-- Police : **Helvetica Neue / Arial** (sans-serif). Dans jsPDF : `helvetica` (built-in le plus proche)
+- Police cible : **Helvetica Neue / Arial** ou fonte sans-serif equivalente. Le chemin jsPDF legacy reste limite aux fontes embarquees ou explicitement integrees.
 
 ## Palette PDF
 
@@ -19,12 +21,12 @@ Ces couleurs sont specifiques au PDF et independantes du Design System UI (teal)
 | Token PDF | Hex | Usage |
 |---|---|---|
 | Bleu primaire | `#1A73E8` | Titres, libelles, numeros de ligne, en-tetes de colonnes |
-| Bleu barre total | `#5B9BD5` | Fond de la barre « Total HT », texte blanc |
+| Bleu barre total | `#5B9BD5` | Fond de la barre "Total HT", texte blanc |
 | Bleu fond en-tete tableau | `#EAF1FB` | Fond de la ligne d'en-tete du tableau |
 | Bleu bordure tableau | `#D7E3F4` | Bordures du tableau |
 | Texte principal | `#333333` | Corps de texte |
 | Texte description | `#555555` | Descriptions dans les cellules |
-| Sous-mention gris | `#8893A4` | Mention « Prestation de service », sous-textes italiques |
+| Sous-mention gris | `#8893A4` | Mention "Prestation de service", sous-textes italiques |
 | Blanc | `#FFFFFF` | Texte sur fond bleu (barre total) |
 
 ## Structure du document
@@ -32,21 +34,23 @@ Ces couleurs sont specifiques au PDF et independantes du Design System UI (teal)
 ### 1. Motifs decoratifs SVG
 
 **En haut a gauche :**
+
 - Grappe de cercles bleu clair (pleins + contours)
-- Une croix « × »
-- Une grille 4×4 de points
+- Une croix "x"
+- Une grille 4x4 de points
 
 **En bas a droite :**
+
 - Une grille de points
-- Une croix « × »
+- Une croix "x"
 - Un cercle au contour bleu avec un quart de disque bleu plein
 - Deux vagues bleues
 
-> **Etat actuel** : le code a des decorations simples (cercles geometriques, barres), mais PAS les motifs decrits ci-dessus. A implementer.
+> Etat attendu : le chemin WeasyPrint peut exprimer ces motifs en HTML/CSS/SVG. Le chemin jsPDF legacy ne doit pas etre etendu pour atteindre une parite parfaite sauf si `epure` reste officiellement supporte.
 
 ### 2. Header
 
-- **Titre du document** : « Facture » ou « Devis » en haut a droite, ~40px, gras (weight 800), bleu `#1A73E8`
+- **Titre du document** : "Facture" ou "Devis" en haut a droite, ~40px, gras (weight 800), bleu `#1A73E8`
 - **Numero** : juste en dessous du titre, noir, bold. Format : `F-2026-0042` ou `D-2026-0042`
 - **Logo / monogramme** : en haut a gauche (selon settings)
 
@@ -58,12 +62,14 @@ Ces couleurs sont specifiques au PDF et independantes du Design System UI (teal)
 ### 4. Blocs emetteur / client
 
 Deux colonnes :
-- **Gauche : Emetteur** — nom societe, contact, adresse, CP/ville, pays, SIRET, TVA
-- **Droite : Client** — nom, contact, email, telephone, ville
 
-Les **libelles de dates** sont en bleu gras `#1A73E8` :
-- Facture : « Date d'emission » + « Date d'echeance »
-- Devis : « Date d'emission » + « Date de validite »
+- **Gauche : Emetteur** - nom societe, contact, adresse, CP/ville, pays, SIRET, TVA
+- **Droite : Client** - nom, contact, email, telephone, ville
+
+Les libelles de dates sont en bleu gras `#1A73E8` :
+
+- Facture : "Date d'emission" + "Date d'echeance"
+- Devis : "Date d'emission" + "Date de validite"
 
 ### 5. Tableau des lignes
 
@@ -79,13 +85,15 @@ Les **libelles de dates** sont en bleu gras `#1A73E8` :
 | 6 | **Montant HT** | Droite |
 
 **En-tete du tableau** :
+
 - Fond `#EAF1FB`
 - Texte bleu `#1A73E8`, bold
 - Bordures `#D7E3F4`
 
 **Cellule designation** :
+
 - Titre de la prestation en **gras**, couleur `#333333`
-- Sous-mention optionnelle « Prestation de service » en *italique*, couleur `#8893A4`
+- Sous-mention optionnelle "Prestation de service" en *italique*, couleur `#8893A4`
 - Liste a puces possible pour le detail
 
 ### 6. Barre Total HT
@@ -97,19 +105,21 @@ Les **libelles de dates** sont en bleu gras `#1A73E8` :
 ### 7. Mention TVA
 
 - Sous la barre total
-- Texte : « TVA non applicable, art. 293 B du CGI »
+- Texte : "TVA non applicable, art. 293 B du CGI"
 - Style : *italique*, couleur `#8893A4`
 
-### 8. Pied de page — conditions et accord
+### 8. Pied de page - conditions et accord
 
-**Colonne gauche — Conditions de paiement** :
-- Titre « Conditions de paiement » en bleu `#1A73E8`
-- Contenu : Delai, Escompte, Moyens de paiement, RIB (IBAN / BIC)
+**Colonne gauche - Conditions de paiement** :
 
-**Colonne droite — Bon pour accord** (optionnel sur facture) :
+- Titre "Conditions de paiement" en bleu `#1A73E8`
+- Contenu : delai, escompte, moyens de paiement, RIB (IBAN / BIC)
+
+**Colonne droite - Bon pour accord** (optionnel sur facture) :
+
 - Case bordee
-- Texte : « Bon pour accord »
-- Ligne : « Signe le : ____   A : ____ »
+- Texte : "Bon pour accord"
+- Ligne : "Signe le : ____   A : ____"
 
 ### 9. Footer
 
@@ -121,30 +131,30 @@ Les **libelles de dates** sont en bleu gras `#1A73E8` :
 
 ## Correspondance avec le code actuel
 
-| Element spec | Etat dans `generatePdf.js` | Action |
-|---|---|---|
-| Couleur bleu `#1A73E8` | Non — defaut `#5B57E0` (violet) | A implementer |
-| Barre total `#5B9BD5` | Non — utilise la couleur accent | A implementer |
-| En-tete tableau `#EAF1FB` | Partiellement (ACCENT_SOFT dynamique) | A ajuster |
-| Motifs SVG specifiques | Non — decorations generiques | A implementer |
-| Grille de points, vagues, quart de disque | Non | A implementer |
-| Colonnes dans l'ordre decrit | Oui (configurable via settings) | OK |
-| Mention TVA 293 B | Oui (defaut DocumentSettings) | OK |
-| Bloc « Bon pour accord » | Oui (toggle `showApprovalMention`) | OK |
-| Pied de page conditions | Oui | OK |
-| Format A4, Helvetica | Oui | OK |
-| Marges 26/18/20 | Non — defaut 20mm partout | A ajuster |
+| Zone | Chemin WeasyPrint cible | Chemin jsPDF legacy | Action |
+|---|---|---|---|
+| Routage moteur | `src/utils/pdfRender.js` appelle `src/utils/serverPdf.js` | `src/utils/pdfRender.js` appelle `src/utils/generatePdf.js` pour `epure` | Ne pas ajouter de nouveau routage implicite. |
+| Mapping donnees | `backend/src/services/pdfService.ts` puis `pdf-service/context.py` | Mapping local dans `src/utils/generatePdf.js` | Faire evoluer le mapping serveur en premier. |
+| Template/layout | `pdf-service/templates/devis.html.j2`, `pdf-service/render.py` | Imperatif jsPDF dans `src/utils/generatePdf.js` | Porter `epure` vers WeasyPrint ou supprimer le theme. |
+| Tests | `pdf-service/tests/` + CI `pdf-service` | Pas de couverture equivalente | Eviter les nouvelles features jsPDF-only. |
+| Themes | `default` et `epure` existent dans `pdf-service/render.py` | `epure` est force vers l'ancien design jsPDF | Valider visuellement avant de basculer `epure`. |
 
 ## Relation avec les themes existants
 
-Le systeme de themes actuel (5 themes + couleur picker) reste en place pour la flexibilite utilisateur. La spec ci-dessus decrit le **theme par defaut cible** — celui qu'un nouvel utilisateur voit. Les utilisateurs pourront toujours personnaliser couleurs et styles via la page Apparence.
+Le produit expose aujourd'hui deux themes supportes par `DocumentSettings.pdfTheme` :
+
+- `default` : chemin cible, rendu serveur WeasyPrint ;
+- `epure` : chemin legacy, rendu client jsPDF pour conserver l'ancien rendu.
+
+Tant que les deux moteurs existent, chaque changement PDF doit indiquer explicitement s'il modifie WeasyPrint, jsPDF, ou les deux. Une divergence volontaire doit etre documentee dans la PR.
 
 ## Donnees necessaires au PDF
 
 Le PDF consomme :
+
 - **User** (emetteur) : name, company, address, postalCode, city, country, siret, vatNumber, iban, bic, bankName, email, phone
-- **Client** : name, contact, email, phone, city (manque address, postalCode, country, siret, vatNumber dans le schema actuel — voir `docs/business-rules.md`)
+- **Client** : name, contact, email, phone, city (manque address, postalCode, country, siret, vatNumber dans le schema actuel - voir `docs/business-rules.md`)
 - **Document** (Devis ou Facture) : number, date, status, amount, payment, legal
 - **Lignes** : label, description, quantity, unitPrice (unit absent du schema DevisLine/FactureLine)
-- **DocumentSettings** : tous les toggles de visibilite, theme, couleurs, mentions
+- **DocumentSettings** : toggles de visibilite, theme, couleurs, mentions
 - **pdfSettings** (JSON par document) : overrides locaux

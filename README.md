@@ -18,6 +18,10 @@ The Fastify API authenticates browser sessions with the `otabill_session` httpOn
 
 Prisma migrations are the source of truth for production schema changes. Read [docs/prisma-production.md](docs/prisma-production.md) before running migrations on a production or staging database, especially if the database already has tables but no `_prisma_migrations` history.
 
+## PDF rendering
+
+OtaBill currently has a transitional PDF architecture: the `default` theme is rendered server-side through Fastify and `pdf-service/` with WeasyPrint, while the legacy `epure` theme is still rendered client-side with jsPDF for compatibility. New PDF behavior should target the WeasyPrint path first. Read [docs/decisions/002-pdf-rendering-strategy.md](docs/decisions/002-pdf-rendering-strategy.md) before changing PDF rendering or routing.
+
 ## Ollama + Hermes 3
 
 The AI assistant uses the backend endpoint `POST /api/ai/draft-devis`, which calls the registered `draft_devis` tool. The tool asks Ollama/Hermes 3 for JSON only, validates the JSON with Zod, and returns a draft to the frontend. It never creates a quote in the database.
