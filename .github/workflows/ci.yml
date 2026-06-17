@@ -100,6 +100,20 @@ jobs:
           }
           JS
 
+      - name: Suppress verbose PostgreSQL error statements
+        run: |
+          node --input-type=module <<'JS'
+          import { PrismaClient } from "@prisma/client";
+
+          const prisma = new PrismaClient();
+          try {
+            await prisma.$executeRawUnsafe("ALTER SYSTEM SET log_min_error_statement = 'fatal'");
+            await prisma.$queryRawUnsafe("SELECT pg_reload_conf()");
+          } finally {
+            await prisma.$disconnect();
+          }
+          JS
+
       - name: Validate Prisma migrations on empty PostgreSQL
         run: |
           set +e
