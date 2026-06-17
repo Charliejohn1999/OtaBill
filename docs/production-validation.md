@@ -22,7 +22,7 @@ On the backend runtime, confirm:
 - `NODE_ENV=production`
 - `DATABASE_URL` points to the intended PostgreSQL database
 - `JWT_SECRET` is set to a strong production value and is not `otabill-dev-secret-change-in-production`
-- `CORS_ORIGIN` exactly matches the browser origin that will call the API
+- `CORS_ORIGIN` is set explicitly, is not `*`, and exactly matches the browser origin that will call the API
 - `PDF_SERVICE_URL` points to the reachable WeasyPrint service
 - `OLLAMA_BASE_URL` and `OLLAMA_MODEL` are correct if AI drafting is enabled
 - TLS is enabled on the public frontend/API entrypoints

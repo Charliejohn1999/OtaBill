@@ -11,6 +11,21 @@ function requireProductionEnv(name: string) {
   return value;
 }
 
+export function resolveCorsOrigin(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const value = env.CORS_ORIGIN?.trim();
+
+  if (environment === "production") {
+    if (!value) {
+      throw new Error("CORS_ORIGIN environment variable is required in production");
+    }
+    if (value === "*") {
+      throw new Error("CORS_ORIGIN must not be '*' in production");
+    }
+  }
+
+  return value || "http://localhost:5173";
+}
+
 const jwtSecret = requireProductionEnv("JWT_SECRET") ?? devJwtSecret;
 
 if (nodeEnv === "production" && jwtSecret === devJwtSecret) {
@@ -23,7 +38,7 @@ export const config = {
   nodeEnv,
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
-  corsOrigin: process.env.CORS_ORIGIN ?? "http://localhost:5173",
+  corsOrigin: resolveCorsOrigin(),
   jwtSecret,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
