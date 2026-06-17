@@ -106,42 +106,83 @@ jobs:
           npm run prisma:deploy > migrate.log 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            echo "Prisma migrate deploy failed with exit code $status. Target database after failure:"
+            echo "Prisma migrate deploy failed with exit code $status. Concise diagnostics:"
             node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
           import { PrismaClient } from "@prisma/client";
 
+          function isNoise(line) {
+            const value = line.trim();
+            return !value
+              || value.startsWith("--")
+              || /^(CREATE|ALTER|DROP|INSERT|UPDATE|DELETE|SELECT|COMMENT|GRANT|REVOKE)\b/i.test(value)
+              || /^CONSTRAINT\b/i.test(value)
+              || /^"?[A-Za-z0-9_]+"?\s+(TEXT|INTEGER|BOOLEAN|DECIMAL|TIMESTAMP|JSONB)\b/i.test(value)
+              || /^(done|server started|server stopped|waiting for server|PostgreSQL init process)/i.test(value);
+          }
+
+          function diagnosticContext(text) {
+            const lines = String(text || "").split(/\r?\n/);
+            const needles = [
+              /\bP\d{4}\b/i,
+              /Error:/i,
+              /Database error/i,
+              /DbError/i,
+              /Migration .* failed/i,
+              /failed to apply/i,
+              /not empty/i,
+              /already exists/i,
+              /does not exist/i,
+              /permission denied/i,
+              /panic/i,
+            ];
+            const selected = [];
+            for (let index = 0; index < lines.length; index += 1) {
+              if (needles.some((needle) => needle.test(lines[index]))) {
+                const start = Math.max(0, index - 8);
+                const end = Math.min(lines.length, index + 12);
+                for (let cursor = start; cursor < end; cursor += 1) {
+                  selected.push(lines[cursor].trimEnd());
+                }
+              }
+            }
+            const source = selected.length ? selected : lines.slice(-80);
+            return [...new Set(source.filter((line) => !isNoise(line)))].slice(0, 80);
+          }
+
           const prisma = new PrismaClient();
+          const migrateOutput = diagnosticContext(readFileSync("migrate.log", "utf8"));
+          const result = { migrateOutput };
+
           try {
             const migrations = await prisma.$queryRawUnsafe(`
-              SELECT migration_name, started_at, finished_at, rolled_back_at, applied_steps_count, LENGTH(COALESCE(logs, ''))::int AS logs_length
+              SELECT migration_name, started_at, finished_at, rolled_back_at, applied_steps_count, LENGTH(COALESCE(logs, ''))::int AS logs_length, COALESCE(logs, '') AS logs
               FROM "_prisma_migrations"
               ORDER BY started_at DESC
               LIMIT 5
             `);
-            const tables = await prisma.$queryRawUnsafe(`
+            result.migrations = migrations.map((migration) => ({
+              migration_name: migration.migration_name,
+              started_at: migration.started_at,
+              finished_at: migration.finished_at,
+              rolled_back_at: migration.rolled_back_at,
+              applied_steps_count: migration.applied_steps_count,
+              logs_length: migration.logs_length,
+              logContext: diagnosticContext(migration.logs),
+            }));
+            result.tables = await prisma.$queryRawUnsafe(`
               SELECT table_name
               FROM information_schema.tables
               WHERE table_schema = 'public'
               ORDER BY table_name
             `);
-            console.log(JSON.stringify({ migrations, tables }, null, 2));
           } catch (error) {
-            console.log("Could not inspect migration state:", error.message);
+            result.inspectError = error.message;
           } finally {
             await prisma.$disconnect();
           }
-          JS
-            echo "Relevant prisma migrate output:"
-            node --input-type=module <<'JS'
-          import { readFileSync } from "node:fs";
 
-          const lines = readFileSync("migrate.log", "utf8")
-            .split(/\r?\n/)
-            .map((line) => line.trimEnd());
-          const pattern = /(Error|P\d{4}|failed|not empty|schema|database|migration|drift|checksum|could not|already exists|does not exist|permission|denied|relation|constraint|DETAIL|HINT|Position)/i;
-          const selected = lines.filter((line) => pattern.test(line)).slice(-120);
-          const output = selected.length ? selected : lines.slice(-120);
-          console.log(output.join("\n"));
+          console.log(JSON.stringify(result, null, 2));
           JS
             exit "$status"
           fi
