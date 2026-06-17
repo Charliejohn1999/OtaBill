@@ -1,7 +1,7 @@
 import { config } from "../config.js";
 
 export const SESSION_COOKIE_NAME = "otabill_session";
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+const SESSION_TTL_SECONDS = config.sessionTtlSeconds;
 
 function secureCookiePart() {
   return config.nodeEnv === "production" ? "; Secure" : "";

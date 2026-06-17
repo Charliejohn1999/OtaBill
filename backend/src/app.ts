@@ -7,7 +7,12 @@ import { authRoutes } from "./routes/auth.js";
 import { registerRoutes } from "./routes/index.js";
 import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGuard.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
-import { readSessionCookie } from "./utils/sessionCookie.js";
+import { createSessionCookie, readSessionCookie } from "./utils/sessionCookie.js";
+
+// Renouvelle le cookie de session quand il a dépassé la moitié de sa durée de
+// vie : un utilisateur actif reste connecté indéfiniment, sans Set-Cookie à
+// chaque requête.
+const SESSION_RENEW_AFTER_RATIO = 0.5;
 
 function parseCorsOrigin(origin: string): string | string[] | boolean {
   if (origin === "*") return true;
@@ -87,7 +92,7 @@ export function buildApp() {
 
   app.register(jwt, {
     secret: config.jwtSecret,
-    sign: { expiresIn: "7d" },
+    sign: { expiresIn: `${config.sessionTtlDays}d` },
   });
 
   app.decorate("authenticate", async function (request: any, reply: any) {
@@ -96,6 +101,18 @@ export function buildApp() {
       if (!sessionToken) throw new Error("Missing session cookie");
 
       request.user = await app.jwt.verify(sessionToken);
+
+      // Session glissante : si le jeton a dépassé la moitié de sa durée de vie,
+      // on en émet un neuf pour repousser l'expiration tant que l'utilisateur
+      // est actif.
+      const exp = (request.user as any)?.exp;
+      if (typeof exp === "number") {
+        const remaining = exp - Math.floor(Date.now() / 1000);
+        if (remaining < config.sessionTtlSeconds * SESSION_RENEW_AFTER_RATIO) {
+          const fresh = app.jwt.sign({ userId: request.user.userId });
+          reply.header("Set-Cookie", createSessionCookie(fresh));
+        }
+      }
     } catch (error) {
       request.log.warn(
         {
