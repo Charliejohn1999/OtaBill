@@ -79,24 +79,35 @@ jobs:
           npm run prisma:deploy > migrate.log 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            echo "Prisma migrate deploy failed. Recorded migration error:"
+            echo "Prisma migrate deploy failed. Filtered migration diagnostics:"
             node --input-type=module <<'JS'
           import { PrismaClient } from "@prisma/client";
 
           const prisma = new PrismaClient();
+          const diagnosticPattern = /(database error|db error|dberror|\bP\d{4}\b|error:|failed|message:|detail:|hint:|code:|severity:|position:|constraint|relation)/i;
           try {
             const rows = await prisma.$queryRawUnsafe(`
-              SELECT
-                migration_name,
-                started_at,
-                finished_at,
-                rolled_back_at,
-                substring(COALESCE(logs, '') from 1 for 4000) AS logs
+              SELECT migration_name, started_at, finished_at, rolled_back_at, COALESCE(logs, '') AS logs
               FROM "_prisma_migrations"
               ORDER BY started_at DESC
               LIMIT 5
             `);
-            console.log(JSON.stringify(rows, null, 2));
+
+            for (const row of rows) {
+              const lines = String(row.logs || "").split(/\r?\n/);
+              const filtered = lines
+                .map((line) => line.trim())
+                .filter((line) => diagnosticPattern.test(line) && !line.startsWith("CREATE ") && !line.startsWith("ALTER TABLE") && !line.startsWith("-- "))
+                .slice(0, 80);
+
+              console.log(JSON.stringify({
+                migration_name: row.migration_name,
+                started_at: row.started_at,
+                finished_at: row.finished_at,
+                rolled_back_at: row.rolled_back_at,
+                diagnostics: filtered.length ? filtered : [String(row.logs || "").slice(-1200)],
+              }, null, 2));
+            }
           } catch (error) {
             console.log("Could not read _prisma_migrations:", error.message);
           } finally {
