@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History, Save,
   Eye, EyeOff, RotateCcw, Trash2
@@ -41,6 +41,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [status, setStatus] = useState(existing?.status || "brouillon");
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
+  const [savedId, setSavedId] = useState(existing?.id || null);
+  const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -68,12 +70,16 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   const tabsWithBadge = TABS.map(t => t.id === "articles" ? { ...t, badge: validLines.length } : t);
 
-  const save = async (navigate = true) => {
-    if (!clientId) { toast("Sélectionnez un client."); return; }
-    if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
+  const save = async (navigate = true, { silent = false } = {}) => {
+    if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
+    if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
+    const targetId = existing?.id || savedId;
+    // Réutilise l'id déjà créé : un auto-save ne doit jamais recréer un doublon.
+    if (!targetId && creatingRef.current) return;
+    if (!targetId) creatingRef.current = true;
     setSaving(true);
     const d = {
-      id: existing?.id || null, clientId, amount: total, status,
+      id: targetId, clientId, amount: total, status,
       date: existing?.date || today(), payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
@@ -81,16 +87,27 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     try {
       const result = await onSave(d);
       if (!result?.id) throw new Error("Le devis n'a pas pu être enregistré.");
-      if (!existing && prefill?.aiDraftId && onAiDraftUsed) {
+      setSavedId(result.id);
+      if (!targetId && prefill?.aiDraftId && onAiDraftUsed) {
         try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch {}
       }
       setLastSaved(new Date());
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
-      else toast("Sauvegardé");
-    } catch (err) { toast(err.message || "Impossible d’enregistrer le devis. Un numéro existe déjà, réessaie."); }
-    finally { setSaving(false); }
+      else if (!silent) toast("Sauvegardé");
+    } catch (err) { if (!silent) toast(err.message || "Impossible d’enregistrer le devis. Un numéro existe déjà, réessaie."); }
+    finally { creatingRef.current = false; setSaving(false); }
   };
+
+  // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
+  const autoSaveFirstRun = useRef(true);
+  const formSignature = JSON.stringify({ clientId, status, payment, legal, subtitle, showSubtitle, pdfSettings, lines });
+  useEffect(() => {
+    if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    if (!clientId || validLines.length === 0) return;
+    const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
+    return () => clearTimeout(timer);
+  }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
