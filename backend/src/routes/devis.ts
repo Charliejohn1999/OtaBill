@@ -92,6 +92,26 @@ const pdfPreviewBodySchema = {
 const includeRelations = {
   client: true,
   lines: { orderBy: { id: "asc" as const } },
+  attachments: {
+    select: { id: true, filename: true, mimeType: true, size: true, createdAt: true },
+    orderBy: { createdAt: "asc" as const },
+  },
+};
+
+// Limite par fichier : 10 Mo. La requête transporte le fichier en base64
+// (≈ +33 %), d'où une limite de corps un peu plus large sur la route d'upload.
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ATTACHMENT_BODY_LIMIT = 15 * 1024 * 1024;
+
+const attachmentBodySchema = {
+  type: "object",
+  required: ["filename", "mimeType", "data"],
+  additionalProperties: false,
+  properties: {
+    filename: { type: "string", minLength: 1, maxLength: 255 },
+    mimeType: { type: "string", minLength: 1, maxLength: 150 },
+    data: { type: "string", minLength: 1 },
+  },
 };
 
 function normalizeLines(lines: LineInput[]) {
@@ -444,6 +464,77 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     }
 
     return { deleted: toDelete.length, skipped };
+  });
+
+  // --- Pièces jointes (preuve de signature, bon de commande, etc.) ---
+
+  app.post<{ Params: IdParams }>("/:id/attachments", {
+    bodyLimit: ATTACHMENT_BODY_LIMIT,
+    schema: { body: attachmentBodySchema },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const body = request.body as { filename: string; mimeType: string; data: string };
+
+    const devis = await app.prisma.devis.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
+    if (!devis) return notFound(reply, "Devis");
+
+    let buffer: Buffer;
+    try {
+      const base64 = body.data.includes(",") ? body.data.slice(body.data.indexOf(",") + 1) : body.data;
+      buffer = Buffer.from(base64, "base64");
+    } catch {
+      return reply.code(400).send({ error: "Fichier illisible." });
+    }
+    if (buffer.length === 0) return reply.code(400).send({ error: "Fichier vide." });
+    if (buffer.length > MAX_ATTACHMENT_BYTES) {
+      return reply.code(413).send({ error: "Fichier trop volumineux (10 Mo maximum)." });
+    }
+
+    try {
+      const attachment = await app.prisma.devisAttachment.create({
+        data: {
+          devisId: devis.id,
+          filename: body.filename.trim() || "document",
+          mimeType: body.mimeType,
+          size: buffer.length,
+          data: new Uint8Array(buffer),
+        },
+        select: { id: true, filename: true, mimeType: true, size: true, createdAt: true },
+      });
+      return created(reply, attachment);
+    } catch (error) {
+      return prismaError(reply, error);
+    }
+  });
+
+  app.get<{ Params: IdParams & { attachmentId: string } }>("/:id/attachments/:attachmentId", async (request, reply) => {
+    const { userId } = request.user;
+    const attachment = await app.prisma.devisAttachment.findFirst({
+      where: { id: request.params.attachmentId, devis: { id: request.params.id, userId } },
+    });
+    if (!attachment) return notFound(reply, "Pièce jointe");
+
+    const disposition = request.query && (request.query as any).download === "1" ? "attachment" : "inline";
+    return reply
+      .header("Content-Type", attachment.mimeType || "application/octet-stream")
+      .header("Content-Disposition", `${disposition}; filename="${encodeURIComponent(attachment.filename)}"`)
+      .send(Buffer.from(attachment.data));
+  });
+
+  app.delete<{ Params: IdParams & { attachmentId: string } }>("/:id/attachments/:attachmentId", async (request, reply) => {
+    const { userId } = request.user;
+    const attachment = await app.prisma.devisAttachment.findFirst({
+      where: { id: request.params.attachmentId, devis: { id: request.params.id, userId } },
+      select: { id: true },
+    });
+    if (!attachment) return notFound(reply, "Pièce jointe");
+
+    try {
+      await app.prisma.devisAttachment.delete({ where: { id: attachment.id } });
+      return reply.code(204).send();
+    } catch (error) {
+      return prismaError(reply, error);
+    }
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {

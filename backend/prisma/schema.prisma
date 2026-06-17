@@ -182,6 +182,7 @@ model Devis {
   lines     DevisLine[]
   facture   Facture?
   aiDrafts  AiDraft[]
+  attachments DevisAttachment[]
   subtitle    String?
   showSubtitle Boolean  @default(false)
   pdfSettings Json?
@@ -191,6 +192,19 @@ model Devis {
   @@index([clientId])
   @@index([userId])
   @@unique([userId, number])
+}
+
+model DevisAttachment {
+  id        String   @id @default(cuid())
+  filename  String
+  mimeType  String
+  size      Int
+  data      Bytes
+  devisId   String
+  devis     Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([devisId])
 }
 
 model DevisLine {

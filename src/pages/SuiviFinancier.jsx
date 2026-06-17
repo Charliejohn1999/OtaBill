@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useCallback } from "react";
-import { ChevronRight } from "lucide-react";
+import { Paperclip } from "lucide-react";
 import { Icons } from "../components/Icons";
 import { StatusBadge } from "../components/ListFoundations";
 import { PaymentModal } from "../modals/PaymentModal";
+import { DocPreview } from "../modals/DocPreview";
 import {
   formatEUR,
   toMoneyNumber,
@@ -76,8 +77,8 @@ const KANBAN_CSS = `
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
 .kb-kpi__d{font-size:11.5px; color:var(--text-subtle); margin-top:5px}
 
-.kb{flex:1; min-height:0; display:flex; gap:16px; overflow-x:auto; overflow-y:hidden; padding-bottom:6px; scroll-snap-type:x proximity}
-.kb__col{flex:0 0 290px; width:290px; display:flex; flex-direction:column; min-height:0; scroll-snap-align:start;
+.kb{flex:1; min-height:0; display:flex; gap:16px; overflow-x:auto; overflow-y:hidden; padding-bottom:6px}
+.kb__col{flex:0 0 290px; width:290px; display:flex; flex-direction:column; min-height:0;
   background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius); box-shadow:var(--glass-shadow);
   transition:border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease)}
 .kb__col.is-target{border-color:var(--kb-accent); box-shadow:0 0 0 2px color-mix(in srgb, var(--kb-accent) 40%, transparent)}
@@ -114,6 +115,8 @@ const KANBAN_CSS = `
 .kb__card-amt{font-family:var(--mono); font-weight:700; font-size:14px; color:var(--text-strong); font-variant-numeric:tabular-nums; letter-spacing:-.02em; white-space:nowrap}
 .kb__card-foot{display:flex; align-items:center; gap:8px; row-gap:8px; margin-top:11px; flex-wrap:wrap}
 .kb__card-date{font-size:11.5px; color:var(--text-subtle); display:inline-flex; align-items:center; gap:5px; white-space:nowrap}
+.kb__card-att{display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; color:var(--accent-fg);
+  background:var(--accent-soft); padding:2px 7px; border-radius:99px; white-space:nowrap}
 .kb__card-sp{flex:1}
 .kb__qa{flex:none; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:9px;
   font-family:inherit; font-size:11.5px; font-weight:600; letter-spacing:-.01em; cursor:pointer; border:1px solid transparent; transition:.16s; text-decoration:none}
@@ -132,8 +135,9 @@ const KANBAN_CSS = `
 }
 `;
 
-function KanbanCard({ doc, kind, clients, accent, route, status, dateLabel, dateValue, quickAction, go, delay, colKey, draggable, onDragStart, onDragEnd, dragging }) {
+function KanbanCard({ doc, clients, accent, status, dateLabel, dateValue, quickAction, onOpen, delay, colKey, draggable, onDragStart, onDragEnd, dragging }) {
   const name = clientName(clients, doc.clientId);
+  const attachmentCount = (doc.attachments || []).length;
 
   return (
     <div
@@ -142,7 +146,7 @@ function KanbanCard({ doc, kind, clients, accent, route, status, dateLabel, date
       draggable={draggable}
       onDragStart={(e) => onDragStart(e, doc, colKey)}
       onDragEnd={onDragEnd}
-      onClick={() => go(route, doc.id)}
+      onClick={() => onOpen(doc)}
     >
       <div className="kb__card-top">
         <div className="kb__av" style={{ background: accent }}>{getInitials(name)}</div>
@@ -157,6 +161,11 @@ function KanbanCard({ doc, kind, clients, accent, route, status, dateLabel, date
         {dateValue && (
           <span className="kb__card-date">{Icons.calendar({ size: 12 })} {dateLabel} {dateValue}</span>
         )}
+        {attachmentCount > 0 && (
+          <span className="kb__card-att" title={`${attachmentCount} pièce${attachmentCount > 1 ? "s" : ""} jointe${attachmentCount > 1 ? "s" : ""}`}>
+            <Paperclip size={11} /> {attachmentCount}
+          </span>
+        )}
         <span className="kb__card-sp" />
         {quickAction}
       </div>
@@ -164,12 +173,19 @@ function KanbanCard({ doc, kind, clients, accent, route, status, dateLabel, date
   );
 }
 
-export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, toast }) {
+export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
   const [payingInvoice, setPayingInvoice] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(null); // { kind: "devis" | "factures", id }
+
+  const openPreview = useCallback((kind, doc) => setPreview({ kind, id: doc.id }), []);
+
+  const previewDoc = preview
+    ? (preview.kind === "devis" ? devis : factures).find((x) => x.id === preview.id)
+    : null;
 
   const buckets = useMemo(() => {
     const sentQuotes = devis.filter((d) => SENT_SET.has(norm(d.status)));
@@ -267,29 +283,29 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
       items: buckets.sentQuotes,
       total: total(buckets.sentQuotes),
       empty: "Aucun devis en attente de réponse.",
-      hint: "Glissez vers Devis acceptés.",
+      hint: "Glissez vers Devis signés.",
       render: (q, i) => (
         <KanbanCard
-          key={q.id} doc={q} kind="devis" clients={clients} accent="linear-gradient(135deg,#39A9FF,#2E6BFF)"
-          route="devis-edit" status="envoyé" dateLabel="Émis" dateValue={formatShortDate(q.date)} go={go} delay={i * 30}
+          key={q.id} doc={q} clients={clients} accent="linear-gradient(135deg,#39A9FF,#2E6BFF)"
+          status="envoyé" dateLabel="Émis" dateValue={formatShortDate(q.date)} onOpen={(d) => openPreview("devis", d)} delay={i * 30}
           colKey="envoyes" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === q.id}
         />
       ),
     },
     {
       key: "acceptes",
-      title: "Devis acceptés",
+      title: "Devis signés",
       accent: "var(--accent-fg)",
       items: buckets.acceptedQuotes,
       total: total(buckets.acceptedQuotes),
-      empty: "Aucun devis accepté.",
-      hint: "Glissez vers Factures à encaisser pour facturer.",
+      empty: "Aucun devis signé.",
+      hint: "Glissez vers Factures envoyées pour facturer.",
       render: (q, i) => {
         const alreadyInvoiced = factures.some((f) => f.fromDevis === q.id);
         return (
           <KanbanCard
-            key={q.id} doc={q} kind="devis" clients={clients} accent="linear-gradient(135deg,#7C6BF5,#5B3FE0)"
-            route="devis-edit" status="accepté" dateLabel="Accepté" dateValue={formatShortDate(q.date)} go={go} delay={i * 30}
+            key={q.id} doc={q} clients={clients} accent="linear-gradient(135deg,#7C6BF5,#5B3FE0)"
+            status="signé" dateLabel="Signé" dateValue={formatShortDate(q.date)} onOpen={(d) => openPreview("devis", d)} delay={i * 30}
             colKey="acceptes" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === q.id}
             quickAction={alreadyInvoiced ? (
               <span className="kb__card-date">{Icons.check({ size: 13 })} Facturé</span>
@@ -300,29 +316,25 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
     },
     {
       key: "encaisser",
-      title: "Factures à encaisser",
+      title: "Factures envoyées",
       accent: "var(--warning)",
       items: buckets.unpaidInvoices,
       total: total(buckets.unpaidInvoices),
-      empty: "Rien à encaisser pour l'instant.",
+      empty: "Aucune facture en attente de paiement.",
       hint: "Glissez vers Paiements reçus une fois réglée.",
       render: (f, i) => {
         const overdue = isInvoiceOverdue(f, now);
         const mailto = overdue ? buildReminderMailto(f, findClient(clients, f.clientId)) : null;
         return (
           <KanbanCard
-            key={f.id} doc={f} kind="facture" clients={clients} accent={overdue ? "linear-gradient(135deg,#F0506A,#C32742)" : "linear-gradient(135deg,#39A9FF,#2E6BFF)"}
-            route="facture-edit" status={getInvoiceDisplayStatus(f)} dateLabel="Éch." dateValue={formatShortDate(f.dueDate)} go={go} delay={i * 30}
+            key={f.id} doc={f} clients={clients} accent={overdue ? "linear-gradient(135deg,#F0506A,#C32742)" : "linear-gradient(135deg,#39A9FF,#2E6BFF)"}
+            status={getInvoiceDisplayStatus(f)} dateLabel="Éch." dateValue={formatShortDate(f.dueDate)} onOpen={(d) => openPreview("factures", d)} delay={i * 30}
             colKey="encaisser" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === f.id}
             quickAction={mailto ? (
               <a className="kb__qa kb__qa--relance" href={mailto} title="Envoyer une relance" onClick={(e) => e.stopPropagation()}>
                 {Icons.send({ size: 13 })} Relancer
               </a>
-            ) : (
-              <button className="kb__qa kb__qa--ghost" title="Voir la facture" onClick={(e) => { e.stopPropagation(); go("facture-edit", f.id); }}>
-                <ChevronRight size={14} />
-              </button>
-            )}
+            ) : null}
           />
         );
       },
@@ -337,8 +349,8 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
       hint: "",
       render: (f, i) => (
         <KanbanCard
-          key={f.id} doc={f} kind="facture" clients={clients} accent="linear-gradient(135deg,#16B57F,#0C7A55)"
-          route="facture-edit" status="payée" dateLabel="Payée" dateValue={formatShortDate(f.paidAt || f.date)} go={go} delay={i * 30}
+          key={f.id} doc={f} clients={clients} accent="linear-gradient(135deg,#16B57F,#0C7A55)"
+          status="payée" dateLabel="Payée" dateValue={formatShortDate(f.paidAt || f.date)} onOpen={(d) => openPreview("factures", d)} delay={i * 30}
           colKey="recus" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === f.id}
         />
       ),
@@ -347,8 +359,8 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
 
   const kpis = [
     { key: "envoyes", label: "Devis envoyés", icon: Icons.send, accent: "var(--info)", value: String(buckets.sentQuotes.length), detail: `${formatEUR(total(buckets.sentQuotes))} en attente` },
-    { key: "acceptes", label: "Devis acceptés", icon: Icons.check, accent: "var(--accent-fg)", value: String(buckets.acceptedQuotes.length), detail: `${formatEUR(total(buckets.acceptedQuotes))} à facturer` },
-    { key: "encaisser", label: "À encaisser", icon: Icons.paiements, accent: "var(--warning)", value: formatEUR(total(buckets.unpaidInvoices)), detail: `${buckets.unpaidInvoices.length} facture${buckets.unpaidInvoices.length > 1 ? "s" : ""}${overdueCount ? ` · ${overdueCount} en retard` : ""}` },
+    { key: "acceptes", label: "Devis signés", icon: Icons.check, accent: "var(--accent-fg)", value: String(buckets.acceptedQuotes.length), detail: `${formatEUR(total(buckets.acceptedQuotes))} à facturer` },
+    { key: "encaisser", label: "Factures envoyées", icon: Icons.paiements, accent: "var(--warning)", value: formatEUR(total(buckets.unpaidInvoices)), detail: `${buckets.unpaidInvoices.length} facture${buckets.unpaidInvoices.length > 1 ? "s" : ""}${overdueCount ? ` · ${overdueCount} en retard` : ""}` },
     { key: "recus", label: "Encaissé", icon: Icons.rapports, accent: "var(--success)", value: formatEUR(total(buckets.paidInvoices)), detail: `${buckets.paidInvoices.length} paiement${buckets.paidInvoices.length > 1 ? "s" : ""}` },
   ];
 
@@ -409,6 +421,19 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
           invoice={payingInvoice}
           onSave={handlePaymentConfirm}
           onCancel={() => setPayingInvoice(null)}
+        />
+      )}
+
+      {previewDoc && (
+        <DocPreview
+          kind={preview.kind}
+          doc={previewDoc}
+          client={findClient(clients, previewDoc.clientId)}
+          go={go}
+          onClose={() => setPreview(null)}
+          onUploadAttachment={onUploadAttachment}
+          onDeleteAttachment={onDeleteAttachment}
+          toast={toast}
         />
       )}
     </div>

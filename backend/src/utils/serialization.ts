@@ -13,11 +13,19 @@ export function serializeLine<T extends { quantity: Prisma.Decimal; unitPrice: P
   };
 }
 
-export function serializeDevis<T extends { amount: Prisma.Decimal; lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> }>(devis: T) {
+export function serializeAttachment<T extends { size: number; createdAt: Date }>(att: T) {
+  // On ne renvoie jamais le binaire (`data`) dans les listes : seulement les
+  // métadonnées. Le téléchargement passe par la route dédiée.
+  const { data: _data, ...meta } = att as T & { data?: unknown };
+  return meta;
+}
+
+export function serializeDevis<T extends { amount: Prisma.Decimal; lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }>; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
   return {
     ...devis,
     amount: moneyToNumber(devis.amount),
     lines: devis.lines?.map(serializeLine),
+    attachments: devis.attachments?.map(serializeAttachment),
   };
 }
 
