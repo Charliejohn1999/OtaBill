@@ -105,6 +105,9 @@ export default function App() {
   const login = (u) => { setUser(u); loadAll(); };
   const logout = doLogout;
 
+  // Doit rester avant tout return conditionnel (règle des hooks React).
+  const railAutoCollapsedRef = useRef(false);
+
   if (!user) {
     if (authView === "register") {
       return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
@@ -112,7 +115,6 @@ export default function App() {
     return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
   }
 
-  const railAutoCollapsedRef = useRef(false);
   const go = (view, id = null, prefill = null) => {
     const enteringEditor = EDITOR_VIEWS.includes(view);
     const leavingEditor = EDITOR_VIEWS.includes(route.view) && !enteringEditor;
