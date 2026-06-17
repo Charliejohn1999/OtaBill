@@ -77,8 +77,8 @@ const KANBAN_CSS = `
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
 .kb-kpi__d{font-size:11.5px; color:var(--text-subtle); margin-top:5px}
 
-.kb{flex:1; min-height:0; display:flex; gap:16px; overflow-x:auto; overflow-y:hidden; padding-bottom:6px}
-.kb__col{flex:0 0 290px; width:290px; display:flex; flex-direction:column; min-height:0;
+.kb{flex:1; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; padding-bottom:6px}
+.kb__col{display:flex; flex-direction:column; min-height:0; min-width:0;
   background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius); box-shadow:var(--glass-shadow);
   transition:border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease)}
 .kb__col.is-target{border-color:var(--kb-accent); box-shadow:0 0 0 2px color-mix(in srgb, var(--kb-accent) 40%, transparent)}
@@ -125,11 +125,15 @@ const KANBAN_CSS = `
 .kb__qa--ghost{width:28px; padding:0; justify-content:center; background:var(--chip-bg); color:var(--text-subtle); border-color:var(--chip-border)}
 .kb__qa--ghost:hover{color:var(--text-strong); transform:translateY(-1px)}
 
-@media (max-width:1180px){ .kb-kpi{grid-template-columns:repeat(2, 1fr)} }
+@media (max-width:1180px){
+  .kb-kpi{grid-template-columns:repeat(2, 1fr)}
+  .kb-page{height:auto; padding-bottom:24px}
+  .kb{grid-template-columns:repeat(2, minmax(0, 1fr))}
+  .kb__col-body{max-height:62vh}
+}
 @media (max-width:767px){
   .kb-page{height:auto; padding:18px 14px 100px}
-  .kb{flex-direction:column; overflow-x:visible; overflow-y:visible; gap:14px}
-  .kb__col{flex:none; width:auto}
+  .kb{grid-template-columns:1fr; gap:14px}
   .kb__col-body{overflow-y:visible; max-height:none}
   .kb__card{cursor:default}
 }
