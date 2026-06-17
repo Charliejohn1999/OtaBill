@@ -3,6 +3,7 @@ import { Icons, OtaMark, OtarieOrb } from "./Icons";
 
 export const NAV = [
   { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
+  { id: "suivi", label: "Suivi financier", icon: "rapports" },
   { id: "clients", label: "Clients", icon: "clients" },
   { id: "devis", label: "Devis", icon: "devis" },
   { id: "factures", label: "Factures", icon: "factures" },
@@ -12,6 +13,7 @@ export const NAV = [
 const NAV_GROUPS = [
   { group: "Pilotage", items: [
     { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
+    { id: "suivi", label: "Suivi financier", icon: "rapports" },
     { id: "clients", label: "Clients", icon: "clients" },
   ]},
   { group: "Facturation", items: [
@@ -110,7 +112,8 @@ export function normalizeRoute(view) {
   if (!view) return "dashboard";
   const base = view.split("-")[0];
   const map = {
-    dashboard: "dashboard", clients: "clients", client: "clients",
+    dashboard: "dashboard", suivi: "suivi",
+    clients: "clients", client: "clients",
     devis: "devis", factures: "factures", facture: "factures",
     settings: "settings", apparence: "settings",
     assistant: "assistant",
