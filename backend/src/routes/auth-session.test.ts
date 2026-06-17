@@ -27,13 +27,6 @@ async function withApp(app: FastifyInstance, run: (app: FastifyInstance) => Prom
   }
 }
 
-function bearerToken(authorization: unknown) {
-  if (typeof authorization !== "string") return null;
-  const [scheme, token] = authorization.split(" ");
-  if (scheme?.toLowerCase() !== "bearer" || !token) return null;
-  return token;
-}
-
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
   await app.register(jwt, {
@@ -44,14 +37,9 @@ async function buildAuthApp(prisma: any) {
   app.decorate("authenticate", async function (request: any, reply: any) {
     try {
       const sessionToken = readSessionCookie(request.headers.cookie);
-      if (sessionToken) {
-        request.user = await app.jwt.verify(sessionToken);
-        return;
-      }
+      if (!sessionToken) throw new Error("Missing session cookie");
 
-      const legacyToken = bearerToken(request.headers.authorization);
-      await request.jwtVerify();
-      if (legacyToken) reply.header("Set-Cookie", createSessionCookie(legacyToken));
+      request.user = await app.jwt.verify(sessionToken);
     } catch {
       return reply.code(401).send({ error: "Non authentifie." });
     }
@@ -76,7 +64,26 @@ function signedToken(payload: Record<string, unknown>) {
   return `${data}.${signature}`;
 }
 
-test("auth/me converts a legacy bearer token into an httpOnly session cookie", async () => {
+test("auth/me authenticates with an httpOnly session cookie", async () => {
+  const findUnique = mockFn(async () => user);
+  const app = await buildAuthApp({ user: { findUnique } });
+
+  await withApp(app, async () => {
+    const token = app.jwt.sign({ userId: "user-a" });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: createSessionCookie(token) },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(JSON.parse(response.body).id, "user-a");
+    assert.deepEqual(findUnique.calls[0][0], { where: { id: "user-a" } });
+    assert.equal(response.headers["set-cookie"], undefined);
+  });
+});
+
+test("auth/me rejects a legacy bearer token without a session cookie", async () => {
   const findUnique = mockFn(async () => user);
   const app = await buildAuthApp({ user: { findUnique } });
 
@@ -88,10 +95,9 @@ test("auth/me converts a legacy bearer token into an httpOnly session cookie", a
       headers: { authorization: `Bearer ${token}` },
     });
 
-    assert.equal(response.statusCode, 200);
-    assert.equal(JSON.parse(response.body).id, "user-a");
-    assert.deepEqual(findUnique.calls[0][0], { where: { id: "user-a" } });
-    assert.match(String(response.headers["set-cookie"]), /otabill_session=.*HttpOnly.*SameSite=Lax/);
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.headers["set-cookie"], undefined);
+    assert.equal(findUnique.calls.length, 0);
   });
 });
 

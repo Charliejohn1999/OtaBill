@@ -2,17 +2,15 @@ import { normalizeDocumentSettings } from "./documentSettings";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
-let _legacyToken = localStorage.getItem("otabill_token") || null;
 let _onAuthError = null;
 localStorage.removeItem("otabill_token");
 
-export function setToken(token) {
-  _legacyToken = token || null;
+export function setToken() {
   localStorage.removeItem("otabill_token");
 }
 
 export function getToken() {
-  return _legacyToken;
+  return null;
 }
 
 export function onAuthError(cb) {
@@ -39,7 +37,6 @@ async function request(path, options = {}) {
   if (!hasBody) {
     removeContentType(headers);
   }
-  if (_legacyToken) headers["Authorization"] = "Bearer " + _legacyToken;
 
   const res = await fetch(API + path, { ...options, headers, credentials: "include" });
 
@@ -49,7 +46,6 @@ async function request(path, options = {}) {
     throw new Error("Session expirée.");
   }
 
-  if (res.ok && _legacyToken) _legacyToken = null;
   if (res.status === 204) return null;
 
   const text = await res.text();
