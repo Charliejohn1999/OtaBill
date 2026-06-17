@@ -1,0 +1,141 @@
+# Production validation checklist
+
+Use this checklist before calling an OtaBill staging or production deployment ready. It complements [Prisma production runbook](prisma-production.md); it does not replace the database-specific migration checks.
+
+## 1. Deployment identity
+
+Record the exact deployed version before testing:
+
+- Git commit SHA deployed:
+- Environment: staging / production
+- Frontend URL:
+- API URL:
+- Deployment date/time:
+- Person validating:
+
+Do not validate an unknown image. The application image, frontend bundle, backend image, `pdf-service` image, and Prisma migrations must come from the same reviewed commit.
+
+## 2. Required environment
+
+On the backend runtime, confirm:
+
+- `NODE_ENV=production`
+- `DATABASE_URL` points to the intended PostgreSQL database
+- `JWT_SECRET` is set to a strong production value and is not `otabill-dev-secret-change-in-production`
+- `CORS_ORIGIN` exactly matches the browser origin that will call the API
+- `PDF_SERVICE_URL` points to the reachable WeasyPrint service
+- `OLLAMA_BASE_URL` and `OLLAMA_MODEL` are correct if AI drafting is enabled
+- TLS is enabled on the public frontend/API entrypoints
+
+Optional but recommended for production tuning:
+
+- `PDF_SERVICE_TIMEOUT_MS`
+- `PDF_RATE_LIMIT_MAX`
+- `PDF_RATE_LIMIT_WINDOW_MS`
+
+## 3. Cookie and domain topology
+
+OtaBill browser authentication uses the `otabill_session` httpOnly cookie. The current cookie policy is `SameSite=Lax`, with `Secure` automatically added in production.
+
+Supported default topologies:
+
+- frontend and API served from the same origin, with `/api` proxied to the backend;
+- frontend and API on different subdomains of the same site, with exact `CORS_ORIGIN` and `credentials: include` requests.
+
+Do not ship a cross-site topology blindly. If the frontend and API are on unrelated sites and the browser requires `SameSite=None` for cookies to work, add and validate an explicit CSRF strategy before production. At minimum, that strategy should include `Secure` cookies, strict origin checks, and a request-bound CSRF token for state-changing requests.
+
+Validation steps:
+
+- login response sets `otabill_session` with `HttpOnly`, `SameSite=Lax`, and `Secure` in production;
+- authenticated API calls include the cookie without using an `Authorization: Bearer` header;
+- refresh keeps the session through `/api/auth/me`;
+- logout clears the cookie;
+- browser storage does not recreate `localStorage.otabill_token`.
+
+## 4. Database validation
+
+Follow [Prisma production runbook](prisma-production.md) for the actual database state.
+
+Minimum signoff:
+
+- database backup exists and has been verified;
+- `backend/prisma/migrations/` comes from the deployed commit;
+- `npx prisma migrate status` has been reviewed;
+- `npx prisma migrate deploy` has succeeded, or the documented existing-database strategy has been completed;
+- no drift, failed migration, or unexpected table history remains unresolved.
+
+## 5. Browser smoke test
+
+Validate these flows in a real browser against the deployed frontend:
+
+- register a new account, if registration is enabled;
+- login;
+- refresh the page and remain authenticated;
+- logout and confirm protected pages/API calls are rejected;
+- create a client;
+- create a quote with at least two lines;
+- edit the quote and confirm server-side totals are correct;
+- convert an accepted quote into an invoice;
+- update invoice status;
+- generate/download a PDF for a saved quote;
+- generate/download a PDF for a saved invoice;
+- open the live PDF preview;
+- run AI draft generation if AI is enabled;
+- confirm errors shown to the user are understandable when the backend or PDF service is unavailable.
+
+For multi-tenant safety, repeat at least one read/write check with two different users and confirm user A cannot see or modify user B's clients, quotes, invoices, document settings, or AI drafts.
+
+## 6. PDF-specific validation
+
+The target PDF path is WeasyPrint for the `default` theme. The legacy `epure` theme is still routed through jsPDF for compatibility. See [ADR 002](decisions/002-pdf-rendering-strategy.md).
+
+Validate:
+
+- `default` quote PDF renders via the backend/pdf-service path;
+- `default` invoice PDF renders via the backend/pdf-service path;
+- `epure` documents still render if existing data uses that theme;
+- PDF failures return a controlled user-facing error instead of breaking login or the main API;
+- PDF latency is acceptable under the configured timeout and rate limit.
+
+## 7. Observability and failure checks
+
+During validation, intentionally trigger at least one harmless API error and confirm:
+
+- response includes `X-Request-Id`;
+- 5xx JSON responses include a `requestId`;
+- backend logs include the same request id;
+- logs do not expose cookies, `Authorization` headers, or passwords.
+
+Also confirm service health checks and restart behavior for:
+
+- frontend;
+- backend;
+- PostgreSQL;
+- `pdf-service`;
+- Ollama, if enabled.
+
+## 8. Rollback readiness
+
+Before production cutover, confirm:
+
+- previous deployable image/commit is known;
+- database backup restore path is known;
+- rollback owner is identified;
+- migration rollback expectations are explicit. Prisma migrations are forward-only by default, so database rollback may require restoring the verified backup.
+
+## Signoff
+
+Production readiness should not be marked complete until every required item above has an owner and result.
+
+| Area | Result | Notes |
+|---|---|---|
+| Deployment identity |  |  |
+| Environment |  |  |
+| Cookie/domain topology |  |  |
+| Database/Prisma |  |  |
+| Browser smoke test |  |  |
+| Multi-tenant check |  |  |
+| PDF validation |  |  |
+| AI validation |  |  |
+| Observability |  |  |
+| Rollback |  |  |
