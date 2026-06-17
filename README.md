@@ -12,7 +12,7 @@ docker compose up --build
 - Ollama direct: http://localhost:11434
 - Healthcheck: http://localhost:8080/health
 
-The React frontend still uses `localStorage` in Phase 1. The Fastify API and PostgreSQL database run independently and are ready for the next migration phase.
+The Fastify API authenticates browser sessions with the `otabill_session` httpOnly cookie. PostgreSQL stores the application data, and local Docker runs the frontend, backend, database, Ollama, and PDF service together.
 
 ## Production database migrations
 
