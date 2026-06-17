@@ -18,6 +18,8 @@ The Fastify API authenticates browser sessions with the `otabill_session` httpOn
 
 Prisma migrations are the source of truth for production schema changes. Read [docs/prisma-production.md](docs/prisma-production.md) before running migrations on a production or staging database, especially if the database already has tables but no `_prisma_migrations` history.
 
+Before calling a staging or production deploy ready, complete [docs/production-validation.md](docs/production-validation.md). It covers environment variables, cookie/domain topology, Prisma signoff, browser smoke tests, PDF validation, observability, and rollback readiness.
+
 ## PDF rendering
 
 OtaBill currently has a transitional PDF architecture: the `default` theme is rendered server-side through Fastify and `pdf-service/` with WeasyPrint, while the legacy `epure` theme is still rendered client-side with jsPDF for compatibility. New PDF behavior should target the WeasyPrint path first. Read [docs/decisions/002-pdf-rendering-strategy.md](docs/decisions/002-pdf-rendering-strategy.md) before changing PDF rendering or routing.
