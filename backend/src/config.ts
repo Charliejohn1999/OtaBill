@@ -34,12 +34,19 @@ if (nodeEnv === "production" && jwtSecret === devJwtSecret) {
 
 requireProductionEnv("DATABASE_URL");
 
+const sessionTtlDays = (() => {
+  const value = Number(process.env.SESSION_TTL_DAYS);
+  return Number.isFinite(value) && value > 0 ? value : 30;
+})();
+
 export const config = {
   nodeEnv,
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
   corsOrigin: resolveCorsOrigin(),
   jwtSecret,
+  sessionTtlDays,
+  sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
