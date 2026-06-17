@@ -43,7 +43,7 @@ export function buildApp() {
       host: request.headers.host,
       forwardedHost: request.headers["x-forwarded-host"],
       forwardedProto: request.headers["x-forwarded-proto"],
-      protocol: request.protocol,
+      protocol: (request as any).protocol,
     });
 
     if (!allowed) {
