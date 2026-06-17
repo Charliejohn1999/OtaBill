@@ -116,6 +116,7 @@ function mapDevis(d) {
     subtitle: d.subtitle || "",
     showSubtitle: d.showSubtitle || false,
     lines: (d.lines || []).map(mapLine),
+    attachments: d.attachments || [],
   };
 }
 
@@ -212,6 +213,14 @@ export const api = {
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
     bulkDelete: (ids) => request("/devis/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+    attachments: {
+      upload: (id, { filename, mimeType, data }) =>
+        request(`/devis/${id}/attachments`, { method: "POST", body: JSON.stringify({ filename, mimeType, data }) }),
+      remove: (id, attachmentId) =>
+        request(`/devis/${id}/attachments/${attachmentId}`, { method: "DELETE" }),
+      url: (id, attachmentId, { download = false } = {}) =>
+        `${API}/devis/${id}/attachments/${attachmentId}${download ? "?download=1" : ""}`,
+    },
   },
 
   factures: {

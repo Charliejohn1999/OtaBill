@@ -6,6 +6,7 @@ const STATUS_VARIANTS = {
   envoyé: "brand",
   envoyée: "brand",
   accepté: "success",
+  signé: "success",
   refusé: "danger",
   payé: "success",
   payée: "success",

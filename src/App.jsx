@@ -273,6 +273,15 @@ export default function App() {
     bulkConvertResult(result.results);
     return result;
   };
+  const uploadDevisAttachment = async (devisId, payload) => {
+    const att = await api.devis.attachments.upload(devisId, payload);
+    setDevis(prev => prev.map(d => d.id === devisId ? { ...d, attachments: [...(d.attachments || []), att] } : d));
+    return att;
+  };
+  const deleteDevisAttachment = async (devisId, attachmentId) => {
+    await api.devis.attachments.remove(devisId, attachmentId);
+    setDevis(prev => prev.map(d => d.id === devisId ? { ...d, attachments: (d.attachments || []).filter(a => a.id !== attachmentId) } : d));
+  };
 
   if (loading) {
     return (
@@ -285,7 +294,7 @@ export default function App() {
   const page = () => {
     switch (route.view) {
       case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} toast={toast} />;
+      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
