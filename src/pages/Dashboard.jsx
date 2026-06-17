@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { getDashboardStats, getStoredDashboardUser } from "../utils/dashboardStats";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { AreaChart } from "../components/charts/AreaChart";
@@ -197,8 +198,35 @@ const PANELS_CSS = `
 .bdg--warn{background:var(--warning-subtle); color:var(--warning-fg)}
 .bdg--ia{background:var(--accent-grad); color:#fff}
 @keyframes fadeUp{from{transform:translateY(12px)}to{transform:none}}
+.pipe{padding:6px var(--pad) var(--pad)}
+.pipe__bar{display:flex; height:10px; border-radius:99px; overflow:hidden; gap:2px; margin-top:10px}
+.pipe__seg{transition:flex .4s var(--ease)}
+.pipe__legend{display:flex; flex-wrap:wrap; gap:16px; margin-top:14px}
+.pipe__item{display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:default}
+.pipe__dot{width:9px; height:9px; border-radius:3px; flex:none}
+.pipe__count{font-family:var(--mono); font-weight:600; color:var(--text-strong); font-variant-numeric:tabular-nums}
+.pipe__amt{color:var(--text-muted)}
+.acts{display:flex; flex-direction:column; gap:0; padding:6px var(--pad) var(--pad)}
+.act{display:flex; align-items:center; gap:14px; padding:13px 0; border-bottom:1px solid var(--hairline); cursor:pointer; transition:.16s}
+.act:last-child{border-bottom:none}
+.act:hover{transform:translateX(3px)}
+.act__ic{flex:none; width:38px; height:38px; border-radius:12px; display:grid; place-items:center}
+.act__ic--red{background:var(--danger-subtle); color:var(--danger)}
+.act__ic--accent{background:var(--info-subtle); color:var(--info)}
+.act__ic--green{background:var(--success-subtle); color:var(--success)}
+.act__ic--amber{background:var(--warning-subtle); color:var(--warning)}
+.act__txt{flex:1; min-width:0}
+.act__l{font-size:13.5px; font-weight:550; color:var(--text-strong); letter-spacing:-.01em}
+.act__d{font-size:12px; color:var(--text-muted); margin-top:1px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tc{padding:6px var(--pad) var(--pad)}
+.tc__row{display:flex; align-items:center; gap:12px; padding:10px 0; border-bottom:1px solid var(--hairline)}
+.tc__row:last-child{border-bottom:none}
+.tc__rank{flex:none; width:22px; font-family:var(--mono); font-size:12px; font-weight:600; color:var(--text-subtle); text-align:center}
+.tc__name{flex:1; font-size:13.5px; font-weight:550; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tc__rev{font-family:var(--mono); font-weight:600; font-size:13px; color:var(--text-strong); font-variant-numeric:tabular-nums; white-space:nowrap}
+.r4{display:grid; grid-template-columns:1fr 1fr; gap:var(--gap)}
 @media (max-width:1080px){
-  .hero__grid{grid-template-columns:1fr} .r3{grid-template-columns:1fr} .r3 .lcol .sub2{grid-template-columns:1fr}
+  .hero__grid{grid-template-columns:1fr} .r3{grid-template-columns:1fr} .r3 .lcol .sub2{grid-template-columns:1fr} .r4{grid-template-columns:1fr}
 }
 `;
 
@@ -486,6 +514,75 @@ function Activity({ movements, go }) {
   );
 }
 
+function PipelineCard({ pipeline }) {
+  const total = pipeline.reduce((s, p) => s + p.count, 0) || 1;
+  return (
+    <div className="card">
+      <div className="card__h"><h3>Pipeline devis</h3><div className="sp" /><div className="sub">{pipeline.reduce((s, p) => s + p.count, 0)} devis</div></div>
+      <div className="pipe">
+        <div className="pipe__bar">
+          {pipeline.map((p) => (
+            <div key={p.key} className="pipe__seg" style={{ flex: p.count / total, background: p.color, minWidth: p.count ? 4 : 0 }} />
+          ))}
+        </div>
+        <div className="pipe__legend">
+          {pipeline.map((p) => (
+            <div key={p.key} className="pipe__item">
+              <span className="pipe__dot" style={{ background: p.color }} />
+              <span className="pipe__count">{p.count}</span>
+              <span style={{ color: "var(--text-body)" }}>{p.label}</span>
+              <span className="pipe__amt">({eur(p.amount)})</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ActionsCard({ actions }) {
+  const TONE_ICONS = { red: Icons.send, accent: Icons.devis, green: Icons.swap, amber: Icons.parametres };
+  if (!actions.length) return null;
+  return (
+    <div className="card">
+      <div className="card__h"><h3>Moteurs d'action</h3></div>
+      <div className="acts">
+        {actions.map((a, i) => {
+          const ic = TONE_ICONS[a.tone] || Icons.devis;
+          return (
+            <div key={i} className="act" onClick={a.onClick}>
+              <div className={`act__ic act__ic--${a.tone}`}>{ic({ size: 18 })}</div>
+              <div className="act__txt">
+                <div className="act__l">{a.label}</div>
+                <div className="act__d">{a.detail}</div>
+              </div>
+              <ChevronRight size={16} style={{ color: "var(--text-subtle)", flexShrink: 0 }} />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function TopClientsCard({ topClients, go }) {
+  if (!topClients.length) return null;
+  return (
+    <div className="card">
+      <div className="card__h"><h3>Top clients</h3><div className="sp" /><div className="sub">par CA encaisse</div></div>
+      <div className="tc">
+        {topClients.map((c, i) => (
+          <div key={i} className="tc__row">
+            <span className="tc__rank">{i + 1}</span>
+            <span className="tc__name">{c.name}</span>
+            <span className="tc__rev">{eur(c.revenue)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus, toast }) {
   const dashboard = getDashboardStats({ clients, devis, factures, user: getStoredDashboardUser(), go });
   const monthlyRevenue = getMonthlyRevenue(factures);
@@ -499,6 +596,10 @@ export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus,
       <div className="stack">
         <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} />
         <AIZone dashboard={dashboard} go={go} toast={toast} />
+        <div className="r4">
+          <PipelineCard pipeline={dashboard.pipeline} />
+          <ActionsCard actions={dashboard.actions} />
+        </div>
         <div className="r3">
           <div className="lcol">
             <RevenusCard monthlyRevenue={monthlyRevenue} />
@@ -509,6 +610,7 @@ export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus,
           </div>
           <Activity movements={dashboard.movements} go={go} />
         </div>
+        <TopClientsCard topClients={dashboard.topClients} go={go} />
       </div>
     </div>
   );

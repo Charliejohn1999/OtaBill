@@ -291,10 +291,33 @@ export function getDashboardStats({ clients = [], devis = [], factures = [], use
   const paidRatio = totalPipeline > 0 ? Math.round((cashedTotal / totalPipeline) * 100) : 0;
   const settingsIncomplete = hasIncompleteCompanySettings(user);
 
+  const refusedQuotes = devis.filter((d) => normalizeStatus(d?.status) === "refusé");
+  const draftQuotes = devis.filter(isDraft);
+
+  const pipeline = [
+    { key: "brouillon", label: "Brouillon", count: draftQuotes.length, amount: sumAmounts(draftQuotes), color: "var(--text-muted)" },
+    { key: "envoyé", label: "Envoyé", count: sentQuotes.length, amount: sumAmounts(sentQuotes), color: "var(--info)" },
+    { key: "accepté", label: "Accepté", count: devis.filter(isAcceptedQuote).length, amount: sumAmounts(devis.filter(isAcceptedQuote)), color: "var(--success)" },
+    { key: "refusé", label: "Refusé", count: refusedQuotes.length, amount: sumAmounts(refusedQuotes), color: "var(--danger)" },
+  ];
+
+  const clientRevenue = new Map();
+  for (const inv of paidInvoices) {
+    const cid = inv?.clientId;
+    if (!cid) continue;
+    clientRevenue.set(cid, (clientRevenue.get(cid) || 0) + toMoneyNumber(inv?.amount));
+  }
+  const topClients = [...clientRevenue.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([cid, revenue]) => ({ name: findClientName(clients, cid), revenue }));
+
   return {
     userName: safeText(user?.name, "").split(" ")[0] || "there",
     motivation: makeMotivation({ overdueInvoices, sentQuotes, unpaidInvoices }),
     paidRatio,
+    pipeline,
+    topClients,
     cards: [
       {
         key: "cashed",

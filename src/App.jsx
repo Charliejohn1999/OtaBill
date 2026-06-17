@@ -35,7 +35,10 @@ const TITLES = {
 const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
 
 export default function App() {
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(() => {
+    const stored = localStorage.getItem("otabill_dark");
+    return stored !== null ? stored === "true" : true;
+  });
   const [rail, setRail] = useState(false);
   const [user, setUser] = useState(null);
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
@@ -50,6 +53,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    localStorage.setItem("otabill_dark", String(dark));
   }, [dark]);
 
   const clearLocalSession = useCallback(() => {
