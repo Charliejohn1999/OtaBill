@@ -2,18 +2,15 @@
 // Source de vérité pour le PDF « officiel » d'un devis/facture enregistré :
 // GET /api/devis/:id/pdf et GET /api/factures/:id/pdf.
 // La prévisualisation live de l'éditeur reste en jsPDF (état non enregistré).
-import { getToken } from "./api";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
 // kind: "devis" | "factures"
 export async function fetchDocumentPdfBlob(kind, id, { theme } = {}) {
   if (!id) throw new Error("Document non enregistré : impossible de générer le PDF.");
-  const token = getToken();
   const qs = theme ? `?theme=${encodeURIComponent(theme)}` : "";
   const res = await fetch(`${API}/${kind}/${id}/pdf${qs}`, {
     credentials: "include",
-    headers: token ? { Authorization: "Bearer " + token } : {},
   });
 
   if (res.status === 401) throw new Error("Session expirée.");
@@ -93,13 +90,11 @@ export function buildPreviewBody(type, params = {}) {
 
 // kind: "devis" | "factures". Rend l'aperçu de l'état courant (non enregistré).
 export async function fetchPreviewPdfBlob(kind, body, { signal } = {}) {
-  const token = getToken();
   const res = await fetch(`${API}/${kind}/preview-pdf`, {
     method: "POST",
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
     },
     body: JSON.stringify(body),
     signal,
