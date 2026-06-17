@@ -16,9 +16,11 @@ import { FactureEditor } from "./pages/FactureEditor";
 import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
+import { SuiviFinancier } from "./pages/SuiviFinancier";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
+  suivi: ["Suivi financier", "Pilotage"],
   clients: ["Clients", "Espace"],
   client: ["Fiche client", "Clients"],
   devis: ["Devis", "Facturation"],
@@ -278,6 +280,7 @@ export default function App() {
   const page = () => {
     switch (route.view) {
       case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
