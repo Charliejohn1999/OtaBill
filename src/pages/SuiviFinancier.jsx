@@ -77,19 +77,38 @@ const KANBAN_CSS = `
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
 .kb-kpi__d{font-size:11.5px; color:var(--text-subtle); margin-top:5px}
 
-.kb-groups{flex:none; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; margin-bottom:12px}
-.kb-group{grid-column:span 2; display:flex; align-items:center; gap:11px; padding:10px 15px; border-radius:13px; border:1px solid var(--card-border)}
-.kb-group__ic{flex:none; width:28px; height:28px; border-radius:9px; display:grid; place-items:center; color:#fff}
-.kb-group__t{font-size:14px; font-weight:700; letter-spacing:-.02em; color:var(--text-strong); line-height:1.1}
-.kb-group__s{font-size:11.5px; color:var(--text-muted); margin-top:2px; font-variant-numeric:tabular-nums}
-.kb-group--devis{background:color-mix(in srgb, var(--info) 9%, var(--card-bg)); border-color:color-mix(in srgb, var(--info) 26%, var(--card-border))}
-.kb-group--devis .kb-group__ic{background:linear-gradient(135deg,#39A9FF,#2E6BFF)}
-.kb-group--facture{background:color-mix(in srgb, var(--success) 9%, var(--card-bg)); border-color:color-mix(in srgb, var(--success) 26%, var(--card-border))}
-.kb-group--facture .kb-group__ic{background:linear-gradient(135deg,#16B57F,#0C7A55)}
+.kb{flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:20px; padding-bottom:6px}
 
-.kb{flex:1; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; padding-bottom:6px}
+/* Zones : enveloppent les colonnes par type (devis / factures) */
+.kb-zone{position:relative; display:flex; flex-direction:column; min-height:0; min-width:0;
+  padding:14px; border-radius:22px; border:1px solid var(--kb-zone-bd); overflow:hidden;
+  background:
+    radial-gradient(130% 90% at 0% 0%, var(--kb-zone-glow), transparent 60%),
+    linear-gradient(160deg, var(--kb-zone-a), var(--kb-zone-b))}
+.kb-zone--devis{
+  --kb-zone-a:color-mix(in srgb, var(--info) 13%, var(--bg-app));
+  --kb-zone-b:color-mix(in srgb, var(--info) 4%, var(--bg-app));
+  --kb-zone-glow:color-mix(in srgb, var(--info) 22%, transparent);
+  --kb-zone-bd:color-mix(in srgb, var(--info) 28%, transparent);
+  --kb-zone-fg:var(--info)}
+.kb-zone--facture{
+  --kb-zone-a:color-mix(in srgb, var(--success) 13%, var(--bg-app));
+  --kb-zone-b:color-mix(in srgb, var(--success) 4%, var(--bg-app));
+  --kb-zone-glow:color-mix(in srgb, var(--success) 22%, transparent);
+  --kb-zone-bd:color-mix(in srgb, var(--success) 28%, transparent);
+  --kb-zone-fg:var(--success)}
+.kb-zone__head{flex:none; display:flex; align-items:center; gap:10px; padding:2px 6px 13px}
+.kb-zone__ic{flex:none; width:30px; height:30px; border-radius:10px; display:grid; place-items:center; color:#fff;
+  background:linear-gradient(135deg, color-mix(in srgb, var(--kb-zone-fg) 78%, #fff) , var(--kb-zone-fg));
+  box-shadow:0 6px 16px -6px var(--kb-zone-fg)}
+.kb-zone__t{font-size:15px; font-weight:700; letter-spacing:-.03em; color:var(--text-strong)}
+.kb-zone__sp{flex:1}
+.kb-zone__meta{font-family:var(--mono); font-size:12px; font-weight:600; color:color-mix(in srgb, var(--kb-zone-fg) 72%, var(--text-body));
+  font-variant-numeric:tabular-nums; padding:4px 10px; border-radius:99px; background:color-mix(in srgb, var(--kb-zone-fg) 12%, transparent)}
+.kb-zone__cols{flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:12px}
+
 .kb__col{display:flex; flex-direction:column; min-height:0; min-width:0;
-  background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius); box-shadow:var(--glass-shadow);
+  background:var(--card-bg); border:1px solid var(--card-border); border-radius:16px; box-shadow:var(--glass-shadow);
   transition:border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease)}
 .kb__col.is-target{border-color:var(--kb-accent); box-shadow:0 0 0 2px color-mix(in srgb, var(--kb-accent) 40%, transparent)}
 .kb__col.is-target .kb__col-body{background:color-mix(in srgb, var(--kb-accent) 7%, transparent)}
@@ -105,18 +124,14 @@ const KANBAN_CSS = `
   font-variant-numeric:tabular-nums; letter-spacing:-.01em}
 
 .kb__col-body{flex:1; min-height:0; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:9px;
-  border-radius:0 0 var(--radius) var(--radius); transition:background .16s var(--ease)}
+  border-radius:0 0 16px 16px; transition:background .16s var(--ease)}
 .kb__empty{padding:26px 14px; text-align:center; color:var(--text-subtle); font-size:12.5px; line-height:1.5}
 .kb__hint{margin-top:7px; font-size:11px; color:var(--text-subtle); opacity:.85}
 
 .kb__card{position:relative; background:var(--bg-app); border:1px solid var(--card-border); border-radius:14px;
   padding:12px 13px; cursor:grab; transition:transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease), opacity .16s var(--ease);
   animation:kbIn .35s var(--ease) both}
-.kb__card--devis{border-left:3px solid var(--info)}
-.kb__card--facture{border-left:3px solid var(--success)}
 .kb__card:hover{transform:translateY(-2px); border-color:var(--accent-soft); box-shadow:0 12px 24px -14px var(--accent-glow)}
-.kb__card--devis:hover{border-left-color:var(--info)}
-.kb__card--facture:hover{border-left-color:var(--success)}
 .kb__card:active{cursor:grabbing}
 .kb__card.is-dragging{opacity:.45; cursor:grabbing}
 @keyframes kbIn{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
@@ -142,14 +157,12 @@ const KANBAN_CSS = `
 @media (max-width:1180px){
   .kb-kpi{grid-template-columns:repeat(2, 1fr)}
   .kb-page{height:auto; padding-bottom:24px}
-  .kb-groups{grid-template-columns:1fr 1fr}
-  .kb-group{grid-column:auto}
-  .kb{grid-template-columns:repeat(2, minmax(0, 1fr))}
-  .kb__col-body{max-height:62vh}
+  .kb{grid-template-columns:1fr; gap:16px}
+  .kb__col-body{max-height:56vh}
 }
 @media (max-width:767px){
   .kb-page{height:auto; padding:18px 14px 100px}
-  .kb{grid-template-columns:1fr; gap:14px}
+  .kb-zone__cols{grid-template-columns:1fr; gap:10px}
   .kb__col-body{overflow-y:visible; max-height:none}
   .kb__card{cursor:default}
 }
@@ -389,6 +402,39 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
   const factureCount = buckets.unpaidInvoices.length + buckets.paidInvoices.length;
   const factureTotal = total(buckets.unpaidInvoices) + total(buckets.paidInvoices);
 
+  const renderCol = (col) => {
+    const isTarget = overCol === col.key && Boolean(moveFor(col.key));
+    return (
+      <section
+        className={"kb__col" + (isTarget ? " is-target" : "")}
+        key={col.key}
+        style={{ "--kb-accent": col.accent }}
+        onDragOver={(e) => onColDragOver(e, col.key)}
+        onDragLeave={() => { if (overCol === col.key) setOverCol(null); }}
+        onDrop={(e) => onColDrop(e, col.key)}
+      >
+        <div className="kb__col-h">
+          <div className="kb__col-top">
+            <span className="kb__col-dot" />
+            <span className="kb__col-name">{col.title}</span>
+            <span className="kb__col-cnt">{col.items.length}</span>
+          </div>
+          <div className="kb__col-amt">{formatEUR(col.total)}</div>
+        </div>
+        <div className="kb__col-body">
+          {col.items.length === 0 ? (
+            <div className="kb__empty">
+              {col.empty}
+              {col.hint && <div className="kb__hint">{col.hint}</div>}
+            </div>
+          ) : (
+            col.items.map((item, i) => col.render(item, i))
+          )}
+        </div>
+      </section>
+    );
+  };
+
   return (
     <div className="kb-page">
       <div className="kb-head">
@@ -406,56 +452,26 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
         ))}
       </div>
 
-      <div className="kb-groups">
-        <div className="kb-group kb-group--devis">
-          <span className="kb-group__ic">{Icons.devis({ size: 15 })}</span>
-          <div>
-            <div className="kb-group__t">Devis</div>
-            <div className="kb-group__s">{devisCount} document{devisCount > 1 ? "s" : ""} · {formatEUR(devisTotal)}</div>
-          </div>
-        </div>
-        <div className="kb-group kb-group--facture">
-          <span className="kb-group__ic">{Icons.factures({ size: 15 })}</span>
-          <div>
-            <div className="kb-group__t">Factures</div>
-            <div className="kb-group__s">{factureCount} document{factureCount > 1 ? "s" : ""} · {formatEUR(factureTotal)}</div>
-          </div>
-        </div>
-      </div>
-
       <div className="kb">
-        {cols.map((col) => {
-          const isTarget = overCol === col.key && Boolean(moveFor(col.key));
-          return (
-            <section
-              className={"kb__col" + (isTarget ? " is-target" : "")}
-              key={col.key}
-              style={{ "--kb-accent": col.accent }}
-              onDragOver={(e) => onColDragOver(e, col.key)}
-              onDragLeave={() => { if (overCol === col.key) setOverCol(null); }}
-              onDrop={(e) => onColDrop(e, col.key)}
-            >
-              <div className="kb__col-h">
-                <div className="kb__col-top">
-                  <span className="kb__col-dot" />
-                  <span className="kb__col-name">{col.title}</span>
-                  <span className="kb__col-cnt">{col.items.length}</span>
-                </div>
-                <div className="kb__col-amt">{formatEUR(col.total)}</div>
-              </div>
-              <div className="kb__col-body">
-                {col.items.length === 0 ? (
-                  <div className="kb__empty">
-                    {col.empty}
-                    {col.hint && <div className="kb__hint">{col.hint}</div>}
-                  </div>
-                ) : (
-                  col.items.map((item, i) => col.render(item, i))
-                )}
-              </div>
-            </section>
-          );
-        })}
+        <section className="kb-zone kb-zone--devis">
+          <div className="kb-zone__head">
+            <span className="kb-zone__ic">{Icons.devis({ size: 16 })}</span>
+            <span className="kb-zone__t">Devis</span>
+            <span className="kb-zone__sp" />
+            <span className="kb-zone__meta">{devisCount} · {formatEUR(devisTotal)}</span>
+          </div>
+          <div className="kb-zone__cols">{cols.slice(0, 2).map(renderCol)}</div>
+        </section>
+
+        <section className="kb-zone kb-zone--facture">
+          <div className="kb-zone__head">
+            <span className="kb-zone__ic">{Icons.factures({ size: 16 })}</span>
+            <span className="kb-zone__t">Factures</span>
+            <span className="kb-zone__sp" />
+            <span className="kb-zone__meta">{factureCount} · {formatEUR(factureTotal)}</span>
+          </div>
+          <div className="kb-zone__cols">{cols.slice(2, 4).map(renderCol)}</div>
+        </section>
       </div>
 
       {payingInvoice && (
