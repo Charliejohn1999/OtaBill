@@ -77,6 +77,16 @@ const KANBAN_CSS = `
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
 .kb-kpi__d{font-size:11.5px; color:var(--text-subtle); margin-top:5px}
 
+.kb-groups{flex:none; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; margin-bottom:12px}
+.kb-group{grid-column:span 2; display:flex; align-items:center; gap:11px; padding:10px 15px; border-radius:13px; border:1px solid var(--card-border)}
+.kb-group__ic{flex:none; width:28px; height:28px; border-radius:9px; display:grid; place-items:center; color:#fff}
+.kb-group__t{font-size:14px; font-weight:700; letter-spacing:-.02em; color:var(--text-strong); line-height:1.1}
+.kb-group__s{font-size:11.5px; color:var(--text-muted); margin-top:2px; font-variant-numeric:tabular-nums}
+.kb-group--devis{background:color-mix(in srgb, var(--info) 9%, var(--card-bg)); border-color:color-mix(in srgb, var(--info) 26%, var(--card-border))}
+.kb-group--devis .kb-group__ic{background:linear-gradient(135deg,#39A9FF,#2E6BFF)}
+.kb-group--facture{background:color-mix(in srgb, var(--success) 9%, var(--card-bg)); border-color:color-mix(in srgb, var(--success) 26%, var(--card-border))}
+.kb-group--facture .kb-group__ic{background:linear-gradient(135deg,#16B57F,#0C7A55)}
+
 .kb{flex:1; min-height:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; padding-bottom:6px}
 .kb__col{display:flex; flex-direction:column; min-height:0; min-width:0;
   background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius); box-shadow:var(--glass-shadow);
@@ -102,7 +112,11 @@ const KANBAN_CSS = `
 .kb__card{position:relative; background:var(--bg-app); border:1px solid var(--card-border); border-radius:14px;
   padding:12px 13px; cursor:grab; transition:transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease), opacity .16s var(--ease);
   animation:kbIn .35s var(--ease) both}
+.kb__card--devis{border-left:3px solid var(--info)}
+.kb__card--facture{border-left:3px solid var(--success)}
 .kb__card:hover{transform:translateY(-2px); border-color:var(--accent-soft); box-shadow:0 12px 24px -14px var(--accent-glow)}
+.kb__card--devis:hover{border-left-color:var(--info)}
+.kb__card--facture:hover{border-left-color:var(--success)}
 .kb__card:active{cursor:grabbing}
 .kb__card.is-dragging{opacity:.45; cursor:grabbing}
 @keyframes kbIn{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
@@ -128,6 +142,8 @@ const KANBAN_CSS = `
 @media (max-width:1180px){
   .kb-kpi{grid-template-columns:repeat(2, 1fr)}
   .kb-page{height:auto; padding-bottom:24px}
+  .kb-groups{grid-template-columns:1fr 1fr}
+  .kb-group{grid-column:auto}
   .kb{grid-template-columns:repeat(2, minmax(0, 1fr))}
   .kb__col-body{max-height:62vh}
 }
@@ -139,13 +155,13 @@ const KANBAN_CSS = `
 }
 `;
 
-function KanbanCard({ doc, clients, accent, status, dateLabel, dateValue, quickAction, onOpen, delay, colKey, draggable, onDragStart, onDragEnd, dragging }) {
+function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValue, quickAction, onOpen, delay, colKey, draggable, onDragStart, onDragEnd, dragging }) {
   const name = clientName(clients, doc.clientId);
   const attachmentCount = (doc.attachments || []).length;
 
   return (
     <div
-      className={"kb__card" + (dragging ? " is-dragging" : "")}
+      className={`kb__card kb__card--${docType}` + (dragging ? " is-dragging" : "")}
       style={{ animationDelay: `${delay}ms` }}
       draggable={draggable}
       onDragStart={(e) => onDragStart(e, doc, colKey)}
@@ -290,7 +306,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
       hint: "Glissez vers Devis signés.",
       render: (q, i) => (
         <KanbanCard
-          key={q.id} doc={q} clients={clients} accent="linear-gradient(135deg,#39A9FF,#2E6BFF)"
+          key={q.id} doc={q} docType="devis" clients={clients} accent="linear-gradient(135deg,#39A9FF,#2E6BFF)"
           status="envoyé" dateLabel="Émis" dateValue={formatShortDate(q.date)} onOpen={(d) => openPreview("devis", d)} delay={i * 30}
           colKey="envoyes" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === q.id}
         />
@@ -308,7 +324,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
         const alreadyInvoiced = factures.some((f) => f.fromDevis === q.id);
         return (
           <KanbanCard
-            key={q.id} doc={q} clients={clients} accent="linear-gradient(135deg,#7C6BF5,#5B3FE0)"
+            key={q.id} doc={q} docType="devis" clients={clients} accent="linear-gradient(135deg,#7C6BF5,#5B3FE0)"
             status="signé" dateLabel="Signé" dateValue={formatShortDate(q.date)} onOpen={(d) => openPreview("devis", d)} delay={i * 30}
             colKey="acceptes" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === q.id}
             quickAction={alreadyInvoiced ? (
@@ -331,7 +347,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
         const mailto = overdue ? buildReminderMailto(f, findClient(clients, f.clientId)) : null;
         return (
           <KanbanCard
-            key={f.id} doc={f} clients={clients} accent={overdue ? "linear-gradient(135deg,#F0506A,#C32742)" : "linear-gradient(135deg,#39A9FF,#2E6BFF)"}
+            key={f.id} doc={f} docType="facture" clients={clients} accent={overdue ? "linear-gradient(135deg,#F0506A,#C32742)" : "linear-gradient(135deg,#39A9FF,#2E6BFF)"}
             status={getInvoiceDisplayStatus(f)} dateLabel="Éch." dateValue={formatShortDate(f.dueDate)} onOpen={(d) => openPreview("factures", d)} delay={i * 30}
             colKey="encaisser" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === f.id}
             quickAction={mailto ? (
@@ -353,7 +369,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
       hint: "",
       render: (f, i) => (
         <KanbanCard
-          key={f.id} doc={f} clients={clients} accent="linear-gradient(135deg,#16B57F,#0C7A55)"
+          key={f.id} doc={f} docType="facture" clients={clients} accent="linear-gradient(135deg,#16B57F,#0C7A55)"
           status="payée" dateLabel="Payée" dateValue={formatShortDate(f.paidAt || f.date)} onOpen={(d) => openPreview("factures", d)} delay={i * 30}
           colKey="recus" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === f.id}
         />
@@ -367,6 +383,11 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
     { key: "encaisser", label: "Factures envoyées", icon: Icons.paiements, accent: "var(--warning)", value: formatEUR(total(buckets.unpaidInvoices)), detail: `${buckets.unpaidInvoices.length} facture${buckets.unpaidInvoices.length > 1 ? "s" : ""}${overdueCount ? ` · ${overdueCount} en retard` : ""}` },
     { key: "recus", label: "Encaissé", icon: Icons.rapports, accent: "var(--success)", value: formatEUR(total(buckets.paidInvoices)), detail: `${buckets.paidInvoices.length} paiement${buckets.paidInvoices.length > 1 ? "s" : ""}` },
   ];
+
+  const devisCount = buckets.sentQuotes.length + buckets.acceptedQuotes.length;
+  const devisTotal = total(buckets.sentQuotes) + total(buckets.acceptedQuotes);
+  const factureCount = buckets.unpaidInvoices.length + buckets.paidInvoices.length;
+  const factureTotal = total(buckets.unpaidInvoices) + total(buckets.paidInvoices);
 
   return (
     <div className="kb-page">
@@ -383,6 +404,23 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
             <div className="kb-kpi__d">{k.detail}</div>
           </div>
         ))}
+      </div>
+
+      <div className="kb-groups">
+        <div className="kb-group kb-group--devis">
+          <span className="kb-group__ic">{Icons.devis({ size: 15 })}</span>
+          <div>
+            <div className="kb-group__t">Devis</div>
+            <div className="kb-group__s">{devisCount} document{devisCount > 1 ? "s" : ""} · {formatEUR(devisTotal)}</div>
+          </div>
+        </div>
+        <div className="kb-group kb-group--facture">
+          <span className="kb-group__ic">{Icons.factures({ size: 15 })}</span>
+          <div>
+            <div className="kb-group__t">Factures</div>
+            <div className="kb-group__s">{factureCount} document{factureCount > 1 ? "s" : ""} · {formatEUR(factureTotal)}</div>
+          </div>
+        </div>
       </div>
 
       <div className="kb">
