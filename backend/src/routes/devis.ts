@@ -103,6 +103,20 @@ const includeRelations = {
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const ATTACHMENT_BODY_LIMIT = 15 * 1024 * 1024;
 
+// Types autorisés : uniquement des formats non exécutables dans le navigateur.
+// On exclut volontairement SVG, HTML, XML… qui peuvent embarquer du script et
+// provoquer un XSS stocké (le fichier est servi depuis l'origine de l'app).
+const ALLOWED_ATTACHMENT_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+  "image/heic",
+  "image/heif",
+  "application/pdf",
+]);
+
 const attachmentBodySchema = {
   type: "object",
   required: ["filename", "mimeType", "data"],
@@ -478,6 +492,10 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     const devis = await app.prisma.devis.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
     if (!devis) return notFound(reply, "Devis");
 
+    if (!ALLOWED_ATTACHMENT_TYPES.has(body.mimeType)) {
+      return reply.code(415).send({ error: "Type de fichier non autorisé. Images (PNG, JPEG, WebP, GIF, HEIC) ou PDF uniquement." });
+    }
+
     let buffer: Buffer;
     try {
       const base64 = body.data.includes(",") ? body.data.slice(body.data.indexOf(",") + 1) : body.data;
@@ -514,10 +532,16 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     });
     if (!attachment) return notFound(reply, "Pièce jointe");
 
-    const disposition = request.query && (request.query as any).download === "1" ? "attachment" : "inline";
+    // Affichage inline seulement pour les types sûrs ; tout le reste est forcé
+    // en téléchargement et servi en octet-stream. `nosniff` empêche le
+    // navigateur de réinterpréter le type déclaré.
+    const forceDownload = Boolean(request.query && (request.query as any).download === "1");
+    const inline = !forceDownload && ALLOWED_ATTACHMENT_TYPES.has(attachment.mimeType);
     return reply
-      .header("Content-Type", attachment.mimeType || "application/octet-stream")
-      .header("Content-Disposition", `${disposition}; filename="${encodeURIComponent(attachment.filename)}"`)
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Security-Policy", "default-src 'none'; img-src 'self'; object-src 'self'; sandbox")
+      .header("Content-Type", inline ? attachment.mimeType : "application/octet-stream")
+      .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(attachment.filename)}"`)
       .send(Buffer.from(attachment.data));
   });
 

@@ -9,6 +9,10 @@ import { formatEUR } from "../utils/dashboardStats";
 import { api } from "../utils/api";
 
 const MAX_BYTES = 10 * 1024 * 1024;
+const ALLOWED_TYPES = new Set([
+  "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/heic", "image/heif", "application/pdf",
+]);
+const ACCEPT_ATTR = "image/png,image/jpeg,image/webp,image/gif,image/heic,image/heif,application/pdf";
 
 function formatSize(bytes) {
   if (!bytes && bytes !== 0) return "";
@@ -42,6 +46,10 @@ function AttachmentsPanel({ devis, onUploadAttachment, onDeleteAttachment, toast
       for (const file of files) {
         if (file.size > MAX_BYTES) {
           toast(`Erreur : ${file.name} dépasse 10 Mo`);
+          continue;
+        }
+        if (!ALLOWED_TYPES.has(file.type)) {
+          toast(`Erreur : ${file.name} — image ou PDF uniquement`);
           continue;
         }
         const data = await readAsBase64(file);
@@ -81,7 +89,7 @@ function AttachmentsPanel({ devis, onUploadAttachment, onDeleteAttachment, toast
         <button className="dp__att-add" disabled={busy} onClick={() => inputRef.current?.click()}>
           <Upload size={14} /> Joindre un fichier
         </button>
-        <input ref={inputRef} type="file" multiple hidden onChange={(e) => handleFiles(e.target.files)} />
+        <input ref={inputRef} type="file" multiple hidden accept={ACCEPT_ATTR} onChange={(e) => handleFiles(e.target.files)} />
       </div>
 
       {attachments.length === 0 ? (
