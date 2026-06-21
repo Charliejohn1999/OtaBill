@@ -177,9 +177,18 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
       className={`kb__card kb__card--${docType}` + (dragging ? " is-dragging" : "")}
       style={{ animationDelay: `${delay}ms` }}
       draggable={draggable}
+      role="button"
+      tabIndex={0}
+      aria-label={`${docType === "devis" ? "Devis" : "Facture"} ${safeText(doc.number)}, ouvrir l'aperçu`}
       onDragStart={(e) => onDragStart(e, doc, colKey)}
       onDragEnd={onDragEnd}
       onClick={() => onOpen(doc)}
+      onKeyDown={(e) => {
+        if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+          e.preventDefault();
+          onOpen(doc);
+        }
+      }}
     >
       <div className="kb__card-top">
         <div className="kb__av" style={{ background: accent }}>{getInitials(name)}</div>
