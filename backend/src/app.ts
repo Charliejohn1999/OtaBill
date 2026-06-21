@@ -1,5 +1,7 @@
 import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
+import rateLimit from "@fastify/rate-limit";
+import ajvFormats from "ajv-formats";
 import Fastify from "fastify";
 import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
@@ -39,6 +41,12 @@ export function buildApp() {
     // (X-Forwarded-For, X-Forwarded-Proto) so rate limiting keys on the real
     // client instead of the proxy container address.
     trustProxy: true,
+    // Enable JSON Schema string formats (email, date, uri…). Without ajv-formats
+    // the `format` keyword is silently ignored by Ajv, so schemas like the
+    // registration email would not be validated. Cast: ajv-formats' default
+    // export is callable at runtime but its types don't line up with Fastify's
+    // Plugin signature.
+    ajv: { plugins: [ajvFormats as any] },
   });
   const pdfRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
@@ -95,6 +103,18 @@ export function buildApp() {
     sign: { expiresIn: `${config.sessionTtlDays}d` },
   });
 
+  // Garde-fou global : plafond généreux sur toutes les routes pour absorber un
+  // bug front ou un abus, sans gêner l'usage normal. Les routes sensibles
+  // (auth, IA, PDF) gardent leurs propres limites plus strictes. In-memory : un
+  // seul conteneur suffit à cette échelle, pas besoin de Redis.
+  app.register(rateLimit, {
+    global: true,
+    max: positiveNumber(config.globalRateLimitMax, 300),
+    timeWindow: positiveNumber(config.globalRateLimitWindowMs, 60000),
+    keyGenerator: (request: any) => request.user?.userId || request.ip,
+    allowList: (request: any) => request.url === "/health",
+  });
+
   app.decorate("authenticate", async function (request: any, reply: any) {
     try {
       const sessionToken = readSessionCookie(request.headers.cookie);
@@ -146,7 +166,15 @@ export function buildApp() {
 
   app.register(registerRoutes);
 
-  app.get("/health", async () => ({ status: "ok" }));
+  app.get("/health", async (_request, reply) => {
+    try {
+      await app.prisma.$queryRaw`SELECT 1`;
+      return { status: "ok" };
+    } catch (error) {
+      app.log.error({ err: error }, "Health check failed: database unreachable");
+      return reply.code(503).send({ status: "error", database: "unreachable" });
+    }
+  });
 
   return app;
 }

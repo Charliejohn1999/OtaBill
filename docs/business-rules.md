@@ -38,6 +38,18 @@ brouillon → envoyee → payee
 - La mise a jour du statut peut inclure `paidAt`, `paymentMethod`, `dueDate`
 - Mise a jour en masse possible via `/api/factures/bulk/status`
 
+### Immutabilite des factures emises
+
+- Une facture est modifiable et supprimable **uniquement** tant qu'elle est en `brouillon`.
+- Des qu'elle quitte le statut `brouillon` (`envoyee`, `payee`, `impaye`...), elle est **figee** :
+  - `PUT /api/factures/:id` (edition du contenu) renvoie `409`
+  - `DELETE /api/factures/:id` renvoie `409`
+  - `POST /api/factures/bulk/delete` ignore les factures emises et renvoie `{ deleted, skipped }`
+- Le **workflow de statut** (`PATCH /:id/status`, `bulk/status`) reste autorise.
+- Correction d'une facture emise : passer par un avoir (non encore implemente).
+- Conformite : une facture emise ne doit jamais etre alteree ni supprimee (obligation legale FR).
+- Code : `backend/src/routes/factures.ts` (`isFactureLocked`).
+
 ### Conversion devis → facture
 
 1. Verifier statut = `accepte`

@@ -40,6 +40,13 @@ type FactureStatusBody = {
 
 const VALID_FACTURE_STATUSES = ["brouillon", "envoyée", "envoyé", "payée", "payé", "impayé"];
 
+// Immutabilité légale : une facture émise (tout statut sauf « brouillon ») ne
+// peut plus être modifiée dans son contenu ni supprimée. La correction passe par
+// un avoir. Seul le workflow de statut (PATCH /:id/status) reste autorisé.
+function isFactureLocked(status: string) {
+  return status !== "brouillon";
+}
+
 const lineInputSchema = {
   type: "object",
   required: ["label", "quantity", "unitPrice"],
@@ -377,6 +384,12 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
+      if (isFactureLocked(existing.status)) {
+        return reply.code(409).send({
+          error: "Cette facture a été émise et ne peut plus être modifiée. Crée un avoir pour la corriger.",
+        });
+      }
+
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
       if (!client) return reply.code(400).send({ error: "Client not found" });
 
@@ -443,10 +456,14 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
 
     const facturesList = await app.prisma.facture.findMany({
       where: { id: { in: ids }, userId },
-      select: { id: true },
+      select: { id: true, status: true },
     });
 
-    const toDelete = facturesList.map(f => f.id);
+    // Seules les factures encore en brouillon peuvent être supprimées. Les
+    // factures émises sont conservées (immutabilité légale) et comptées comme
+    // ignorées.
+    const toDelete = facturesList.filter((f) => !isFactureLocked(f.status)).map((f) => f.id);
+    const skipped = facturesList.length - toDelete.length;
 
     if (toDelete.length > 0) {
       await app.prisma.$transaction(async (tx) => {
@@ -455,7 +472,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
-    return { deleted: toDelete.length };
+    return { deleted: toDelete.length, skipped };
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {
@@ -463,9 +480,15 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     try {
       const existing = await app.prisma.facture.findFirst({
         where: { id: request.params.id, userId },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!existing) return notFound(reply, "Facture");
+
+      if (isFactureLocked(existing.status)) {
+        return reply.code(409).send({
+          error: "Cette facture a été émise et ne peut plus être supprimée. Crée un avoir pour l’annuler.",
+        });
+      }
 
       await app.prisma.$transaction(async (tx) => {
         await tx.factureLine.deleteMany({ where: { factureId: existing.id } });

@@ -53,4 +53,6 @@ export const config = {
   pdfServiceTimeoutMs: Number(process.env.PDF_SERVICE_TIMEOUT_MS ?? 15000),
   pdfRateLimitMax: Number(process.env.PDF_RATE_LIMIT_MAX ?? 30),
   pdfRateLimitWindowMs: Number(process.env.PDF_RATE_LIMIT_WINDOW_MS ?? 60000),
+  globalRateLimitMax: Number(process.env.GLOBAL_RATE_LIMIT_MAX ?? 300),
+  globalRateLimitWindowMs: Number(process.env.GLOBAL_RATE_LIMIT_WINDOW_MS ?? 60000),
 };

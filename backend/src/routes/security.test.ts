@@ -205,6 +205,87 @@ test("facture creation rejects a source devis attached to another client", async
   });
 });
 
+test("an issued facture cannot be edited", async () => {
+  const update = mockFn(async () => {
+    throw new Error("facture.update should not be called");
+  });
+  const app = await buildRouteApp(factureRoutes, "/api/factures", {
+    facture: {
+      findFirst: mockFn(async () => ({ id: "facture-1", status: "envoyée" })),
+      update,
+    },
+    client: { findFirst: mockFn(async () => ({ id: "client-a" })) },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PUT",
+      url: "/api/factures/facture-1",
+      payload: {
+        status: "envoyée",
+        amount: 100,
+        clientId: "client-a",
+        lines: [quoteLine],
+      },
+    });
+
+    assert.equal(response.statusCode, 409);
+    assert.match(JSON.parse(response.body).error, /ne peut plus être modifiée/i);
+    assert.equal(update.calls.length, 0);
+  });
+});
+
+test("an issued facture cannot be deleted", async () => {
+  const deleteFn = mockFn(async () => {
+    throw new Error("facture.delete should not be called");
+  });
+  const app = await buildRouteApp(factureRoutes, "/api/factures", {
+    facture: {
+      findFirst: mockFn(async () => ({ id: "facture-1", status: "payée" })),
+      delete: deleteFn,
+    },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "DELETE", url: "/api/factures/facture-1" });
+
+    assert.equal(response.statusCode, 409);
+    assert.match(JSON.parse(response.body).error, /ne peut plus être supprimée/i);
+    assert.equal(deleteFn.calls.length, 0);
+  });
+});
+
+test("bulk delete only removes draft factures and reports skipped ones", async () => {
+  let deletedIds: string[] = [];
+  const app = await buildRouteApp(factureRoutes, "/api/factures", {
+    facture: {
+      findMany: mockFn(async () => [
+        { id: "f-draft", status: "brouillon" },
+        { id: "f-sent", status: "envoyée" },
+      ]),
+    },
+    factureLine: { deleteMany: mockFn(async () => ({ count: 0 })) },
+    $transaction: mockFn(async (fn: any) =>
+      fn({
+        factureLine: { deleteMany: mockFn(async () => ({ count: 0 })) },
+        facture: { deleteMany: mockFn(async (args: any) => { deletedIds = args.where.id.in; return { count: deletedIds.length }; }) },
+      }),
+    ),
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/factures/bulk/delete",
+      payload: { ids: ["f-draft", "f-sent"] },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(JSON.parse(response.body), { deleted: 1, skipped: 1 });
+    assert.deepEqual(deletedIds, ["f-draft"]);
+  });
+});
+
 test("login returns an httpOnly session cookie instead of a JSON token", async () => {
   const passwordHash = await bcrypt.hash("correct horse", 4);
   const user = {
