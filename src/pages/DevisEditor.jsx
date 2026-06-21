@@ -10,6 +10,7 @@ import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtarieLineButton, AskOtarieLineDialog } from "../components/AskOtarieLineDialog";
+import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
@@ -24,7 +25,7 @@ const TABS = [
   { id: "apparence", icon: Palette, label: "Apparence" },
 ];
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -56,6 +57,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
 
   const client = clients.find(c => c.id === clientId);
+  // Le devis enregistré (édition directe, ou créé via l'auto-save) : nécessaire
+  // pour les pièces jointes, qui ont besoin d'un id et d'une liste à jour.
+  const savedDevis = existing || (savedId ? devis.find(d => d.id === savedId) : null);
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
 
@@ -191,6 +195,16 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                       className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   )}
                 </div>
+                <div className="mt-5 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
+                  <AttachmentsPanel
+                    devisId={savedDevis?.id || null}
+                    attachments={savedDevis?.attachments || []}
+                    onUpload={onUploadAttachment}
+                    onDelete={onDeleteAttachment}
+                    toast={toast}
+                  />
+                </div>
+
                 {existing && (
                   <div className="mt-5">
                     <Btn variant="danger" size="sm" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer ce devis</Btn>
