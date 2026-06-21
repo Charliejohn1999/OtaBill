@@ -1,62 +1,33 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Sparkles, Wand2, ArrowRight, Trash2, History, RefreshCw } from "lucide-react";
-import { Badge, Button, Card, IconButton, OtarieOrb, ProgressBar, Textarea } from "../design-system";
+import { Trash2, ArrowRight } from "lucide-react";
+import { Icons, OtarieOrb } from "../components/Icons";
 import { EUR } from "../utils";
 import { api } from "../utils/api";
 
-const EXAMPLES = [
-  "CRM à 1200 euros",
-  "SEO à 900 €",
-  "Site WordPress avec formulaire de contact et SEO pour 3500 euros",
+const QUICK_PROMPTS = [
+  { label: "Site vitrine", text: "Site vitrine WordPress de 5 pages avec formulaire de contact et SEO de base pour 3500 €." },
+  { label: "Refonte", text: "Refonte d'identité visuelle : logo, charte graphique et déclinaisons, 2500 €." },
+  { label: "CRM", text: "Mise en place d'un CRM sur mesure à 1200 €." },
+  { label: "SEO mensuel", text: "Accompagnement SEO mensuel : audit, suivi de positions et 2 articles, 900 € par mois." },
 ];
 
-const STATUS_LABELS = {
-  draft: "brouillon IA",
-  used: "utilisé",
-  deleted: "supprimé",
-};
-
-const STATUS_VARIANTS = {
-  draft: "ai",
-  used: "success",
-  deleted: "danger",
-};
-
-const INTENT_LABELS = {
-  draft_devis: "devis",
-};
-
-const ACTION_LABELS = {
-  draft_devis: "Action détectée : brouillon de devis",
-};
+const STATUS_LABELS = { draft: "brouillon", used: "utilisé", deleted: "supprimé" };
+const STATUS_TONE = { draft: "accent", used: "success", deleted: "danger" };
 
 const WAITING_MESSAGES = [
-  "Otarie réfléchit...",
-  "Je structure ton brouillon...",
-  "Je prépare les lignes du devis...",
-  "Le modèle local peut prendre quelques secondes...",
+  "Otarie réfléchit…",
+  "Je structure ton brouillon…",
+  "Je prépare les lignes du devis…",
+  "Le modèle local peut prendre quelques secondes…",
 ];
 
-function detectIntent() {
-  return "draft_devis";
-}
-
-function itemIntent(record) {
-  return record?.intent || "draft_devis";
-}
-
-function draftResult(record) {
-  return record?.result || record || null;
-}
-
+function draftResult(record) { return record?.result || record || null; }
 function quoteResult(record) {
   const result = draftResult(record);
   if (!result) return null;
   return result.quote || result;
 }
-
 function draftTotal(record) {
-  if (itemIntent(record) !== "draft_devis") return null;
   const result = draftResult(record);
   const quote = quoteResult(record);
   if (Number.isFinite(Number(record?.totalAmount))) return Number(record.totalAmount);
@@ -64,20 +35,16 @@ function draftTotal(record) {
   if (Number.isFinite(Number(result?.total))) return Number(result.total);
   return (quote?.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), 0);
 }
-
 function lineCount(record) {
-  if (itemIntent(record) !== "draft_devis") return 0;
   const quote = quoteResult(record);
   return Number(record?.lineCount) || (Array.isArray(quote?.lines) ? quote.lines.length : 0);
 }
-
 function formatDate(value) {
-  if (!value) return "-";
+  if (!value) return "—";
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
+  if (Number.isNaN(date.getTime())) return "—";
   return new Intl.DateTimeFormat("fr-FR", { dateStyle: "short", timeStyle: "short" }).format(date);
 }
-
 function toPrefill(record) {
   const draft = quoteResult(record);
   return {
@@ -96,64 +63,147 @@ function toPrefill(record) {
   };
 }
 
-function StatusPill({ status }) {
-  return <Badge variant={STATUS_VARIANTS[status] || "ai"} size="sm" dot>{STATUS_LABELS[status] || status || "brouillon IA"}</Badge>;
+const AIQ_CSS = `
+.aiq{padding:26px 30px 80px; position:relative; z-index:1}
+.aiq-grid{display:grid; grid-template-columns:minmax(0,1fr) 332px; gap:var(--gap); max-width:1200px; margin:0 auto; align-items:start}
+.aiq-main{display:flex; flex-direction:column; gap:var(--gap); min-width:0}
+
+.aiq-hero{position:relative; overflow:hidden; border-radius:var(--radius); border:1px solid var(--card-border);
+  background:var(--card-bg); box-shadow:var(--glass-shadow); padding:var(--pad)}
+.aiq-hero::before{content:""; position:absolute; inset:0; pointer-events:none; opacity:.9;
+  background:radial-gradient(70% 130% at 0% 0%, var(--accent-soft), transparent 60%)}
+.aiq-top{position:relative; display:flex; align-items:center; gap:15px}
+.aiq-title{display:flex; flex-direction:column; min-width:0}
+.aiq-title h1{margin:0; font-size:21px; font-weight:700; letter-spacing:-.03em; color:var(--text-strong); display:flex; align-items:center; gap:10px}
+.aiq-tag{font-family:var(--mono); font-size:10px; font-weight:600; letter-spacing:.07em; padding:3px 8px; border-radius:99px; background:var(--accent-soft); color:var(--accent-fg)}
+.aiq-title p{margin:5px 0 0; font-size:13.5px; color:var(--text-muted)}
+
+.aiq-compose{position:relative; margin-top:18px; border-radius:18px; border:1px solid var(--chip-border); background:var(--chip-bg);
+  transition:border-color .18s var(--ease), box-shadow .18s var(--ease)}
+.aiq-compose:focus-within{border-color:var(--accent-from); box-shadow:0 0 0 3px var(--accent-soft)}
+.aiq-compose textarea{display:block; width:100%; box-sizing:border-box; border:none; background:transparent; outline:none; resize:none;
+  font-family:inherit; font-size:15px; line-height:1.5; color:var(--text-body); letter-spacing:-.01em; padding:16px 16px 0}
+.aiq-compose textarea::placeholder{color:var(--text-subtle)}
+.aiq-compose__bar{display:flex; align-items:center; gap:10px; padding:12px 14px; flex-wrap:wrap}
+.aiq-hint{font-size:11.5px; color:var(--text-subtle); display:inline-flex; align-items:center; gap:6px}
+.aiq-send{margin-left:auto; display:inline-flex; align-items:center; gap:8px; height:42px; padding:0 18px; border-radius:13px; cursor:pointer;
+  border:none; font-family:inherit; font-size:14px; font-weight:600; letter-spacing:-.01em; color:#fff;
+  background:var(--accent-grad); box-shadow:0 12px 26px -10px var(--accent-glow); transition:.18s}
+.aiq-send:hover:not(:disabled){filter:brightness(1.05); transform:translateY(-1px)}
+.aiq-send:disabled{opacity:.6; cursor:default}
+
+.aiq-chips{position:relative; display:flex; gap:9px; margin-top:14px; flex-wrap:wrap}
+.aiq-chip{display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 14px; border-radius:12px; cursor:pointer;
+  font-family:inherit; font-size:13px; font-weight:550; letter-spacing:-.01em; transition:.18s;
+  border:1px solid var(--chip-border); background:var(--chip-bg); color:var(--text-body)}
+.aiq-chip:hover:not(:disabled){transform:translateY(-2px); color:var(--text-strong); border-color:var(--accent-soft); box-shadow:0 10px 22px -12px var(--accent-glow)}
+.aiq-chip:disabled{opacity:.55; cursor:default}
+.aiq-chip svg{color:var(--accent-fg)}
+
+.aiq-state{position:relative; display:flex; align-items:center; gap:11px; margin-top:16px; padding:12px 14px; border-radius:14px; font-size:13px}
+.aiq-state--load{background:var(--accent-soft); color:var(--accent-fg)}
+.aiq-state--err{background:var(--danger-subtle); color:var(--danger)}
+.aiq-state__bar{position:relative; flex:1; height:4px; border-radius:99px; overflow:hidden; background:color-mix(in srgb, var(--accent-fg) 18%, transparent)}
+.aiq-state__bar::after{content:""; position:absolute; inset:0; width:40%; border-radius:99px; background:var(--accent-grad); animation:aiqSlide 1.2s var(--ease) infinite}
+@keyframes aiqSlide{0%{left:-40%}100%{left:100%}}
+
+.aiq-card{position:relative; border-radius:var(--radius); border:1px solid var(--card-border); background:var(--card-bg); box-shadow:var(--glass-shadow); padding:var(--pad); animation:aiqUp .4s var(--ease) both}
+@keyframes aiqUp{from{opacity:0; transform:translateY(10px)}to{opacity:1; transform:none}}
+.aiq-rh{display:flex; align-items:flex-start; gap:14px; flex-wrap:wrap}
+.aiq-rh__t{flex:1; min-width:0}
+.aiq-eyebrow{display:flex; align-items:center; gap:8px; margin-bottom:6px}
+.aiq-eyebrow span{font-family:var(--mono); font-size:10px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--text-subtle)}
+.aiq-rh h2{margin:0; font-size:18px; font-weight:700; letter-spacing:-.03em; color:var(--text-strong)}
+.aiq-rh p{margin:5px 0 0; font-size:13.5px; color:var(--text-muted)}
+.aiq-total{flex:none; text-align:right; padding:12px 16px; border-radius:14px; background:var(--accent-soft)}
+.aiq-total__l{font-size:11px; font-weight:600; color:var(--accent-fg); letter-spacing:-.01em}
+.aiq-total__v{font-family:var(--mono); font-weight:700; font-size:22px; letter-spacing:-.03em; color:var(--accent-fg); font-variant-numeric:tabular-nums; margin-top:3px}
+.aiq-total__b{font-size:10.5px; color:var(--accent-fg); opacity:.8; margin-top:2px}
+
+.aiq-badge{display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; padding:2px 9px; border-radius:99px; white-space:nowrap; letter-spacing:-.01em}
+.aiq-badge--accent{background:var(--accent-soft); color:var(--accent-fg)}
+.aiq-badge--success{background:var(--success-subtle); color:var(--success-fg)}
+.aiq-badge--warning{background:var(--warning-subtle); color:var(--warning-fg)}
+.aiq-badge--danger{background:var(--danger-subtle); color:var(--danger)}
+.aiq-badge--ghost{background:var(--chip-bg); color:var(--text-muted); border:1px solid var(--chip-border)}
+
+.aiq-note{margin-top:14px; padding:11px 13px; border-radius:12px; font-size:12.5px; display:flex; align-items:center; gap:8px}
+.aiq-note--warn{background:var(--warning-subtle); color:var(--warning-fg)}
+.aiq-note--muted{background:var(--bg-app); color:var(--text-muted); border:1px solid var(--hairline)}
+
+.aiq-lines{margin-top:14px; border:1px solid var(--card-border); border-radius:14px; overflow:hidden}
+.aiq-line{display:grid; grid-template-columns:1fr 64px 96px 104px; gap:10px; padding:12px 14px; align-items:center}
+.aiq-line + .aiq-line{border-top:1px solid var(--hairline)}
+.aiq-line__lb{font-size:13.5px; font-weight:550; color:var(--text-strong); display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+.aiq-line__desc{font-size:12px; color:var(--text-muted); margin-top:2px}
+.aiq-line__num{font-family:var(--mono); font-size:12.5px; color:var(--text-muted); text-align:right; font-variant-numeric:tabular-nums}
+.aiq-line__tot{font-family:var(--mono); font-size:13px; font-weight:600; color:var(--text-strong); text-align:right; font-variant-numeric:tabular-nums}
+
+.aiq-meta{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px}
+.aiq-meta__c{padding:10px 13px; border-radius:12px; background:var(--bg-app); border:1px solid var(--hairline); font-size:12.5px; color:var(--text-muted)}
+.aiq-meta__c b{color:var(--text-strong); font-weight:600}
+
+.aiq-actions{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:10px; margin-top:18px}
+.aiq-btn{display:inline-flex; align-items:center; gap:8px; height:40px; padding:0 16px; border-radius:12px; cursor:pointer;
+  font-family:inherit; font-size:13.5px; font-weight:600; letter-spacing:-.01em; transition:.16s; border:1px solid transparent}
+.aiq-btn--ghost{background:var(--chip-bg); border-color:var(--chip-border); color:var(--text-body)}
+.aiq-btn--ghost:hover{color:var(--text-strong); transform:translateY(-1px)}
+.aiq-btn--danger{background:var(--chip-bg); border-color:var(--chip-border); color:var(--text-muted)}
+.aiq-btn--danger:hover{color:var(--danger); border-color:var(--danger-subtle); background:var(--danger-subtle); transform:translateY(-1px)}
+.aiq-btn--primary{background:var(--accent-grad); color:#fff; box-shadow:0 12px 26px -10px var(--accent-glow)}
+.aiq-btn--primary:hover{filter:brightness(1.05); transform:translateY(-1px)}
+
+.aiq-side{position:sticky; top:18px; border-radius:var(--radius); border:1px solid var(--card-border); background:var(--card-bg); box-shadow:var(--glass-shadow)}
+.aiq-side__h{display:flex; align-items:center; gap:10px; padding:16px var(--pad) 12px; border-bottom:1px solid var(--hairline)}
+.aiq-side__h h3{margin:0; font-size:14.5px; font-weight:650; letter-spacing:-.02em; color:var(--text-strong); flex:1}
+.aiq-refresh{width:32px; height:32px; flex:none; display:grid; place-items:center; border:1px solid var(--chip-border); background:var(--chip-bg); color:var(--text-muted); border-radius:10px; cursor:pointer; transition:.16s}
+.aiq-refresh:hover{color:var(--text-strong); transform:translateY(-1px)}
+.aiq-hist{padding:10px; display:flex; flex-direction:column; gap:8px; max-height:calc(100vh - 150px); overflow-y:auto}
+.aiq-hempty{padding:24px 14px; text-align:center; font-size:12.5px; color:var(--text-subtle); line-height:1.5}
+.aiq-hitem{text-align:left; border-radius:13px; padding:11px 12px; cursor:pointer; border:1px solid var(--card-border); background:var(--bg-app); transition:.16s; width:100%; font-family:inherit}
+.aiq-hitem:hover{transform:translateY(-1px); border-color:var(--accent-soft); box-shadow:0 10px 22px -14px var(--accent-glow)}
+.aiq-hitem.on{border-color:var(--accent-from); background:var(--accent-soft)}
+.aiq-hitem__top{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px}
+.aiq-hitem__date{font-family:var(--mono); font-size:10.5px; color:var(--text-subtle)}
+.aiq-hitem__title{font-size:13px; font-weight:600; color:var(--text-strong); letter-spacing:-.01em; line-height:1.3;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.aiq-hitem__foot{display:flex; align-items:center; justify-content:space-between; margin-top:7px; font-family:var(--mono); font-size:11px; color:var(--text-subtle); font-variant-numeric:tabular-nums}
+
+.aiq-spin{animation:aiqSpin 1s linear infinite}
+@keyframes aiqSpin{to{transform:rotate(360deg)}}
+
+@media (max-width:980px){
+  .aiq{padding:18px 14px 100px}
+  .aiq-grid{grid-template-columns:1fr}
+  .aiq-side{position:static}
+  .aiq-hist{max-height:none}
+  .aiq-line{grid-template-columns:1fr auto}
+  .aiq-line__num{display:none}
+}
+`;
+
+function Badge({ tone = "ghost", children }) {
+  return <span className={`aiq-badge aiq-badge--${tone}`}>{children}</span>;
 }
 
-function IntentPill({ intent }) {
-  return <Badge variant="outline" size="sm">{INTENT_LABELS[intent] || intent || "devis"}</Badge>;
-}
-
-function AssistantMascot({ state = "idle", message, slowModel }) {
-  const loading = state === "loading";
-  const error = state === "error";
-  const success = state === "success";
-  const orbState = loading ? "generating" : success ? "happy" : error ? "thinking" : "idle";
-
+function Lines({ lines = [] }) {
   return (
-    <div className="otb-assistant-mascot" aria-live={loading ? "polite" : "off"}>
-      <OtarieOrb size={54} state={orbState} />
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold uppercase tracking-[.08em]" style={{ color: "var(--text-subtle)" }}>Otarie IA</div>
-        <div className="mt-1 text-sm font-semibold" style={{ color: error ? "var(--danger-fg)" : success ? "var(--success-fg)" : "var(--text-strong)" }}>{message}</div>
-        <div className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-          {loading && slowModel ? "Premier appel ou CPU occupé : ça peut prendre un peu plus longtemps." : "Toujours une validation humaine avant création."}
-        </div>
-        {loading && <div className="mt-3"><ProgressBar tone="ai" indeterminate size="sm" /></div>}
-      </div>
-    </div>
-  );
-}
-
-function AssistantNotice({ tone = "info", children }) {
-  const styles = {
-    info: ["var(--info-subtle)", "var(--info-fg)"],
-    warning: ["var(--warning-subtle)", "var(--warning-fg)"],
-    danger: ["var(--danger-subtle)", "var(--danger-fg)"],
-    ai: ["var(--ai-grad-soft)", "var(--ai-fg)"],
-  };
-  const [background, color] = styles[tone] || styles.info;
-  return <div className="px-3 py-2 rounded-xl text-sm" style={{ background, color }}>{children}</div>;
-}
-
-function DraftLines({ lines = [] }) {
-  return (
-    <div className="overflow-hidden rounded-xl" style={{ border: "1px solid var(--border)" }}>
-      {lines.map((line, index) => {
+    <div className="aiq-lines">
+      {lines.map((line, i) => {
         const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
         const explicit = line.priceSource === "explicit";
         return (
-          <div key={`${line.label}-${index}`} className="grid md:grid-cols-[1fr_90px_120px_120px] gap-2 px-4 py-3 text-sm" style={{ borderTop: index ? "1px solid var(--divider)" : "none" }}>
+          <div className="aiq-line" key={`${line.label}-${i}`}>
             <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium" style={{ color: "var(--text-strong)" }}>{line.label}</span>
-                <Badge variant={explicit ? "success" : "warning"} size="sm">{explicit ? "prix explicite" : "estimé"}</Badge>
+              <div className="aiq-line__lb">
+                {line.label}
+                <Badge tone={explicit ? "success" : "warning"}>{explicit ? "prix donné" : "estimé"}</Badge>
               </div>
-              {line.description && <div className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{line.description}</div>}
+              {line.description && <div className="aiq-line__desc">{line.description}</div>}
             </div>
-            <div className="otb-money md:text-right" style={{ color: "var(--text-muted)" }}>x {line.quantity}</div>
-            <div className="otb-money md:text-right" style={{ color: "var(--text-muted)" }}>{EUR(line.unitPrice)}</div>
-            <div className="otb-money font-semibold md:text-right" style={{ color: "var(--text-strong)" }}>{EUR(lineTotal)}</div>
+            <div className="aiq-line__num">×{line.quantity}</div>
+            <div className="aiq-line__num">{EUR(line.unitPrice)}</div>
+            <div className="aiq-line__tot">{EUR(lineTotal)}</div>
           </div>
         );
       })}
@@ -163,83 +213,63 @@ function DraftLines({ lines = [] }) {
 
 export function Assistant({ go }) {
   const [description, setDescription] = useState("");
-  const [detectedIntent, setDetectedIntent] = useState("");
   const [activeDraft, setActiveDraft] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [slowModel, setSlowModel] = useState(false);
-  const [waitingMessageIndex, setWaitingMessageIndex] = useState(0);
+  const [waitingIndex, setWaitingIndex] = useState(0);
   const [error, setError] = useState("");
 
   const result = quoteResult(activeDraft);
-  const briefWarnings = draftResult(activeDraft)?.warnings || [];
+  const hasDraft = Boolean(result && (activeDraft?.result || activeDraft?.quote || activeDraft?.lines));
+  const warnings = draftResult(activeDraft)?.warnings || [];
   const total = useMemo(() => draftTotal(activeDraft), [activeDraft]);
-  const mascotState = loading ? "loading" : error ? "error" : result && itemIntent(activeDraft) === "draft_devis" ? "success" : "idle";
-  const mascotMessage = loading
-    ? WAITING_MESSAGES[waitingMessageIndex]
-    : error
-      ? "Je n’ai pas réussi cette fois. Le message juste dessous explique quoi corriger."
-      : mascotState === "success"
-        ? "Brouillon prêt. Tu peux le vérifier avant de l’utiliser."
-        : "Décris le contenu du devis, je le structure sans gérer le client.";
 
   useEffect(() => {
-    if (!loading) {
-      setSlowModel(false);
-      return undefined;
+    if (typeof document !== "undefined" && !document.getElementById("aiq-css")) {
+      const s = document.createElement("style"); s.id = "aiq-css"; s.textContent = AIQ_CSS; document.head.appendChild(s);
     }
-    const timer = window.setTimeout(() => setSlowModel(true), 20000);
-    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!loading) { setSlowModel(false); return undefined; }
+    const t = window.setTimeout(() => setSlowModel(true), 20000);
+    return () => window.clearTimeout(t);
   }, [loading]);
 
   useEffect(() => {
-    if (!loading) {
-      setWaitingMessageIndex(0);
-      return undefined;
-    }
-    const interval = window.setInterval(() => {
-      setWaitingMessageIndex(index => (index + 1) % WAITING_MESSAGES.length);
-    }, 3200);
-    return () => window.clearInterval(interval);
+    if (!loading) { setWaitingIndex(0); return undefined; }
+    const i = window.setInterval(() => setWaitingIndex((x) => (x + 1) % WAITING_MESSAGES.length), 3200);
+    return () => window.clearInterval(i);
   }, [loading]);
 
   const loadHistory = async () => {
     setHistoryLoading(true);
     try {
-      const drafts = await api.ai.listDrafts();
-      setHistory(drafts);
+      setHistory(await api.ai.listDrafts());
     } catch (err) {
-      setError(err.message || "Impossible de charger l'historique IA.");
+      setError(err.message || "Impossible de charger l'historique.");
     } finally {
       setHistoryLoading(false);
     }
   };
 
-  useEffect(() => {
-    loadHistory();
-  }, []);
+  useEffect(() => { loadHistory(); }, []);
 
   const generate = async (text = description) => {
     if (loading) return;
     const clean = text.trim();
-    if (clean.length < 4) {
-      setError("Décris ce que tu veux faire en quelques mots de plus.");
-      return;
-    }
-
+    if (clean.length < 4) { setError("Décris ta demande en quelques mots de plus."); return; }
     setDescription(clean);
     setError("");
-    setDetectedIntent("");
-    const intent = detectIntent();
-    setDetectedIntent(intent);
     setLoading(true);
     try {
       const generated = await api.ai.draftDevis(clean);
       setActiveDraft(generated);
-      setHistory(prev => [generated, ...prev.filter(item => item.id !== generated.id)].slice(0, 20));
+      setHistory((prev) => [generated, ...prev.filter((it) => it.id !== generated.id)].slice(0, 20));
     } catch (err) {
-      setError(err.message || "Impossible de générer le brouillon. Vérifie qu'Ollama/Hermes est prêt puis réessaie.");
+      setError(err.message || "Génération impossible. Vérifie qu'Otarie (modèle local) est prêt, puis réessaie.");
     } finally {
       setLoading(false);
     }
@@ -251,7 +281,6 @@ export function Assistant({ go }) {
       const draft = await api.ai.getDraft(id);
       setActiveDraft(draft);
       setDescription(draft.prompt || "");
-      setDetectedIntent(itemIntent(draft));
     } catch (err) {
       setError(err.message || "Impossible d'ouvrir ce brouillon.");
     }
@@ -261,9 +290,8 @@ export function Assistant({ go }) {
     if (!activeDraft?.id) return;
     try {
       await api.ai.deleteDraft(activeDraft.id);
-      setHistory(prev => prev.filter(item => item.id !== activeDraft.id));
+      setHistory((prev) => prev.filter((it) => it.id !== activeDraft.id));
       setActiveDraft(null);
-      setDetectedIntent("");
       setError("");
     } catch (err) {
       setError(err.message || "Suppression impossible.");
@@ -271,12 +299,12 @@ export function Assistant({ go }) {
   };
 
   const useDraft = async () => {
-    if (!activeDraft || itemIntent(activeDraft) !== "draft_devis") return;
+    if (!hasDraft) return;
     let draftToUse = activeDraft;
     try {
       draftToUse = await api.ai.markDraftUsed(activeDraft.id);
       setActiveDraft(draftToUse);
-      setHistory(prev => prev.map(item => item.id === draftToUse.id ? draftToUse : item));
+      setHistory((prev) => prev.map((it) => (it.id === draftToUse.id ? draftToUse : it)));
     } catch (err) {
       setError(err.message || "Impossible de marquer le brouillon comme utilisé.");
       return;
@@ -285,181 +313,138 @@ export function Assistant({ go }) {
   };
 
   return (
-    <div className="otb-ds-scope max-w-[1180px] mx-auto w-full p-5 pb-24 md:p-8 grid lg:grid-cols-[1fr_340px] gap-5">
-      <style>{`
-        .otb-assistant-mascot{ display:flex; align-items:center; gap:14px; margin-top:16px; padding:16px; border:1px solid rgba(255,122,92,.22); border-radius:var(--radius-xl); background:var(--ai-grad-soft); }
-        .otb-assistant-example{ padding:7px 12px; border-radius:var(--radius-pill); border:1px solid var(--border); background:var(--surface-sunken); color:var(--text-muted); font-size:var(--fs-caption); text-align:left; }
-        .otb-assistant-example:hover:not(:disabled){ background:var(--surface-hover); color:var(--text-strong); }
-        .otb-history-item{ text-align:left; border-radius:var(--radius-lg); padding:12px; transition:var(--transition-colors); }
-        .otb-history-item:hover{ background:var(--surface-hover)!important; }
-      `}</style>
-
-      <div className="flex flex-col gap-5">
-        <Card>
-          <div className="flex items-start gap-3 mb-4">
-            <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--ai-grad)", color: "#fff", boxShadow: "var(--ai-glow)" }}>
-              <Sparkles size={18} />
+    <div className="aiq">
+      <div className="aiq-grid">
+        <div className="aiq-main">
+          <section className="aiq-hero">
+            <div className="aiq-top">
+              <OtarieOrb size={56} state={loading ? "generating" : "idle"} />
+              <div className="aiq-title">
+                <h1>Otarie IA <span className="aiq-tag">COPILOTE</span></h1>
+                <p>Décris une prestation, Otarie structure un brouillon de devis. Tu valides et choisis le client dans l'éditeur.</p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-lg font-semibold" style={{ color: "var(--text-strong)" }}>Assistant IA</h2>
-              <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-                Structure un brouillon de devis. Le client sera choisi dans l'éditeur.
-              </p>
-            </div>
-          </div>
 
-          <AssistantMascot state={mascotState} message={mascotMessage} slowModel={slowModel} />
-
-          <label className="flex flex-col gap-2">
-            <span className="text-[13px] font-medium" style={{ color: "var(--text-strong)" }}>Décris ta demande</span>
-            <Textarea
-              value={description}
-              onChange={e => setDescription(e.target.value)}
-              rows={6}
-              disabled={loading}
-              placeholder="Ex : CRM à 1200 euros, SEO à 900 €, ou site WordPress avec formulaire et SEO pour 3500 euros."
-              style={{ resize: "none" }}
-            />
-          </label>
-
-          <div className="flex flex-wrap gap-2 mt-3">
-            {EXAMPLES.map((example) => (
-              <button
-                key={example}
-                type="button"
-                onClick={() => generate(example)}
+            <div className="aiq-compose">
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) generate(); }}
+                rows={5}
                 disabled={loading}
-                className="otb-assistant-example"
-                style={{ opacity: loading ? 0.6 : 1 }}
-              >
-                {example}
-              </button>
-            ))}
-          </div>
+                placeholder="Ex : site vitrine WordPress de 5 pages avec formulaire et SEO pour 3500 €…"
+              />
+              <div className="aiq-compose__bar">
+                <span className="aiq-hint">{Icons.bolt({ size: 13 })} Modèle local · validation humaine avant création</span>
+                <button className="aiq-send" onClick={() => generate()} disabled={loading}>
+                  {loading
+                    ? <span className="aiq-spin" style={{ display: "grid", placeItems: "center" }}>{Icons.refresh({ size: 17 })}</span>
+                    : Icons.sparkText({ size: 17 })}
+                  {loading ? "Génération…" : "Générer le brouillon"}
+                </button>
+              </div>
+            </div>
 
-          {detectedIntent && <div className="mt-4"><AssistantNotice tone="ai">{ACTION_LABELS[detectedIntent]}</AssistantNotice></div>}
-          {error && <div className="mt-4"><AssistantNotice tone="danger">{error}</AssistantNotice></div>}
+            <div className="aiq-chips">
+              {QUICK_PROMPTS.map((p) => (
+                <button key={p.label} className="aiq-chip" disabled={loading} onClick={() => generate(p.text)}>
+                  {Icons.sparkText({ size: 15 })} {p.label}
+                </button>
+              ))}
+            </div>
 
-          <div className="flex justify-end mt-4">
-            <Button onClick={() => generate()} disabled={loading} loading={loading} iconLeft={<Wand2 />}>
-              {loading ? "Génération en cours..." : "Générer"}
-            </Button>
-          </div>
-        </Card>
+            {loading && (
+              <div className="aiq-state aiq-state--load" aria-live="polite">
+                {WAITING_MESSAGES[waitingIndex]}
+                <span className="aiq-state__bar" />
+                {slowModel && <span style={{ flex: "none", opacity: .8 }}>premier appel un peu long…</span>}
+              </div>
+            )}
+            {error && !loading && (
+              <div className="aiq-state aiq-state--err">{error}</div>
+            )}
+          </section>
 
-        {result && itemIntent(activeDraft) === "draft_devis" && (
-          <Card>
-            <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-subtle)" }}>Brouillon IA</span>
-                  <StatusPill status={activeDraft.status} />
-                  <IntentPill intent={itemIntent(activeDraft)} />
+          {hasDraft && (
+            <section className="aiq-card">
+              <div className="aiq-rh">
+                <div className="aiq-rh__t">
+                  <div className="aiq-eyebrow">
+                    <span>Brouillon Otarie</span>
+                    <Badge tone={STATUS_TONE[activeDraft.status] || "accent"}>{STATUS_LABELS[activeDraft.status] || "brouillon"}</Badge>
+                  </div>
+                  <h2>{result.title}</h2>
+                  {result.summary && <p>{result.summary}</p>}
                 </div>
-                <h3 className="text-lg font-semibold" style={{ color: "var(--text-strong)" }}>{result.title}</h3>
-                <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>{result.summary}</p>
+                <div className="aiq-total">
+                  <div className="aiq-total__l">Total estimé HT</div>
+                  <div className="aiq-total__v">{EUR(total || 0)}</div>
+                  {draftResult(activeDraft)?.detectedBudget && (
+                    <div className="aiq-total__b">budget visé : {EUR(draftResult(activeDraft).detectedBudget)}</div>
+                  )}
+                </div>
               </div>
-              <div className="px-4 py-3 rounded-xl text-right" style={{ background: "var(--brand-subtle)", color: "var(--brand-fg)" }}>
-                <div className="text-xs font-medium">Total estimé HT</div>
-                <div className="otb-money text-xl font-semibold">{EUR(total || 0)}</div>
-                {draftResult(activeDraft)?.detectedBudget && (
-                  <div className="mt-1 text-[11px]">Budget : {EUR(draftResult(activeDraft).detectedBudget)}</div>
-                )}
+
+              <div className="aiq-note aiq-note--warn">{Icons.bolt({ size: 14 })} Brouillon non enregistré — relis-le avant de l'utiliser.</div>
+
+              {warnings.map((w) => (
+                <div className="aiq-note aiq-note--warn" key={w}>{w}</div>
+              ))}
+
+              <Lines lines={result.lines || []} />
+
+              {(result.paymentTerms || result.legalMentions) && (
+                <div className="aiq-meta">
+                  {result.paymentTerms && <div className="aiq-meta__c"><b>Paiement</b> · {result.paymentTerms}</div>}
+                  {result.legalMentions && <div className="aiq-meta__c"><b>Mentions</b> · {result.legalMentions}</div>}
+                </div>
+              )}
+
+              <div className="aiq-actions">
+                <button className="aiq-btn aiq-btn--danger" onClick={deleteDraft}><Trash2 size={15} /> Supprimer</button>
+                <button className="aiq-btn aiq-btn--ghost" onClick={() => generate(activeDraft.prompt || description)} disabled={loading}>
+                  {Icons.refresh({ size: 15 })} Régénérer
+                </button>
+                <button className="aiq-btn aiq-btn--primary" onClick={useDraft}>
+                  Créer le devis <ArrowRight size={15} />
+                </button>
               </div>
-            </div>
-
-            <div className="mb-4"><AssistantNotice tone="warning">Ce brouillon IA n'est pas encore enregistré.</AssistantNotice></div>
-
-            {briefWarnings.length > 0 && (
-              <div className="mb-4 flex flex-col gap-2">
-                {briefWarnings.map((warning) => (
-                  <AssistantNotice key={warning} tone="warning">{warning}</AssistantNotice>
-                ))}
-              </div>
-            )}
-
-            {activeDraft.prompt && (
-              <div className="px-3 py-2 rounded-xl text-sm mb-4" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
-                <span className="font-medium" style={{ color: "var(--text-strong)" }}>Prompt : </span>{activeDraft.prompt}
-              </div>
-            )}
-
-            <DraftLines lines={result.lines || []} />
-
-            {(result.paymentTerms || result.legalMentions) && (
-              <div className="grid md:grid-cols-2 gap-3 mt-4">
-                {result.paymentTerms && (
-                  <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
-                    <span className="font-medium" style={{ color: "var(--text-strong)" }}>Paiement : </span>{result.paymentTerms}
-                  </div>
-                )}
-                {result.legalMentions && (
-                  <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
-                    <span className="font-medium" style={{ color: "var(--text-strong)" }}>Mentions : </span>{result.legalMentions}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap justify-end gap-2 mt-4">
-              <Button variant="secondary" onClick={deleteDraft} iconLeft={<Trash2 />}>Supprimer de l'historique</Button>
-              <Button onClick={useDraft} iconRight={<ArrowRight />}>
-                Utiliser ce brouillon dans un nouveau devis
-              </Button>
-            </div>
-          </Card>
-        )}
-      </div>
-
-      <Card className="h-fit lg:sticky lg:top-20">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <History size={16} style={{ color: "var(--brand)" }} />
-            <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Historique récent</h3>
-          </div>
-          <IconButton type="button" onClick={loadHistory} disabled={historyLoading} title="Rafraîchir" aria-label="Rafraîchir" size="sm" variant="outline">
-            <RefreshCw size={14} className={historyLoading ? "animate-spin" : ""} />
-          </IconButton>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          {history.length === 0 && (
-            <div className="text-sm rounded-xl px-3 py-4" style={{ background: "var(--surface-sunken)", color: "var(--text-muted)" }}>
-              Aucun brouillon IA pour le moment.
-            </div>
+            </section>
           )}
-          {history.map((item) => {
-            const selected = activeDraft?.id === item.id;
-            const intent = itemIntent(item);
-            const totalAmount = draftTotal(item);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => openDraft(item.id)}
-                className="otb-history-item"
-                style={{ background: selected ? "var(--brand-subtle)" : "var(--surface-sunken)", border: `1px solid ${selected ? "var(--brand-border)" : "var(--border)"}` }}
-              >
-                <div className="flex items-start justify-between gap-2 mb-2">
-                  <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>{formatDate(item.createdAt)}</div>
-                  <div className="flex items-center gap-1">
-                    <IntentPill intent={intent} />
-                    <StatusPill status={item.status} />
-                  </div>
-                </div>
-                <div className="text-sm font-medium line-clamp-2" style={{ color: "var(--text-strong)" }}>{item.title}</div>
-                <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-muted)" }}>{item.prompt}</div>
-                {intent === "draft_devis" && (
-                  <div className="flex items-center justify-between mt-2 text-[11px] otb-money" style={{ color: "var(--text-subtle)" }}>
-                    <span>{lineCount(item)} ligne{lineCount(item) > 1 ? "s" : ""}</span>
-                    <span>{EUR(totalAmount || 0)}</span>
-                  </div>
-                )}
-              </button>
-            );
-          })}
         </div>
-      </Card>
+
+        <aside className="aiq-side">
+          <div className="aiq-side__h">
+            {Icons.clock({ size: 16 })}
+            <h3>Historique</h3>
+            <button className="aiq-refresh" onClick={loadHistory} disabled={historyLoading} title="Rafraîchir" aria-label="Rafraîchir">
+              <span className={historyLoading ? "aiq-spin" : ""} style={{ display: "grid", placeItems: "center" }}>{Icons.refresh({ size: 15 })}</span>
+            </button>
+          </div>
+          <div className="aiq-hist">
+            {history.length === 0 ? (
+              <div className="aiq-hempty">Aucun brouillon pour l'instant. Lance ta première demande à gauche.</div>
+            ) : (
+              history.map((item) => {
+                const selected = activeDraft?.id === item.id;
+                return (
+                  <button key={item.id} className={"aiq-hitem" + (selected ? " on" : "")} onClick={() => openDraft(item.id)}>
+                    <div className="aiq-hitem__top">
+                      <span className="aiq-hitem__date">{formatDate(item.createdAt)}</span>
+                      <Badge tone={STATUS_TONE[item.status] || "accent"}>{STATUS_LABELS[item.status] || "brouillon"}</Badge>
+                    </div>
+                    <div className="aiq-hitem__title">{item.title || item.prompt}</div>
+                    <div className="aiq-hitem__foot">
+                      <span>{lineCount(item)} ligne{lineCount(item) > 1 ? "s" : ""}</span>
+                      <span>{EUR(draftTotal(item) || 0)}</span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
