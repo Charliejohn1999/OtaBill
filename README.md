@@ -14,6 +14,10 @@ docker compose up --build
 
 The Fastify API authenticates browser sessions with the `otabill_session` httpOnly cookie. PostgreSQL stores the application data, and local Docker runs the frontend, backend, database, Ollama, and PDF service together.
 
+## Database backups
+
+PostgreSQL holds all business data (invoices, quotes, clients), so backups are required before production. Use `scripts/backup-db.sh` (timestamped `pg_dump` with retention) and `scripts/restore-db.sh`, schedule a daily cron, and copy the dumps offsite. A managed database with automatic backups is a valid alternative. See [docs/backups.md](docs/backups.md).
+
 ## Production database migrations
 
 Prisma migrations are the source of truth for production schema changes. Read [docs/prisma-production.md](docs/prisma-production.md) before running migrations on a production or staging database, especially if the database already has tables but no `_prisma_migrations` history.

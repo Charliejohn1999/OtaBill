@@ -8,3 +8,8 @@ npm-debug.log
 backend/node_modules/
 backend/dist/
 backend/.env
+
+# Sauvegardes locales de la base (ne jamais committer de dump de données)
+backups/
+*.dump
+*.dump.partial

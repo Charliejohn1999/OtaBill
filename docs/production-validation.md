@@ -62,7 +62,7 @@ Follow [Prisma production runbook](prisma-production.md) for the actual database
 
 Minimum signoff:
 
-- database backup exists and has been verified;
+- database backup exists and has been verified (see [backups runbook](backups.md): `scripts/backup-db.sh`, offsite copy, and a tested restore via `scripts/restore-db.sh`);
 - `backend/prisma/migrations/` comes from the deployed commit;
 - `npx prisma migrate status` has been reviewed;
 - `npx prisma migrate deploy` has succeeded, or the documented existing-database strategy has been completed;
