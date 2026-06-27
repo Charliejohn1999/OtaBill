@@ -260,6 +260,22 @@ export const api = {
     memorize: (lines) => request("/services/memorize", { method: "POST", body: JSON.stringify({ lines }) }),
   },
 
+  admin: {
+    stats: () => request("/admin/stats"),
+    users: (params = {}) => {
+      const q = new URLSearchParams();
+      if (params.page) q.set("page", String(params.page));
+      if (params.limit) q.set("limit", String(params.limit));
+      if (params.search) q.set("search", params.search);
+      if (params.status) q.set("status", params.status);
+      const qs = q.toString();
+      return request("/admin/users" + (qs ? "?" + qs : ""));
+    },
+    user: (id) => request(`/admin/users/${id}`),
+    updateUserStatus: (id, status) =>
+      request(`/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  },
+
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),
 
   settings: {

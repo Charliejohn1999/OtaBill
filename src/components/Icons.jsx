@@ -41,6 +41,7 @@ export const Icons = {
   sparkText: (p) => <_I {...p}><path d="M4 7h10M4 12h7M4 17h5"/><path d="M17.5 13.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Z"/></_I>,
   calendar: (p) => <_I {...p}><rect x="3.5" y="4.5" width="17" height="16" rx="2.5"/><path d="M3.5 9h17M8 2.5v4M16 2.5v4"/></_I>,
   command: (p) => <_I {...p}><path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6Z"/></_I>,
+  admin: (p) => <_I {...p}><path d="M12 2.75 19 5.5v5.5c0 4.4-2.9 8.3-7 9.75-4.1-1.45-7-5.35-7-9.75V5.5l7-2.75Z"/><path d="M9.2 11.8l2 2 3.6-3.8"/></_I>,
 };
 
 export function OtaMark({ size = 38, radius = 12 }) {

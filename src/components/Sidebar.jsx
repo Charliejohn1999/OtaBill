@@ -117,6 +117,7 @@ export function normalizeRoute(view) {
     devis: "devis", factures: "factures", facture: "factures",
     settings: "settings", apparence: "settings",
     assistant: "assistant",
+    admin: "admin",
   };
   return map[base] || map[view] || base;
 }
@@ -128,6 +129,14 @@ export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
     if (document.getElementById("sb-css")) return;
     const s = document.createElement("style"); s.id = "sb-css"; s.textContent = SIDEBAR_CSS; document.head.appendChild(s);
   }, []);
+
+  // Le bouton Administration n'est proposé qu'aux administrateurs. La sécurité
+  // réelle reste assurée côté backend.
+  const navGroups = user?.role === "ADMIN"
+    ? NAV_GROUPS.map((g) => g.group === "Espace"
+        ? { ...g, items: [...g.items, { id: "admin", label: "Administration", icon: "admin" }] }
+        : g)
+    : NAV_GROUPS;
 
   return (
     <aside className={"sb" + (rail ? " is-rail" : "")}>
@@ -147,7 +156,7 @@ export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
       </div>
 
       <nav className="sb__nav">
-        {NAV_GROUPS.map((g) => (
+        {navGroups.map((g) => (
           <div key={g.group}>
             <div className="sb__grp">{g.group}</div>
             {g.items.map((it) => (
