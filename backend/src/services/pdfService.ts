@@ -35,9 +35,32 @@ export type PdfPreviewInput = {
   dueDate?: string | null;
   sourceQuote?: string | null;
   theme?: string;
-  client?: { name?: string; city?: string | null; contact?: string | null; email?: string | null; phone?: string | null };
+  client?: ClientInput;
   lines?: RawLine[];
-  settings?: { vatMention?: string | null; showVatMention?: boolean; approvalMention?: string | null; showApprovalMention?: boolean };
+  settings?: {
+    vatMention?: string | null;
+    showVatMention?: boolean;
+    approvalMention?: string | null;
+    showApprovalMention?: boolean;
+    showEmail?: boolean;
+    showPhone?: boolean;
+    showAddress?: boolean;
+    showSiret?: boolean;
+    showVatNumber?: boolean;
+  };
+};
+
+type ClientInput = {
+  name?: string | null;
+  contact?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  postalCode?: string | null;
+  city?: string | null;
+  country?: string | null;
+  siret?: string | null;
+  vatNumber?: string | null;
 };
 
 const lineInclude = { orderBy: { id: "asc" as const } };
@@ -108,9 +131,19 @@ function buildPayload(args: {
   docType: DocType;
   theme: string;
   document: Record<string, unknown>;
-  client: { name?: string | null; city?: string | null; contact?: string | null; email?: string | null; phone?: string | null };
+  client: ClientInput;
   emitter: Emitter;
-  settings: { vatMention?: string | null; showVatMention?: boolean; approvalMention?: string | null; showApprovalMention?: boolean };
+  settings: {
+    vatMention?: string | null;
+    showVatMention?: boolean;
+    approvalMention?: string | null;
+    showApprovalMention?: boolean;
+    showEmail?: boolean;
+    showPhone?: boolean;
+    showAddress?: boolean;
+    showSiret?: boolean;
+    showVatNumber?: boolean;
+  };
   paymentTerms?: string | null;
 }) {
   return {
@@ -119,10 +152,15 @@ function buildPayload(args: {
     document: args.document,
     client: {
       name: args.client.name ?? "",
-      city: args.client.city ?? null,
       contact: args.client.contact ?? null,
       email: args.client.email ?? null,
       phone: args.client.phone ?? null,
+      address: args.client.address ?? null,
+      postalCode: args.client.postalCode ?? null,
+      city: args.client.city ?? null,
+      country: args.client.country ?? null,
+      siret: args.client.siret ?? null,
+      vatNumber: args.client.vatNumber ?? null,
     },
     emitter: args.emitter ?? {},
     settings: {
@@ -130,6 +168,13 @@ function buildPayload(args: {
       showVatMention: args.settings.showVatMention,
       approvalMention: args.settings.approvalMention,
       showApprovalMention: args.settings.showApprovalMention,
+      // Interrupteurs « Coordonnées émetteur » (Réglages > Documents PDF).
+      // Par défaut visible si non renseigné (compatibilité ascendante).
+      showEmail: args.settings.showEmail ?? true,
+      showPhone: args.settings.showPhone ?? true,
+      showAddress: args.settings.showAddress ?? true,
+      showSiret: args.settings.showSiret ?? true,
+      showVatNumber: args.settings.showVatNumber ?? true,
       paymentTerms: args.paymentTerms ?? null,
     },
   };
@@ -147,7 +192,7 @@ export async function generateDocumentPdf(
   const [user, settings] = await loadEmitterAndSettings(prisma, userId);
 
   let document: Record<string, unknown>;
-  let client: { name: string; city: string | null; contact: string | null; email: string | null; phone: string | null };
+  let client: ClientInput;
 
   if (docType === "devis") {
     const devis = await prisma.devis.findFirst({
@@ -236,6 +281,11 @@ export async function generateDocumentPdfPreview(
     showVatMention: input.settings?.showVatMention ?? settings?.showVatMention,
     approvalMention: input.settings?.approvalMention ?? settings?.approvalMention,
     showApprovalMention: input.settings?.showApprovalMention ?? settings?.showApprovalMention,
+    showEmail: input.settings?.showEmail ?? settings?.showEmail,
+    showPhone: input.settings?.showPhone ?? settings?.showPhone,
+    showAddress: input.settings?.showAddress ?? settings?.showAddress,
+    showSiret: input.settings?.showSiret ?? settings?.showSiret,
+    showVatNumber: input.settings?.showVatNumber ?? settings?.showVatNumber,
   };
 
   const payload = buildPayload({

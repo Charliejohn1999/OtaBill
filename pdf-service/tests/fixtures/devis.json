@@ -27,8 +27,12 @@
   },
   "client": {
     "name": "CPTS MONTREUIL",
-    "city": "93100 MONTREUIL France",
-    "siret": "92338767400016"
+    "address": "12 rue de Paris",
+    "postalCode": "93100",
+    "city": "Montreuil",
+    "country": "France",
+    "siret": "92338767400016",
+    "vatNumber": "FR92338767400016"
   },
   "emitter": {
     "name": "Charles SARFATI",
@@ -38,7 +42,9 @@
     "address": "42 Avenue de cour",
     "postalCode": "1007",
     "city": "Lausanne",
-    "country": "Suisse"
+    "country": "Suisse",
+    "siret": "90123456700019",
+    "vatNumber": "CHE123456789"
   },
   "settings": {
     "vatMention": "TVA non applicable, art. 293 B du CGI",
