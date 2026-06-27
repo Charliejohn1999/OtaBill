@@ -11,11 +11,13 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
   "document": { number, date, amount, payment, legal, subtitle, showSubtitle,
                 dueDate?, due?, validityDays?, sourceQuote?,
                 lines: [{ label, description, quantity, unitPrice, unit? }] },
-  "client":  { name, city?, contact?, email?, phone?, siret?, addressLines? },
+  "client":  { name, contact?, email?, phone?, address?, postalCode?, city?,
+               country?, siret?, vatNumber?, addressLines? },
   "emitter": { name, company?, contact?, email?, phone?, address?, postalCode?,
                city?, country?, siret?, vatNumber? },
   "settings": { vatMention?, showVatMention?, approvalMention?,
-                showApprovalMention?, paymentTerms? }
+                showApprovalMention?, paymentTerms?,
+                showEmail?, showPhone?, showAddress?, showSiret?, showVatNumber? }
 }
 """
 
@@ -32,8 +34,23 @@ def _non_empty(*parts) -> list:
     return [p for p in (str(x).strip() if x is not None else "" for x in parts) if p]
 
 
-def _emitter_block(emitter: dict) -> dict:
+def _address_lines(source: dict) -> list:
+    """Construit des lignes d'adresse propres à partir des champs bruts."""
+    lines = []
+    raw_address = (source.get("address") or "").strip()
+    if raw_address:
+        lines.extend(line.strip() for line in raw_address.splitlines() if line.strip())
+    city_line = " ".join(_non_empty(source.get("postalCode"), source.get("city")))
+    if city_line:
+        lines.append(city_line)
+    if source.get("country"):
+        lines.append(str(source["country"]).strip())
+    return lines
+
+
+def _emitter_block(emitter: dict, settings: dict) -> dict:
     emitter = emitter or {}
+    settings = settings or {}
     company = (emitter.get("company") or "").strip()
     user_name = (emitter.get("name") or "").strip()
     if company:
@@ -41,22 +58,22 @@ def _emitter_block(emitter: dict) -> dict:
     else:
         name, contact = user_name, (emitter.get("contact") or "").strip()
 
-    address_lines = []
-    raw_address = (emitter.get("address") or "").strip()
-    if raw_address:
-        address_lines.extend(line.strip() for line in raw_address.splitlines() if line.strip())
-    city_line = " ".join(_non_empty(emitter.get("postalCode"), emitter.get("city")))
-    if city_line:
-        address_lines.append(city_line)
-    if emitter.get("country"):
-        address_lines.append(str(emitter["country"]).strip())
+    # Les interrupteurs « Coordonnées émetteur » (Réglages > Documents PDF)
+    # pilotent l'affichage. Absent -> visible (compatibilité ascendante).
+    show_address = settings.get("showAddress", True)
+    show_email = settings.get("showEmail", True)
+    show_phone = settings.get("showPhone", True)
+    show_siret = settings.get("showSiret", True)
+    show_vat = settings.get("showVatNumber", True)
 
     return {
         "name": name,
         "contact": contact or None,
-        "email": emitter.get("email") or None,
-        "phone": emitter.get("phone") or None,
-        "address_lines": address_lines,
+        "email": (emitter.get("email") or None) if show_email else None,
+        "phone": (emitter.get("phone") or None) if show_phone else None,
+        "address_lines": _address_lines(emitter) if show_address else [],
+        "siret": (emitter.get("siret") or None) if show_siret else None,
+        "vat_number": (emitter.get("vatNumber") or None) if show_vat else None,
     }
 
 
@@ -64,12 +81,15 @@ def _client_block(client: dict) -> dict:
     client = client or {}
     address_lines = client.get("addressLines")
     if not address_lines:
-        # le modèle Client n'a pas d'adresse détaillée -> on retombe sur la ville
-        address_lines = _non_empty(client.get("city"))
+        address_lines = _address_lines(client)
+        if not address_lines:
+            # Repli sur la ville seule si aucune adresse détaillée n'est saisie.
+            address_lines = _non_empty(client.get("city"))
     return {
         "name": client.get("name") or "",
         "address_lines": list(address_lines),
         "siret": client.get("siret") or None,
+        "vat_number": client.get("vatNumber") or None,
     }
 
 
@@ -169,7 +189,7 @@ def build_context(payload: dict) -> dict:
         "issue_date": issue_date,
         "due_label": due_label,
         "due_date": due_date,
-        "emitter": _emitter_block(payload.get("emitter")),
+        "emitter": _emitter_block(payload.get("emitter"), settings),
         "client": _client_block(payload.get("client")),
         "items": items,
         "total_label": "Total HT" if _is_vat_exempt(vat_mention) else "Total TTC",

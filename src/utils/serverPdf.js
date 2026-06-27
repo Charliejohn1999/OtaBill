@@ -45,7 +45,10 @@ export async function downloadDocumentPdf(kind, doc, { theme } = {}) {
 }
 
 // Réglages par-document transmis à l'aperçu (le reste vient des réglages enregistrés).
-const PREVIEW_SETTING_KEYS = ["vatMention", "showVatMention", "approvalMention", "showApprovalMention"];
+const PREVIEW_SETTING_KEYS = [
+  "vatMention", "showVatMention", "approvalMention", "showApprovalMention",
+  "showEmail", "showPhone", "showAddress", "showSiret", "showVatNumber",
+];
 
 // Convertit l'état courant de l'éditeur (pdfParams) en corps d'aperçu serveur.
 export function buildPreviewBody(type, params = {}) {
@@ -66,10 +69,15 @@ export function buildPreviewBody(type, params = {}) {
     theme: s.pdfTheme || undefined,
     client: {
       name: params.client?.name || "",
-      city: params.client?.city || null,
       contact: params.client?.contact || null,
       email: params.client?.email || null,
       phone: params.client?.phone || null,
+      address: params.client?.address || null,
+      postalCode: params.client?.postalCode || null,
+      city: params.client?.city || null,
+      country: params.client?.country || null,
+      siret: params.client?.siret || null,
+      vatNumber: params.client?.vatNumber || null,
     },
     lines: (params.lines || []).map((l) => ({
       label: l.label || "",

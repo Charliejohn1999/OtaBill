@@ -30,9 +30,17 @@ def test_build_context_devis():
     assert "1007 Lausanne" in ctx["emitter"]["address_lines"]
     assert "Suisse" in ctx["emitter"]["address_lines"]
 
-    # Client
+    # Émetteur : SIRET et N° TVA exposés
+    assert ctx["emitter"]["siret"] == "90123456700019"
+    assert ctx["emitter"]["vat_number"] == "CHE123456789"
+
+    # Client : adresse détaillée reconstruite + SIRET + N° TVA
     assert ctx["client"]["name"] == "CPTS MONTREUIL"
     assert ctx["client"]["siret"] == "92338767400016"
+    assert ctx["client"]["vat_number"] == "FR92338767400016"
+    assert "12 rue de Paris" in ctx["client"]["address_lines"]
+    assert "93100 Montreuil" in ctx["client"]["address_lines"]
+    assert "France" in ctx["client"]["address_lines"]
 
     # Lignes : description multi-lignes -> bullets ; mono-ligne -> note
     assert len(ctx["items"]) == 2
@@ -78,3 +86,35 @@ def test_facture_echeance_fallback():
     payload["document"]["due"] = None
     ctx = build_context(payload)
     assert ctx["due_date"] == "À réception"
+
+
+def test_emitter_toggles_hide_fields():
+    payload = _load("devis.json")
+    payload["settings"].update({
+        "showSiret": False,
+        "showVatNumber": False,
+        "showAddress": False,
+        "showEmail": False,
+        "showPhone": False,
+    })
+    ctx = build_context(payload)
+
+    assert ctx["emitter"]["siret"] is None
+    assert ctx["emitter"]["vat_number"] is None
+    assert ctx["emitter"]["address_lines"] == []
+    assert ctx["emitter"]["email"] is None
+    assert ctx["emitter"]["phone"] is None
+
+    # Les interrupteurs émetteur ne masquent pas les informations du client.
+    assert ctx["client"]["siret"] == "92338767400016"
+    assert ctx["client"]["vat_number"] == "FR92338767400016"
+
+
+def test_emitter_fields_visible_by_default():
+    # Sans interrupteurs explicites, tout reste visible (compatibilité).
+    payload = _load("devis.json")
+    payload["settings"].pop("showSiret", None)
+    payload["settings"].pop("showVatNumber", None)
+    ctx = build_context(payload)
+    assert ctx["emitter"]["siret"] == "90123456700019"
+    assert ctx["emitter"]["vat_number"] == "CHE123456789"
