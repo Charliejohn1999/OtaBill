@@ -17,6 +17,7 @@ import { Assistant } from "./pages/Assistant";
 import { Settings } from "./pages/Settings";
 import { Apparence } from "./pages/Apparence";
 import { SuiviFinancier } from "./pages/SuiviFinancier";
+import { Admin } from "./pages/Admin";
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
@@ -32,6 +33,7 @@ const TITLES = {
   apparence: ["Apparence", "Espace"],
   settings: ["Reglages", "Espace"],
   assistant: ["Otarie IA", "Copilote"],
+  admin: ["Administration", "Espace"],
 };
 
 const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
@@ -305,6 +307,11 @@ export default function App() {
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
+      // Protection visuelle : un non-administrateur est renvoyé au tableau de
+      // bord. La sécurité réelle reste assurée côté Fastify (requireAdmin).
+      case "admin": return user.role === "ADMIN"
+        ? <Admin user={user} toast={toast} />
+        : <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };

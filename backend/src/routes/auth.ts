@@ -106,6 +106,8 @@ function userPayload(user: any) {
     paymentTerms: user.paymentTerms || null,
     legalMentions: user.legalMentions || null,
     defaultCurrency: user.defaultCurrency || "EUR",
+    role: user.role || "USER",
+    status: user.status || "ACTIVE",
   };
 }
 
@@ -130,8 +132,24 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return reply.code(401).send({ error: "Email ou mot de passe incorrect." });
     }
 
+    if (user.status === "SUSPENDED") {
+      return reply.code(403).send({ error: "Ce compte a été suspendu. Contacte le support pour le réactiver." });
+    }
+
+    // L'horodatage de connexion est tenu à jour pour l'espace d'administration ;
+    // un échec ne doit jamais bloquer la connexion elle-même.
+    let updated = user;
+    try {
+      updated = await app.prisma.user.update({
+        where: { id: user.id },
+        data: { lastLoginAt: new Date() },
+      });
+    } catch {
+      // On conserve l'utilisateur tel quel si la mise à jour échoue.
+    }
+
     const token = app.jwt.sign({ userId: user.id });
-    return reply.header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(user) });
+    return reply.header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(updated) });
   });
 
   app.post<{ Body: RegisterBody }>("/register", { schema: { body: registerSchema } }, async (request, reply) => {
