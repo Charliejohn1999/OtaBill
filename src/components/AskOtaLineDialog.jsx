@@ -15,7 +15,7 @@ export function AskOtaLineButton({ onClick }) {
   return (
     <Button
       type="button"
-      variant="ai"
+      variant="secondary"
       size="sm"
       iconLeft={<OtarieOrb size={18} state="idle" glow={false} />}
       onClick={onClick}
@@ -106,7 +106,7 @@ export function AskOtaLineDialog({ open, onClose, onInsert }) {
               >
                 Réessayer
               </Button>
-              <Button type="button" variant="ai" onClick={insert} disabled={loading}>
+              <Button type="button" variant="primary" onClick={insert} disabled={loading}>
                 {readyLines.length > 1 ? "Insérer toutes les lignes" : "Insérer"}
               </Button>
             </>

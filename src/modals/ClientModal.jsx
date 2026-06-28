@@ -44,17 +44,17 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
       }
     >
       <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2"><InputField label="Nom de l'entreprise" value={name} onChange={setName} placeholder="Ex. CPTS Montreuil" /></div>
+        <div className="col-span-2"><InputField label="Nom de l'entreprise" value={name} onChange={setName} placeholder="Nom du client" /></div>
         <InputField label="Contact" value={contact} onChange={setContact} placeholder="Nom du contact" />
-        <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="01 23 45 67 89" />
-        <div className="col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="contact@exemple.fr" type="email" /></div>
-        <div className="col-span-2"><InputField label="Adresse" value={address} onChange={setAddress} placeholder="42 rue de la République" /></div>
-        <InputField label="Code postal" value={postalCode} onChange={setPostalCode} placeholder="93100" />
-        <InputField label="Ville" value={city} onChange={setCity} placeholder="Montreuil" />
-        <InputField label="Pays" value={country} onChange={setCountry} placeholder="France" />
-        <InputField label="Type" value={type} onChange={setType} placeholder="Santé" />
-        <InputField label="SIRET" value={siret} onChange={setSiret} placeholder="123 456 789 00012" />
-        <InputField label="N° TVA" value={vatNumber} onChange={setVatNumber} placeholder="FR12345678901" />
+        <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="Téléphone du client" />
+        <div className="col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>
+        <div className="col-span-2"><InputField label="Adresse" value={address} onChange={setAddress} placeholder="Adresse du client" /></div>
+        <InputField label="Code postal" value={postalCode} onChange={setPostalCode} placeholder="Code postal" />
+        <InputField label="Ville" value={city} onChange={setCity} placeholder="Ville du client" />
+        <InputField label="Pays" value={country} onChange={setCountry} placeholder="Pays" />
+        <InputField label="Type" value={type} onChange={setType} placeholder="Type de client" />
+        <InputField label="SIRET" value={siret} onChange={setSiret} placeholder="Numéro d'identification" />
+        <InputField label="N° TVA" value={vatNumber} onChange={setVatNumber} placeholder="Numéro de TVA si applicable" />
       </div>
     </DialogShell>
   );

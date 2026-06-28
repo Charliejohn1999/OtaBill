@@ -345,12 +345,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
               <div className="flex flex-col gap-4">
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Ex : Paiement à réception par virement."
+                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Ex : TVA non applicable, art. 293 B du CGI."
+                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
 

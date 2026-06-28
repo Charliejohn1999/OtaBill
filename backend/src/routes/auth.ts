@@ -1,5 +1,6 @@
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
+import type { User } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { clearSessionCookie, createSessionCookie } from "../utils/sessionCookie.js";
 
@@ -82,11 +83,50 @@ const profileSchema = {
     siret: { type: ["string", "null"] },
     paymentTerms: { type: ["string", "null"] },
     legalMentions: { type: ["string", "null"] },
-    defaultCurrency: { type: ["string", "null"] },
+    defaultCurrency: { type: ["string", "null"], enum: ["EUR", "CHF", "USD", "GBP", null] },
   },
 };
 
-function userPayload(user: any) {
+const REQUIRED_PROFILE_FIELDS = [
+  ["company", "Renseignez le nom de l'entreprise."],
+  ["address", "Renseignez l'adresse de l'entreprise."],
+  ["postalCode", "Renseignez le code postal."],
+  ["city", "Renseignez la ville."],
+  ["country", "Renseignez le pays."],
+  ["email", "Renseignez une adresse e-mail professionnelle."],
+  ["siret", "Renseignez le numéro d'identification de l'entreprise."],
+  ["defaultCurrency", "Choisissez la devise utilisée."],
+] as const;
+
+type ProfileFieldName = typeof REQUIRED_PROFILE_FIELDS[number][0];
+type ProfileFieldErrors = Partial<Record<ProfileFieldName, string>>;
+
+function textField(source: Record<string, unknown>, key: ProfileFieldName) {
+  const value = source[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function validateProfessionalProfile(source: Record<string, unknown>) {
+  const fieldErrors: ProfileFieldErrors = {};
+
+  REQUIRED_PROFILE_FIELDS.forEach(([key, message]) => {
+    if (!textField(source, key)) fieldErrors[key] = message;
+  });
+
+  const email = textField(source, "email");
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    fieldErrors.email = "Adresse e-mail invalide.";
+  }
+
+  const identifier = textField(source, "siret");
+  if (identifier && identifier.length < 3) {
+    fieldErrors.siret = "Le numéro d'identification est trop court.";
+  }
+
+  return fieldErrors;
+}
+
+function userPayload(user: User) {
   return {
     id: user.id,
     email: user.email,
@@ -187,8 +227,25 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return userPayload(user);
   });
 
-  app.put<{ Body: ProfileBody }>("/me", { preHandler: [app.authenticate], schema: { body: profileSchema } }, async (request) => {
+  app.put<{ Body: ProfileBody }>("/me", { preHandler: [app.authenticate], schema: { body: profileSchema } }, async (request, reply) => {
     const body = request.body as ProfileBody;
+    const existing = await app.prisma.user.findUnique({
+      where: { id: request.user.userId },
+    });
+
+    if (!existing) {
+      throw { statusCode: 401, message: "User not found" };
+    }
+
+    const merged = { ...existing, ...body } as Record<string, unknown>;
+    const fieldErrors = validateProfessionalProfile(merged);
+    if (Object.keys(fieldErrors).length > 0) {
+      return reply.code(422).send({
+        error: "Complétez les informations obligatoires de l'entreprise.",
+        fieldErrors,
+      });
+    }
+
     const user = await app.prisma.user.update({
       where: { id: request.user.userId },
       data: {
