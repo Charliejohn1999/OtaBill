@@ -1,14 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Pen, FileText, CreditCard, Palette, Plus, History, Save,
+  Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2
 } from "lucide-react";
-import { Btn, Card, Switch, Badge, selStyle } from "../components/primitives";
-import { EditorTopBar, EditorTabBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, useArticleDrag } from "../components/EditorShared";
+import { Btn, Switch } from "../components/primitives";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag } from "../components/EditorShared";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { ClientModal } from "../modals/ClientModal";
-import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
@@ -19,18 +18,10 @@ import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
 
-const TABS = [
-  { id: "document", icon: Pen, label: "Document" },
-  { id: "articles", icon: FileText, label: "Articles" },
-  { id: "paiement", icon: CreditCard, label: "Paiement" },
-  { id: "apparence", icon: Palette, label: "Apparence" },
-];
-
 export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
-  const [tab, setTab] = useState("document");
   const [clientId, setClientId] = useState(prefill?.clientId || existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(l => ({ ...l, unit: l.unit || "" }));
@@ -52,6 +43,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [showOptions, setShowOptions] = useState(false);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
@@ -96,8 +88,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   }, [creatingClient, onCreateClient, toast]);
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
-
-  const tabsWithBadge = TABS.map(t => t.id === "articles" ? { ...t, badge: validLines.length } : t);
 
   const save = async (navigate = true, { silent = false } = {}) => {
     if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
@@ -180,18 +170,16 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       />
 
       <div className="flex flex-1 min-h-0">
-        {/* Left panel */}
-        <div className="w-full lg:w-[460px] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)" }}>
-          <EditorTabBar tabs={tabsWithBadge} active={tab} onChange={setTab} />
-          <div className="flex-1 overflow-y-auto p-4">
+        <div className="w-full lg:w-[52%] xl:w-[50%] 2xl:w-[48%] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)", background: "var(--bg)" }}>
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {isAiPrefill && !existing && (
               <div className="mb-4 rounded-xl px-3 py-2.5 text-[12px]" style={{ background: "var(--accent-soft)", color: "var(--accent-text)", border: "1px solid var(--accent)" }}>
                 <span className="font-semibold">Brouillon IA</span> — vérifiez puis enregistrez.
               </div>
             )}
 
-            {tab === "document" && (
-              <>
+            <EditorSection icon={Pen} title="Informations générales">
+              <div className="grid gap-4">
                 <ClientCard
                   client={client}
                   clients={clients}
@@ -199,8 +187,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   onChangeClient={setClientId}
                   onCreate={onCreateClient ? () => setShowClientModal(true) : undefined}
                 />
-                <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Informations du document</div>
-                <div className="flex flex-col gap-3">
+                <div className="grid sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Numéro</label>
                     <div className="px-3 py-2 rounded-xl text-sm font-mono" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
@@ -214,9 +201,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                     </div>
                   </div>
                 </div>
-                <div className="mt-3">
+                <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Sous-titre</label>
+                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Objet du devis</label>
                     <Switch checked={showSubtitle} onChange={setShowSubtitle} />
                   </div>
                   {showSubtitle && (
@@ -224,7 +211,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                       className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   )}
                 </div>
-                <div className="mt-5 pt-4" style={{ borderTop: "1px solid var(--border)" }}>
+                <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>
                   <AttachmentsPanel
                     devisId={savedDevis?.id || null}
                     attachments={savedDevis?.attachments || []}
@@ -239,11 +226,24 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                     <Btn variant="danger" size="sm" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer ce devis</Btn>
                   </div>
                 )}
-              </>
-            )}
+              </div>
+            </EditorSection>
 
-            {tab === "articles" && (
-              <>
+            <EditorSection
+              icon={FileText}
+              title="Prestations"
+              actions={
+                <button onClick={addLine} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg transition-colors" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+                  <Plus size={13} /> Ajouter une ligne
+                </button>
+              }
+            >
+              <div className="hidden sm:grid grid-cols-[1fr_72px_96px_96px] gap-3 px-3 py-2 mb-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide" style={{ background: "var(--surface2)", color: "var(--faint)", border: "1px solid var(--border)" }}>
+                <div>Description</div>
+                <div className="text-center">Qté</div>
+                <div className="text-right">Prix unit. HT</div>
+                <div className="text-right">Total HT</div>
+              </div>
                 <div className="flex flex-col gap-2">
                   {lines.map((l, i) => (
                     <ArticleCard
@@ -269,11 +269,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <AskOtaLineButton onClick={() => setShowAskOta(true)} />
                 </div>
                 <FinancialSummary total={total} validCount={validLines.length} />
-              </>
-            )}
+            </EditorSection>
 
-            {tab === "paiement" && (
-              <div className="flex flex-col gap-4">
+            <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
+              <div className="grid gap-5">
+                <div className="grid gap-4">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
+                    <CreditCard size={14} /> Paiement
+                  </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
                   <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
@@ -284,7 +287,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
+                </div>
 
+                <div className="grid gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
                 <ToggleLine label="Bon pour accord" checked={pdfSettings.showApprovalMention} onChange={v => setPdfSettings(p => ({ ...p, showApprovalMention: v }))} />
                 <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
@@ -298,16 +303,19 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                 <ToggleLine label="SIRET" checked={pdfSettings.showSiret} onChange={v => setPdfSettings(p => ({ ...p, showSiret: v }))} />
                 <ToggleLine label="IBAN" checked={pdfSettings.showIbanOnQuotes} onChange={v => setPdfSettings(p => ({ ...p, showIbanOnQuotes: v }))} />
                 <ToggleLine label="BIC" checked={pdfSettings.showBicOnQuotes} onChange={v => setPdfSettings(p => ({ ...p, showBicOnQuotes: v }))} />
-              </div>
-            )}
+                </div>
 
-            {tab === "apparence" && (
-              <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
-            )}
+                <div className="grid gap-3 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
+                    <Palette size={14} /> Apparence
+                  </div>
+                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
+                </div>
+              </div>
+            </EditorOptionsPanel>
           </div>
         </div>
 
-        {/* Right panel - Preview */}
         <div className="hidden lg:flex flex-1 min-w-0">
           <DocPreview type="devis" params={pdfParams} disabled={!clientId || validLines.length === 0} />
         </div>

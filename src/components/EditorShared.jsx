@@ -85,6 +85,65 @@ export function EditorTabBar({ tabs, active, onChange }) {
   );
 }
 
+export function EditorSection({ icon: Icon, title, eyebrow, actions, children, className = "" }) {
+  return (
+    <section
+      className={`rounded-2xl p-4 sm:p-5 ${className}`}
+      style={{
+        background: "var(--surface)",
+        border: "1px solid var(--border)",
+        boxShadow: "var(--shadow-sm)",
+      }}
+    >
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <div className="flex items-center gap-3 min-w-0">
+          {Icon && (
+            <div className="grid place-items-center w-9 h-9 rounded-xl shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+              <Icon size={17} />
+            </div>
+          )}
+          <div className="min-w-0">
+            {eyebrow && (
+              <div className="text-[11px] font-semibold uppercase tracking-wide mb-0.5" style={{ color: "var(--faint)" }}>
+                {eyebrow}
+              </div>
+            )}
+            <h2 className="text-[15px] font-semibold truncate" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>
+              {title}
+            </h2>
+          </div>
+        </div>
+        {actions && <div className="flex items-center gap-2 shrink-0">{actions}</div>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function EditorOptionsPanel({ open, onToggle, children }) {
+  return (
+    <div className="rounded-2xl" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:opacity-80"
+        style={{ color: "var(--text)" }}
+      >
+        <div>
+          <div className="text-[13px] font-semibold">Options du document</div>
+          <div className="text-[11px]" style={{ color: "var(--faint)" }}>Paiement, mentions et apparence PDF</div>
+        </div>
+        <ChevronDown size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} style={{ color: "var(--muted)" }} />
+      </button>
+      {open && (
+        <div className="px-4 pb-4 pt-1" style={{ borderTop: "1px solid var(--border)" }}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, onCreate }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
