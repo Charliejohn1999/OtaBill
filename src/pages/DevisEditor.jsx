@@ -7,6 +7,7 @@ import { Btn, Card, Switch, Badge, selStyle } from "../components/primitives";
 import { EditorTopBar, EditorTabBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, useArticleDrag } from "../components/EditorShared";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
+import { ClientModal } from "../modals/ClientModal";
 import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
@@ -25,7 +26,7 @@ const TABS = [
   { id: "apparence", icon: Palette, label: "Apparence" },
 ];
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -46,6 +47,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+  const [showClientModal, setShowClientModal] = useState(false);
+  const [creatingClient, setCreatingClient] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -75,6 +78,22 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const handleAskLineInsert = useCallback((generatedLines) => {
     setLines(prev => [...prev, ...generatedLines.map(line => ({ ...line, unit: "" }))]);
   }, []);
+  const handleCreateClient = useCallback(async (payload) => {
+    if (!onCreateClient || creatingClient) return;
+    setCreatingClient(true);
+    try {
+      const created = await onCreateClient(payload);
+      if (created?.id) {
+        setClientId(created.id);
+        setShowClientModal(false);
+        toast("Client créé et sélectionné");
+      }
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Création du client impossible"));
+    } finally {
+      setCreatingClient(false);
+    }
+  }, [creatingClient, onCreateClient, toast]);
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
 
@@ -146,8 +165,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     subtitle: showSubtitle ? subtitle : null,
   };
 
-  if (clients.length === 0) return <div className="p-8 text-center" style={{ color: "var(--muted)" }}>Créez d'abord un client.</div>;
-
   return (
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
@@ -175,7 +192,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
             {tab === "document" && (
               <>
-                <ClientCard client={client} clients={clients} clientId={clientId} onChangeClient={setClientId} />
+                <ClientCard
+                  client={client}
+                  clients={clients}
+                  clientId={clientId}
+                  onChangeClient={setClientId}
+                  onCreate={onCreateClient ? () => setShowClientModal(true) : undefined}
+                />
                 <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Informations du document</div>
                 <div className="flex flex-col gap-3">
                   <div>
@@ -292,6 +315,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
       {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
+      {showClientModal && (
+        <ClientModal
+          onClose={() => setShowClientModal(false)}
+          onSave={handleCreateClient}
+          saving={creatingClient}
+        />
+      )}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       <AskOtaLineDialog open={showAskOta} onClose={() => setShowAskOta(false)} onInsert={handleAskLineInsert} />
     </div>
