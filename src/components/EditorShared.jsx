@@ -85,7 +85,7 @@ export function EditorTabBar({ tabs, active, onChange }) {
   );
 }
 
-export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }) {
+export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, onCreate }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
 
@@ -100,7 +100,19 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }
 
   return (
     <div className="mb-5">
-      <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <div className="text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>Client</div>
+        {onCreate && (
+          <button
+            type="button"
+            onClick={onCreate}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] font-medium transition-all hover:opacity-80"
+            style={{ color: "var(--accent-text)", background: "var(--accent-soft)", border: "1px solid var(--accent)" }}
+          >
+            <Plus size={13} /> Nouveau client
+          </button>
+        )}
+      </div>
       {client ? (
         <div className="rounded-xl p-3.5 relative" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
           <div className="flex items-start justify-between gap-2 mb-1">
@@ -139,12 +151,19 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit }
           </div>
         </div>
       ) : (
-        <select value={clientId} onChange={e => onChangeClient(e.target.value)} aria-label="Sélectionner un client"
-          className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
-          style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-          <option value="">Sélectionner un client</option>
-          {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <div className="rounded-xl p-3.5" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+          <select value={clientId} onChange={e => onChangeClient(e.target.value)} aria-label="Sélectionner un client"
+            className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
+            style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}>
+            <option value="">Sélectionner un client</option>
+            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          {clients.length === 0 && (
+            <div className="mt-2 text-[12px] leading-relaxed" style={{ color: "var(--faint)" }}>
+              Aucun client pour l’instant. Créez-le ici pour continuer le devis sans quitter l’éditeur.
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
