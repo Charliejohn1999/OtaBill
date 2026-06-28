@@ -63,7 +63,9 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     const message = data?.error && data.error !== "Bad Request" ? data.error : data?.message || data?.error || `HTTP ${res.status}`;
-    throw new Error(message);
+    const error = new Error(message);
+    if (data?.fieldErrors && typeof data.fieldErrors === "object") error.fieldErrors = data.fieldErrors;
+    throw error;
   }
   return data;
 }

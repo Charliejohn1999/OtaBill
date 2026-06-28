@@ -184,3 +184,9 @@ input:focus, textarea:focus, select:focus {
     -moz-osx-font-smoothing: grayscale;
   }
 }
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--faint);
+  opacity: 0.58;
+}
