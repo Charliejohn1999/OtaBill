@@ -4,10 +4,9 @@ import {
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
-import { EditorTopBar, EditorTabBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, useArticleDrag } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag } from "../components/EditorShared";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
-import { LabelAutocomplete } from "../components/ServicePicker";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { EUR, today } from "../utils";
@@ -17,18 +16,10 @@ import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
 
-const TABS = [
-  { id: "document", icon: Pen, label: "Document" },
-  { id: "articles", icon: FileText, label: "Articles" },
-  { id: "paiement", icon: CreditCard, label: "Paiement" },
-  { id: "apparence", icon: Palette, label: "Apparence" },
-];
-
 export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete }) {
   const existing = id && factures.find(x => x.id === id);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
 
-  const [tab, setTab] = useState("document");
   const [mode, setMode] = useState(existing?.fromDevis ? "convert" : "manual");
   const [src, setSrc] = useState(existing?.fromDevis || acceptedDevis[0]?.id || "");
   const [clientId, setClientId] = useState(existing?.clientId || clients[0]?.id || "");
@@ -49,6 +40,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
+  const [showOptions, setShowOptions] = useState(false);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
@@ -81,7 +73,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   }, []);
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
-  const tabsWithBadge = TABS.map(t => t.id === "articles" ? { ...t, badge: validLines.length } : t);
 
   const importFromDevis = () => {
     if (srcDevis?.lines?.length) {
@@ -178,16 +169,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       />
 
       <div className="flex flex-1 min-h-0">
-        {/* Left panel */}
-        <div className="w-full lg:w-[460px] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)" }}>
-          <EditorTabBar tabs={tabsWithBadge} active={tab} onChange={setTab} />
-          <div className="flex-1 overflow-y-auto p-4">
-
-            {tab === "document" && (
-              <>
-                {/* Mode selection for new factures */}
+        <div className="w-full lg:w-[52%] xl:w-[50%] 2xl:w-[48%] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)", background: "var(--bg)" }}>
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            <EditorSection icon={Pen} title="Informations générales">
+              <div className="grid gap-4">
                 {!existing && (
-                  <div className="mb-5">
+                  <div>
                     <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Mode de création</div>
                     <div className="flex gap-2">
                       {[["convert", "Depuis un devis"], ["manual", "Création manuelle"]].map(([m, label]) => (
@@ -224,10 +211,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   </div>
                 )}
 
-                {/* Client */}
                 {(mode === "manual" || existing) ? (
                   existing?.fromDevis ? (
-                    <div className="mb-5">
+                    <div>
                       <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
                       <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
                         {client?.name || "—"}
@@ -238,7 +224,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   )
                 ) : (
                   mode === "convert" && srcDevis && (
-                    <div className="mb-5">
+                    <div>
                       <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
                       <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
                         {clients.find(c => c.id === srcDevis.clientId)?.name || "—"}
@@ -247,9 +233,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   )
                 )}
 
-                {/* Document info */}
-                <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Informations</div>
-                <div className="flex flex-col gap-3">
+                <div className="grid sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Numéro</label>
                     <div className="px-3 py-2 rounded-xl text-sm font-mono" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
@@ -271,9 +255,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                     </div>
                   )}
                 </div>
-                <div className="mt-3">
+                <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Sous-titre</label>
+                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Objet de la facture</label>
                     <Switch checked={showSubtitle} onChange={setShowSubtitle} />
                   </div>
                   {showSubtitle && (
@@ -286,12 +270,24 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                     <Btn variant="danger" size="sm" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer cette facture</Btn>
                   </div>
                 )}
-              </>
-            )}
+              </div>
+            </EditorSection>
 
-            {tab === "articles" && (
-              <>
-                {/* Convert mode: read-only lines from devis */}
+            <EditorSection
+              icon={FileText}
+              title="Prestations"
+              actions={(mode === "manual" || existing) && (
+                <button onClick={addLine} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg transition-colors" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+                  <Plus size={13} /> Ajouter une ligne
+                </button>
+              )}
+            >
+              <div className="hidden sm:grid grid-cols-[1fr_72px_96px_96px] gap-3 px-3 py-2 mb-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide" style={{ background: "var(--surface2)", color: "var(--faint)", border: "1px solid var(--border)" }}>
+                <div>Description</div>
+                <div className="text-center">Qté</div>
+                <div className="text-right">Prix unit. HT</div>
+                <div className="text-right">Total HT</div>
+              </div>
                 {mode === "convert" && !existing && srcDevis && srcDevis.lines?.length > 0 && (
                   <div className="mb-4">
                     <div className="text-[11px] font-medium mb-2" style={{ color: "var(--faint)" }}>Lignes du devis source (lecture seule)</div>
@@ -338,11 +334,14 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 )}
 
                 <FinancialSummary total={total} validCount={validLines.length} />
-              </>
-            )}
+            </EditorSection>
 
-            {tab === "paiement" && (
-              <div className="flex flex-col gap-4">
+            <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
+              <div className="grid gap-5">
+                <div className="grid gap-4">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
+                    <CreditCard size={14} /> Paiement
+                  </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
                   <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
@@ -353,7 +352,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
+                </div>
 
+                <div className="grid gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
                 <ToggleLine label="Référence devis source" checked={pdfSettings.showSourceQuoteRef} onChange={v => setPdfSettings(p => ({ ...p, showSourceQuoteRef: v }))} />
                 <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
@@ -367,16 +368,19 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 <ToggleLine label="SIRET" checked={pdfSettings.showSiret} onChange={v => setPdfSettings(p => ({ ...p, showSiret: v }))} />
                 <ToggleLine label="IBAN" checked={pdfSettings.showIbanOnInvoices} onChange={v => setPdfSettings(p => ({ ...p, showIbanOnInvoices: v }))} />
                 <ToggleLine label="BIC" checked={pdfSettings.showBicOnInvoices} onChange={v => setPdfSettings(p => ({ ...p, showBicOnInvoices: v }))} />
-              </div>
-            )}
+                </div>
 
-            {tab === "apparence" && (
-              <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
-            )}
+                <div className="grid gap-3 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
+                    <Palette size={14} /> Apparence
+                  </div>
+                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
+                </div>
+              </div>
+            </EditorOptionsPanel>
           </div>
         </div>
 
-        {/* Right panel - Preview */}
         <div className="hidden lg:flex flex-1 min-w-0">
           <DocPreview type="facture" params={pdfParams} disabled={!effectiveClient || validLines.length === 0} />
         </div>
