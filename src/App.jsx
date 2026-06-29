@@ -60,6 +60,14 @@ export default function App() {
     localStorage.setItem("otabill_dark", String(dark));
   }, [dark]);
 
+  useEffect(() => {
+    if (user) {
+      localStorage.setItem("otabill_user", JSON.stringify(user));
+    } else {
+      localStorage.removeItem("otabill_user");
+    }
+  }, [user]);
+
   const clearLocalSession = useCallback(() => {
     setToken(null);
     setUser(null);
@@ -299,7 +307,7 @@ export default function App() {
 
   const page = () => {
     switch (route.view) {
-      case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
       case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
@@ -316,8 +324,8 @@ export default function App() {
       // bord. La sécurité réelle reste assurée côté Fastify (requireAdmin).
       case "admin": return user.role === "ADMIN"
         ? <Admin user={user} toast={toast} />
-        : <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+        : <Dashboard go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
 

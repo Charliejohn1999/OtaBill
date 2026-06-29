@@ -583,8 +583,8 @@ function TopClientsCard({ topClients, go }) {
   );
 }
 
-export function Dashboard({ go, clients, devis, factures, onUpdateFactureStatus, toast }) {
-  const dashboard = getDashboardStats({ clients, devis, factures, user: getStoredDashboardUser(), go });
+export function Dashboard({ go, clients, devis, factures, user = getStoredDashboardUser(), onUpdateFactureStatus, toast }) {
+  const dashboard = getDashboardStats({ clients, devis, factures, user, go });
   const monthlyRevenue = getMonthlyRevenue(factures);
 
   if (typeof document !== "undefined" && !document.getElementById("panels-css")) {
