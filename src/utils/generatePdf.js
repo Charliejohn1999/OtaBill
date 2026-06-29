@@ -96,6 +96,13 @@ function cleanText(value) {
   return (!t || t === "undefined" || t === "null" || t === "NaN") ? "" : t;
 }
 
+function breakLongTokens(value, chunkSize = 28) {
+  return cleanText(value).replace(/[^\s]{36,}/g, (token) => {
+    const chunks = token.match(new RegExp(`.{1,${chunkSize}}`, "g"));
+    return chunks ? chunks.join(" ") : token;
+  });
+}
+
 function getUser() {
   try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; }
 }
@@ -715,9 +722,9 @@ function normalizedLines(lines = []) {
     const qty = toNumber(line?.qty ?? line?.quantity ?? 0);
     const price = toNumber(line?.price ?? line?.unitPrice ?? 0);
     return {
-      label: cleanText(line?.label) || "Prestation",
-      description: cleanText(line?.description),
-      unit: cleanText(line?.unit),
+      label: breakLongTokens(line?.label) || "Prestation",
+      description: breakLongTokens(line?.description),
+      unit: breakLongTokens(line?.unit, 12),
       qty, price,
       amount: qty * price,
     };
