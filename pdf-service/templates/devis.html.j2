@@ -61,7 +61,7 @@
   .dates .val{ font-weight:700; color:var(--ink); margin-left:14pt; }
 
   /* ---- Tableau des lignes ---- */
-  table.items{ width:100%; border-collapse:collapse; }
+  table.items{ width:100%; border-collapse:collapse; table-layout:fixed; }
   table.items thead th{
     background:var(--brand); color:var(--brand-text); font-weight:700; font-size:8pt;
     text-align:left; padding:6pt 7pt;
@@ -69,6 +69,16 @@
   table.items thead th.c{ text-align:center; }
   table.items thead th.r{ text-align:right; }
   table.items tbody td{ padding:9pt 7pt; vertical-align:top; font-size:8.5pt; }
+  table.items th,
+  table.items td,
+  .desc .d-title,
+  .desc .d-sub,
+  .desc li,
+  .desc .note{
+    overflow-wrap:anywhere;
+    word-break:break-word;
+    hyphens:auto;
+  }
   table.items tbody tr.alt td{ background:var(--row); }
   td.num{ text-align:center; font-weight:700; width:5%; }
   td.desc{ width:50%; }
