@@ -38,20 +38,25 @@ test("normalizes a France company directory result", () => {
   });
 });
 
-// --- Switzerland UID register (SOAP) ---
+// --- Switzerland: UID register PublicServices SOAP (V5.0) ---
+//
+// Mocked responses mirror the real contract checked into backend/docs/uid-wse/:
+// an eCH-0108 organisationType made of organisation/organisationIdentification +
+// address, plus uidregInformation / vatRegisterInformation.
 
-const SEARCH_ENDPOINT = "https://uid.test/V5.0/PublicServices.svc";
+const SOAP_ENDPOINT = "https://uid.test/V5.0/PublicServices.svc";
 
-function soapResponse(inner: string) {
-  return new Response(
+function soapEnvelope(inner: string) {
+  return (
     `<?xml version="1.0" encoding="utf-8"?>` +
-      `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">` +
-      `<s:Body>${inner}</s:Body></s:Envelope>`,
-    { status: 200, headers: { "Content-Type": "text/xml" } },
+    `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">` +
+    `<s:Body>${inner}</s:Body></s:Envelope>`
   );
 }
 
-function organisationXml(opts: {
+// Content of an eCH-0108 organisationType: organisation (eCH-0098) with its
+// identification (eCH-0097) + address, plus uidreg/vat register information.
+function orgContent(opts: {
   uid: string;
   name: string;
   legalForm?: string;
@@ -59,103 +64,170 @@ function organisationXml(opts: {
   houseNumber?: string;
   zip?: string;
   town?: string;
-  status?: string;
+  canton?: string;
+  publicStatus?: string;
   vatStatus?: string;
 }) {
+  const ns = `xmlns:a="http://www.ech.ch/xmlns/eCH-0108/5" xmlns:b="http://www.ech.ch/xmlns/eCH-0098/5" xmlns:c="http://www.ech.ch/xmlns/eCH-0097/5"`;
   return (
-    `<a:organisation xmlns:a="http://www.uid.admin.ch/xmlns/uid-wse-types/5">` +
-    `<a:organisationIdentification>` +
-    `<a:uid><a:uidOrganisationIdCategorie>CHE</a:uidOrganisationIdCategorie>` +
-    `<a:uidOrganisationId>${opts.uid}</a:uidOrganisationId></a:uid>` +
-    `<a:organisationName>${opts.name}</a:organisationName>` +
-    (opts.legalForm ? `<a:legalForm>${opts.legalForm}</a:legalForm>` : "") +
-    `</a:organisationIdentification>` +
+    `<b:organisation ${ns}>` +
+    `<c:organisationIdentification>` +
+    `<c:uid><c:uidOrganisationIdCategorie>CHE</c:uidOrganisationIdCategorie>` +
+    `<c:uidOrganisationId>${opts.uid}</c:uidOrganisationId></c:uid>` +
+    `<c:organisationName>${opts.name}</c:organisationName>` +
+    (opts.legalForm ? `<c:legalForm>${opts.legalForm}</c:legalForm>` : "") +
+    `</c:organisationIdentification>` +
     (opts.street || opts.zip || opts.town
-      ? `<a:address>` +
-        (opts.street ? `<a:street>${opts.street}</a:street>` : "") +
-        (opts.houseNumber ? `<a:houseNumber>${opts.houseNumber}</a:houseNumber>` : "") +
-        (opts.zip ? `<a:swissZipCode>${opts.zip}</a:swissZipCode>` : "") +
-        (opts.town ? `<a:town>${opts.town}</a:town>` : "") +
-        `</a:address>`
+      ? `<b:address>` +
+        (opts.street ? `<b:street>${opts.street}</b:street>` : "") +
+        (opts.houseNumber ? `<b:houseNumber>${opts.houseNumber}</b:houseNumber>` : "") +
+        (opts.town ? `<b:town>${opts.town}</b:town>` : "") +
+        (opts.zip ? `<b:swissZipCode>${opts.zip}</b:swissZipCode>` : "") +
+        (opts.canton ? `<b:cantonAbbreviation>${opts.canton}</b:cantonAbbreviation>` : "") +
+        `</b:address>`
       : "") +
-    (opts.status ? `<a:organisationStatus>${opts.status}</a:organisationStatus>` : "") +
-    (opts.vatStatus ? `<a:vatStatus>${opts.vatStatus}</a:vatStatus>` : "") +
-    `</a:organisation>`
+    `</b:organisation>` +
+    (opts.publicStatus
+      ? `<a:uidregInformation ${ns}><a:uidregPublicStatus>${opts.publicStatus}</a:uidregPublicStatus></a:uidregInformation>`
+      : "") +
+    (opts.vatStatus
+      ? `<a:vatRegisterInformation ${ns}><a:vatStatus>${opts.vatStatus}</a:vatStatus></a:vatRegisterInformation>`
+      : "")
   );
 }
 
-test("searches the Swiss UID register by name without any credentials", async () => {
-  let requestInit: RequestInit | undefined;
+function searchResponse(orgs: Array<Parameters<typeof orgContent>[0]>) {
+  return soapEnvelope(
+    `<SearchResponse xmlns="http://www.uid.admin.ch/xmlns/uid-wse"><SearchResult>` +
+      orgs
+        .map(
+          (opts) =>
+            `<a:uidEntitySearchResultItem xmlns:a="http://www.uid.admin.ch/xmlns/uid-wse/5">` +
+            `<a:organisation>${orgContent(opts)}</a:organisation>` +
+            `<a:rating>100</a:rating><a:isHistoryMatch>false</a:isHistoryMatch>` +
+            `</a:uidEntitySearchResultItem>`,
+        )
+        .join("") +
+      `</SearchResult></SearchResponse>`,
+  );
+}
+
+function getByUidResponse(opts: Parameters<typeof orgContent>[0]) {
+  return soapEnvelope(
+    `<GetByUIDResponse xmlns="http://www.uid.admin.ch/xmlns/uid-wse"><GetByUIDResult>` +
+      `<organisationType>${orgContent(opts)}</organisationType>` +
+      `</GetByUIDResult></GetByUIDResponse>`,
+  );
+}
+
+test("searches the UID register by name without credentials and per the real contract", async () => {
   let requestUrl: string | undefined;
+  let requestInit: RequestInit | undefined;
   const fetcher: typeof fetch = async (input, init) => {
     requestUrl = String(input);
     requestInit = init;
-    return soapResponse(
-      `<SearchResponse>` +
-        organisationXml({
-          uid: "105854342",
-          name: "Acme Suisse SA",
+    return new Response(
+      searchResponse([
+        {
+          uid: "116281632",
+          name: "Nestlé SA",
           legalForm: "0106",
-          street: "Rue du Lac",
-          houseNumber: "1",
-          zip: "1200",
-          town: "Genève",
-          status: "ACTIVE",
-          vatStatus: "ACTIVE",
-        }) +
-        `</SearchResponse>`,
+          street: "Avenue Nestlé",
+          houseNumber: "55",
+          zip: "1800",
+          town: "Vevey",
+          canton: "VD",
+          publicStatus: "1",
+          vatStatus: "2",
+        },
+      ]),
+      { status: 200, headers: { "Content-Type": "text/xml" } },
     );
   };
-  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SEARCH_ENDPOINT}?wsdl`);
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
 
-  const results = await provider.search("Acme", 8);
+  const results = await provider.search("Nestlé", 8);
 
-  // Calls the SOAP endpoint (no ?wsdl), no Authorization header.
-  assert.equal(requestUrl, SEARCH_ENDPOINT);
+  // Hits the SOAP endpoint (no ?wsdl), no Authorization header.
+  assert.equal(requestUrl, SOAP_ENDPOINT);
   const headers = new Headers(requestInit?.headers);
   assert.equal(headers.get("Authorization"), null);
-  assert.match(headers.get("SOAPAction") ?? "", /IPublicServices\/Search$/);
-  assert.match(String(requestInit?.body), /<typ:organisationName>Acme<\/typ:organisationName>/);
+  assert.equal(headers.get("SOAPAction"), '"http://www.uid.admin.ch/xmlns/uid-wse/IPublicServices/Search"');
+  // Real request wrappers and namespaces.
+  const body = String(requestInit?.body);
+  assert.match(body, /<uid:Search>/);
+  assert.match(body, /<t5:uidEntitySearchParameters><t5:organisationName>Nestlé<\/t5:organisationName>/);
+  assert.match(body, /<sh:maxNumberOfRecords>8<\/sh:maxNumberOfRecords>/);
 
   assert.deepEqual(results, [
     {
-      externalId: "CHE-105.854.342",
+      externalId: "CHE-116.281.632",
       country: "CH",
-      legalName: "Acme Suisse SA",
-      registryNumber: "CHE-105.854.342",
-      vatNumber: "CHE-105.854.342 TVA",
+      legalName: "Nestlé SA",
+      registryNumber: "CHE-116.281.632",
+      vatNumber: "CHE-116.281.632 TVA",
       legalForm: "Société anonyme",
       status: "ACTIVE",
-      address: { street: "Rue du Lac 1", postalCode: "1200", city: "Genève", country: "CH" },
+      address: { street: "Avenue Nestlé 55", postalCode: "1800", city: "Vevey", country: "CH" },
       source: "UID_REGISTER",
     },
   ]);
 });
 
-test("treats a CHE-formatted query as an exact UID lookup (GetByUID)", async () => {
+test("treats a CHE-formatted query as an exact GetByUID lookup", async () => {
   let action: string | undefined;
   let body: string | undefined;
   const fetcher: typeof fetch = async (_input, init) => {
     action = new Headers(init?.headers).get("SOAPAction") ?? undefined;
     body = String(init?.body);
-    return soapResponse(
-      `<GetByUIDResponse>` + organisationXml({ uid: "105854342", name: "Acme Suisse SA" }) + `</GetByUIDResponse>`,
+    return new Response(
+      getByUidResponse({ uid: "116281632", name: "Nestlé SA", publicStatus: "1" }),
+      { status: 200 },
     );
   };
-  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SEARCH_ENDPOINT}?wsdl`);
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
 
-  const results = await provider.search("CHE-105.854.342", 8);
+  const results = await provider.search("CHE-116.281.632", 8);
 
-  assert.match(action ?? "", /IPublicServices\/GetByUID$/);
-  assert.match(body ?? "", /<typ:uidOrganisationId>105854342<\/typ:uidOrganisationId>/);
+  assert.equal(action, '"http://www.uid.admin.ch/xmlns/uid-wse/IPublicServices/GetByUID"');
+  assert.match(body ?? "", /<uid:GetByUID><uid:uid>/);
+  assert.match(body ?? "", /<e97:uidOrganisationIdCategorie>CHE<\/e97:uidOrganisationIdCategorie>/);
+  assert.match(body ?? "", /<e97:uidOrganisationId>116281632<\/e97:uidOrganisationId>/);
   assert.equal(results.length, 1);
-  assert.equal(results[0]?.registryNumber, "CHE-105.854.342");
+  assert.equal(results[0]?.registryNumber, "CHE-116.281.632");
 });
 
-test("normalizes incomplete records (missing address, legal form, vat)", async () => {
+test("get() returns the normalized organisation from GetByUID", async () => {
   const fetcher: typeof fetch = async () =>
-    soapResponse(`<SearchResponse>` + organisationXml({ uid: "112233445", name: "Minimal Sàrl" }) + `</SearchResponse>`);
-  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SEARCH_ENDPOINT}?wsdl`);
+    new Response(
+      getByUidResponse({
+        uid: "116281632",
+        name: "Nestlé SA",
+        street: "Avenue Nestlé",
+        houseNumber: "55",
+        zip: "1800",
+        town: "Vevey",
+        publicStatus: "1",
+        vatStatus: "2",
+      }),
+      { status: 200 },
+    );
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
+
+  const result = await provider.get("CHE-116.281.632");
+
+  assert.equal(result?.legalName, "Nestlé SA");
+  assert.equal(result?.registryNumber, "CHE-116.281.632");
+  assert.equal(result?.address?.street, "Avenue Nestlé 55");
+  assert.equal(result?.address?.postalCode, "1800");
+  assert.equal(result?.address?.city, "Vevey");
+  assert.equal(result?.status, "ACTIVE");
+});
+
+test("normalizes incomplete records (missing address, legal form, vat, status)", async () => {
+  const fetcher: typeof fetch = async () =>
+    new Response(searchResponse([{ uid: "112233445", name: "Minimal Sàrl" }]), { status: 200 });
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
 
   const results = await provider.search("Minimal", 8);
 
@@ -171,12 +243,27 @@ test("normalizes incomplete records (missing address, legal form, vat)", async (
   ]);
 });
 
+test("maps a deleted public status to INACTIVE", async () => {
+  const fetcher: typeof fetch = async () =>
+    new Response(
+      searchResponse([{ uid: "100200300", name: "Old AG", publicStatus: "0" }]),
+      { status: 200 },
+    );
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
+
+  const results = await provider.search("Old", 8);
+
+  assert.equal(results[0]?.status, "INACTIVE");
+});
+
 test("caps normalized results to the requested limit", async () => {
-  const orgs = Array.from({ length: 15 }, (_, i) =>
-    organisationXml({ uid: `10000000${String(i).padStart(1, "0")}`.slice(0, 9), name: `Company ${i}` }),
-  ).join("");
-  const fetcher: typeof fetch = async () => soapResponse(`<SearchResponse>${orgs}</SearchResponse>`);
-  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SEARCH_ENDPOINT}?wsdl`);
+  const orgs = Array.from({ length: 15 }, (_, i) => ({
+    uid: String(100000000 + i),
+    name: `Company ${i}`,
+    publicStatus: "1",
+  }));
+  const fetcher: typeof fetch = async () => new Response(searchResponse(orgs), { status: 200 });
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
 
   const results = await provider.search("Company", 8);
 
@@ -186,16 +273,33 @@ test("caps normalized results to the requested limit", async () => {
 test("turns a SOAP fault into a friendly registry error (never raw XML)", async () => {
   const fetcher: typeof fetch = async () =>
     new Response(
-      `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>` +
-        `<s:Fault><faultstring>Internal error</faultstring></s:Fault></s:Body></s:Envelope>`,
-      { status: 200, headers: { "Content-Type": "text/xml" } },
+      soapEnvelope(
+        `<s:Fault><faultcode>s:Server</faultcode><faultstring>Internal error</faultstring>` +
+          `<detail><businessFault xmlns="http://www.uid.admin.ch/xmlns/uid-wse-shared/2">` +
+          `<error>boom</error></businessFault></detail></s:Fault>`,
+      ),
+      { status: 500, headers: { "Content-Type": "text/xml" } },
     );
-  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SEARCH_ENDPOINT}?wsdl`);
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
 
   await assert.rejects(
-    () => provider.search("Acme", 8),
+    () => provider.search("Nestlé", 8),
     (error) =>
-      error instanceof CompanyRegistryUnavailableError && !/<.*Fault/.test(error.publicMessage),
+      error instanceof CompanyRegistryUnavailableError && !/Fault|<|>/.test(error.publicMessage),
+  );
+});
+
+test("detects a SOAP fault returned with HTTP 200", async () => {
+  const fetcher: typeof fetch = async () =>
+    new Response(
+      soapEnvelope(`<s:Fault><faultstring>nope</faultstring></s:Fault>`),
+      { status: 200, headers: { "Content-Type": "text/xml" } },
+    );
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
+
+  await assert.rejects(
+    () => provider.search("Nestlé", 8),
+    (error) => error instanceof CompanyRegistryUnavailableError,
   );
 });
 
@@ -203,10 +307,10 @@ test("turns a network failure into a friendly registry error", async () => {
   const fetcher: typeof fetch = async () => {
     throw new Error("ECONNRESET");
   };
-  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SEARCH_ENDPOINT}?wsdl`);
+  const provider = new SwissUidRegistryProvider(fetcher, 5000, `${SOAP_ENDPOINT}?wsdl`);
 
   await assert.rejects(
-    () => provider.search("Acme", 8),
+    () => provider.search("Nestlé", 8),
     (error) => error instanceof CompanyRegistryUnavailableError,
   );
 });
