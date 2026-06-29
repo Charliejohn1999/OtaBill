@@ -1,9 +1,15 @@
-import React, { useState } from "react";
-import { Check, UserPlus } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Building2, Check, Loader2, Search, UserPlus } from "lucide-react";
 import { Btn, InputField } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
 import { COLORS } from "../data/mock";
+import { api } from "../utils/api";
+
+const COUNTRIES = [
+  { value: "FR", label: "France" },
+  { value: "CH", label: "Suisse" },
+];
 
 export function ClientModal({ onClose, onSave, initial, saving = false }) {
   const [name, setName] = useState(initial?.name || "");
@@ -17,15 +23,125 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
   const [siret, setSiret] = useState(initial?.siret || "");
   const [vatNumber, setVatNumber] = useState(initial?.vatNumber || "");
   const [type, setType] = useState(initial?.type || "");
+  const [companyName, setCompanyName] = useState(initial?.companyName || initial?.name || "");
+  const [addressLine1, setAddressLine1] = useState(initial?.addressLine1 || initial?.address || "");
+  const [addressLine2, setAddressLine2] = useState(initial?.addressLine2 || "");
+  const [registryNumber, setRegistryNumber] = useState(initial?.registryNumber || "");
+  const [establishmentNumber, setEstablishmentNumber] = useState(initial?.establishmentNumber || initial?.siret || "");
+  const [legalForm, setLegalForm] = useState(initial?.legalForm || "");
+  const [registrySource, setRegistrySource] = useState(initial?.registrySource || "");
+  const [registryExternalId, setRegistryExternalId] = useState(initial?.registryExternalId || "");
+  const [registryFetchedAt, setRegistryFetchedAt] = useState(initial?.registryFetchedAt || "");
+  const [registryCountry, setRegistryCountry] = useState(initial?.country === "CH" ? "CH" : "FR");
+  const [registryQuery, setRegistryQuery] = useState("");
+  const [registryResults, setRegistryResults] = useState([]);
+  const [registryLoading, setRegistryLoading] = useState(false);
+  const [registryMessage, setRegistryMessage] = useState("");
+  const [activeResult, setActiveResult] = useState(0);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    if (initial) return;
+    const q = registryQuery.trim();
+    if (q.length < 2) {
+      abortRef.current?.abort();
+      setRegistryResults([]);
+      setRegistryLoading(false);
+      setRegistryMessage("");
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setRegistryLoading(true);
+      setRegistryMessage("");
+      api.companyRegistry.search({ country: registryCountry, q, signal: controller.signal })
+        .then((results) => {
+          setRegistryResults(results);
+          setActiveResult(0);
+          if (!results.length) setRegistryMessage("Aucune entreprise trouvée. Vous pouvez saisir les informations manuellement.");
+        })
+        .catch((error) => {
+          if (controller.signal.aborted) return;
+          setRegistryResults([]);
+          setRegistryMessage(error.message || "Recherche indisponible. Saisie manuelle possible.");
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setRegistryLoading(false);
+        });
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [initial, registryCountry, registryQuery]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const applyCompany = async (result) => {
+    abortRef.current?.abort();
+    setRegistryLoading(true);
+    setRegistryMessage("");
+    try {
+      const full = await api.companyRegistry.get({ country: result.country, externalId: result.externalId });
+      const company = full || result;
+      const companyAddress = company.address || {};
+      setName(company.legalName || "");
+      setCompanyName(company.legalName || "");
+      setCountry(company.address?.country === "CH" ? "CH" : company.address?.country === "FR" ? "FR" : company.country);
+      setAddress(companyAddress.street || "");
+      setAddressLine1(companyAddress.street || "");
+      setPostalCode(companyAddress.postalCode || "");
+      setCity(companyAddress.city || "");
+      setSiret(company.establishmentNumber || "");
+      setRegistryNumber(company.registryNumber || "");
+      setEstablishmentNumber(company.establishmentNumber || "");
+      setVatNumber(company.vatNumber || "");
+      setLegalForm(company.legalForm || "");
+      setRegistrySource(company.source || "");
+      setRegistryExternalId(company.externalId || "");
+      setRegistryFetchedAt(new Date().toISOString());
+      setType(company.legalForm || type);
+      setRegistryResults([]);
+      setRegistryQuery(company.legalName || "");
+      setRegistryMessage("Entreprise sélectionnée. Vous pouvez modifier les champs avant enregistrement.");
+    } catch (error) {
+      setRegistryMessage(error.message || "Impossible de charger la fiche. Saisie manuelle possible.");
+    } finally {
+      setRegistryLoading(false);
+    }
+  };
+
+  const handleSearchKeyDown = (event) => {
+    if (!registryResults.length) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveResult((idx) => Math.min(idx + 1, registryResults.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveResult((idx) => Math.max(idx - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      applyCompany(registryResults[activeResult]);
+    } else if (event.key === "Escape") {
+      setRegistryResults([]);
+    }
+  };
 
   const save = async () => {
     if (!name.trim()) return;
     await onSave({
       id: initial?.id || "c" + uid(),
-      name: name.trim(), contact: contact.trim(), phone: phone.trim(),
-      email: email.trim(), address: address.trim(), postalCode: postalCode.trim(),
-      city: city.trim(), country: country.trim(), siret: siret.trim(),
-      vatNumber: vatNumber.trim(), type: type.trim(),
+      name: name.trim(), companyName: companyName.trim() || name.trim(),
+      contact: contact.trim(), phone: phone.trim(),
+      email: email.trim(), address: address.trim() || addressLine1.trim(),
+      addressLine1: addressLine1.trim() || address.trim(), addressLine2: addressLine2.trim(),
+      postalCode: postalCode.trim(), city: city.trim(), country: country.trim(),
+      siret: siret.trim(), registryNumber: registryNumber.trim(),
+      establishmentNumber: establishmentNumber.trim() || siret.trim(),
+      vatNumber: vatNumber.trim(), legalForm: legalForm.trim(),
+      registrySource: registrySource.trim(), registryExternalId: registryExternalId.trim(),
+      registryFetchedAt: registryFetchedAt || null, type: type.trim(),
       color: initial?.color || COLORS[Math.floor(Math.random() * COLORS.length)],
     });
   };
@@ -35,7 +151,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
       open
       onClose={onClose}
       title={initial ? "Modifier le client" : "Nouveau client"}
-      width={520}
+      width={680}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose}>Annuler</Btn>
@@ -58,18 +174,95 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
           </div>
         </div>
       </div>
+      {!initial && (
+        <div className="mb-4 rounded-2xl p-4" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+          <div className="flex items-center gap-2 mb-3">
+            <Building2 size={15} style={{ color: "var(--accent)" }} />
+            <div className="text-sm font-semibold" style={{ color: "var(--text)" }}>Rechercher une entreprise</div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[132px_1fr] gap-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Pays</span>
+              <select
+                value={registryCountry}
+                onChange={(event) => { setRegistryCountry(event.target.value); setCountry(event.target.value); }}
+                className="px-3 py-2.5 rounded-xl text-sm outline-none"
+                style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}
+              >
+                {COUNTRIES.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Nom, numéro ou adresse</span>
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl" style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}>
+                <Search size={14} style={{ color: "var(--faint)" }} />
+                <input
+                  value={registryQuery}
+                  onChange={event => setRegistryQuery(event.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  placeholder="Rechercher une société"
+                  role="combobox"
+                  aria-expanded={registryResults.length > 0}
+                  aria-controls="company-registry-results"
+                  className="bg-transparent outline-none text-sm flex-1 min-w-0"
+                  style={{ color: "var(--text)" }}
+                />
+                {registryLoading && <Loader2 size={14} className="animate-spin" style={{ color: "var(--accent)" }} />}
+              </div>
+            </label>
+          </div>
+          {registryResults.length > 0 && (
+            <div id="company-registry-results" role="listbox" className="mt-3 rounded-xl overflow-hidden" style={{ border: "1px solid var(--border)", background: "var(--surface)" }}>
+              {registryResults.map((result, index) => {
+                const addressText = [result.address?.street, result.address?.postalCode, result.address?.city].filter(Boolean).join(", ");
+                const number = result.establishmentNumber || result.registryNumber || result.vatNumber || "Numéro indisponible";
+                return (
+                  <button
+                    key={`${result.source}-${result.externalId}`}
+                    type="button"
+                    role="option"
+                    aria-selected={index === activeResult}
+                    onMouseEnter={() => setActiveResult(index)}
+                    onClick={() => applyCompany(result)}
+                    className="w-full text-left px-3 py-2.5 transition-colors"
+                    style={{ background: index === activeResult ? "var(--accent-soft)" : "transparent", borderTop: index ? "1px solid var(--border)" : "none" }}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-sm font-semibold truncate" style={{ color: "var(--text)" }}>{result.legalName}</div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ background: result.status === "ACTIVE" ? "var(--green-soft)" : "var(--surface2)", color: result.status === "ACTIVE" ? "var(--green)" : "var(--muted)" }}>
+                        {result.status === "ACTIVE" ? "Actif" : "Statut inconnu"}
+                      </span>
+                    </div>
+                    <div className="text-[11px] mt-0.5" style={{ color: "var(--muted)" }}>{number}</div>
+                    {addressText && <div className="text-[11px] mt-0.5 truncate" style={{ color: "var(--faint)" }}>{addressText}</div>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {registryMessage && (
+            <div className="mt-3 text-[12px] leading-relaxed" style={{ color: "var(--muted)" }}>{registryMessage}</div>
+          )}
+          <button type="button" className="mt-3 text-[12px] font-medium" style={{ color: "var(--accent-text)" }} onClick={() => { setRegistryResults([]); setRegistryMessage("Saisie manuelle activée."); }}>
+            Saisir les informations manuellement
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="sm:col-span-2"><InputField label="Nom de l'entreprise" value={name} onChange={setName} placeholder="Nom du client" /></div>
+        <div className="sm:col-span-2"><InputField label="Nom de l'entreprise" value={name} onChange={(value) => { setName(value); setCompanyName(value); }} placeholder="Nom du client" /></div>
         <InputField label="Contact" value={contact} onChange={setContact} placeholder="Nom du contact" />
         <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="Téléphone du client" />
         <div className="sm:col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>
-        <div className="sm:col-span-2"><InputField label="Adresse" value={address} onChange={setAddress} placeholder="Adresse du client" /></div>
+        <div className="sm:col-span-2"><InputField label="Adresse" value={addressLine1} onChange={(value) => { setAddressLine1(value); setAddress(value); }} placeholder="Adresse du client" /></div>
+        <div className="sm:col-span-2"><InputField label="Complément d'adresse" value={addressLine2} onChange={setAddressLine2} placeholder="Complément d'adresse" /></div>
         <InputField label="Code postal" value={postalCode} onChange={setPostalCode} placeholder="Code postal" />
         <InputField label="Ville" value={city} onChange={setCity} placeholder="Ville du client" />
         <InputField label="Pays" value={country} onChange={setCountry} placeholder="Pays" />
         <InputField label="Type" value={type} onChange={setType} placeholder="Type de client" />
-        <InputField label="SIRET" value={siret} onChange={setSiret} placeholder="Numéro d'identification" />
+        <InputField label="SIREN / IDE" value={registryNumber} onChange={setRegistryNumber} placeholder="Numéro officiel" />
+        <InputField label="SIRET" value={siret} onChange={(value) => { setSiret(value); setEstablishmentNumber(value); }} placeholder="Numéro d'établissement" />
         <InputField label="N° TVA" value={vatNumber} onChange={setVatNumber} placeholder="Numéro de TVA si applicable" />
+        <InputField label="Forme juridique" value={legalForm} onChange={setLegalForm} placeholder="Forme juridique" />
       </div>
     </DialogShell>
   );

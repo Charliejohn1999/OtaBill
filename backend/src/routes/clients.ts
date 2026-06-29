@@ -5,16 +5,25 @@ type IdParams = { id: string };
 
 type ClientBody = {
   name: string;
+  companyName?: string | null;
   type?: string | null;
   contact?: string | null;
   email?: string | null;
   phone?: string | null;
   address?: string | null;
+  addressLine1?: string | null;
+  addressLine2?: string | null;
   postalCode?: string | null;
   city?: string | null;
   country?: string | null;
   siret?: string | null;
+  registryNumber?: string | null;
+  establishmentNumber?: string | null;
   vatNumber?: string | null;
+  legalForm?: string | null;
+  registrySource?: string | null;
+  registryExternalId?: string | null;
+  registryFetchedAt?: string | Date | null;
   color?: string | null;
 };
 
@@ -24,19 +33,41 @@ const clientBodySchema = {
   additionalProperties: false,
   properties: {
     name: { type: "string", minLength: 1 },
+    companyName: { type: ["string", "null"] },
     type: { type: ["string", "null"] },
     contact: { type: ["string", "null"] },
     email: { type: ["string", "null"] },
     phone: { type: ["string", "null"] },
     address: { type: ["string", "null"] },
+    addressLine1: { type: ["string", "null"] },
+    addressLine2: { type: ["string", "null"] },
     postalCode: { type: ["string", "null"] },
     city: { type: ["string", "null"] },
     country: { type: ["string", "null"] },
     siret: { type: ["string", "null"] },
+    registryNumber: { type: ["string", "null"] },
+    establishmentNumber: { type: ["string", "null"] },
     vatNumber: { type: ["string", "null"] },
+    legalForm: { type: ["string", "null"] },
+    registrySource: { type: ["string", "null"] },
+    registryExternalId: { type: ["string", "null"] },
+    registryFetchedAt: { type: ["string", "null"] },
     color: { type: ["string", "null"] },
   },
 };
+
+function clientData(body: ClientBody) {
+  const registryFetchedAt = body.registryFetchedAt ? new Date(body.registryFetchedAt) : null;
+  const safeFetchedAt = registryFetchedAt && Number.isFinite(registryFetchedAt.getTime()) ? registryFetchedAt : null;
+  return {
+    ...body,
+    companyName: body.companyName || body.name,
+    address: body.address || body.addressLine1 || null,
+    addressLine1: body.addressLine1 || body.address || null,
+    siret: body.siret || body.establishmentNumber || null,
+    registryFetchedAt: safeFetchedAt,
+  };
+}
 
 export const clientRoutes: FastifyPluginAsync = async (app) => {
   app.get("/", async (request) => {
@@ -50,7 +81,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
   app.post("/", { schema: { body: clientBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as ClientBody;
-    const client = await app.prisma.client.create({ data: { ...body, userId } });
+    const client = await app.prisma.client.create({ data: { ...clientData(body), userId } });
     return created(reply, client);
   });
 
@@ -72,7 +103,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
 
       const client = await app.prisma.client.update({
         where: { id: existing.id },
-        data: request.body as ClientBody,
+        data: clientData(request.body as ClientBody),
       });
       return client;
     } catch (error) {

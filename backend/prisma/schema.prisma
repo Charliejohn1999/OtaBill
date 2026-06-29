@@ -182,27 +182,37 @@ model AiDraft {
 }
 
 model Client {
-  id         String    @id @default(cuid())
-  name       String
-  type       String?
-  contact    String?
-  email      String?
-  phone      String?
-  address    String?
-  postalCode String?
-  city       String?
-  country    String?
-  siret      String?
-  vatNumber  String?
-  color      String?
-  userId     String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  devis     Devis[]
-  factures  Facture[]
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id                  String    @id @default(cuid())
+  name                String
+  companyName         String?
+  type                String?
+  contact             String?
+  email               String?
+  phone               String?
+  address             String?
+  addressLine1        String?
+  addressLine2        String?
+  postalCode          String?
+  city                String?
+  country             String?
+  siret               String?
+  registryNumber      String?
+  establishmentNumber String?
+  vatNumber           String?
+  legalForm           String?
+  registrySource      String?
+  registryExternalId  String?
+  registryFetchedAt   DateTime?
+  color               String?
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  devis               Devis[]
+  factures            Facture[]
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   @@index([userId])
+  @@index([userId, country, registryNumber])
 }
 
 model Devis {
