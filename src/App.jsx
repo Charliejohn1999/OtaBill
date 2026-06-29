@@ -6,6 +6,7 @@ import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
+import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { Dashboard } from "./pages/Dashboard";
@@ -48,7 +49,7 @@ export default function App() {
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [authView, setAuthView] = useState("login");
+  const [authView, setAuthView] = useState("landing");
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -117,6 +118,9 @@ export default function App() {
   const railAutoCollapsedRef = useRef(false);
 
   if (!user) {
+    if (authView === "landing") {
+      return <LandingPage onGoLogin={() => setAuthView("login")} onGoRegister={() => setAuthView("register")} />;
+    }
     if (authView === "register") {
       return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
     }
