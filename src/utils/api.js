@@ -74,16 +74,25 @@ function mapClient(c) {
   return {
     id: c.id,
     name: c.name,
+    companyName: c.companyName || c.name || "",
     type: c.type || "",
     contact: c.contact || "",
     email: c.email || "",
     phone: c.phone || "",
     address: c.address || "",
+    addressLine1: c.addressLine1 || c.address || "",
+    addressLine2: c.addressLine2 || "",
     postalCode: c.postalCode || "",
     city: c.city || "",
     country: c.country || "",
     siret: c.siret || "",
+    registryNumber: c.registryNumber || "",
+    establishmentNumber: c.establishmentNumber || c.siret || "",
     vatNumber: c.vatNumber || "",
+    legalForm: c.legalForm || "",
+    registrySource: c.registrySource || "",
+    registryExternalId: c.registryExternalId || "",
+    registryFetchedAt: c.registryFetchedAt || "",
     color: c.color || "#5B57E0",
   };
 }
@@ -91,16 +100,25 @@ function mapClient(c) {
 function toApiClient(c) {
   return {
     name: c.name,
+    companyName: c.companyName || c.name || null,
     type: c.type || null,
     contact: c.contact || null,
     email: c.email || null,
     phone: c.phone || null,
     address: c.address || null,
+    addressLine1: c.addressLine1 || c.address || null,
+    addressLine2: c.addressLine2 || null,
     postalCode: c.postalCode || null,
     city: c.city || null,
     country: c.country || null,
     siret: c.siret || null,
+    registryNumber: c.registryNumber || null,
+    establishmentNumber: c.establishmentNumber || c.siret || null,
     vatNumber: c.vatNumber || null,
+    legalForm: c.legalForm || null,
+    registrySource: c.registrySource || null,
+    registryExternalId: c.registryExternalId || null,
+    registryFetchedAt: c.registryFetchedAt || null,
     color: c.color || null,
   };
 }
@@ -214,6 +232,15 @@ export const api = {
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
+  },
+
+  companyRegistry: {
+    search: ({ country, q, signal }) => {
+      const params = new URLSearchParams({ country, q });
+      return request(`/company-registry/search?${params.toString()}`, { signal }).then((data) => data.results || []);
+    },
+    get: ({ country, externalId, signal }) =>
+      request(`/company-registry/${encodeURIComponent(country)}/${encodeURIComponent(externalId)}`, { signal }),
   },
 
   devis: {

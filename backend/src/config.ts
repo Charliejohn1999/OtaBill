@@ -39,6 +39,11 @@ const sessionTtlDays = (() => {
   return Number.isFinite(value) && value > 0 ? value : 30;
 })();
 
+function positiveEnvNumber(name: string, fallback: number) {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 export const config = {
   nodeEnv,
   port: Number(process.env.PORT ?? 3001),
@@ -50,7 +55,14 @@ export const config = {
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
-  pdfServiceTimeoutMs: Number(process.env.PDF_SERVICE_TIMEOUT_MS ?? 15000),
-  pdfRateLimitMax: Number(process.env.PDF_RATE_LIMIT_MAX ?? 30),
-  pdfRateLimitWindowMs: Number(process.env.PDF_RATE_LIMIT_WINDOW_MS ?? 60000),
+  pdfServiceTimeoutMs: positiveEnvNumber("PDF_SERVICE_TIMEOUT_MS", 15000),
+  pdfRateLimitMax: positiveEnvNumber("PDF_RATE_LIMIT_MAX", 30),
+  pdfRateLimitWindowMs: positiveEnvNumber("PDF_RATE_LIMIT_WINDOW_MS", 60000),
+  companyRegistryTimeoutMs: positiveEnvNumber("COMPANY_REGISTRY_TIMEOUT_MS", 4000),
+  companyRegistryCacheTtlMs: positiveEnvNumber("COMPANY_REGISTRY_CACHE_TTL_MS", 5 * 60 * 1000),
+  companyRegistryRateLimitMax: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_MAX", 30),
+  companyRegistryRateLimitWindowMs: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_WINDOW_MS", 60 * 1000),
+  zefixBaseUrl: process.env.ZEFIX_BASE_URL ?? "https://www.zefix.admin.ch/ZefixPublicREST",
+  zefixUsername: process.env.ZEFIX_USERNAME ?? "",
+  zefixPassword: process.env.ZEFIX_PASSWORD ?? "",
 };
