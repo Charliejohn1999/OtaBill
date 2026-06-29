@@ -62,7 +62,8 @@ export const config = {
   companyRegistryCacheTtlMs: positiveEnvNumber("COMPANY_REGISTRY_CACHE_TTL_MS", 5 * 60 * 1000),
   companyRegistryRateLimitMax: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_MAX", 30),
   companyRegistryRateLimitWindowMs: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_WINDOW_MS", 60 * 1000),
-  zefixBaseUrl: process.env.ZEFIX_BASE_URL ?? "https://www.zefix.admin.ch/ZefixPublicREST",
-  zefixUsername: process.env.ZEFIX_USERNAME ?? "",
-  zefixPassword: process.env.ZEFIX_PASSWORD ?? "",
+  // Swiss company lookup: federal UID register (BFS) PublicServices SOAP web
+  // service. Public and anonymous — no credentials required.
+  swissUidWsdlUrl: process.env.SWISS_UID_WSDL_URL ?? "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl",
+  swissUidTimeoutMs: positiveEnvNumber("SWISS_UID_TIMEOUT_MS", 5000),
 };
