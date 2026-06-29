@@ -321,21 +321,27 @@ export default function App() {
     }
   };
 
+  const isEditorView = EDITOR_VIEWS.includes(route.view);
+
   return (
     <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)" }}>
       <div className="aurora" />
 
       <div style={{ display: "flex", height: "100vh", overflow: "hidden", position: "relative", zIndex: 1 }}>
-        <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />
+        {!isEditorView && (
+          <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />
+        )}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
-          <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
+          {!isEditorView && (
+            <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
+          )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             {page()}
           </main>
         </div>
       </div>
 
-      {!EDITOR_VIEWS.includes(route.view) && (
+      {!isEditorView && (
         <MobileTabBar view={route.view} go={go} />
       )}
 
