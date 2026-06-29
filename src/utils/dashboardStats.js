@@ -279,6 +279,14 @@ export function getStoredDashboardUser() {
   }
 }
 
+export function getDashboardUserName(user = {}) {
+  const name = safeText(user?.name, "");
+  if (name) return name.split(/\s+/)[0];
+
+  const emailName = safeText(user?.email, "").split("@")[0];
+  return emailName || "vous";
+}
+
 export function getDashboardStats({ clients = [], devis = [], factures = [], user = {}, go = () => {}, now = new Date() }) {
   const paidInvoices = factures.filter(isPaid);
   const unpaidInvoices = factures.filter((invoice) => !isPaid(invoice) && !isDraft(invoice));
@@ -313,7 +321,7 @@ export function getDashboardStats({ clients = [], devis = [], factures = [], use
     .map(([cid, revenue]) => ({ name: findClientName(clients, cid), revenue }));
 
   return {
-    userName: safeText(user?.name, "").split(" ")[0] || "there",
+    userName: getDashboardUserName(user),
     motivation: makeMotivation({ overdueInvoices, sentQuotes, unpaidInvoices }),
     paidRatio,
     pipeline,
