@@ -40,7 +40,7 @@ function validationError(reply: FastifyReply, message = "Paramètres de recherch
 
 function registryError(reply: FastifyReply, error: unknown) {
   if (error instanceof CompanyRegistryUnavailableError) {
-    return reply.code(503).send({ error: "Le registre d’entreprises est temporairement indisponible. Vous pouvez saisir le client manuellement." });
+    return reply.code(503).send({ error: error.publicMessage });
   }
   throw error;
 }
