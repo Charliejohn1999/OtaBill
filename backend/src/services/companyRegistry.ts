@@ -151,16 +151,24 @@ export class FranceCompanyRegistryProvider implements CompanyRegistryProvider {
 
 // --- Switzerland: federal UID register (BFS) PublicServices SOAP web service ---
 //
-// Public, anonymous service (no credentials, no Basic Auth). The SOAP contract
-// follows UID-WSE V5.0 `IPublicServices`: operation `Search` (by
-// `organisationName`) and `GetByUID` (exact lookup by UID). The XML parsing
-// below is intentionally tolerant — it reads values by *local* element name,
-// independent of namespace prefixes and exact nesting — so small differences in
-// the live response shape do not break normalization.
+// Public, anonymous service (no credentials, no Basic Auth). Implemented strictly
+// against the real V5.0 contract checked into `backend/docs/uid-wse/`:
+//   - operations `Search` (by organisationName) and `GetByUID` (exact UID lookup);
+//   - SOAP 1.1 / BasicHttpBinding (text/xml + quoted SOAPAction header);
+//   - request `Search` -> searchParameters/uidEntitySearchParameters/organisationName
+//     (ns uid-wse/5) + config/searchMode|maxNumberOfRecords|searchNameAndAddressHistory
+//     (ns uid-wse-shared/2);
+//   - request `GetByUID` -> uid/uidOrganisationIdCategorie+uidOrganisationId (ns eCH-0097/5);
+//   - responses carry eCH-0108 organisationType nodes (organisation/organisationIdentification
+//     + address, uidregInformation, vatRegisterInformation, commercialRegisterInformation).
+// The XML response is parsed by *local* element name (namespace-prefix agnostic).
 
-const SWISS_SOAP_NS = "http://www.uid.admin.ch/xmlns/uid-wse/5";
-const SWISS_TYPES_NS = "http://www.uid.admin.ch/xmlns/uid-wse-types/5";
-const SWISS_SOAP_ACTION_BASE = `${SWISS_SOAP_NS}/IPublicServices`;
+const SWISS_UID_NS = "http://www.uid.admin.ch/xmlns/uid-wse";
+const SWISS_UID_NS_V5 = "http://www.uid.admin.ch/xmlns/uid-wse/5";
+const SWISS_UID_NS_SHARED = "http://www.uid.admin.ch/xmlns/uid-wse-shared/2";
+const SWISS_ECH0097_NS = "http://www.ech.ch/xmlns/eCH-0097/5";
+const SWISS_SOAP_ACTION_SEARCH = `${SWISS_UID_NS}/IPublicServices/Search`;
+const SWISS_SOAP_ACTION_GET_BY_UID = `${SWISS_UID_NS}/IPublicServices/GetByUID`;
 
 const SWISS_LEGAL_FORM_LABELS: Record<string, string> = {
   "0103": "Entreprise individuelle",
@@ -183,8 +191,9 @@ function parseSwissUid(value: string): string | undefined {
   return match ? `${match[1]}${match[2]}${match[3]}` : undefined;
 }
 
-function formatSwissUid(digits: string): string {
-  return `CHE-${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}`;
+function formatSwissUid(digits: string, categorie = "CHE"): string {
+  const prefix = categorie === "ADM" ? "ADM" : "CHE";
+  return `${prefix}-${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}`;
 }
 
 function escapeXml(value: string): string {
@@ -266,7 +275,7 @@ function textOf(node: XmlNode | undefined): string {
   return node ? node.text.trim() : "";
 }
 
-function fieldText(node: XmlNode, ...names: string[]): string | undefined {
+function fieldText(node: XmlNode | undefined, ...names: string[]): string | undefined {
   for (const name of names) {
     const value = textOf(findFirst(node, name));
     if (value) return value;
@@ -274,44 +283,54 @@ function fieldText(node: XmlNode, ...names: string[]): string | undefined {
   return undefined;
 }
 
-function mapSwissStatus(...texts: Array<string | undefined>): CompanyStatus {
-  const text = texts.filter(Boolean).join(" ").toLowerCase();
-  if (!text) return "UNKNOWN";
-  if (/(geloescht|gelöscht|radié|radie|cancel|delet|inaktiv|inactive|aufgehoben|liquidation)/.test(text)) return "INACTIVE";
-  if (/(aktiv|active|eingetragen|inscrit|definitiv|registered|assujetti)/.test(text)) return "ACTIVE";
+// Status mapping from the eCH-0108 numeric enumerations.
+//   uidregPublicStatusType:            0 = inactive (deleted), 1 = active
+//   uidregStatusEnterpriseDetailType:  1-2 active variants, 3-7 inactive
+//   commercialRegisterStatusType:      1 = not registered, 2 = registered, 3 = deleted
+function mapSwissStatus(node: XmlNode): CompanyStatus {
+  const publicStatus = fieldText(node, "uidregPublicStatus");
+  if (publicStatus === "1") return "ACTIVE";
+  if (publicStatus === "0") return "INACTIVE";
+
+  const detail = fieldText(node, "uidregStatusEnterpriseDetail");
+  if (detail === "1" || detail === "2") return "ACTIVE";
+  if (detail && /^[3-7]$/.test(detail)) return "INACTIVE";
+
+  const commercialRegister = fieldText(node, "commercialRegisterStatus");
+  if (commercialRegister === "2") return "ACTIVE";
+  if (commercialRegister === "3") return "INACTIVE";
+
   return "UNKNOWN";
 }
 
+// Normalizes one eCH-0108 organisationType subtree (a Search result item or a
+// GetByUID organisationType) into the internal CompanySearchResult shape.
 export function normalizeSwissUidOrganisation(node: XmlNode | undefined): CompanySearchResult | null {
   if (!node) return null;
 
   const uidDigits = (fieldText(node, "uidOrganisationId") ?? "").replace(/\D/g, "");
-  const legalName = fieldText(node, "organisationName", "name", "legalName");
+  const legalName = fieldText(node, "organisationName", "organisationLegalName");
   if (uidDigits.length !== 9 || !legalName) return null;
 
-  const registryNumber = formatSwissUid(uidDigits);
+  const categorie = fieldText(node, "uidOrganisationIdCategorie") ?? "CHE";
+  const registryNumber = formatSwissUid(uidDigits, categorie);
 
-  const legalFormRaw = fieldText(node, "legalForm", "legalFormId");
+  const legalFormRaw = fieldText(node, "legalForm");
   const legalForm = legalFormRaw ? (SWISS_LEGAL_FORM_LABELS[legalFormRaw] ?? legalFormRaw) : undefined;
 
-  const addressNode = findFirst(node, "address") ?? node;
+  const addressNode = findFirst(node, "address");
   const street = compactAddress([
     fieldText(addressNode, "street", "addressLine1"),
     fieldText(addressNode, "houseNumber"),
   ]);
-  const postalCode = fieldText(addressNode, "swissZipCode", "zipCode", "foreignZipCode", "postalCode");
-  const city = fieldText(addressNode, "town", "city");
+  const postalCode = fieldText(addressNode, "swissZipCode", "foreignZipCode");
+  const city = fieldText(addressNode, "town");
 
-  const status = mapSwissStatus(
-    fieldText(node, "organisationStatus", "uidregStatus", "status"),
-    fieldText(node, "crchStatus", "commercialRegisterStatus"),
-  );
+  const status = mapSwissStatus(node);
 
-  const vatStatus = fieldText(node, "vatStatus", "vatEntryStatus", "vatRegisterStatus");
-  let vatNumber = fieldText(node, "vatNumber");
-  if (!vatNumber && vatStatus && mapSwissStatus(vatStatus) === "ACTIVE") {
-    vatNumber = `${registryNumber} TVA`;
-  }
+  // vatStatusType: 2 = VAT-registered. The Swiss VAT number is the UID + " TVA".
+  let vatNumber: string | undefined;
+  if (fieldText(node, "vatStatus") === "2") vatNumber = `${registryNumber} TVA`;
 
   const result: CompanySearchResult = {
     externalId: registryNumber,
@@ -373,18 +392,20 @@ export class SwissUidRegistryProvider implements CompanyRegistryProvider {
       return company ? [company] : [];
     }
 
-    const xml = await this.call("Search", this.searchBody(q));
+    const maxRecords = Math.min(Math.max(limit, 1), 100);
+    const xml = await this.call(SWISS_SOAP_ACTION_SEARCH, this.searchBody(q, maxRecords));
     const root = parseXml(xml);
     const seen = new Set<string>();
     const results: CompanySearchResult[] = [];
-    for (const organisation of findAll(root, "organisation")) {
-      const normalized = normalizeSwissUidOrganisation(organisation);
+    // Each SearchResult/uidEntitySearchResultItem wraps one eCH-0108 organisation.
+    for (const item of findAll(root, "uidEntitySearchResultItem")) {
+      const normalized = normalizeSwissUidOrganisation(item);
       if (!normalized || seen.has(normalized.externalId)) continue;
       seen.add(normalized.externalId);
       results.push(normalized);
-      if (results.length >= Math.min(limit, 10)) break;
+      if (results.length >= limit) break;
     }
-    return results.slice(0, limit);
+    return results;
   }
 
   async get(externalId: string) {
@@ -396,22 +417,26 @@ export class SwissUidRegistryProvider implements CompanyRegistryProvider {
   }
 
   private async getByUid(uidDigits: string) {
-    const xml = await this.call("GetByUID", this.uidBody(uidDigits));
+    const xml = await this.call(SWISS_SOAP_ACTION_GET_BY_UID, this.uidBody(uidDigits));
     const root = parseXml(xml);
-    return normalizeSwissUidOrganisation(findFirst(root, "organisation"));
+    // GetByUIDResult is an ArrayOfOrganisationType; take the first organisationType.
+    return normalizeSwissUidOrganisation(findFirst(root, "organisationType"));
   }
 
-  private async call(operation: "Search" | "GetByUID", inner: string): Promise<string> {
+  private async call(soapAction: string, inner: string): Promise<string> {
     const envelope =
       `<?xml version="1.0" encoding="utf-8"?>` +
-      `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:wse="${SWISS_SOAP_NS}" xmlns:typ="${SWISS_TYPES_NS}">` +
+      `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"` +
+      ` xmlns:uid="${SWISS_UID_NS}" xmlns:t5="${SWISS_UID_NS_V5}"` +
+      ` xmlns:sh="${SWISS_UID_NS_SHARED}" xmlns:e97="${SWISS_ECH0097_NS}">` +
       `<soap:Body>${inner}</soap:Body></soap:Envelope>`;
 
     const body = await fetchSoapText(this.fetcher, this.endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "text/xml; charset=utf-8",
-        SOAPAction: `${SWISS_SOAP_ACTION_BASE}/${operation}`,
+        // SOAP 1.1 / BasicHttpBinding expects a quoted SOAPAction header.
+        SOAPAction: `"${soapAction}"`,
       },
       body: envelope,
     }, this.timeoutMs);
@@ -420,16 +445,27 @@ export class SwissUidRegistryProvider implements CompanyRegistryProvider {
     return body;
   }
 
-  private searchBody(name: string) {
-    return `<wse:Search><wse:search><typ:organisationName>${escapeXml(name)}</typ:organisationName></wse:search></wse:Search>`;
+  private searchBody(name: string, maxRecords: number) {
+    return (
+      `<uid:Search>` +
+      `<uid:searchParameters><t5:uidEntitySearchParameters>` +
+      `<t5:organisationName>${escapeXml(name)}</t5:organisationName>` +
+      `</t5:uidEntitySearchParameters></uid:searchParameters>` +
+      `<uid:config>` +
+      `<sh:searchMode>Auto</sh:searchMode>` +
+      `<sh:maxNumberOfRecords>${maxRecords}</sh:maxNumberOfRecords>` +
+      `<sh:searchNameAndAddressHistory>false</sh:searchNameAndAddressHistory>` +
+      `</uid:config>` +
+      `</uid:Search>`
+    );
   }
 
   private uidBody(uidDigits: string) {
     return (
-      `<wse:GetByUID><wse:uid>` +
-      `<typ:uidOrganisationIdCategorie>CHE</typ:uidOrganisationIdCategorie>` +
-      `<typ:uidOrganisationId>${escapeXml(uidDigits)}</typ:uidOrganisationId>` +
-      `</wse:uid></wse:GetByUID>`
+      `<uid:GetByUID><uid:uid>` +
+      `<e97:uidOrganisationIdCategorie>CHE</e97:uidOrganisationIdCategorie>` +
+      `<e97:uidOrganisationId>${escapeXml(uidDigits)}</e97:uidOrganisationId>` +
+      `</uid:uid></uid:GetByUID>`
     );
   }
 }

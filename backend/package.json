@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "test": "find src -name '*.test.ts' -print0 | xargs -0 node --import tsx --test",
+    "test:uid-live": "tsx src/scripts/uidLiveSmoke.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "admin:promote": "tsx src/scripts/promoteAdmin.ts",
