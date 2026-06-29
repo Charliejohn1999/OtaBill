@@ -33,9 +33,19 @@ const FR_BASE_URL = "https://recherche-entreprises.api.gouv.fr";
 const MAX_QUERY_LENGTH = 120;
 
 export class CompanyRegistryUnavailableError extends Error {
-  constructor(message = "Le registre d’entreprises est temporairement indisponible.") {
+  constructor(
+    message = "Le registre d’entreprises est temporairement indisponible.",
+    readonly publicMessage = "Le registre d’entreprises est temporairement indisponible. Vous pouvez saisir le client manuellement.",
+  ) {
     super(message);
     this.name = "CompanyRegistryUnavailableError";
+  }
+}
+
+class CompanyRegistryHttpError extends CompanyRegistryUnavailableError {
+  constructor(readonly status: number) {
+    super(`Company registry request failed with status ${status}`);
+    this.name = "CompanyRegistryHttpError";
   }
 }
 
@@ -74,7 +84,7 @@ async function fetchJson(fetcher: Fetcher, url: string, options: RequestInit, ti
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetcher(url, { ...options, signal: controller.signal });
-    if (!response.ok) throw new CompanyRegistryUnavailableError();
+    if (!response.ok) throw new CompanyRegistryHttpError(response.status);
     return response.json();
   } catch (error) {
     if (error instanceof CompanyRegistryUnavailableError) throw error;
@@ -155,6 +165,18 @@ function withOptionalFields(
   return next;
 }
 
+function zefixRows(json: unknown) {
+  const response = asRecord(json);
+  return [
+    asArray(response.list),
+    asArray(response.results),
+    asArray(response.items),
+    asArray(response.companies),
+    asArray(response.data),
+    asArray(json),
+  ].find(rows => rows.length) ?? [];
+}
+
 export function normalizeSwitzerlandCompany(raw: unknown): CompanySearchResult | null {
   const row = asRecord(raw);
   const externalId = firstString(row.uid, row.uidFormatted, row.ehraid, row.chid, row.id);
@@ -207,18 +229,44 @@ export class SwitzerlandCompanyRegistryProvider implements CompanyRegistryProvid
   ) {}
 
   private headers() {
-    if (!this.username || !this.password) throw new CompanyRegistryUnavailableError("La recherche Zefix n’est pas configurée.");
+    if (!this.username || !this.password) {
+      throw new CompanyRegistryUnavailableError(
+        "Zefix credentials are missing",
+        "La recherche Suisse n’est pas configurée. Vous pouvez saisir le client manuellement.",
+      );
+    }
     const token = Buffer.from(`${this.username}:${this.password}`, "utf8").toString("base64");
     return { Authorization: `Basic ${token}`, "Content-Type": "application/json" };
   }
 
   async search(query: string, limit: number) {
-    const json = await fetchJson(this.fetcher, `${this.baseUrl}/api/v1/company/search`, {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify({ name: normalizeQuery(query), searchType: "contains", maxEntries: Math.min(limit, 10) }),
-    }, this.timeoutMs);
-    const rows = asArray(asRecord(json).list).length ? asArray(asRecord(json).list) : asArray(json);
+    const q = normalizeQuery(query);
+    const maxEntries = Math.min(limit, 10);
+    const bodies = [
+      { name: q, searchType: "CONTAINS", maxEntries, activeOnly: false },
+      { name: q, searchType: "contains", maxEntries, activeOnly: false },
+      { search: q, maxEntries, activeOnly: false },
+    ];
+    let json: unknown;
+    let lastError: unknown;
+
+    for (const body of bodies) {
+      try {
+        json = await fetchJson(this.fetcher, `${this.baseUrl}/api/v1/company/search`, {
+          method: "POST",
+          headers: this.headers(),
+          body: JSON.stringify(body),
+        }, this.timeoutMs);
+        lastError = undefined;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (!(error instanceof CompanyRegistryHttpError) || ![400, 404, 405, 422].includes(error.status)) break;
+      }
+    }
+
+    if (lastError) throw lastError;
+    const rows = zefixRows(json);
     return rows.map(normalizeSwitzerlandCompany).filter((item): item is CompanySearchResult => Boolean(item)).slice(0, limit);
   }
 

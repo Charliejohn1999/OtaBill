@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeFranceCompany, normalizeSwitzerlandCompany } from "./companyRegistry.js";
+import {
+  CompanyRegistryUnavailableError,
+  SwitzerlandCompanyRegistryProvider,
+  normalizeFranceCompany,
+  normalizeSwitzerlandCompany,
+} from "./companyRegistry.js";
 
 test("normalizes a France company directory result", () => {
   const result = normalizeFranceCompany({
@@ -64,4 +69,41 @@ test("normalizes a Switzerland Zefix result", () => {
     },
     source: "ZEFIX",
   });
+});
+
+test("searches Zefix with backend credentials and a tolerant response shape", async () => {
+  let requestInit: RequestInit | undefined;
+  const fetcher: typeof fetch = async (_input, init) => {
+    requestInit = init;
+    return new Response(JSON.stringify({
+      results: [{
+        uid: "CHE987654321",
+        name: "OtaBill Suisse SA",
+        status: "ACTIVE",
+      }],
+    }), { status: 200 });
+  };
+  const provider = new SwitzerlandCompanyRegistryProvider(fetcher, 1000, "https://zefix.test", "demo", "secret");
+
+  const results = await provider.search("OtaBill", 5);
+
+  assert.equal(results[0]?.legalName, "OtaBill Suisse SA");
+  assert.equal(results[0]?.registryNumber, "CHE-987654321");
+  assert.equal(requestInit?.headers && new Headers(requestInit.headers).get("Authorization"), "Basic ZGVtbzpzZWNyZXQ=");
+  assert.deepEqual(JSON.parse(String(requestInit?.body)), {
+    name: "OtaBill",
+    searchType: "CONTAINS",
+    maxEntries: 5,
+    activeOnly: false,
+  });
+});
+
+test("reports a clear Zefix configuration error when credentials are missing", async () => {
+  const provider = new SwitzerlandCompanyRegistryProvider(fetch, 1000, "https://zefix.test", "", "");
+
+  await assert.rejects(
+    () => provider.search("OtaBill", 5),
+    (error) => error instanceof CompanyRegistryUnavailableError
+      && error.publicMessage === "La recherche Suisse n’est pas configurée. Vous pouvez saisir le client manuellement.",
+  );
 });

@@ -208,15 +208,19 @@
 .otb-dialog {
   width: 100%;
   max-width: var(--_dialog-w, 480px);
+  max-height: calc(100dvh - (var(--space-6, 24px) * 2));
   background: var(--surface, #fff);
   border: 1px solid var(--border, #e5e9ed);
   border-radius: var(--radius-xl, 16px);
   box-shadow: var(--shadow-xl);
-  overflow: clip;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   animation: otb-dialog-pop var(--dur-base, 200ms) var(--ease-out, ease-out);
 }
 
 .otb-dialog__head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3, 12px);
@@ -266,15 +270,29 @@
   color: var(--text-body, #272d35);
   font-size: var(--fs-body, 14px);
   line-height: var(--lh-body, 22px);
+  overflow-y: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
 }
 
 .otb-dialog__foot {
+  flex: none;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2-5, 10px);
   padding: var(--space-3, 12px) var(--space-5, 20px);
   border-top: 1px solid var(--divider, #eef1f4);
   background: var(--surface-sunken, #f6f8fa);
+}
+
+@media (max-width: 640px) {
+  .otb-dialog-overlay {
+    padding: var(--space-3, 12px);
+  }
+
+  .otb-dialog {
+    max-height: calc(100dvh - (var(--space-3, 12px) * 2));
+  }
 }
 
 @keyframes otb-dialog-fade {
