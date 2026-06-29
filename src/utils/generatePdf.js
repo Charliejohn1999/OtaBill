@@ -736,20 +736,20 @@ function buildTableColumns(settings) {
     return [
       { key: "num", header: "#", width: 8, halign: "center" },
       { key: "label", header: "Désignation et description", width: "auto" },
-      { key: "qty", header: "Quantité", width: 20, halign: "center" },
-      { key: "price", header: "Prix unitaire", width: 25, halign: "right" },
-      { key: "ht", header: "Montant HT", width: 25, halign: "right", fontStyle: "bold" },
+      { key: "qty", header: "Quantité", width: 14, halign: "center" },
+      { key: "price", header: "Prix unitaire", width: 24, halign: "right" },
+      { key: "ht", header: "Montant HT", width: 24, halign: "right", fontStyle: "bold" },
     ];
   }
 
   const cols = [];
   if (settings.showColumnNumber !== false) cols.push({ key: "num", header: "#", width: 8, halign: "center" });
   if (settings.showColumnDesignation !== false) cols.push({ key: "label", header: "Désignation et description", width: "auto" });
-  if (settings.showColumnUnit) cols.push({ key: "unit", header: "Unité", width: 16, halign: "center" });
-  if (settings.showColumnQuantity !== false) cols.push({ key: "qty", header: "Quantité", width: 16, halign: "center" });
-  if (settings.showColumnUnitPrice !== false) cols.push({ key: "price", header: "Prix unitaire", width: 26, halign: "right" });
-  if (settings.showColumnAmountHT !== false) cols.push({ key: "ht", header: "Montant HT", width: 28, halign: "right", fontStyle: "bold" });
-  if (settings.showColumnAmountTTC) cols.push({ key: "ttc", header: "Montant TTC", width: 28, halign: "right", fontStyle: "bold" });
+  if (settings.showColumnUnit) cols.push({ key: "unit", header: "Unité", width: 12, halign: "center" });
+  if (settings.showColumnQuantity !== false) cols.push({ key: "qty", header: "Quantité", width: 12, halign: "center" });
+  if (settings.showColumnUnitPrice !== false) cols.push({ key: "price", header: "Prix unitaire", width: 24, halign: "right" });
+  if (settings.showColumnAmountHT !== false) cols.push({ key: "ht", header: "Montant HT", width: 24, halign: "right", fontStyle: "bold" });
+  if (settings.showColumnAmountTTC) cols.push({ key: "ttc", header: "Montant TTC", width: 24, halign: "right", fontStyle: "bold" });
   if (!cols.length) cols.push({ key: "label", header: "Désignation", width: "auto" });
   return cols;
 }
