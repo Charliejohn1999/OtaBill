@@ -1,0 +1,16 @@
+{
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl": "PublicServices.wsdl",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl=wsdl0": "PublicServices.wsdl0",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc": "PublicServices.svc",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd0": "schema-xsd0.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd1": "schema-xsd1.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd2": "schema-xsd2.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd3": "schema-xsd3.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd4": "schema-xsd4.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd5": "schema-xsd5.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd6": "schema-xsd6.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd7": "schema-xsd7.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd8": "schema-xsd8.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd9": "schema-xsd9.xsd",
+  "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?xsd=xsd10": "schema-xsd10.xsd"
+}
