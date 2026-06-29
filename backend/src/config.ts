@@ -44,6 +44,11 @@ function positiveEnvNumber(name: string, fallback: number) {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+function firstCorsOrigin(origin: string) {
+  if (origin === "*") return "http://localhost:5173";
+  return origin.split(",")[0]?.trim() || "http://localhost:5173";
+}
+
 export const config = {
   nodeEnv,
   port: Number(process.env.PORT ?? 3001),
@@ -66,4 +71,8 @@ export const config = {
   // service. Public and anonymous — no credentials required.
   swissUidWsdlUrl: process.env.SWISS_UID_WSDL_URL ?? "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl",
   swissUidTimeoutMs: positiveEnvNumber("SWISS_UID_TIMEOUT_MS", 5000),
+  frontendUrl: process.env.FRONTEND_URL ?? firstCorsOrigin(resolveCorsOrigin()),
+  googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+  googleRedirectUri: process.env.GOOGLE_REDIRECT_URI ?? "",
 };

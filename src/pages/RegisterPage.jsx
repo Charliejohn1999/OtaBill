@@ -81,6 +81,20 @@ export function RegisterPage({ onRegister, onGoLogin, dark, setDark }) {
             <div className="text-sm mt-3" style={{ color: "var(--text-subtle)" }}>Créez votre compte</div>
           </div>
           <div className="rounded-2xl p-6" style={{ background: "var(--card-bg)", border: "1px solid var(--card-border)", boxShadow: "var(--glass-shadow)", animation: "slideUp .4s ease" }}>
+            <button
+              type="button"
+              onClick={() => { window.location.href = api.auth.googleUrl(); }}
+              className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl text-sm font-semibold transition-all active:scale-[.98] mb-4"
+              style={{ background: "var(--chip-bg)", color: "var(--text-strong)", border: "1px solid var(--card-border)" }}
+            >
+              <span className="grid place-items-center w-5 h-5 rounded-full bg-white text-[13px] font-bold" style={{ color: "#4285F4" }}>G</span>
+              Continuer avec Google
+            </button>
+            <div className="flex items-center gap-3 mb-4 text-[12px]" style={{ color: "var(--text-subtle)" }}>
+              <span className="h-px flex-1" style={{ background: "var(--hairline)" }} />
+              ou
+              <span className="h-px flex-1" style={{ background: "var(--hairline)" }} />
+            </div>
             <form onSubmit={handleSubmit} className="flex flex-col gap-3">
               {field("Nom complet", User, "text", "name", "Jean Dupont")}
               {field("Initiales", User, "text", "initials", "JD")}

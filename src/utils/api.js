@@ -225,6 +225,7 @@ export const api = {
     logout: () => request("/auth/logout", { method: "POST" }),
     me: () => request("/auth/me"),
     updateProfile: (data) => request("/auth/me", { method: "PUT", body: JSON.stringify(data) }),
+    googleUrl: () => `${API}/auth/google`,
   },
 
   clients: {

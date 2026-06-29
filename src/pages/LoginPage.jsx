@@ -9,6 +9,12 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [googleError] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).has("auth_error")
+      ? "Connexion Google impossible. Réessaie ou utilise ton email."
+      : "";
+  });
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -42,6 +48,20 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
             <div className="text-sm mt-3" style={{ color: "var(--text-subtle)" }}>Connectez-vous à votre espace</div>
           </div>
           <div className="rounded-2xl p-6" style={{ background: "var(--card-bg)", border: "1px solid var(--card-border)", boxShadow: "var(--glass-shadow)", animation: "slideUp .4s ease" }}>
+            <button
+              type="button"
+              onClick={() => { window.location.href = api.auth.googleUrl(); }}
+              className="flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl text-sm font-semibold transition-all active:scale-[.98] mb-4"
+              style={{ background: "var(--chip-bg)", color: "var(--text-strong)", border: "1px solid var(--card-border)" }}
+            >
+              <span className="grid place-items-center w-5 h-5 rounded-full bg-white text-[13px] font-bold" style={{ color: "#4285F4" }}>G</span>
+              Continuer avec Google
+            </button>
+            <div className="flex items-center gap-3 mb-4 text-[12px]" style={{ color: "var(--text-subtle)" }}>
+              <span className="h-px flex-1" style={{ background: "var(--hairline)" }} />
+              ou
+              <span className="h-px flex-1" style={{ background: "var(--hairline)" }} />
+            </div>
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
               <label className="flex flex-col gap-1.5">
                 <span className="text-[13px] font-medium" style={{ color: "var(--text-strong)" }}>Email</span>
@@ -62,9 +82,9 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
                   </button>
                 </div>
               </label>
-              {error && (
+              {(error || googleError) && (
                 <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-[13px]" style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}>
-                  <AlertCircle size={15} /> {error}
+                  <AlertCircle size={15} /> {error || googleError}
                 </div>
               )}
               <button type="submit" disabled={loading}

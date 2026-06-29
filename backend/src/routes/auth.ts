@@ -1,7 +1,10 @@
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import type { User } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
+import { config } from "../config.js";
+import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type GoogleProfile } from "../services/googleOAuth.js";
 import { clearSessionCookie, createSessionCookie } from "../utils/sessionCookie.js";
 
 type LoginBody = { email: string; password: string };
@@ -35,6 +38,13 @@ type ProfileBody = {
   legalMentions?: string;
   defaultCurrency?: string;
 };
+type GoogleCallbackQuery = {
+  code?: string;
+  state?: string;
+  error?: string;
+};
+
+type GoogleOAuthLookup = Pick<GoogleOAuthService, "authorizationUrl" | "profileFromCode">;
 
 const loginSchema = {
   type: "object",
@@ -100,6 +110,8 @@ const REQUIRED_PROFILE_FIELDS = [
 
 type ProfileFieldName = typeof REQUIRED_PROFILE_FIELDS[number][0];
 type ProfileFieldErrors = Partial<Record<ProfileFieldName, string>>;
+const GOOGLE_STATE_COOKIE = "otabill_google_state";
+const GOOGLE_STATE_TTL_SECONDS = 10 * 60;
 
 function textField(source: Record<string, unknown>, key: ProfileFieldName) {
   const value = source[key];
@@ -132,6 +144,8 @@ function userPayload(user: User) {
     email: user.email,
     name: user.name,
     initials: user.initials,
+    avatarUrl: user.avatarUrl || null,
+    emailVerified: user.emailVerified || false,
     company: user.company || null,
     address: user.address || null,
     phone: user.phone || null,
@@ -151,7 +165,127 @@ function userPayload(user: User) {
   };
 }
 
-export const authRoutes: FastifyPluginAsync = async (app) => {
+function secureCookiePart() {
+  return config.nodeEnv === "production" ? "; Secure" : "";
+}
+
+function createGoogleStateCookie(state: string) {
+  return [
+    `${GOOGLE_STATE_COOKIE}=${encodeURIComponent(state)}`,
+    "Path=/api/auth/google",
+    "HttpOnly",
+    "SameSite=Lax",
+    `Max-Age=${GOOGLE_STATE_TTL_SECONDS}`,
+  ].join("; ") + secureCookiePart();
+}
+
+function clearGoogleStateCookie() {
+  return [
+    `${GOOGLE_STATE_COOKIE}=`,
+    "Path=/api/auth/google",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+  ].join("; ") + secureCookiePart();
+}
+
+function readCookie(cookieHeader: string | undefined, name: string) {
+  if (!cookieHeader) return null;
+  for (const item of cookieHeader.split(";")) {
+    const [rawName, ...rawValue] = item.trim().split("=");
+    if (rawName !== name) continue;
+    try {
+      return decodeURIComponent(rawValue.join("="));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function frontendRedirect(path = "") {
+  const base = config.frontendUrl || "http://localhost:5173";
+  return new URL(path || "/", base).toString();
+}
+
+function frontendAuthError(code: string) {
+  const url = new URL(frontendRedirect("/"));
+  url.searchParams.set("auth_error", code);
+  return url.toString();
+}
+
+function initialsFromProfile(profile: GoogleProfile) {
+  const words = profile.name.split(/\s+/).filter(Boolean);
+  const initials = (words.length >= 2 ? `${words[0][0]}${words[1][0]}` : profile.email.slice(0, 2)).toUpperCase();
+  return initials.replace(/[^A-Z0-9]/g, "").slice(0, 4) || "GO";
+}
+
+async function unusablePasswordHash() {
+  return bcrypt.hash(randomBytes(32).toString("base64url"), 12);
+}
+
+async function findOrCreateGoogleUser(app: any, profile: GoogleProfile) {
+  const linked = await app.prisma.userIdentity.findUnique({
+    where: { provider_providerUserId: { provider: "google", providerUserId: profile.providerUserId } },
+    include: { user: true },
+  });
+
+  if (linked?.user) {
+    return app.prisma.user.update({
+      where: { id: linked.user.id },
+      data: {
+        lastLoginAt: new Date(),
+        emailVerified: linked.user.email === profile.email ? linked.user.emailVerified || profile.emailVerified : linked.user.emailVerified,
+        ...(profile.picture && { avatarUrl: profile.picture }),
+      },
+    });
+  }
+
+  const existing = await app.prisma.user.findUnique({ where: { email: profile.email } });
+  if (existing) {
+    if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");
+    await app.prisma.userIdentity.create({
+      data: {
+        provider: "google",
+        providerUserId: profile.providerUserId,
+        email: profile.email,
+        userId: existing.id,
+      },
+    });
+    return app.prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        lastLoginAt: new Date(),
+        emailVerified: true,
+        ...(profile.picture && { avatarUrl: profile.picture }),
+      },
+    });
+  }
+
+  if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");
+  return app.prisma.user.create({
+    data: {
+      email: profile.email,
+      passwordHash: await unusablePasswordHash(),
+      name: profile.name,
+      initials: initialsFromProfile(profile),
+      avatarUrl: profile.picture || null,
+      emailVerified: true,
+      lastLoginAt: new Date(),
+      identities: {
+        create: {
+          provider: "google",
+          providerUserId: profile.providerUserId,
+          email: profile.email,
+        },
+      },
+    },
+  });
+}
+
+export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthService()): FastifyPluginAsync {
+  return async (app) => {
   await app.register(rateLimit, {
     max: 10,
     timeWindow: "1 minute",
@@ -190,6 +324,50 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     const token = app.jwt.sign({ userId: user.id });
     return reply.header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(updated) });
+  });
+
+  app.get("/google", async (_request, reply) => {
+    const state = randomBytes(32).toString("base64url");
+    try {
+      return reply
+        .header("Set-Cookie", createGoogleStateCookie(state))
+        .redirect(googleOAuth.authorizationUrl(state));
+    } catch (error) {
+      if (error instanceof GoogleOAuthConfigError) {
+        return reply.code(503).send({ error: "La connexion Google n’est pas configurée." });
+      }
+      throw error;
+    }
+  });
+
+  app.get<{ Querystring: GoogleCallbackQuery }>("/google/callback", async (request, reply) => {
+    const { code, state, error } = request.query;
+    const expectedState = readCookie(request.headers.cookie, GOOGLE_STATE_COOKIE);
+    const clearState = clearGoogleStateCookie();
+
+    if (error) {
+      return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("google_cancelled"));
+    }
+    if (!code || !state || !expectedState || state !== expectedState) {
+      return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("google_state"));
+    }
+
+    try {
+      const profile = await googleOAuth.profileFromCode(code);
+      const user = await findOrCreateGoogleUser(app, profile);
+      if (user.status === "SUSPENDED") {
+        return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("suspended"));
+      }
+      const token = app.jwt.sign({ userId: user.id });
+      return reply
+        .header("Set-Cookie", [clearState, createSessionCookie(token)])
+        .redirect(frontendRedirect("/"));
+    } catch (authError) {
+      request.log.warn({
+        errorName: authError instanceof Error ? authError.name : "UnknownGoogleAuthError",
+      }, "Google authentication failed");
+      return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("google_failed"));
+    }
   });
 
   app.post<{ Body: RegisterBody }>("/register", { schema: { body: registerSchema } }, async (request, reply) => {
@@ -270,4 +448,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     return userPayload(user);
   });
-};
+  };
+}
+
+export const authRoutes = makeAuthRoutes();
