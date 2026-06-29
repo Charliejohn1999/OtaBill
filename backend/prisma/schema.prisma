@@ -23,6 +23,8 @@ model User {
   passwordHash     String
   name             String
   initials         String
+  avatarUrl        String?
+  emailVerified    Boolean           @default(false)
   company          String?
   address          String?
   phone            String?
@@ -49,10 +51,26 @@ model User {
   documentSettings DocumentSettings?
   aiDrafts         AiDraft[]
   adminAuditLogs   AdminAuditLog[]   @relation("AdminAuditLogAdmin")
+  identities       UserIdentity[]
 
   @@index([role])
   @@index([status])
   @@index([createdAt])
+}
+
+model UserIdentity {
+  id             String   @id @default(cuid())
+  provider       String
+  providerUserId String
+  email          String?
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@index([provider, email])
 }
 
 model AdminAuditLog {
