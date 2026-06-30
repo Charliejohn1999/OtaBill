@@ -6,6 +6,7 @@ import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
+import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { Dashboard } from "./pages/Dashboard";
@@ -48,7 +49,7 @@ export default function App() {
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [authView, setAuthView] = useState("login");
+  const [authView, setAuthView] = useState("landing");
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -128,7 +129,10 @@ export default function App() {
     if (authView === "register") {
       return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
     }
-    return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
+    if (authView === "login") {
+      return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
+    }
+    return <LandingPage onGoLogin={() => setAuthView("login")} onGoRegister={() => setAuthView("register")} />;
   }
 
   const go = (view, id = null, prefill = null) => {
