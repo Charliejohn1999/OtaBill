@@ -1,20 +1,56 @@
 import React, { useEffect, useRef } from "react";
+import { ArrowRight } from "lucide-react";
+import { AnimatedGroup } from "@/components/ui/animated-group";
 import "../styles/landing.css";
 
 /**
  * LandingPage — page marketing publique d'OtaBill.
  *
- * Portage de la maquette "Refonte landing page" du projet Claude Design (version
- * à jour : héros centré, tableau de bord et mockups mobiles construits en CSS,
- * barre de navigation qui se replie en "pill" au scroll).
+ * Base : maquette "Refonte landing page" du projet Claude Design.
+ * Le héros a été retravaillé pour un rendu plus premium : entrée animée
+ * (flou + slide échelonnés via framer-motion / AnimatedGroup), halos en dégradé
+ * teal, pilotage "pill" au scroll et cadre d'application soigné.
  *
- * Le markup est rendu tel quel (dangerouslySetInnerHTML) pour rester fidèle à la
- * maquette ; les composants du Design System (Button, Badge, StatCard,
- * OtarieOrb) sont réécrits en HTML/CSS scopés sous .otb-landing, et les effets
- * (parallaxe du héros + repli de la nav) sont rejoués via un useEffect.
+ * Le héros et la navigation sont rendus en JSX (pour l'animation) ; les sections
+ * suivantes restent du markup fidèle à la maquette (dangerouslySetInnerHTML),
+ * avec les composants du Design System (Badge, StatCard, OtarieOrb) réécrits en
+ * HTML/CSS scopés sous .otb-landing.
  */
 
 const A = "/landing/assets";
+
+// Variantes d'entrée premium : flou + léger déplacement, ressort doux.
+const heroVariants = {
+  container: {
+    hidden: {},
+    visible: { transition: { staggerChildren: 0.12, delayChildren: 0.15 } },
+  },
+  item: {
+    hidden: { opacity: 0, filter: "blur(12px)", y: 14 },
+    visible: {
+      opacity: 1,
+      filter: "blur(0px)",
+      y: 0,
+      transition: { type: "spring", bounce: 0.3, duration: 1.4 },
+    },
+  },
+};
+const sceneVariants = {
+  container: {
+    hidden: {},
+    visible: { transition: { delayChildren: 0.6 } },
+  },
+  item: {
+    hidden: { opacity: 0, filter: "blur(14px)", y: 28, scale: 0.98 },
+    visible: {
+      opacity: 1,
+      filter: "blur(0px)",
+      y: 0,
+      scale: 1,
+      transition: { type: "spring", bounce: 0.2, duration: 1.8 },
+    },
+  },
+};
 
 // OtarieOrb — réplique statique du composant React du Design System.
 function orb(size, state) {
@@ -40,11 +76,6 @@ function orb(size, state) {
   return `<span data-otarie="${state}" role="img" aria-label="Otarie IA" style="position:relative;width:${size}px;height:${size}px;display:inline-grid;place-items:center;flex:none">${glow}${ring}${orbBody}${spark}</span>`;
 }
 
-// Button du Design System.
-function btn(variant, size, label, attrs = "") {
-  return `<a class="otb-btn otb-btn--${variant}${size !== "md" ? ` otb-btn--${size}` : ""}" ${attrs}>${label}</a>`;
-}
-
 // Badge du Design System.
 function badge(variant, label) {
   return `<span class="otb-badge otb-badge--${variant} otb-badge--sm">${label}</span>`;
@@ -56,9 +87,7 @@ function stat(label, value, delta, sub) {
   const arrow = dir === "up"
     ? `<svg viewBox="0 0 12 12" fill="none"><path d="M6 9.5V2.5M6 2.5L3 5.5M6 2.5l3 3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
     : "";
-  const deltaHtml = delta != null
-    ? `<span class="otb-stat__delta otb-stat__delta--${dir}">${arrow}${delta}</span>`
-    : "";
+  const deltaHtml = delta != null ? `<span class="otb-stat__delta otb-stat__delta--${dir}">${arrow}${delta}</span>` : "";
   const subHtml = sub ? `<span class="otb-stat__sub">${sub}</span>` : "";
   return `<div class="otb-stat" style="width:100%"><div class="otb-stat__top"><span class="otb-stat__label">${label}</span></div><div class="otb-stat__value">${value}</div><div class="otb-stat__foot">${deltaHtml}${subHtml}</div></div>`;
 }
@@ -70,108 +99,57 @@ function statusSvg() {
   return `<span style="display:inline-flex;gap:3px;align-items:center"><svg width="15" height="11" viewBox="0 0 18 12" fill="none"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="4" y="4.5" width="3" height="7.5" rx="1" fill="currentColor"/><rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor"/><rect x="12" y="0" width="3" height="12" rx="1" fill="currentColor" opacity=".35"/></svg></span>`;
 }
 
-function buildHtml() {
+// Le tableau de bord "app" mis en avant dans le héros (construit en CSS).
+function dashboardHtml() {
   return `
-<a href="#join" data-nav="register" style="display:flex;align-items:center;justify-content:center;gap:10px;height:40px;background:var(--ota-navy-800);color:#fff;font:var(--fw-medium) 13px/1 var(--font-sans);letter-spacing:-0.005em">
-  <span style="display:inline-flex;width:7px;height:7px;border-radius:50%;background:var(--ota-sky);box-shadow:0 0 0 4px rgba(57,169,255,.18)"></span>
-  <span style="opacity:.9">OtaBill ouvre bientôt ses portes.</span>
-  <span style="display:inline-flex;align-items:center;gap:5px;color:#fff;font-weight:600">Rejoindre les premiers utilisateurs
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-  </span>
-</a>
-
-<!-- NAV -->
-<header data-nav style="position:sticky;top:0;z-index:40;padding:0 16px">
-  <div data-nav-bar style="max-width:1180px;margin:0 auto;padding:0 12px 0 16px;height:64px;display:flex;align-items:center;justify-content:space-between;gap:24px;border:1px solid transparent;border-radius:0;background:transparent;transition:background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),border-radius .4s,margin-top .4s cubic-bezier(.22,1,.36,1)">
-    <a href="#" style="display:flex;align-items:center;flex-shrink:0"><img src="${A}/otarie-lockup.svg" alt="OtaBill" style="height:28px;display:block"></a>
-    <nav data-nav-links style="display:flex;align-items:center;gap:2px">
-      <a href="#features" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Fonctionnalités</a>
-      <a href="#cycle" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Comment ça marche</a>
-      <a href="#otarie" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Otarie IA</a>
-      <a href="#activite" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Tableau de bord</a>
-    </nav>
-    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-      <a href="#" data-nav="login" style="padding:9px 12px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-body)">Connexion</a>
-      ${btn("primary", "sm", "Rejoindre", 'href="#join" data-nav="register"')}
-    </div>
+<div style="position:relative;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 50px 100px -40px rgba(20,30,55,.5),0 0 0 1px rgba(255,255,255,.6);overflow:hidden">
+  <div style="display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid var(--border)">
+    <span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span>
+    <div style="margin-left:8px;display:flex;align-items:center;gap:8px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:16px;height:16px;border-radius:5px;background:var(--brand);display:inline-block"></span>OtaBill</div>
+    <div style="margin-left:auto;display:flex;align-items:center;gap:7px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--ai-grad-soft);border:1px solid rgba(255,122,92,.22);font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--ai-fg)">${orb(14, "idle")}Otarie</div>
   </div>
-</header>
-
-<!-- HERO -->
-<section data-hero style="position:relative;overflow:hidden;isolation:isolate;z-index:0;background:linear-gradient(180deg,#E7F0F0 0%,#EEF3F2 32%,var(--bg-app) 72%)">
-
-  <div data-px-layer data-depth="0.03" data-mx="5" data-my="3" aria-hidden="true" style="position:absolute;inset:-4% -2% 18% -2%;z-index:1;background:url('${A}/hero/sky.webp') center top/cover no-repeat;opacity:.9;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 52%,transparent 92%);mask-image:linear-gradient(180deg,#000 0%,#000 52%,transparent 92%);pointer-events:none"></div>
-  <div aria-hidden="true" style="position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(247,249,251,0) 30%,rgba(247,249,251,.35) 70%,var(--bg-app) 100%);pointer-events:none"></div>
-  <div aria-hidden="true" style="position:absolute;top:-40px;left:64%;width:760px;height:460px;z-index:1;background:radial-gradient(50% 55% at 50% 35%,rgba(14,156,138,.12),transparent 72%);pointer-events:none"></div>
-
-  <div data-hero-inner style="position:relative;z-index:5;max-width:1180px;margin:0 auto;padding:52px 24px 72px">
-    <div data-hero-text style="position:relative;z-index:10;width:100%;display:flex;flex-direction:column;align-items:center;text-align:center">
-      <h1 style="margin:0;font:var(--fw-semibold) clamp(40px,5.6vw,68px)/1.0 var(--font-sans);letter-spacing:-0.04em;color:var(--text-strong);text-wrap:balance;max-width:16ch">Vos devis, vos factures, votre activité. <span style="color:var(--brand)">Au même endroit.</span></h1>
-      <div style="max-width:560px;margin-top:8px;display:flex;flex-direction:column;align-items:center">
-        <p style="margin:22px 0 0;max-width:480px;font:var(--fw-regular) clamp(16px,1.6vw,18px)/1.55 var(--font-sans);color:var(--text-muted);text-wrap:pretty">Créez vos documents, suivez vos paiements et gardez une vue claire sur votre activité — sans tableurs dispersés ni logiciel compliqué.</p>
-        <div data-hero-cta style="margin:30px 0 0;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap">
-          ${btn("primary", "lg", "Rejoindre les premiers utilisateurs", 'href="#join" data-nav="register"')}
-          ${btn("ghost", "lg", "Voir comment ça fonctionne", 'href="#cycle"')}
-        </div>
-        <div data-hero-trust style="margin:28px 0 0;display:inline-flex;align-items:stretch;gap:0;border-top:1px solid var(--border)">
-          <div style="padding:16px 22px 0;border-right:1px solid var(--border)"><div style="font:var(--fw-semibold) 13px/1 var(--font-sans);color:var(--text-body)">Aucune carte</div><div style="margin-top:5px;font:var(--fw-regular) 12px/1.3 var(--font-sans);color:var(--text-muted)">requise pour tester</div></div>
-          <div style="padding:16px 22px 0"><div style="font:var(--fw-semibold) 13px/1 var(--font-sans);color:var(--text-body)">Prêt en 2 min</div><div style="margin-top:5px;font:var(--fw-regular) 12px/1.3 var(--font-sans);color:var(--text-muted)">sans configuration</div></div>
-        </div>
+  <div style="display:grid;grid-template-columns:148px 1fr">
+    <div style="border-right:1px solid var(--border);padding:13px 11px;display:flex;flex-direction:column;gap:2px">
+      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:8px;background:var(--brand-subtle);font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--brand-fg)"><span style="width:13px;height:13px;border-radius:3px;background:var(--brand)"></span>Aperçu</div>
+      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Factures</div>
+      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Devis</div>
+      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Clients</div>
+      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Paiements</div>
+    </div>
+    <div style="padding:14px 14px 16px">
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px">
+        <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Encaissé</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">28 940 €</div><div style="margin-top:5px;font:var(--fw-semibold) 10px/1 var(--font-sans);color:var(--success-fg)">+12 %</div></div>
+        <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">À encaisser</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">4 580 €</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">6 factures</div></div>
+        <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Devis</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;color:var(--gray-900)">6</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">en attente</div></div>
       </div>
-
-      <!-- crisp CSS dashboard -->
-      <div data-hero-scene data-px-layer data-depth="0.07" data-mx="6" data-my="6" style="position:relative;z-index:6;width:min(720px,100%);margin:52px auto 0;transform-origin:50% 50%">
-        <div style="position:relative;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 40px 80px -34px rgba(20,30,55,.45),0 0 0 1px rgba(255,255,255,.6);overflow:hidden">
-          <div style="display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid var(--border)">
-            <span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span>
-            <div style="margin-left:8px;display:flex;align-items:center;gap:8px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:16px;height:16px;border-radius:5px;background:var(--brand);display:inline-block"></span>OtaBill</div>
-            <div style="margin-left:auto;display:flex;align-items:center;gap:7px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--ai-grad-soft);border:1px solid rgba(255,122,92,.22);font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--ai-fg)">${orb(14, "idle")}Otarie</div>
-          </div>
-          <div style="display:grid;grid-template-columns:148px 1fr">
-            <div style="border-right:1px solid var(--border);padding:13px 11px;display:flex;flex-direction:column;gap:2px">
-              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:8px;background:var(--brand-subtle);font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--brand-fg)"><span style="width:13px;height:13px;border-radius:3px;background:var(--brand)"></span>Aperçu</div>
-              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Factures</div>
-              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Devis</div>
-              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Clients</div>
-              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Paiements</div>
-            </div>
-            <div style="padding:14px 14px 16px">
-              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px">
-                <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Encaissé</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">28 940 €</div><div style="margin-top:5px;font:var(--fw-semibold) 10px/1 var(--font-sans);color:var(--success-fg)">+12 %</div></div>
-                <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">À encaisser</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">4 580 €</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">6 factures</div></div>
-                <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Devis</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;color:var(--gray-900)">6</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">en attente</div></div>
-              </div>
-              <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;padding:13px">
-                <div style="display:flex;align-items:center;justify-content:space-between"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Revenus</span><span style="font:var(--fw-medium) 10px/1 var(--font-mono);color:var(--text-muted)">6 mois</span></div>
-                <svg viewBox="0 0 420 110" width="100%" height="84" style="margin-top:10px;display:block" preserveAspectRatio="none">
-                  <defs><linearGradient id="hdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".18"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs>
-                  <line x1="0" y1="37" x2="420" y2="37" stroke="var(--chart-grid)" stroke-width="1"/><line x1="0" y1="74" x2="420" y2="74" stroke="var(--chart-grid)" stroke-width="1"/>
-                  <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20 L420 110 L0 110 Z" fill="url(#hdg)"/>
-                  <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-                  <circle cx="420" cy="20" r="3.5" fill="var(--brand)" stroke="#fff" stroke-width="2"/>
-                </svg>
-              </div>
-              <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;overflow:hidden">
-                <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px;border-bottom:1px solid var(--divider)"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">INV-2025-0143</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Studio Marin</span>${badge("success", "Payé")}</div>
-                <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">Q-2025-014</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Atelier Nord</span>${badge("warning", "En attente")}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div data-px-layer data-depth="0.2" data-mx="-16" data-my="20" style="position:absolute;z-index:9;bottom:-22px;left:-30px;display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--brand-border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(20,30,55,.4)">
-          <span style="width:34px;height:34px;border-radius:10px;background:var(--brand-subtle);color:var(--brand);display:inline-flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span>
-          <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Paiement reçu</span><span style="font-family:var(--font-mono);font-size:13.5px;font-weight:600;color:var(--brand);white-space:nowrap">2 450,00 €</span></div>
-        </div>
+      <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;padding:13px">
+        <div style="display:flex;align-items:center;justify-content:space-between"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Revenus</span><span style="font:var(--fw-medium) 10px/1 var(--font-mono);color:var(--text-muted)">6 mois</span></div>
+        <svg viewBox="0 0 420 110" width="100%" height="84" style="margin-top:10px;display:block" preserveAspectRatio="none">
+          <defs><linearGradient id="hdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".18"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs>
+          <line x1="0" y1="37" x2="420" y2="37" stroke="var(--chart-grid)" stroke-width="1"/><line x1="0" y1="74" x2="420" y2="74" stroke="var(--chart-grid)" stroke-width="1"/>
+          <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20 L420 110 L0 110 Z" fill="url(#hdg)"/>
+          <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="420" cy="20" r="3.5" fill="var(--brand)" stroke="#fff" stroke-width="2"/>
+        </svg>
+      </div>
+      <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;overflow:hidden">
+        <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px;border-bottom:1px solid var(--divider)"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">INV-2025-0143</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Studio Marin</span>${badge("success", "Payé")}</div>
+        <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">Q-2025-014</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Atelier Nord</span>${badge("warning", "En attente")}</div>
       </div>
     </div>
   </div>
+</div>
 
-  <img data-px-layer data-px-front data-depth="0.3" data-my="16" data-mx="-7" aria-hidden="true" src="${A}/hero/mountains-front-left.webp" alt="" style="position:absolute;left:-3%;bottom:-1%;width:38%;max-width:540px;z-index:7;pointer-events:none">
-  <img data-px-layer data-px-front data-depth="0.36" data-my="22" data-mx="7" aria-hidden="true" src="${A}/hero/mountains-front-right.webp" alt="" style="position:absolute;right:-3%;bottom:-1%;width:38%;max-width:540px;z-index:7;pointer-events:none">
-  <div data-hero-fade aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0;height:120px;z-index:8;background:linear-gradient(180deg,transparent,var(--bg-app));pointer-events:none"></div>
-</section>
+<div style="position:absolute;z-index:9;bottom:-22px;left:-26px;display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--brand-border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(20,30,55,.4)">
+  <span style="width:34px;height:34px;border-radius:10px;background:var(--brand-subtle);color:var(--brand);display:inline-flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span>
+  <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Paiement reçu</span><span style="font-family:var(--font-mono);font-size:13.5px;font-weight:600;color:var(--brand);white-space:nowrap">2 450,00 €</span></div>
+</div>
+`;
+}
 
+// Sections sous le héros (fonctionnalités → footer), fidèles à la maquette.
+function restHtml() {
+  return `
 <!-- FEATURES -->
 <section id="features" style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div style="max-width:680px">
@@ -230,12 +208,11 @@ function buildHtml() {
         <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Relances et rappels en un geste</div>
       </div>
       <div style="margin:28px 0 0">
-        ${btn("secondary", "lg", "Découvrir l'application", 'href="#join" data-nav="register"')}
+        <a class="otb-btn otb-btn--secondary otb-btn--lg" href="#join" data-nav="register">Découvrir l'application</a>
       </div>
     </div>
     <div style="display:flex;justify-content:center;align-items:flex-end;gap:0;position:relative">
       <div aria-hidden="true" style="position:absolute;inset:6% 8%;background:radial-gradient(50% 50% at 50% 45%,rgba(14,156,138,.12),transparent 72%);filter:blur(8px);pointer-events:none"></div>
-      <!-- Phone 1 : accueil -->
       <div style="position:relative;z-index:2;width:236px;border-radius:38px;background:#fff;border:1px solid var(--border);box-shadow:0 40px 80px -34px rgba(20,30,55,.42),0 0 0 1px rgba(255,255,255,.6);padding:9px;transform:translateY(8px) rotate(-3deg)">
         <div style="border-radius:30px;overflow:hidden;background:var(--bg-app);border:1px solid var(--border-subtle)">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px 4px;font:var(--fw-semibold) 11px/1 var(--font-sans);color:var(--text-strong)"><span>9:41</span>${statusSvg()}</div>
@@ -255,7 +232,6 @@ function buildHtml() {
           </div>
         </div>
       </div>
-      <!-- Phone 2 : factures -->
       <div style="position:relative;z-index:1;width:236px;margin-left:-58px;border-radius:38px;background:#fff;border:1px solid var(--border);box-shadow:0 40px 80px -34px rgba(20,30,55,.42),0 0 0 1px rgba(255,255,255,.6);padding:9px;transform:translateY(-14px) rotate(4deg)">
         <div style="border-radius:30px;overflow:hidden;background:var(--bg-app);border:1px solid var(--border-subtle)">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px 4px;font:var(--fw-semibold) 11px/1 var(--font-sans);color:var(--text-strong)"><span>9:41</span>${statusSvg()}</div>
@@ -414,8 +390,8 @@ function buildHtml() {
       <h2 style="margin:22px auto 0;max-width:640px;font:var(--fw-semibold) clamp(28px,3.6vw,40px)/1.1 var(--font-sans);letter-spacing:-0.025em;color:var(--text-strong);text-wrap:balance">Votre activité mérite mieux qu'un tableur bricolé.</h2>
       <p style="margin:18px auto 0;max-width:520px;font:var(--fw-regular) 17px/1.55 var(--font-sans);color:var(--text-muted)">Centralisez vos devis, vos factures et vos paiements dans un outil conçu pour vous faire gagner du temps.</p>
       <div style="margin:30px 0 0;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap">
-        ${btn("primary", "lg", "Rejoindre les premiers utilisateurs", 'href="#join" data-nav="register"')}
-        ${btn("ghost", "lg", "Voir comment ça fonctionne", 'href="#cycle"')}
+        <a class="otb-btn otb-btn--primary otb-btn--lg" href="#join" data-nav="register">Rejoindre les premiers utilisateurs</a>
+        <a class="otb-btn otb-btn--ghost otb-btn--lg" href="#cycle">Voir comment ça fonctionne</a>
       </div>
       <div style="margin:18px 0 0;font:var(--fw-regular) 13px/1 var(--font-sans);color:var(--text-subtle)">Aucune carte bancaire · Configuration en quelques minutes</div>
     </div>
@@ -449,7 +425,8 @@ function buildHtml() {
 
 export function LandingPage({ onGoLogin, onGoRegister }) {
   const rootRef = useRef(null);
-  const htmlRef = useRef(buildHtml());
+  const restRef = useRef(restHtml());
+  const dashRef = useRef(dashboardHtml());
 
   // Navigation : "Connexion" → login, CTA "Rejoindre" → register, ancres → scroll.
   useEffect(() => {
@@ -457,7 +434,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     if (!root) return;
     const onClick = (e) => {
       const link = e.target.closest("[data-nav]");
-      if (link && link.hasAttribute("data-nav") && link.getAttribute("data-nav") !== "") {
+      if (link && link.getAttribute("data-nav")) {
         const dest = link.getAttribute("data-nav");
         if (dest === "login" || dest === "register") {
           e.preventDefault();
@@ -507,69 +484,126 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     return () => removeEventListener("scroll", updateNav);
   }, []);
 
-  // Effet de parallaxe du héros (scroll + souris), repris de la maquette.
+  // Légère parallaxe souris sur les couches de fond (ciel + montagnes).
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let mobile = matchMedia("(max-width:860px)").matches;
-
-    let tx = 0, ty = 0, mxv = 0, myv = 0, sy = 0, raf = 0;
-    const hero = root.querySelector("[data-hero]");
-    const layers = Array.from(root.querySelectorAll("[data-px-layer]"));
-    const fade = root.querySelector("[data-hero-fade]");
-
-    const heroTop = () => {
-      if (!hero) return 0;
-      const r = hero.getBoundingClientRect();
-      return Math.max(0, -r.top);
-    };
-    const apply = () => {
-      if (fade) fade.style.opacity = "0.75";
-      for (const el of layers) {
-        const d = parseFloat(el.dataset.depth || 0) * 1.2;
-        const mx = mobile ? 0 : parseFloat(el.dataset.mx || 0) * 1.2;
-        const my = mobile ? 0 : parseFloat(el.dataset.my || 0) * 1.2;
-        const rot = parseFloat(el.dataset.rot || 0) * 1.2;
-        const scl = parseFloat(el.dataset.scale || 0) * 1.2;
-        const tyy = sy * d + myv * my;
-        const txx = mxv * mx;
-        const r = rot * Math.min(sy / 600, 1.2);
-        const front = el.hasAttribute("data-px-front");
-        const fscale = front ? 1.45 : 1;
-        const s = (1 + scl * Math.min(sy / 1000, 1.4)) * fscale;
-        el.style.transform = `translate3d(${txx.toFixed(1)}px,${tyy.toFixed(1)}px,0) rotate(${r.toFixed(3)}deg) scale(${s.toFixed(4)})`;
-      }
-    };
-
-    const onScroll = () => { sy = heroTop(); };
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (matchMedia("(max-width:860px)").matches) return;
+    const layers = Array.from(root.querySelectorAll("[data-px-bg]"));
+    if (!layers.length) return;
+    let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
     const onMove = (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; };
-    const onResize = () => { mobile = matchMedia("(max-width:860px)").matches; sy = heroTop(); apply(); };
-    const loop = () => { mxv += (tx - mxv) * 0.06; myv += (ty - myv) * 0.06; apply(); raf = requestAnimationFrame(loop); };
-
-    if (reduce) { sy = 0; apply(); return; }
-
-    addEventListener("scroll", onScroll, { passive: true });
-    addEventListener("resize", onResize, { passive: true });
-    if (!mobile) addEventListener("mousemove", onMove, { passive: true });
-    onScroll();
-    raf = requestAnimationFrame(loop);
-
-    return () => {
-      removeEventListener("scroll", onScroll);
-      removeEventListener("resize", onResize);
-      removeEventListener("mousemove", onMove);
-      cancelAnimationFrame(raf);
+    const loop = () => {
+      cx += (tx - cx) * 0.06; cy += (ty - cy) * 0.06;
+      for (const el of layers) {
+        const d = parseFloat(el.dataset.depth || 0);
+        el.style.transform = `translate3d(${(cx * d * 40).toFixed(1)}px,${(cy * d * 30).toFixed(1)}px,0)`;
+      }
+      raf = requestAnimationFrame(loop);
     };
+    addEventListener("mousemove", onMove, { passive: true });
+    raf = requestAnimationFrame(loop);
+    return () => { removeEventListener("mousemove", onMove); cancelAnimationFrame(raf); };
   }, []);
 
+  const navLink = {
+    position: "relative", padding: "9px 14px", borderRadius: "10px",
+    font: "var(--fw-medium) 14px/1 var(--font-sans)", color: "var(--text-muted)", background: "transparent",
+  };
+
   return (
-    <div
-      ref={rootRef}
-      className="otb-landing"
-      data-ota-root=""
-      style={{ minHeight: "100vh" }}
-      dangerouslySetInnerHTML={{ __html: htmlRef.current }}
-    />
+    <div ref={rootRef} className="otb-landing" data-ota-root="" style={{ minHeight: "100vh" }}>
+      {/* Bandeau d'annonce */}
+      <a href="#join" data-nav="register" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", height: "40px", background: "var(--ota-navy-800)", color: "#fff", font: "var(--fw-medium) 13px/1 var(--font-sans)", letterSpacing: "-0.005em" }}>
+        <span style={{ display: "inline-flex", width: "7px", height: "7px", borderRadius: "50%", background: "var(--ota-sky)", boxShadow: "0 0 0 4px rgba(57,169,255,.18)" }} />
+        <span style={{ opacity: 0.9 }}>OtaBill ouvre bientôt ses portes.</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#fff", fontWeight: 600 }}>
+          Rejoindre les premiers utilisateurs
+          <ArrowRight size={14} />
+        </span>
+      </a>
+
+      {/* Navigation */}
+      <header data-nav="" style={{ position: "sticky", top: 0, zIndex: 40, padding: "0 16px" }}>
+        <div data-nav-bar="" style={{ maxWidth: "1180px", margin: "0 auto", padding: "0 12px 0 16px", height: "64px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "24px", border: "1px solid transparent", borderRadius: 0, background: "transparent", transition: "background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),border-radius .4s,margin-top .4s cubic-bezier(.22,1,.36,1)" }}>
+          <a href="#" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" style={{ height: "28px", display: "block" }} /></a>
+          <nav data-nav-links="" style={{ display: "flex", alignItems: "center", gap: "2px" }}>
+            <a href="#features" style={navLink}>Fonctionnalités</a>
+            <a href="#cycle" style={navLink}>Comment ça marche</a>
+            <a href="#otarie" style={navLink}>Otarie IA</a>
+            <a href="#activite" style={navLink}>Tableau de bord</a>
+          </nav>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+            <a href="#" data-nav="login" style={{ padding: "9px 12px", borderRadius: "10px", font: "var(--fw-medium) 14px/1 var(--font-sans)", color: "var(--text-body)" }}>Connexion</a>
+            <a className="otb-btn otb-btn--primary otb-btn--sm" href="#join" data-nav="register">Rejoindre</a>
+          </div>
+        </div>
+      </header>
+
+      {/* HERO */}
+      <section data-hero="" style={{ position: "relative", overflow: "hidden", isolation: "isolate", zIndex: 0, background: "linear-gradient(180deg,#E7F0F0 0%,#EEF3F2 32%,var(--bg-app) 72%)" }}>
+        {/* Halos premium */}
+        <div aria-hidden="true" data-px-bg="" data-depth="0.3" style={{ position: "absolute", inset: "-4% -2% 18% -2%", zIndex: 1, background: `url('${A}/hero/sky.webp') center top/cover no-repeat`, opacity: 0.9, WebkitMaskImage: "linear-gradient(180deg,#000 0%,#000 52%,transparent 92%)", maskImage: "linear-gradient(180deg,#000 0%,#000 52%,transparent 92%)", pointerEvents: "none" }} />
+        <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 1, opacity: 0.7, pointerEvents: "none", background: "radial-gradient(38rem 26rem at 18% 8%, hsla(170,84%,34%,.14), transparent 70%), radial-gradient(34rem 24rem at 82% 4%, hsla(199,89%,48%,.12), transparent 72%)" }} />
+        <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 1, background: "linear-gradient(180deg,rgba(247,249,251,0) 30%,rgba(247,249,251,.35) 70%,var(--bg-app) 100%)", pointerEvents: "none" }} />
+
+        <div data-hero-inner="" style={{ position: "relative", zIndex: 5, maxWidth: "1180px", margin: "0 auto", padding: "60px 24px 72px" }}>
+          <AnimatedGroup variants={heroVariants} className="otb-hero-copy" >
+            <div style={{ display: "flex", justifyContent: "center" }}>
+              <a href="#otarie" className="otb-pill">
+                <span>Nouveau · Assistant Otarie IA intégré</span>
+                <span className="otb-pill__sep" />
+                <span className="otb-pill__ico">
+                  <span className="otb-pill__row">
+                    <span className="otb-pill__cell"><ArrowRight size={13} /></span>
+                    <span className="otb-pill__cell"><ArrowRight size={13} /></span>
+                  </span>
+                </span>
+              </a>
+            </div>
+            <h1 style={{ margin: "26px auto 0", maxWidth: "18ch", font: "var(--fw-semibold) clamp(40px,5.6vw,68px)/1.0 var(--font-sans)", letterSpacing: "-0.04em", color: "var(--text-strong)", textAlign: "center", textWrap: "balance" }}>
+              Vos devis, vos factures, votre activité. <span style={{ color: "var(--brand)" }}>Au même endroit.</span>
+            </h1>
+            <p style={{ margin: "22px auto 0", maxWidth: "480px", font: "var(--fw-regular) clamp(16px,1.6vw,18px)/1.55 var(--font-sans)", color: "var(--text-muted)", textAlign: "center", textWrap: "pretty" }}>
+              Créez vos documents, suivez vos paiements et gardez une vue claire sur votre activité — sans tableurs dispersés ni logiciel compliqué.
+            </p>
+            <div style={{ margin: "30px 0 0", display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
+              <a className="otb-btn otb-btn--primary otb-btn--lg" href="#join" data-nav="register">Rejoindre les premiers utilisateurs</a>
+              <a className="otb-btn otb-btn--ghost otb-btn--lg" href="#cycle">Voir comment ça fonctionne</a>
+            </div>
+            <div style={{ margin: "28px auto 0", display: "flex", justifyContent: "center" }}>
+              <div style={{ display: "inline-flex", alignItems: "stretch", borderTop: "1px solid var(--border)" }}>
+                <div style={{ padding: "16px 22px 0", borderRight: "1px solid var(--border)" }}>
+                  <div style={{ font: "var(--fw-semibold) 13px/1 var(--font-sans)", color: "var(--text-body)" }}>Aucune carte</div>
+                  <div style={{ marginTop: "5px", font: "var(--fw-regular) 12px/1.3 var(--font-sans)", color: "var(--text-muted)" }}>requise pour tester</div>
+                </div>
+                <div style={{ padding: "16px 22px 0" }}>
+                  <div style={{ font: "var(--fw-semibold) 13px/1 var(--font-sans)", color: "var(--text-body)" }}>Prêt en 2 min</div>
+                  <div style={{ marginTop: "5px", font: "var(--fw-regular) 12px/1.3 var(--font-sans)", color: "var(--text-muted)" }}>sans configuration</div>
+                </div>
+              </div>
+            </div>
+          </AnimatedGroup>
+
+          {/* Cadre application (entrée décalée) */}
+          <AnimatedGroup variants={sceneVariants}>
+            <div style={{ position: "relative", width: "min(760px,100%)", margin: "56px auto 0" }}>
+              <div style={{ position: "relative", borderRadius: "18px", padding: "6px", background: "linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,.15))", border: "1px solid var(--border)", boxShadow: "var(--shadow-xl)" }}>
+                <div style={{ position: "relative" }} dangerouslySetInnerHTML={{ __html: dashRef.current }} />
+              </div>
+            </div>
+          </AnimatedGroup>
+        </div>
+
+        {/* Silhouettes de montagnes + fondu */}
+        <img data-px-bg="" data-depth="0.6" aria-hidden="true" src={`${A}/hero/mountains-front-left.webp`} alt="" style={{ position: "absolute", left: "-3%", bottom: "-1%", width: "38%", maxWidth: "540px", zIndex: 2, pointerEvents: "none" }} />
+        <img data-px-bg="" data-depth="0.7" aria-hidden="true" src={`${A}/hero/mountains-front-right.webp`} alt="" style={{ position: "absolute", right: "-3%", bottom: "-1%", width: "38%", maxWidth: "540px", zIndex: 2, pointerEvents: "none" }} />
+        <div aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "120px", zIndex: 3, background: "linear-gradient(180deg,transparent,var(--bg-app))", pointerEvents: "none" }} />
+      </section>
+
+      {/* Sections suivantes (fidèles à la maquette) */}
+      <div dangerouslySetInnerHTML={{ __html: restRef.current }} />
+    </div>
   );
 }
