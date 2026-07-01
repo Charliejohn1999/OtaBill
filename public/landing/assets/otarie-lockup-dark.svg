@@ -1,0 +1,32 @@
+<svg width="190" height="40" viewBox="0 0 190 40" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="OtaBill">
+  <defs>
+    <linearGradient id="lkTile" x1="4" y1="3" x2="34" y2="37" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#28528C"></stop><stop offset="0.5" stop-color="#173461"></stop><stop offset="1" stop-color="#0E1F3D"></stop>
+    </linearGradient>
+    <radialGradient id="lkHi" cx="0.34" cy="0.26" r="0.55">
+      <stop stop-color="#5B86C4" stop-opacity="0.5"></stop><stop offset="1" stop-color="#5B86C4" stop-opacity="0"></stop>
+    </radialGradient>
+    <linearGradient id="lkFace" x1="19" y1="9" x2="19" y2="33" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FBFCFF"></stop><stop offset="1" stop-color="#DCE6F5"></stop>
+    </linearGradient>
+  </defs>
+  <g transform="translate(2,4)">
+    <rect width="32" height="32" rx="9.2" fill="url(#lkTile)"></rect>
+    <rect width="32" height="32" rx="9.2" fill="url(#lkHi)"></rect>
+    <circle cx="10.4" cy="12" r="2.9" fill="url(#lkFace)"></circle>
+    <circle cx="21.6" cy="12" r="2.9" fill="url(#lkFace)"></circle>
+    <path d="M16 8.3 C21 8.3 24.8 12 24.8 17.3 C24.8 20.8 23 23.5 20 24.8 C20 24.8 18.4 25.6 16 25.6 C13.6 25.6 12 24.8 12 24.8 C9 23.5 7.2 20.8 7.2 17.3 C7.2 12 11 8.3 16 8.3 Z" fill="url(#lkFace)"></path>
+    <ellipse cx="13.1" cy="16" rx="1.5" ry="1.85" fill="#0B1730"></ellipse>
+    <ellipse cx="18.9" cy="16" rx="1.5" ry="1.85" fill="#0B1730"></ellipse>
+    <circle cx="12.5" cy="15.3" r="0.55" fill="#fff"></circle>
+    <circle cx="18.3" cy="15.3" r="0.55" fill="#fff"></circle>
+    <path d="M16 19.2 C17.2 19.2 17.9 20.1 17.2 20.9 C16.7 21.6 15.3 21.6 14.8 20.9 C14.1 20.1 14.8 19.2 16 19.2 Z" fill="#0B1730"></path>
+    <path d="M16 21.4 C16 22.5 14.7 23 13.6 22.5" stroke="#0B1730" stroke-width="0.55" stroke-linecap="round" fill="none"></path>
+    <path d="M16 21.4 C16 22.5 17.3 23 18.4 22.5" stroke="#0B1730" stroke-width="0.55" stroke-linecap="round" fill="none"></path>
+    <g stroke="#2E6BFF" stroke-width="0.5" stroke-linecap="round">
+      <path d="M13.9 20.3 L10.7 19.5"></path><path d="M18.1 20.3 L21.3 19.5"></path>
+    </g>
+    <path d="M11.7 27.2 C13.3 26.1 14.4 28.3 16 27.2 C17.6 26.1 18.7 28.3 20.3 27.2" stroke="#39A9FF" stroke-width="0.8" stroke-linecap="round" fill="none"></path>
+  </g>
+  <text x="44" y="27.5" font-family="Geist, system-ui, -apple-system, sans-serif" font-size="23" font-weight="600" letter-spacing="-0.5" fill="#FFFFFF">OtaBill</text>
+</svg>

@@ -1,0 +1,203 @@
+/* ===========================================================================
+   OtaBill — Landing page styles
+   Imported from the "Refonte landing page" Claude Design project. The marketing
+   page ships with its own teal Design System tokens, scoped to .otb-landing so
+   they never collide with the authenticated app's Aurora tokens.
+   Light theme only — the public page has a single fixed look.
+   =========================================================================== */
+
+.otb-landing {
+  /* ---- Primitive ramps ---- */
+  --teal-50:#ECFAF6; --teal-100:#D2F2EB; --teal-200:#A6E7DA; --teal-300:#6BD6C2;
+  --teal-400:#2DBBA4; --teal-500:#0E9C8A; --teal-600:#0B8377; --teal-700:#0A6A61;
+  --teal-800:#0A554E; --teal-900:#093E39;
+
+  --gray-0:#FFFFFF; --gray-25:#FBFCFD; --gray-50:#F6F8FA; --gray-100:#EEF1F4;
+  --gray-150:#E5E9ED; --gray-200:#DCE1E7; --gray-300:#C3CAD2; --gray-400:#9AA3AE;
+  --gray-500:#6B7480; --gray-600:#4E5762; --gray-700:#3A424C; --gray-800:#272D35;
+  --gray-900:#181C22; --gray-950:#0E1116;
+
+  --coral-300:#FFC2A3; --coral-400:#FF9E6B; --coral-500:#FF7A5C;
+  --pink-500:#FF5470; --pink-600:#ED3F63;
+
+  --ota-navy-950:#0A1730; --ota-navy-900:#0E1F3D; --ota-navy-800:#122A50;
+  --ota-electric:#2E6BFF; --ota-sky:#39A9FF;
+
+  --green-100:#D6F3E4; --green-500:#1FA463; --green-600:#178A53; --green-700:#0F6B40;
+  --amber-100:#FCEFC7; --amber-500:#F0A413; --amber-600:#D08407; --amber-700:#9C6206;
+  --red-100:#FBE0DF; --red-500:#E5484D; --red-600:#CB2F38; --red-700:#A31E2A;
+  --blue-100:#DCE8FE; --blue-500:#3B82F6; --blue-600:#2563EB; --blue-700:#1D4FCB;
+  --violet-500:#7C6BF5; --sky-500:#22B8E6;
+
+  /* ---- Semantic aliases ---- */
+  --brand:var(--teal-500); --brand-hover:var(--teal-600); --brand-active:var(--teal-700);
+  --brand-subtle:var(--teal-50); --brand-subtle-2:var(--teal-100); --brand-border:var(--teal-200);
+  --brand-fg:var(--teal-700); --on-brand:#FFFFFF;
+
+  --ai-from:var(--coral-400); --ai-to:var(--pink-500);
+  --ai-grad:linear-gradient(135deg, var(--coral-400) 0%, var(--pink-500) 100%);
+  --ai-grad-soft:linear-gradient(135deg, #FFF1EA 0%, #FFE9EE 100%);
+  --ai-glow:0 0 0 1px rgba(255,122,92,.18), 0 8px 28px -8px rgba(255,84,112,.45);
+  --ai-fg:var(--pink-600);
+
+  --bg-app:#F7F9FB; --bg-subtle:var(--gray-50); --surface:#FFFFFF; --surface-raised:#FFFFFF;
+  --surface-sunken:var(--gray-50); --surface-hover:var(--gray-50); --surface-active:var(--gray-100);
+
+  --text-strong:var(--gray-900); --text-body:var(--gray-800); --text-muted:var(--gray-500);
+  --text-subtle:var(--gray-400); --text-link:var(--teal-600);
+
+  --border:var(--gray-150); --border-strong:var(--gray-200); --border-subtle:var(--gray-100);
+  --divider:var(--gray-100); --ring:rgba(14,156,138,0.35);
+
+  --success:var(--green-500); --success-fg:var(--green-700); --success-subtle:var(--green-100);
+  --warning:var(--amber-500); --warning-fg:var(--amber-700); --warning-subtle:var(--amber-100);
+  --danger:var(--red-500); --danger-fg:var(--red-700); --danger-subtle:var(--red-100);
+  --info:var(--blue-600); --info-fg:var(--blue-700); --info-subtle:var(--blue-100);
+
+  --chart-grid:var(--gray-150);
+
+  /* ---- Typography ---- */
+  --font-sans:"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-mono:"Geist Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --fw-light:300; --fw-regular:400; --fw-medium:500; --fw-semibold:600; --fw-bold:700;
+  --fs-body:14px; --lh-body:22px;
+  --fs-body-sm:13px; --fs-body-lg:16px; --fs-caption:12px; --fs-metric:32px; --lh-metric:36px;
+  --ls-metric:-0.02em;
+
+  /* ---- Sizing ---- */
+  --control-h:36px; --control-h-sm:30px; --control-h-lg:44px;
+
+  /* ---- Radii ---- */
+  --radius-xs:4px; --radius-sm:6px; --radius-md:8px; --radius-lg:12px;
+  --radius-xl:16px; --radius-2xl:20px; --radius-pill:999px;
+
+  /* ---- Shadows ---- */
+  --shadow-xs:0 1px 2px rgba(16,24,40,0.05);
+  --shadow-sm:0 1px 3px rgba(16,24,40,0.08), 0 1px 2px rgba(16,24,40,0.04);
+  --shadow-md:0 4px 12px -2px rgba(16,24,40,0.10), 0 2px 6px -2px rgba(16,24,40,0.06);
+  --shadow-lg:0 12px 28px -6px rgba(16,24,40,0.14), 0 4px 10px -4px rgba(16,24,40,0.08);
+  --shadow-xl:0 24px 48px -12px rgba(16,24,40,0.18), 0 8px 16px -8px rgba(16,24,40,0.10);
+  --focus-ring:0 0 0 3px var(--ring);
+
+  /* ---- Motion ---- */
+  --dur-fast:120ms; --dur-base:200ms;
+  --ease-out:cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-standard:cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-colors:color var(--dur-fast) var(--ease-standard),
+                      background-color var(--dur-fast) var(--ease-standard),
+                      border-color var(--dur-fast) var(--ease-standard),
+                      box-shadow var(--dur-fast) var(--ease-standard);
+
+  background:var(--bg-app);
+  font-family:var(--font-sans);
+  color:var(--text-body);
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  overflow-x:hidden;
+}
+
+.otb-landing *{ box-sizing:border-box; }
+.otb-landing a{ text-decoration:none; color:inherit; }
+.otb-landing h1,.otb-landing h2,.otb-landing h3,.otb-landing p,.otb-landing figure{ margin:0; }
+.otb-landing ::selection{ background:var(--brand-subtle-2); color:var(--brand-active); }
+
+@keyframes otaFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-9px)}}
+
+.otb-landing [data-feat],
+.otb-landing [data-step]{
+  transition:transform var(--dur-base) var(--ease-out),
+             box-shadow var(--dur-base) var(--ease-out),
+             border-color var(--dur-base) var(--ease-out);
+}
+.otb-landing [data-feat]:hover,
+.otb-landing [data-step]:hover{
+  transform:translateY(-2px);
+  box-shadow:var(--shadow-md);
+  border-color:var(--border-strong);
+}
+.otb-landing [data-px-layer]{ will-change:transform; }
+
+/* ---- Reimplemented DS component styles ---- */
+.otb-btn{
+  --_h:var(--control-h);
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  height:var(--_h); padding:0 14px; box-sizing:border-box;
+  font-family:var(--font-sans); font-size:var(--fs-body); font-weight:var(--fw-medium);
+  line-height:1; letter-spacing:-0.005em; white-space:nowrap;
+  border-radius:var(--radius-md); border:1px solid transparent; cursor:pointer;
+  transition:var(--transition-colors), transform var(--dur-fast) var(--ease-out);
+  user-select:none; text-decoration:none;
+}
+.otb-btn:focus-visible{ outline:none; box-shadow:var(--focus-ring); }
+.otb-btn:active{ transform:translateY(0.5px); }
+.otb-btn--sm{ --_h:var(--control-h-sm); padding:0 10px; font-size:var(--fs-body-sm); border-radius:var(--radius-sm); }
+.otb-btn--lg{ --_h:var(--control-h-lg); padding:0 18px; font-size:var(--fs-body-lg); }
+.otb-btn--primary{ background:var(--brand); color:var(--on-brand); box-shadow:var(--shadow-xs); }
+.otb-btn--primary:hover{ background:var(--brand-hover); }
+.otb-btn--primary:active{ background:var(--brand-active); }
+.otb-btn--secondary{ background:var(--surface); color:var(--text-strong); border-color:var(--border-strong); box-shadow:var(--shadow-xs); }
+.otb-btn--secondary:hover{ background:var(--surface-hover); border-color:var(--gray-300); }
+.otb-btn--secondary:active{ background:var(--surface-active); }
+.otb-btn--ghost{ background:transparent; color:var(--text-body); }
+.otb-btn--ghost:hover{ background:var(--surface-hover); color:var(--text-strong); }
+.otb-btn--ghost:active{ background:var(--surface-active); }
+
+.otb-badge{
+  display:inline-flex; align-items:center; gap:5px; box-sizing:border-box;
+  height:22px; padding:0 9px; border-radius:var(--radius-pill);
+  font-size:var(--fs-caption); font-weight:var(--fw-medium); line-height:1; white-space:nowrap;
+  border:1px solid transparent;
+}
+.otb-badge--sm{ height:18px; padding:0 7px; font-size:11px; }
+.otb-badge--success{ background:var(--success-subtle); color:var(--success-fg); }
+.otb-badge--warning{ background:var(--warning-subtle); color:var(--warning-fg); }
+.otb-badge--danger{ background:var(--danger-subtle); color:var(--danger-fg); }
+
+.otb-stat{ background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-sm); padding:18px 20px; display:flex; flex-direction:column; gap:10px; min-width:0; }
+.otb-stat__top{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.otb-stat__label{ font-size:var(--fs-body-sm); font-weight:var(--fw-medium); color:var(--text-muted); }
+.otb-stat__value{ font-family:var(--font-mono); font-variant-numeric:tabular-nums;
+  font-size:var(--fs-metric); line-height:var(--lh-metric); letter-spacing:var(--ls-metric);
+  font-weight:var(--fw-semibold); color:var(--text-strong); white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; }
+.otb-stat__foot{ display:flex; align-items:center; gap:8px; }
+.otb-stat__delta{ display:inline-flex; align-items:center; gap:3px; font-size:var(--fs-caption);
+  font-weight:var(--fw-semibold); padding:2px 6px; border-radius:var(--radius-sm); }
+.otb-stat__delta--up{ color:var(--success-fg); background:var(--success-subtle); }
+.otb-stat__delta--flat{ color:var(--text-muted); background:var(--gray-100); }
+.otb-stat__sub{ font-size:var(--fs-caption); color:var(--text-subtle); }
+
+/* ---- Otarie orb keyframes ---- */
+@keyframes otarie-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+@keyframes otarie-drift{0%,100%{transform:translate(0,0)}50%{transform:translate(8%,6%)}}
+@keyframes otarie-spin{to{transform:rotate(360deg)}}
+@keyframes otarie-glow{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.18)}}
+@keyframes otarie-orbit{to{transform:rotate(360deg)}}
+
+/* ---- Responsive ---- */
+@media (max-width:880px){ .otb-landing header nav{ display:none !important; } }
+@media (max-width:840px){
+  .otb-landing [data-2col]{ grid-template-columns:1fr !important; gap:36px !important; }
+  .otb-landing [data-grid4]{ grid-template-columns:repeat(2,1fr) !important; }
+  .otb-landing [data-grid5]{ grid-template-columns:repeat(2,1fr) !important; }
+  .otb-landing [data-otarie-grid]{ grid-template-columns:1fr !important; }
+  .otb-landing [data-footer-grid]{ grid-template-columns:1fr 1fr !important; }
+}
+@media (max-width:860px){
+  .otb-landing [data-hero-inner]{ padding:92px 20px 132px !important; min-height:auto !important; }
+  .otb-landing [data-hero-text]{ width:100% !important; text-align:center; }
+  .otb-landing [data-hero-cta],
+  .otb-landing [data-hero-trust]{ justify-content:center !important; }
+  .otb-landing [data-hero-scene]{ position:static !important; top:auto !important; right:auto !important;
+    transform:none !important; width:100% !important; max-width:440px !important; margin:40px auto 0 !important; }
+  .otb-landing [data-px-mtn]{ display:none !important; }
+}
+@media (max-width:520px){
+  .otb-landing [data-px-front]{ opacity:.7; }
+  .otb-landing [data-footer-grid]{ grid-template-columns:1fr !important; }
+}
+
+@media (prefers-reduced-motion: reduce){
+  .otb-landing [data-otarie] *{ animation:none !important; }
+}
