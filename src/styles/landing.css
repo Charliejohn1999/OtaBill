@@ -118,6 +118,22 @@
 }
 .otb-landing [data-px-layer]{ will-change:transform; }
 
+/* ---- Premium hero pill (announcement link with sliding arrow) ---- */
+.otb-landing .otb-pill{
+  display:inline-flex; align-items:center; gap:14px; width:fit-content; margin:0 auto;
+  padding:5px 5px 5px 16px; border-radius:var(--radius-pill);
+  background:var(--surface); border:1px solid var(--border);
+  box-shadow:var(--shadow-sm);
+  font:var(--fw-medium) 13.5px/1 var(--font-sans); color:var(--text-body);
+  transition:background .3s var(--ease-out), border-color .3s var(--ease-out), box-shadow .3s var(--ease-out);
+}
+.otb-landing .otb-pill:hover{ background:var(--surface-hover); border-color:var(--border-strong); box-shadow:var(--shadow-md); }
+.otb-landing .otb-pill__sep{ width:1px; height:16px; background:var(--border-strong); }
+.otb-landing .otb-pill__ico{ width:24px; height:24px; border-radius:50%; background:var(--brand-subtle); overflow:hidden; }
+.otb-landing .otb-pill__row{ display:flex; width:48px; transform:translateX(-50%); transition:transform .5s var(--ease-out); }
+.otb-landing .otb-pill:hover .otb-pill__row{ transform:translateX(0); }
+.otb-landing .otb-pill__cell{ width:24px; height:24px; display:inline-flex; align-items:center; justify-content:center; color:var(--brand-fg); }
+
 /* ---- Nav ---- */
 .otb-landing [data-nav-links] a{ transition:color .22s ease, background .22s ease; }
 .otb-landing [data-nav-links] a:hover{ color:var(--text-strong); background:var(--surface-hover); }
