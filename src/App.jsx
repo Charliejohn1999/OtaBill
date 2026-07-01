@@ -8,7 +8,9 @@ import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
-import { RegisterPage } from "./pages/RegisterPage";
+// RegisterPage reste disponible pour un rebranchement ultérieur (paiement Stripe).
+// Tant que le paiement n'est pas en ligne, l'inscription est bloquée via RegisterClosed.
+import { RegisterClosed } from "./pages/RegisterClosed";
 import { Dashboard } from "./pages/Dashboard";
 import { Clients, ClientDetail } from "./pages/Clients";
 import { DocList } from "./pages/DocList";
@@ -127,7 +129,8 @@ export default function App() {
 
   if (!user) {
     if (authView === "register") {
-      return <RegisterPage onRegister={login} onGoLogin={() => setAuthView("login")} dark={dark} setDark={setDark} />;
+      // Inscription bloquée tant que le paiement n'est pas branché.
+      return <RegisterClosed onGoLogin={() => setAuthView("login")} onGoLanding={() => setAuthView("landing")} />;
     }
     if (authView === "login") {
       return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;

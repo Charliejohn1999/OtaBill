@@ -4,11 +4,14 @@ import "../styles/landing.css";
 /**
  * LandingPage — page marketing publique d'OtaBill.
  *
- * Portage de la maquette "Refonte landing page" du projet Claude Design.
- * Le markup est rendu tel quel (dangerouslySetInnerHTML) pour rester fidèle à
- * la maquette ; les composants du Design System (Button, Badge, StatCard,
- * OtarieOrb) sont réécrits en HTML/CSS scopés sous .otb-landing, et l'effet de
- * parallaxe du héros est rejoué via un useEffect.
+ * Portage de la maquette "Refonte landing page" du projet Claude Design (version
+ * à jour : héros centré, tableau de bord et mockups mobiles construits en CSS,
+ * barre de navigation qui se replie en "pill" au scroll).
+ *
+ * Le markup est rendu tel quel (dangerouslySetInnerHTML) pour rester fidèle à la
+ * maquette ; les composants du Design System (Button, Badge, StatCard,
+ * OtarieOrb) sont réécrits en HTML/CSS scopés sous .otb-landing, et les effets
+ * (parallaxe du héros + repli de la nav) sont rejoués via un useEffect.
  */
 
 const A = "/landing/assets";
@@ -61,9 +64,11 @@ function stat(label, value, delta, sub) {
 }
 
 const check = (stroke = "var(--brand)", w = "2.4") =>
-  `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
-const checkSm = (stroke = "var(--brand)") =>
-  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+  `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+
+function statusSvg() {
+  return `<span style="display:inline-flex;gap:3px;align-items:center"><svg width="15" height="11" viewBox="0 0 18 12" fill="none"><rect x="0" y="7" width="3" height="5" rx="1" fill="currentColor"/><rect x="4" y="4.5" width="3" height="7.5" rx="1" fill="currentColor"/><rect x="8" y="2" width="3" height="10" rx="1" fill="currentColor"/><rect x="12" y="0" width="3" height="12" rx="1" fill="currentColor" opacity=".35"/></svg></span>`;
+}
 
 function buildHtml() {
   return `
@@ -75,84 +80,106 @@ function buildHtml() {
   </span>
 </a>
 
-<header style="position:sticky;top:0;z-index:40;background:rgba(247,249,251,.82);backdrop-filter:saturate(140%) blur(10px);border-bottom:1px solid var(--border)">
-  <div style="max-width:1180px;margin:0 auto;padding:0 24px;height:64px;display:flex;align-items:center;justify-content:space-between;gap:24px">
-    <a href="#" style="display:flex;align-items:center"><img src="${A}/otarie-lockup.svg" alt="OtaBill" style="height:30px;display:block"></a>
-    <nav style="display:flex;align-items:center;gap:6px">
-      <a href="#features" style="padding:8px 12px;border-radius:8px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted)">Fonctionnalités</a>
-      <a href="#cycle" style="padding:8px 12px;border-radius:8px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted)">Comment ça marche</a>
-      <a href="#otarie" style="padding:8px 12px;border-radius:8px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted)">Otarie IA</a>
-      <a href="#activite" style="padding:8px 12px;border-radius:8px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted)">Tableau de bord</a>
+<!-- NAV -->
+<header data-nav style="position:sticky;top:0;z-index:40;padding:0 16px">
+  <div data-nav-bar style="max-width:1180px;margin:0 auto;padding:0 12px 0 16px;height:64px;display:flex;align-items:center;justify-content:space-between;gap:24px;border:1px solid transparent;border-radius:0;background:transparent;transition:background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),border-radius .4s,margin-top .4s cubic-bezier(.22,1,.36,1)">
+    <a href="#" style="display:flex;align-items:center;flex-shrink:0"><img src="${A}/otarie-lockup.svg" alt="OtaBill" style="height:28px;display:block"></a>
+    <nav data-nav-links style="display:flex;align-items:center;gap:2px">
+      <a href="#features" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Fonctionnalités</a>
+      <a href="#cycle" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Comment ça marche</a>
+      <a href="#otarie" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Otarie IA</a>
+      <a href="#activite" style="position:relative;padding:9px 14px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-muted);background:transparent">Tableau de bord</a>
     </nav>
-    <div style="display:flex;align-items:center;gap:10px">
-      <a href="#" data-nav="login" style="padding:8px 10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-body);cursor:pointer">Connexion</a>
+    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+      <a href="#" data-nav="login" style="padding:9px 12px;border-radius:10px;font:var(--fw-medium) 14px/1 var(--font-sans);color:var(--text-body)">Connexion</a>
       ${btn("primary", "sm", "Rejoindre", 'href="#join" data-nav="register"')}
     </div>
   </div>
 </header>
 
-<section data-hero style="position:relative;overflow:hidden;isolation:isolate;z-index:0;background:#E6E4F0">
-  <div data-px-layer data-depth="0.04" data-mx="6" data-my="4" aria-hidden="true" style="position:absolute;inset:-4% -2% 0 -2%;z-index:1;background:url('${A}/hero/sky.webp') center top/cover no-repeat;pointer-events:none"></div>
-  <div aria-hidden="true" style="position:absolute;inset:0;z-index:2;background:linear-gradient(90deg, rgba(248,247,253,.62) 0%, rgba(248,247,253,.2) 34%, transparent 58%);pointer-events:none"></div>
+<!-- HERO -->
+<section data-hero style="position:relative;overflow:hidden;isolation:isolate;z-index:0;background:linear-gradient(180deg,#E7F0F0 0%,#EEF3F2 32%,var(--bg-app) 72%)">
 
-  <div data-hero-inner style="position:relative;max-width:1180px;margin:0 auto;padding:108px 24px 232px;min-height:680px">
-    <div data-hero-text style="position:relative;z-index:10;width:min(528px,100%)">
-      <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.9);backdrop-filter:blur(6px);box-shadow:var(--shadow-xs);font:var(--fw-semibold) 11px/1 var(--font-sans);letter-spacing:.1em;text-transform:uppercase;color:var(--brand-fg)">
-        <span style="width:6px;height:6px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 4px rgba(14,156,138,.18)"></span>Devis · Factures · Paiements
-      </div>
-      <h1 style="margin:22px 0 0;font:var(--fw-semibold) clamp(38px,5vw,58px)/1.06 var(--font-sans);letter-spacing:-0.03em;color:var(--text-strong);text-wrap:balance">Vos devis, vos factures et votre activité.<br><span style="color:var(--brand)">Enfin au même endroit.</span></h1>
-      <p style="margin:22px 0 0;max-width:460px;font:var(--fw-regular) clamp(16px,1.6vw,18px)/1.55 var(--font-sans);color:var(--text-body);text-wrap:pretty">Créez vos documents, suivez vos paiements et gardez une vue claire sur votre activité — sans tableurs dispersés ni logiciel compliqué.</p>
-      <div data-hero-cta style="margin:30px 0 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-        ${btn("primary", "lg", "Rejoindre les premiers utilisateurs", 'href="#join" data-nav="register"')}
-        ${btn("secondary", "lg", "Voir comment ça fonctionne", 'href="#cycle"')}
-      </div>
-      <div data-hero-trust style="margin:26px 0 0;display:flex;align-items:center;gap:20px;flex-wrap:wrap">
-        <span style="display:inline-flex;align-items:center;gap:7px;font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-muted)">${check()}Aucune carte bancaire</span>
-        <span style="display:inline-flex;align-items:center;gap:7px;font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-muted)">${check()}Prêt en quelques minutes</span>
-      </div>
-    </div>
+  <div data-px-layer data-depth="0.03" data-mx="5" data-my="3" aria-hidden="true" style="position:absolute;inset:-4% -2% 18% -2%;z-index:1;background:url('${A}/hero/sky.webp') center top/cover no-repeat;opacity:.9;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 52%,transparent 92%);mask-image:linear-gradient(180deg,#000 0%,#000 52%,transparent 92%);pointer-events:none"></div>
+  <div aria-hidden="true" style="position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,rgba(247,249,251,0) 30%,rgba(247,249,251,.35) 70%,var(--bg-app) 100%);pointer-events:none"></div>
+  <div aria-hidden="true" style="position:absolute;top:-40px;left:64%;width:760px;height:460px;z-index:1;background:radial-gradient(50% 55% at 50% 35%,rgba(14,156,138,.12),transparent 72%);pointer-events:none"></div>
 
-    <div data-hero-scene style="position:absolute;z-index:4;top:55%;right:30px;transform:translateY(-50%);width:min(530px,46%)">
-      <div data-px-layer data-depth="0.06" data-rot="1.5" data-scale="0.05" data-mx="12" data-my="9" style="position:relative;z-index:1;border-radius:14px;overflow:hidden;box-shadow:0 44px 90px -28px rgba(6,8,28,.7), 0 0 0 1px rgba(255,255,255,.08);transform-origin:62% 46%">
-        <img src="${A}/hero/otabill-dashboard.webp" alt="Tableau de bord OtaBill : revenus, factures payées, en attente et en retard" style="width:100%;display:block">
+  <div data-hero-inner style="position:relative;z-index:5;max-width:1180px;margin:0 auto;padding:52px 24px 72px">
+    <div data-hero-text style="position:relative;z-index:10;width:100%;display:flex;flex-direction:column;align-items:center;text-align:center">
+      <h1 style="margin:0;font:var(--fw-semibold) clamp(40px,5.6vw,68px)/1.0 var(--font-sans);letter-spacing:-0.04em;color:var(--text-strong);text-wrap:balance;max-width:16ch">Vos devis, vos factures, votre activité. <span style="color:var(--brand)">Au même endroit.</span></h1>
+      <div style="max-width:560px;margin-top:8px;display:flex;flex-direction:column;align-items:center">
+        <p style="margin:22px 0 0;max-width:480px;font:var(--fw-regular) clamp(16px,1.6vw,18px)/1.55 var(--font-sans);color:var(--text-muted);text-wrap:pretty">Créez vos documents, suivez vos paiements et gardez une vue claire sur votre activité — sans tableurs dispersés ni logiciel compliqué.</p>
+        <div data-hero-cta style="margin:30px 0 0;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap">
+          ${btn("primary", "lg", "Rejoindre les premiers utilisateurs", 'href="#join" data-nav="register"')}
+          ${btn("ghost", "lg", "Voir comment ça fonctionne", 'href="#cycle"')}
+        </div>
+        <div data-hero-trust style="margin:28px 0 0;display:inline-flex;align-items:stretch;gap:0;border-top:1px solid var(--border)">
+          <div style="padding:16px 22px 0;border-right:1px solid var(--border)"><div style="font:var(--fw-semibold) 13px/1 var(--font-sans);color:var(--text-body)">Aucune carte</div><div style="margin-top:5px;font:var(--fw-regular) 12px/1.3 var(--font-sans);color:var(--text-muted)">requise pour tester</div></div>
+          <div style="padding:16px 22px 0"><div style="font:var(--fw-semibold) 13px/1 var(--font-sans);color:var(--text-body)">Prêt en 2 min</div><div style="margin-top:5px;font:var(--fw-regular) 12px/1.3 var(--font-sans);color:var(--text-muted)">sans configuration</div></div>
+        </div>
       </div>
 
-      <div data-px-layer data-depth="0.17" data-mx="24" data-my="16" style="position:absolute;z-index:3;top:-26px;left:-6px;width:184px;padding:13px 15px;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(6,8,28,.5)">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span style="font:var(--fw-semibold) 10px/1 var(--font-sans);letter-spacing:.07em;text-transform:uppercase;color:var(--text-subtle)">Chiffre d'affaires</span><span style="font:var(--fw-semibold) 10.5px/1 var(--font-sans);color:var(--success-fg)">+12%</span></div>
-        <div style="margin-top:7px;font-family:var(--font-mono);font-size:20px;font-weight:600;color:var(--text-strong);white-space:nowrap">28 940 €</div>
-        <svg viewBox="0 0 150 34" width="100%" height="26" style="margin-top:6px;display:block" preserveAspectRatio="none"><defs><linearGradient id="hspark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".25"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs><path d="M0 26 L30 20 L60 23 L90 12 L120 15 L150 4 L150 34 L0 34 Z" fill="url(#hspark)"/><path d="M0 26 L30 20 L60 23 L90 12 L120 15 L150 4" fill="none" stroke="var(--brand)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </div>
+      <!-- crisp CSS dashboard -->
+      <div data-hero-scene data-px-layer data-depth="0.07" data-mx="6" data-my="6" style="position:relative;z-index:6;width:min(720px,100%);margin:52px auto 0;transform-origin:50% 50%">
+        <div style="position:relative;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:0 40px 80px -34px rgba(20,30,55,.45),0 0 0 1px rgba(255,255,255,.6);overflow:hidden">
+          <div style="display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid var(--border)">
+            <span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span>
+            <div style="margin-left:8px;display:flex;align-items:center;gap:8px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:16px;height:16px;border-radius:5px;background:var(--brand);display:inline-block"></span>OtaBill</div>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:7px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--ai-grad-soft);border:1px solid rgba(255,122,92,.22);font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--ai-fg)">${orb(14, "idle")}Otarie</div>
+          </div>
+          <div style="display:grid;grid-template-columns:148px 1fr">
+            <div style="border-right:1px solid var(--border);padding:13px 11px;display:flex;flex-direction:column;gap:2px">
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:8px;background:var(--brand-subtle);font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--brand-fg)"><span style="width:13px;height:13px;border-radius:3px;background:var(--brand)"></span>Aperçu</div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Factures</div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Devis</div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Clients</div>
+              <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Paiements</div>
+            </div>
+            <div style="padding:14px 14px 16px">
+              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px">
+                <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Encaissé</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">28 940 €</div><div style="margin-top:5px;font:var(--fw-semibold) 10px/1 var(--font-sans);color:var(--success-fg)">+12 %</div></div>
+                <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">À encaisser</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">4 580 €</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">6 factures</div></div>
+                <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Devis</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;color:var(--gray-900)">6</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">en attente</div></div>
+              </div>
+              <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;padding:13px">
+                <div style="display:flex;align-items:center;justify-content:space-between"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Revenus</span><span style="font:var(--fw-medium) 10px/1 var(--font-mono);color:var(--text-muted)">6 mois</span></div>
+                <svg viewBox="0 0 420 110" width="100%" height="84" style="margin-top:10px;display:block" preserveAspectRatio="none">
+                  <defs><linearGradient id="hdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".18"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs>
+                  <line x1="0" y1="37" x2="420" y2="37" stroke="var(--chart-grid)" stroke-width="1"/><line x1="0" y1="74" x2="420" y2="74" stroke="var(--chart-grid)" stroke-width="1"/>
+                  <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20 L420 110 L0 110 Z" fill="url(#hdg)"/>
+                  <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="420" cy="20" r="3.5" fill="var(--brand)" stroke="#fff" stroke-width="2"/>
+                </svg>
+              </div>
+              <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;overflow:hidden">
+                <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px;border-bottom:1px solid var(--divider)"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">INV-2025-0143</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Studio Marin</span>${badge("success", "Payé")}</div>
+                <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">Q-2025-014</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Atelier Nord</span>${badge("warning", "En attente")}</div>
+              </div>
+            </div>
+          </div>
+        </div>
 
-      <div data-px-layer data-depth="0.22" data-mx="-18" data-my="22" style="position:absolute;z-index:3;bottom:-22px;left:-30px;display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--brand-border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(6,8,28,.5)">
-        <span style="width:36px;height:36px;border-radius:10px;background:var(--brand-subtle);color:var(--brand);display:inline-flex;align-items:center;justify-content:center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span>
-        <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12.5px/1 var(--font-sans);color:var(--text-strong)">Paiement reçu</span><span style="font-family:var(--font-mono);font-size:14px;font-weight:600;color:var(--brand);white-space:nowrap">2 450,00 €</span></div>
-      </div>
-
-      <div data-px-layer data-depth="0.12" data-mx="18" data-my="-12" style="position:absolute;z-index:3;top:24px;right:-2px;max-width:200px;display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(6,8,28,.5)">
-        <span style="width:36px;height:36px;border-radius:10px;background:var(--info-subtle);color:var(--info-fg);display:inline-flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/></svg></span>
-        <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12.5px/1 var(--font-sans);color:var(--text-strong)">Devis envoyé</span><span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted)">Q-2025-014</span></div>
-      </div>
-
-      <div data-px-layer data-depth="0.26" data-mx="-12" data-my="18" style="position:absolute;z-index:3;bottom:24px;right:2px;max-width:212px;display:flex;align-items:center;gap:10px;padding:12px 14px;background:#fff;border:1px solid rgba(255,122,92,.22);border-radius:14px;box-shadow:0 22px 44px -18px rgba(6,8,28,.5)">
-        ${orb(22, "generating")}
-        <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12.5px/1 var(--font-sans);color:var(--text-strong)">Relance automatique</span><span style="font:var(--fw-regular) 11px/1.2 var(--font-sans);color:var(--ai-fg)">Otarie a préparé un rappel</span></div>
+        <div data-px-layer data-depth="0.2" data-mx="-16" data-my="20" style="position:absolute;z-index:9;bottom:-22px;left:-30px;display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--brand-border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(20,30,55,.4)">
+          <span style="width:34px;height:34px;border-radius:10px;background:var(--brand-subtle);color:var(--brand);display:inline-flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span>
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Paiement reçu</span><span style="font-family:var(--font-mono);font-size:13.5px;font-weight:600;color:var(--brand);white-space:nowrap">2 450,00 €</span></div>
+        </div>
       </div>
     </div>
   </div>
 
-  <div data-px-layer data-px-front data-depth="0.34" data-my="18" data-mx="-8" aria-hidden="true" style="position:absolute;left:-3%;bottom:-2%;width:34%;max-width:500px;z-index:8;transform-origin:bottom center;pointer-events:none"><img src="${A}/hero/mountains-front-left.webp" alt="" style="width:100%;display:block;filter:drop-shadow(0 -4px 34px rgba(20,10,40,.4))"></div>
-  <div data-px-layer data-px-front data-depth="0.4" data-my="24" data-mx="8" aria-hidden="true" style="position:absolute;right:-3%;bottom:-2%;width:34%;max-width:500px;z-index:8;transform-origin:bottom center;pointer-events:none"><img src="${A}/hero/mountains-front-right.webp" alt="" style="width:100%;display:block;filter:drop-shadow(0 -4px 34px rgba(20,10,40,.4))"></div>
-
-  <div data-hero-fade aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0;height:110px;z-index:7;background:linear-gradient(180deg, transparent, var(--bg-app));pointer-events:none"></div>
+  <img data-px-layer data-px-front data-depth="0.3" data-my="16" data-mx="-7" aria-hidden="true" src="${A}/hero/mountains-front-left.webp" alt="" style="position:absolute;left:-3%;bottom:-1%;width:38%;max-width:540px;z-index:7;pointer-events:none">
+  <img data-px-layer data-px-front data-depth="0.36" data-my="22" data-mx="7" aria-hidden="true" src="${A}/hero/mountains-front-right.webp" alt="" style="position:absolute;right:-3%;bottom:-1%;width:38%;max-width:540px;z-index:7;pointer-events:none">
+  <div data-hero-fade aria-hidden="true" style="position:absolute;left:0;right:0;bottom:0;height:120px;z-index:8;background:linear-gradient(180deg,transparent,var(--bg-app));pointer-events:none"></div>
 </section>
 
+<!-- FEATURES -->
 <section id="features" style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div style="max-width:680px">
     <div style="font:var(--fw-semibold) 11px/1 var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--brand-fg)">Tout au même endroit</div>
     <h2 style="margin:14px 0 0;font:var(--fw-semibold) clamp(26px,3.4vw,38px)/1.1 var(--font-sans);letter-spacing:-0.025em;color:var(--text-strong);text-wrap:balance">Une entreprise bien gérée ne devrait pas dépendre de cinq outils et trois feuilles Excel.</h2>
     <p style="margin:18px 0 0;font:var(--fw-regular) 17px/1.55 var(--font-sans);color:var(--text-muted);text-wrap:pretty">OtaBill réunit la création de vos documents, le suivi commercial et la gestion des paiements dans une seule interface. Vous arrêtez de jongler — vous voyez clair.</p>
   </div>
-  <div data-grid4 style="margin-top:40px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
+  <div style="margin-top:40px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
     ${[
       ['<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/><path d="M9 13h6"/><path d="M9 17h4"/>', "Devis professionnels", "Des devis nets, prêts à signer en ligne.", false],
       ['<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1V2l-2 1-2-1-2 1-2-1-2 1-2-1Z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/>', "Factures personnalisées", "Votre logo, vos couleurs, vos mentions.", false],
@@ -167,13 +194,14 @@ function buildHtml() {
   </div>
 </section>
 
+<!-- CYCLE -->
 <section id="cycle" style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div style="max-width:680px">
     <div style="font:var(--fw-semibold) 11px/1 var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--brand-fg)">Le cycle complet</div>
     <h2 style="margin:14px 0 0;font:var(--fw-semibold) clamp(26px,3.4vw,38px)/1.1 var(--font-sans);letter-spacing:-0.025em;color:var(--text-strong);text-wrap:balance">Du premier devis au dernier paiement, rien ne se perd.</h2>
     <p style="margin:18px 0 0;font:var(--fw-regular) 17px/1.55 var(--font-sans);color:var(--text-muted);text-wrap:pretty">Chaque document avance d'une étape à l'autre sans ressaisie. Vous voyez toujours où en est chaque client.</p>
   </div>
-  <div data-grid5 style="margin-top:40px;display:grid;grid-template-columns:repeat(5,1fr);gap:14px">
+  <div style="margin-top:40px;display:grid;grid-template-columns:repeat(5,1fr);gap:14px">
     ${[
       ['<path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/><path d="M12 11v6"/><path d="M9 14h6"/>', "01", "Créez votre devis", "Lignes, montants et conditions en quelques clics — ou demandez à Otarie.", true],
       ['<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/>', "02", "Envoyez-le à votre client", "Un e-mail propre, un lien clair, un PDF à votre image.", false],
@@ -189,6 +217,7 @@ function buildHtml() {
   </div>
 </section>
 
+<!-- MOBILE -->
 <section style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div data-2col style="display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center">
     <div>
@@ -196,18 +225,56 @@ function buildHtml() {
       <h2 style="margin:14px 0 0;font:var(--fw-semibold) clamp(26px,3.4vw,38px)/1.1 var(--font-sans);letter-spacing:-0.025em;color:var(--text-strong);text-wrap:balance">Votre activité dans votre poche.</h2>
       <p style="margin:18px 0 0;font:var(--fw-regular) 17px/1.55 var(--font-sans);color:var(--text-muted);text-wrap:pretty">Créez une facture, encaissez un paiement, relancez un client — depuis votre téléphone. Tout se synchronise automatiquement, où que vous soyez.</p>
       <div style="margin:24px 0 0;display:flex;flex-direction:column;gap:13px">
-        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${checkSm()}Facturez et envoyez en déplacement</div>
-        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${checkSm()}Notifications de paiement en temps réel</div>
-        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${checkSm()}Relances et rappels en un geste</div>
+        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Facturez et envoyez en déplacement</div>
+        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Notifications de paiement en temps réel</div>
+        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Relances et rappels en un geste</div>
       </div>
       <div style="margin:28px 0 0">
         ${btn("secondary", "lg", "Découvrir l'application", 'href="#join" data-nav="register"')}
       </div>
     </div>
-    <div style="display:flex;justify-content:center"><img src="${A}/phones.png" alt="L'application mobile OtaBill : accueil et liste des factures." style="width:100%;max-width:500px;height:auto;display:block"></div>
+    <div style="display:flex;justify-content:center;align-items:flex-end;gap:0;position:relative">
+      <div aria-hidden="true" style="position:absolute;inset:6% 8%;background:radial-gradient(50% 50% at 50% 45%,rgba(14,156,138,.12),transparent 72%);filter:blur(8px);pointer-events:none"></div>
+      <!-- Phone 1 : accueil -->
+      <div style="position:relative;z-index:2;width:236px;border-radius:38px;background:#fff;border:1px solid var(--border);box-shadow:0 40px 80px -34px rgba(20,30,55,.42),0 0 0 1px rgba(255,255,255,.6);padding:9px;transform:translateY(8px) rotate(-3deg)">
+        <div style="border-radius:30px;overflow:hidden;background:var(--bg-app);border:1px solid var(--border-subtle)">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px 4px;font:var(--fw-semibold) 11px/1 var(--font-sans);color:var(--text-strong)"><span>9:41</span>${statusSvg()}</div>
+          <div style="padding:8px 16px 0;display:flex;align-items:center;justify-content:space-between"><div style="display:flex;align-items:center;gap:8px"><span style="width:22px;height:22px;border-radius:7px;background:var(--brand);display:inline-block"></span><span style="font:var(--fw-semibold) 13px/1 var(--font-sans);color:var(--text-strong)">OtaBill</span></div><span style="width:26px;height:26px;border-radius:50%;background:var(--ota-belly);border:1px solid var(--border)"></span></div>
+          <div style="padding:14px 16px 0"><div style="font:var(--fw-semibold) 17px/1.2 var(--font-sans);color:var(--text-strong)">Bonjour, Emma</div><div style="margin-top:3px;font:var(--fw-regular) 11px/1 var(--font-sans);color:var(--text-muted)">Voici votre activité</div></div>
+          <div style="margin:12px 16px 0;padding:13px;background:#fff;border:1px solid var(--border);border-radius:14px">
+            <div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Chiffre d'affaires</div>
+            <div style="margin-top:6px;display:flex;align-items:baseline;gap:7px"><span style="font:var(--fw-semibold) 21px/1 var(--font-mono);letter-spacing:-0.01em;color:var(--text-strong);white-space:nowrap">24 580 €</span><span style="font:var(--fw-semibold) 10px/1 var(--font-sans);color:var(--success-fg)">+12 %</span></div>
+            <svg viewBox="0 0 200 56" width="100%" height="44" style="margin-top:8px;display:block" preserveAspectRatio="none"><defs><linearGradient id="mg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".2"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs><path d="M0 44 L40 34 L80 38 L120 22 L160 26 L200 8 L200 56 L0 56 Z" fill="url(#mg1)"/><path d="M0 44 L40 34 L80 38 L120 22 L160 26 L200 8" fill="none" stroke="var(--brand)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div style="margin:10px 16px 0;display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div style="padding:10px;background:#fff;border:1px solid var(--border);border-radius:12px"><div style="font:var(--fw-medium) 8.5px/1 var(--font-sans);letter-spacing:.03em;text-transform:uppercase;color:var(--text-subtle)">Factures</div><div style="margin-top:5px;font:var(--fw-semibold) 16px/1 var(--font-mono);color:var(--text-strong)">12</div><div style="margin-top:3px;font:var(--fw-regular) 9px/1 var(--font-sans);color:var(--text-muted)">en cours</div></div>
+            <div style="padding:10px;background:#fff;border:1px solid var(--border);border-radius:12px"><div style="font:var(--fw-medium) 8.5px/1 var(--font-sans);letter-spacing:.03em;text-transform:uppercase;color:var(--text-subtle)">Devis</div><div style="margin-top:5px;font:var(--fw-semibold) 16px/1 var(--font-mono);color:var(--text-strong)">6</div><div style="margin-top:3px;font:var(--fw-regular) 9px/1 var(--font-sans);color:var(--text-muted)">en attente</div></div>
+          </div>
+          <div style="margin:12px 0 0;height:54px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-around;padding:0 14px;background:#fff">
+            <span style="width:18px;height:18px;border-radius:5px;background:var(--brand)"></span><span style="width:18px;height:18px;border-radius:5px;border:1.5px solid var(--gray-300)"></span><span style="width:30px;height:30px;border-radius:50%;background:var(--brand);display:inline-flex;align-items:center;justify-content:center;color:#fff;margin-top:-14px;box-shadow:0 8px 16px -6px var(--brand)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span><span style="width:18px;height:18px;border-radius:5px;border:1.5px solid var(--gray-300)"></span><span style="width:18px;height:18px;border-radius:5px;border:1.5px solid var(--gray-300)"></span>
+          </div>
+        </div>
+      </div>
+      <!-- Phone 2 : factures -->
+      <div style="position:relative;z-index:1;width:236px;margin-left:-58px;border-radius:38px;background:#fff;border:1px solid var(--border);box-shadow:0 40px 80px -34px rgba(20,30,55,.42),0 0 0 1px rgba(255,255,255,.6);padding:9px;transform:translateY(-14px) rotate(4deg)">
+        <div style="border-radius:30px;overflow:hidden;background:var(--bg-app);border:1px solid var(--border-subtle)">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px 4px;font:var(--fw-semibold) 11px/1 var(--font-sans);color:var(--text-strong)"><span>9:41</span>${statusSvg()}</div>
+          <div style="padding:10px 16px 0;font:var(--fw-semibold) 16px/1 var(--font-sans);color:var(--text-strong)">Factures</div>
+          <div style="margin:10px 16px 0;height:30px;border-radius:9px;background:#fff;border:1px solid var(--border);display:flex;align-items:center;padding:0 10px;gap:7px;font:var(--fw-regular) 10.5px/1 var(--font-sans);color:var(--text-subtle)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>Rechercher</div>
+          <div style="margin:11px 12px 0;display:flex;flex-direction:column;gap:7px">
+            <div style="display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:10px 11px;background:#fff;border:1px solid var(--border);border-radius:12px"><div style="display:flex;flex-direction:column;gap:3px"><span style="font:var(--fw-medium) 11px/1 var(--font-sans);color:var(--text-strong)">Studio Marin</span><span style="font-family:var(--font-mono);font-size:9px;color:var(--text-muted)">FAC-2024-048 · 1 250 €</span></div>${badge("success", "Payé")}</div>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:10px 11px;background:#fff;border:1px solid var(--border);border-radius:12px"><div style="display:flex;flex-direction:column;gap:3px"><span style="font:var(--fw-medium) 11px/1 var(--font-sans);color:var(--text-strong)">Atelier Nord</span><span style="font-family:var(--font-mono);font-size:9px;color:var(--text-muted)">FAC-2024-047 · 2 800 €</span></div>${badge("warning", "En attente")}</div>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:10px 11px;background:#fff;border:1px solid var(--border);border-radius:12px"><div style="display:flex;flex-direction:column;gap:3px"><span style="font:var(--fw-medium) 11px/1 var(--font-sans);color:var(--text-strong)">Café Lumen</span><span style="font-family:var(--font-mono);font-size:9px;color:var(--text-muted)">FAC-2024-046 · 980 €</span></div>${badge("danger", "En retard")}</div>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:10px 11px;background:#fff;border:1px solid var(--border);border-radius:12px"><div style="display:flex;flex-direction:column;gap:3px"><span style="font:var(--fw-medium) 11px/1 var(--font-sans);color:var(--text-strong)">Brun &amp; Filles</span><span style="font-family:var(--font-mono);font-size:9px;color:var(--text-muted)">FAC-2024-045 · 3 900 €</span></div>${badge("success", "Payé")}</div>
+          </div>
+          <div style="height:16px"></div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
+<!-- ACTIVITY DASHBOARD -->
 <section id="activite" style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div style="max-width:680px">
     <div style="font:var(--fw-semibold) 11px/1 var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--brand-fg)">Suivi de l'activité</div>
@@ -216,7 +283,7 @@ function buildHtml() {
   </div>
 
   <div style="margin-top:40px;background:#fff;border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-lg);overflow:hidden">
-    <div data-grid4 style="padding:22px;background:var(--bg-app);border-bottom:1px solid var(--border);display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
+    <div style="padding:22px;background:var(--bg-app);border-bottom:1px solid var(--border);display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
       ${stat("Encaissé ce mois", "28 940 €", "+12%", "vs mois dernier")}
       ${stat("À encaisser", "4 580 €", null, "6 factures")}
       ${stat("Devis en attente", "6", null, "2 340 €")}
@@ -229,7 +296,7 @@ function buildHtml() {
           <div style="display:grid;grid-template-columns:1.4fr 1fr auto auto;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--divider)"><span style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-body)">INV-2025-0143</span><span style="font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-strong)">Studio Marin</span><span style="font-family:var(--font-mono);font-size:13px;color:var(--text-strong);text-align:right">2 400,00 €</span>${badge("success", "Payé")}</div>
           <div style="display:grid;grid-template-columns:1.4fr 1fr auto auto;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--divider)"><span style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-body)">Q-2025-014</span><span style="font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-strong)">Atelier Nord</span><span style="font-family:var(--font-mono);font-size:13px;color:var(--text-strong);text-align:right">6 048,00 €</span>${badge("warning", "En attente")}</div>
           <div style="display:grid;grid-template-columns:1.4fr 1fr auto auto;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--divider)"><span style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-body)">INV-2025-0140</span><span style="font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-strong)">Café Lumen</span><span style="font-family:var(--font-mono);font-size:13px;color:var(--text-strong);text-align:right">1 280,00 €</span>${badge("danger", "En retard")}</div>
-          <div style="display:grid;grid-template-columns:1.4fr 1fr auto auto;align-items:center;gap:12px;padding:11px 0"><span style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-body)">INV-2025-0145</span><span style="font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-strong)">Brun & Filles</span><span style="font-family:var(--font-mono);font-size:13px;color:var(--text-strong);text-align:right">3 900,00 €</span>${badge("success", "Payé")}</div>
+          <div style="display:grid;grid-template-columns:1.4fr 1fr auto auto;align-items:center;gap:12px;padding:11px 0"><span style="font-family:var(--font-mono);font-size:12.5px;color:var(--text-body)">INV-2025-0145</span><span style="font:var(--fw-medium) 13px/1 var(--font-sans);color:var(--text-strong)">Brun &amp; Filles</span><span style="font-family:var(--font-mono);font-size:13px;color:var(--text-strong);text-align:right">3 900,00 €</span>${badge("success", "Payé")}</div>
         </div>
       </div>
       <div style="padding:20px 22px">
@@ -252,6 +319,7 @@ function buildHtml() {
   </div>
 </section>
 
+<!-- TEMPS RÉEL -->
 <section style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div data-2col style="display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center">
     <div style="position:relative;display:flex;flex-direction:column;gap:16px;max-width:460px;margin:0 auto;padding:14px 6px">
@@ -292,18 +360,19 @@ function buildHtml() {
       <h2 style="margin:14px 0 0;font:var(--fw-semibold) clamp(26px,3.4vw,38px)/1.1 var(--font-sans);letter-spacing:-0.025em;color:var(--text-strong);text-wrap:balance">Rien ne vous échappe.</h2>
       <p style="margin:18px 0 0;font:var(--fw-regular) 17px/1.55 var(--font-sans);color:var(--text-muted);text-wrap:pretty">Facture envoyée, paiement reçu, échéance qui approche : OtaBill vous prévient au bon moment — sans vous noyer sous les notifications.</p>
       <div style="margin:24px 0 0;display:flex;flex-direction:column;gap:13px">
-        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${checkSm()}Confirmations d'envoi et de lecture</div>
-        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${checkSm()}Alertes de paiement instantanées</div>
-        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${checkSm()}Rappels d'échéance programmés</div>
+        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Confirmations d'envoi et de lecture</div>
+        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Alertes de paiement instantanées</div>
+        <div style="display:flex;align-items:center;gap:11px;font:var(--fw-medium) 14.5px/1.4 var(--font-sans);color:var(--text-body)">${check()}Rappels d'échéance programmés</div>
       </div>
     </div>
   </div>
 </section>
 
+<!-- OTARIE IA -->
 <section id="otarie" style="margin:118px 0 0;padding:0 24px">
   <div style="max-width:1180px;margin:0 auto;border-radius:24px;background:linear-gradient(155deg,#0E1F3D 0%,#122A50 55%,#0A1730 100%);box-shadow:var(--shadow-xl);overflow:hidden;position:relative">
     <div aria-hidden="true" style="position:absolute;top:-80px;right:-40px;width:380px;height:380px;background:radial-gradient(circle, rgba(255,122,92,.20) 0%, rgba(255,84,112,0) 68%);pointer-events:none"></div>
-    <div data-otarie-grid style="position:relative;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;padding:56px 52px;align-items:center">
+    <div data-2col style="position:relative;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;padding:56px 52px;align-items:center">
       <div>
         <div style="display:inline-flex;align-items:center;gap:9px;white-space:nowrap;font:var(--fw-semibold) 11px/1 var(--font-sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ota-sky)">
           ${orb(18, "thinking")}
@@ -312,9 +381,9 @@ function buildHtml() {
         <h2 style="margin:16px 0 0;font:var(--fw-semibold) clamp(26px,3.2vw,34px)/1.15 var(--font-sans);letter-spacing:-0.02em;color:#fff;text-wrap:balance">Otarie vous aide à avancer, pas à ajouter du bruit.</h2>
         <p style="margin:16px 0 0;max-width:460px;font:var(--fw-regular) 16px/1.6 var(--font-sans);color:rgba(232,238,247,.72)">Un copilote intégré à OtaBill. Il prépare des brouillons que vous gardez la main pour relire, modifier et valider.</p>
         <div style="margin:26px 0 0;display:flex;flex-direction:column;gap:12px">
-          <div style="display:flex;align-items:center;gap:11px;font:var(--fw-regular) 14.5px/1.4 var(--font-sans);color:rgba(244,247,252,.92)">${checkSm("var(--ota-sky)")}Améliorer la formulation d'un devis</div>
-          <div style="display:flex;align-items:center;gap:11px;font:var(--fw-regular) 14.5px/1.4 var(--font-sans);color:rgba(244,247,252,.92)">${checkSm("var(--ota-sky)")}Rédiger un e-mail d'envoi ou de relance</div>
-          <div style="display:flex;align-items:center;gap:11px;font:var(--fw-regular) 14.5px/1.4 var(--font-sans);color:rgba(244,247,252,.92)">${checkSm("var(--ota-sky)")}Résumer votre activité et signaler les documents à traiter</div>
+          <div style="display:flex;align-items:center;gap:11px;font:var(--fw-regular) 14.5px/1.4 var(--font-sans);color:rgba(244,247,252,.92)">${check("var(--ota-sky)", "2.2")}Améliorer la formulation d'un devis</div>
+          <div style="display:flex;align-items:center;gap:11px;font:var(--fw-regular) 14.5px/1.4 var(--font-sans);color:rgba(244,247,252,.92)">${check("var(--ota-sky)", "2.2")}Rédiger un e-mail d'envoi ou de relance</div>
+          <div style="display:flex;align-items:center;gap:11px;font:var(--fw-regular) 14.5px/1.4 var(--font-sans);color:rgba(244,247,252,.92)">${check("var(--ota-sky)", "2.2")}Résumer votre activité et signaler les documents à traiter</div>
         </div>
       </div>
       <div style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:18px;backdrop-filter:blur(4px)">
@@ -336,6 +405,7 @@ function buildHtml() {
   </div>
 </section>
 
+<!-- FINAL CTA -->
 <section id="join" style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div style="position:relative;overflow:hidden;border-radius:24px;border:1px solid var(--border);background:#fff;box-shadow:var(--shadow-lg);padding:64px 40px;text-align:center">
     <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(60% 120% at 50% 0%, rgba(14,156,138,.10) 0%, rgba(14,156,138,0) 60%);pointer-events:none"></div>
@@ -352,8 +422,9 @@ function buildHtml() {
   </div>
 </section>
 
+<!-- FOOTER -->
 <footer style="margin-top:96px;border-top:1px solid var(--border);background:#fff">
-  <div data-footer-grid style="max-width:1180px;margin:0 auto;padding:48px 24px;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:32px">
+  <div style="max-width:1180px;margin:0 auto;padding:48px 24px;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:32px">
     <div>
       <img src="${A}/otarie-lockup.svg" alt="OtaBill" style="height:30px">
       <p style="margin:16px 0 0;max-width:280px;font:var(--fw-regular) 14px/1.55 var(--font-sans);color:var(--text-muted)">La facturation et le suivi de votre activité, réunis dans un outil clair, avec Otarie IA comme copilote.</p>
@@ -386,12 +457,14 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     if (!root) return;
     const onClick = (e) => {
       const link = e.target.closest("[data-nav]");
-      if (link) {
-        e.preventDefault();
+      if (link && link.hasAttribute("data-nav") && link.getAttribute("data-nav") !== "") {
         const dest = link.getAttribute("data-nav");
-        if (dest === "login") onGoLogin?.();
-        else if (dest === "register") onGoRegister?.();
-        return;
+        if (dest === "login" || dest === "register") {
+          e.preventDefault();
+          if (dest === "login") onGoLogin?.();
+          else onGoRegister?.();
+          return;
+        }
       }
       const anchor = e.target.closest('a[href^="#"]');
       if (anchor) {
@@ -408,6 +481,32 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     return () => root.removeEventListener("click", onClick);
   }, [onGoLogin, onGoRegister]);
 
+  // Barre de navigation : repli en "pill" flottante au scroll.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const bar = root.querySelector("[data-nav-bar]");
+    if (!bar) return;
+    const updateNav = () => {
+      if (window.scrollY > 14) {
+        bar.style.marginTop = "12px"; bar.style.height = "54px";
+        bar.style.background = "rgba(255,255,255,.82)";
+        bar.style.backdropFilter = "saturate(160%) blur(12px)";
+        bar.style.webkitBackdropFilter = "saturate(160%) blur(12px)";
+        bar.style.boxShadow = "0 12px 34px -16px rgba(20,30,55,.30)";
+        bar.style.borderColor = "var(--border)"; bar.style.borderRadius = "16px";
+      } else {
+        bar.style.marginTop = "0px"; bar.style.height = "64px";
+        bar.style.background = "transparent";
+        bar.style.backdropFilter = "none"; bar.style.webkitBackdropFilter = "none";
+        bar.style.boxShadow = "none"; bar.style.borderColor = "transparent"; bar.style.borderRadius = "0px";
+      }
+    };
+    updateNav();
+    addEventListener("scroll", updateNav, { passive: true });
+    return () => removeEventListener("scroll", updateNav);
+  }, []);
+
   // Effet de parallaxe du héros (scroll + souris), repris de la maquette.
   useEffect(() => {
     const root = rootRef.current;
@@ -417,7 +516,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
 
     let tx = 0, ty = 0, mxv = 0, myv = 0, sy = 0, raf = 0;
     const hero = root.querySelector("[data-hero]");
-    let layers = Array.from(root.querySelectorAll("[data-px-layer]"));
+    const layers = Array.from(root.querySelectorAll("[data-px-layer]"));
     const fade = root.querySelector("[data-hero-fade]");
 
     const heroTop = () => {
@@ -426,13 +525,13 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
       return Math.max(0, -r.top);
     };
     const apply = () => {
-      if (fade) fade.style.opacity = "0.45";
+      if (fade) fade.style.opacity = "0.75";
       for (const el of layers) {
-        const d = parseFloat(el.dataset.depth || 0) * 1.1;
-        const mx = mobile ? 0 : parseFloat(el.dataset.mx || 0) * 1.1;
-        const my = mobile ? 0 : parseFloat(el.dataset.my || 0) * 1.1;
-        const rot = parseFloat(el.dataset.rot || 0) * 1.1;
-        const scl = parseFloat(el.dataset.scale || 0) * 1.1;
+        const d = parseFloat(el.dataset.depth || 0) * 1.2;
+        const mx = mobile ? 0 : parseFloat(el.dataset.mx || 0) * 1.2;
+        const my = mobile ? 0 : parseFloat(el.dataset.my || 0) * 1.2;
+        const rot = parseFloat(el.dataset.rot || 0) * 1.2;
+        const scl = parseFloat(el.dataset.scale || 0) * 1.2;
         const tyy = sy * d + myv * my;
         const txx = mxv * mx;
         const r = rot * Math.min(sy / 600, 1.2);
@@ -468,6 +567,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     <div
       ref={rootRef}
       className="otb-landing"
+      data-ota-root=""
       style={{ minHeight: "100vh" }}
       dangerouslySetInnerHTML={{ __html: htmlRef.current }}
     />
