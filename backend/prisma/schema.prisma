@@ -52,6 +52,9 @@ model User {
   aiDrafts         AiDraft[]
   adminAuditLogs   AdminAuditLog[]   @relation("AdminAuditLogAdmin")
   identities       UserIdentity[]
+  passwordResets   PasswordResetToken[]
+  sessions         Session[]
+  emailVerifications EmailVerificationToken[]
 
   @@index([role])
   @@index([status])
@@ -71,6 +74,51 @@ model UserIdentity {
   @@unique([provider, providerUserId])
   @@index([userId])
   @@index([provider, email])
+}
+
+// Session opaque révocable. Remplace le JWT : logout, suspension et
+// réinitialisation de mot de passe coupent l'accès immédiatement. Seul le
+// hash SHA-256 du jeton est stocké.
+model Session {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  ip        String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Jeton de vérification d'adresse email (envoyé à l'inscription).
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// Jeton de réinitialisation de mot de passe. Seul le hash SHA-256 du jeton est
+// stocké : un dump de la base ne permet pas de réinitialiser des comptes.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model AdminAuditLog {

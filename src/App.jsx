@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken, onAuthError } from "./utils/api";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar } from "./components/Sidebar";
@@ -41,17 +42,77 @@ const TITLES = {
 
 const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
 
+// Chaque écran a une URL : deep links, bouton retour et partage fonctionnent.
+// L'API interne go(view, id, prefill) est conservée — elle navigue désormais
+// vers l'URL correspondante (le prefill transite par location.state).
+const VIEW_PATHS = {
+  dashboard: "/",
+  suivi: "/suivi",
+  clients: "/clients",
+  client: (id) => `/clients/${id}`,
+  devis: "/devis",
+  "devis-new": "/devis/nouveau",
+  "devis-edit": (id) => `/devis/${id}`,
+  factures: "/factures",
+  "facture-new": "/factures/nouvelle",
+  "facture-edit": (id) => `/factures/${id}`,
+  apparence: "/apparence",
+  settings: "/reglages",
+  assistant: "/assistant",
+  admin: "/admin",
+};
+
+function pathForView(view, id = null) {
+  const entry = VIEW_PATHS[view];
+  if (!entry) return "/";
+  return typeof entry === "function" ? entry(id) : entry;
+}
+
+function routeFromPath(pathname) {
+  const staticViews = {
+    "/": "dashboard",
+    "/suivi": "suivi",
+    "/clients": "clients",
+    "/devis": "devis",
+    "/devis/nouveau": "devis-new",
+    "/factures": "factures",
+    "/factures/nouvelle": "facture-new",
+    "/apparence": "apparence",
+    "/reglages": "settings",
+    "/assistant": "assistant",
+    "/admin": "admin",
+  };
+  if (staticViews[pathname]) return { view: staticViews[pathname], id: null };
+
+  const client = pathname.match(/^\/clients\/([^/]+)$/);
+  if (client) return { view: "client", id: client[1] };
+  const devisEdit = pathname.match(/^\/devis\/([^/]+)$/);
+  if (devisEdit) return { view: "devis-edit", id: devisEdit[1] };
+  const factureEdit = pathname.match(/^\/factures\/([^/]+)$/);
+  if (factureEdit) return { view: "facture-edit", id: factureEdit[1] };
+
+  return { view: "dashboard", id: null };
+}
+
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [dark, setDark] = useState(() => {
     const stored = localStorage.getItem("otabill_dark");
     return stored !== null ? stored === "true" : true;
   });
   const [rail, setRail] = useState(false);
   const [user, setUser] = useState(null);
-  const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [authView, setAuthView] = useState("landing");
+  const [loadError, setLoadError] = useState(false);
+
+  // La route est dérivée de l'URL ; le prefill (données non sérialisables
+  // dans l'URL : brouillon IA, pré-remplissage) transite par location.state.
+  const route = useMemo(
+    () => ({ ...routeFromPath(location.pathname), prefill: location.state?.prefill ?? null }),
+    [location.pathname, location.state],
+  );
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -75,8 +136,8 @@ export default function App() {
     setToken(null);
     setUser(null);
     localStorage.removeItem("otabill_user");
-    setRoute({ view: "dashboard", id: null, prefill: null });
-  }, []);
+    navigate("/", { replace: true });
+  }, [navigate]);
 
   const doLogout = useCallback(async () => {
     try {
@@ -93,6 +154,7 @@ export default function App() {
   }, [clearLocalSession]);
 
   const loadAll = useCallback(async () => {
+    setLoadError(false);
     try {
       const [c, d, f, ds] = await Promise.all([
         api.clients.list(),
@@ -105,7 +167,10 @@ export default function App() {
       setFactures(f);
       setDocumentSettings(cacheDocumentSettings(ds));
     } catch (err) {
+      // Sans cet état, un backend indisponible affiche une app vide et
+      // l'utilisateur croit avoir perdu ses données.
       console.error("Failed to load data:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -121,32 +186,63 @@ export default function App() {
     });
   }, [clearLocalSession, loadAll]);
 
-  const login = (u) => { setUser(u); loadAll(); };
+  const login = (u) => { setUser(u); loadAll(); navigate("/", { replace: true }); };
   const logout = doLogout;
 
   // Doit rester avant tout return conditionnel (règle des hooks React).
   const railAutoCollapsedRef = useRef(false);
 
+  useEffect(() => {
+    const [viewTitle] = TITLES[route.view] || [];
+    document.title = viewTitle ? `${viewTitle} — OtaBill` : "OtaBill — Devis & Factures IA";
+  }, [route.view]);
+
+  // Réduit la sidebar à l'entrée de l'éditeur pour gagner de la place, et la
+  // restaure en sortie uniquement si c'est nous qui l'avons réduite. En effet
+  // (et non dans go) pour couvrir aussi le bouton retour du navigateur.
+  useEffect(() => {
+    const isEditor = EDITOR_VIEWS.includes(route.view);
+    if (isEditor && !rail) {
+      setRail(true);
+      railAutoCollapsedRef.current = true;
+    } else if (!isEditor && railAutoCollapsedRef.current) {
+      setRail(false);
+      railAutoCollapsedRef.current = false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route.view]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+
   if (!user) {
-    if (authView === "register") {
+    // Les liens de réinitialisation/vérification d'email atterrissent sur
+    // l'écran de connexion, quel que soit le chemin d'origine.
+    const hasAuthToken = /[?&](reset_token|verify_token)=/.test(location.search);
+    if (hasAuthToken && location.pathname !== "/connexion") {
+      return <Navigate to={`/connexion${location.search}`} replace />;
+    }
+    if (location.pathname === "/connexion") {
+      return <LoginPage onLogin={login} onGoRegister={() => navigate("/inscription")} dark={dark} setDark={setDark} />;
+    }
+    if (location.pathname === "/inscription") {
       // Inscription bloquée tant que le paiement n'est pas branché.
-      return <RegisterClosed onGoLogin={() => setAuthView("login")} onGoLanding={() => setAuthView("landing")} />;
+      return <RegisterClosed onGoLogin={() => navigate("/connexion")} onGoLanding={() => navigate("/")} />;
     }
-    if (authView === "login") {
-      return <LoginPage onLogin={login} onGoRegister={() => setAuthView("register")} dark={dark} setDark={setDark} />;
+    if (location.pathname === "/") {
+      return <LandingPage onGoLogin={() => navigate("/connexion")} onGoRegister={() => navigate("/inscription")} />;
     }
-    return <LandingPage onGoLogin={() => setAuthView("login")} onGoRegister={() => setAuthView("register")} />;
+    return <Navigate to="/connexion" replace />;
+  }
+
+  // Un utilisateur connecté n'a rien à faire sur les écrans d'auth.
+  if (location.pathname === "/connexion" || location.pathname === "/inscription") {
+    return <Navigate to="/" replace />;
   }
 
   const go = (view, id = null, prefill = null) => {
-    const enteringEditor = EDITOR_VIEWS.includes(view);
-    const leavingEditor = EDITOR_VIEWS.includes(route.view) && !enteringEditor;
-    // Réduit la sidebar à l'entrée de l'éditeur pour gagner de la place,
-    // et la restaure en sortie uniquement si c'est nous qui l'avons réduite.
-    if (enteringEditor && !rail) { setRail(true); railAutoCollapsedRef.current = true; }
-    else if (leavingEditor && railAutoCollapsedRef.current) { setRail(false); railAutoCollapsedRef.current = false; }
-    setRoute({ view, id, prefill });
-    window.scrollTo(0, 0);
+    navigate(pathForView(view, id), prefill ? { state: { prefill } } : undefined);
   };
   const toast = (m) => { setToastMsg(m); };
   const [title, sub] = TITLES[route.view] || ["", ""];
@@ -308,6 +404,36 @@ export default function App() {
     return (
       <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
         <AppLoader />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)", display: "grid", placeItems: "center", padding: 24 }}>
+        <div role="alert" style={{ maxWidth: 420, textAlign: "center", display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ fontSize: 19, fontWeight: 700, color: "var(--text-strong)" }}>Impossible de charger vos données</div>
+          <p style={{ margin: 0, fontSize: 14, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            Vos données sont en sécurité, mais le serveur ne répond pas pour le moment.
+            Vérifiez votre connexion puis réessayez.
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+            <button
+              type="button"
+              onClick={() => { setLoading(true); loadAll(); }}
+              style={{ border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: "#fff", background: "var(--accent-grad, var(--brand))", padding: "10px 22px", borderRadius: 12 }}
+            >
+              Réessayer
+            </button>
+            <button
+              type="button"
+              onClick={doLogout}
+              style={{ cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 550, color: "var(--text-muted)", background: "transparent", border: "1px solid var(--chip-border, currentColor)", padding: "10px 18px", borderRadius: 12 }}
+            >
+              Se déconnecter
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

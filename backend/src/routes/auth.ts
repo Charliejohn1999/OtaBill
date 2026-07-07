@@ -1,11 +1,13 @@
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { User } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { config } from "../config.js";
 import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type GoogleProfile } from "../services/googleOAuth.js";
-import { clearSessionCookie, createSessionCookie } from "../utils/sessionCookie.js";
+import { createMailer, type Mailer } from "../services/mailer.js";
+import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
+import { clearSessionCookie, createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
 
 type LoginBody = { email: string; password: string };
 type RegisterBody = {
@@ -46,6 +48,77 @@ type GoogleCallbackQuery = {
 
 type GoogleOAuthLookup = Pick<GoogleOAuthService, "authorizationUrl" | "profileFromCode">;
 
+type ForgotPasswordBody = { email: string };
+type ResetPasswordBody = { token: string; password: string };
+
+const forgotPasswordSchema = {
+  type: "object",
+  required: ["email"],
+  additionalProperties: false,
+  properties: {
+    email: { type: "string", format: "email" },
+  },
+};
+
+const resetPasswordSchema = {
+  type: "object",
+  required: ["token", "password"],
+  additionalProperties: false,
+  properties: {
+    token: { type: "string", minLength: 20, maxLength: 200 },
+    password: { type: "string", minLength: 8, maxLength: 200 },
+  },
+};
+
+function hashResetToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+type VerifyEmailBody = { token: string };
+
+const verifyEmailSchema = {
+  type: "object",
+  required: ["token"],
+  additionalProperties: false,
+  properties: {
+    token: { type: "string", minLength: 20, maxLength: 200 },
+  },
+};
+
+// Crée le jeton de vérification et envoie l'email. Ne lève jamais : un échec
+// d'envoi ne doit pas faire échouer l'inscription.
+async function sendEmailVerification(app: any, mailer: Mailer, user: { id: string; email: string; name: string }, log: any) {
+  try {
+    const token = randomBytes(32).toString("base64url");
+    await app.prisma.emailVerificationToken.create({
+      data: {
+        tokenHash: hashResetToken(token),
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+      },
+    });
+
+    const verifyUrl = new URL(frontendRedirect("/"));
+    verifyUrl.searchParams.set("verify_token", token);
+
+    await mailer.send({
+      to: user.email,
+      subject: "Confirmez votre adresse email OtaBill",
+      text: [
+        `Bonjour ${user.name},`,
+        "",
+        "Bienvenue sur OtaBill ! Confirmez votre adresse email en cliquant sur ce lien (valable 48 h) :",
+        "",
+        verifyUrl.toString(),
+        "",
+        "Si vous n'avez pas créé de compte OtaBill, ignorez cet email.",
+      ].join("\n"),
+    });
+  } catch (error) {
+    log.error({ err: error }, "Failed to send verification email");
+  }
+}
+
 const loginSchema = {
   type: "object",
   required: ["email", "password"],
@@ -62,7 +135,7 @@ const registerSchema = {
   additionalProperties: false,
   properties: {
     email: { type: "string", format: "email" },
-    password: { type: "string", minLength: 6 },
+    password: { type: "string", minLength: 8 },
     name: { type: "string", minLength: 1 },
     initials: { type: "string", minLength: 1, maxLength: 4 },
     company: { type: "string" },
@@ -284,7 +357,10 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile) {
   });
 }
 
-export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthService()): FastifyPluginAsync {
+export function makeAuthRoutes(
+  googleOAuth: GoogleOAuthLookup = new GoogleOAuthService(),
+  mailer: Mailer = createMailer(),
+): FastifyPluginAsync {
   return async (app) => {
   await app.register(rateLimit, {
     max: 10,
@@ -322,7 +398,7 @@ export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthS
       // On conserve l'utilisateur tel quel si la mise à jour échoue.
     }
 
-    const token = app.jwt.sign({ userId: user.id });
+    const token = await createSession(app.prisma, user.id, request);
     return reply.header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(updated) });
   });
 
@@ -358,7 +434,7 @@ export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthS
       if (user.status === "SUSPENDED") {
         return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("suspended"));
       }
-      const token = app.jwt.sign({ userId: user.id });
+      const token = await createSession(app.prisma, user.id, request);
       return reply
         .header("Set-Cookie", [clearState, createSessionCookie(token)])
         .redirect(frontendRedirect("/"));
@@ -385,12 +461,112 @@ export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthS
       data: { email, passwordHash, name, initials, company, address, phone, bankName, iban, bic },
     });
 
-    const token = app.jwt.sign({ userId: user.id });
+    await sendEmailVerification(app, mailer, user, request.log);
+
+    const token = await createSession(app.prisma, user.id, request);
     return reply.code(201).header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(user) });
   });
 
-  app.post("/logout", async (_request, reply) => {
+  app.post("/logout", async (request, reply) => {
+    const token = readSessionCookie(request.headers.cookie);
+    if (token) {
+      await revokeSessionByToken(app.prisma, token);
+    }
     return reply.header("Set-Cookie", clearSessionCookie()).code(204).send();
+  });
+
+  app.post<{ Body: VerifyEmailBody }>("/verify-email", { schema: { body: verifyEmailSchema } }, async (request, reply) => {
+    const tokenHash = hashResetToken(request.body.token);
+    const record = await app.prisma.emailVerificationToken.findUnique({
+      where: { tokenHash },
+    });
+
+    if (!record || record.usedAt !== null || record.expiresAt.getTime() < Date.now()) {
+      return reply.code(400).send({ error: "Lien de vérification invalide ou expiré." });
+    }
+
+    await app.prisma.$transaction([
+      app.prisma.user.update({ where: { id: record.userId }, data: { emailVerified: true } }),
+      app.prisma.emailVerificationToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
+    ]);
+
+    return reply.code(204).send();
+  });
+
+  // Réinitialisation de mot de passe. La réponse est toujours 204, que
+  // l'email existe ou non : pas d'énumération de comptes possible.
+  app.post<{ Body: ForgotPasswordBody }>("/forgot-password", { schema: { body: forgotPasswordSchema } }, async (request, reply) => {
+    const email = request.body.email.toLowerCase().trim();
+    const user = await app.prisma.user.findUnique({ where: { email } });
+
+    if (user && user.status !== "SUSPENDED") {
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(Date.now() + config.passwordResetTtlMinutes * 60 * 1000);
+
+      // Un seul lien valide à la fois : les jetons non utilisés précédents
+      // sont invalidés à chaque nouvelle demande.
+      await app.prisma.$transaction([
+        app.prisma.passwordResetToken.deleteMany({ where: { userId: user.id, usedAt: null } }),
+        app.prisma.passwordResetToken.create({
+          data: { tokenHash: hashResetToken(token), userId: user.id, expiresAt },
+        }),
+      ]);
+
+      const resetUrl = new URL(frontendRedirect("/"));
+      resetUrl.searchParams.set("reset_token", token);
+
+      try {
+        await mailer.send({
+          to: user.email,
+          subject: "Réinitialisation de votre mot de passe OtaBill",
+          text: [
+            `Bonjour ${user.name},`,
+            "",
+            "Quelqu'un (vous, normalement) a demandé à réinitialiser le mot de passe de votre compte OtaBill.",
+            `Ce lien est valable ${config.passwordResetTtlMinutes} minutes :`,
+            "",
+            resetUrl.toString(),
+            "",
+            "Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre mot de passe reste inchangé.",
+          ].join("\n"),
+        });
+      } catch (error) {
+        // L'échec d'envoi est journalisé mais la réponse reste 204 : le code
+        // de retour ne doit rien révéler de l'existence du compte.
+        request.log.error({ err: error }, "Failed to send password reset email");
+      }
+    }
+
+    return reply.code(204).send();
+  });
+
+  app.post<{ Body: ResetPasswordBody }>("/reset-password", { schema: { body: resetPasswordSchema } }, async (request, reply) => {
+    const tokenHash = hashResetToken(request.body.token);
+    const resetToken = await app.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: { select: { id: true, status: true } } },
+    });
+
+    const invalid =
+      !resetToken ||
+      resetToken.usedAt !== null ||
+      resetToken.expiresAt.getTime() < Date.now() ||
+      resetToken.user.status === "SUSPENDED";
+
+    if (invalid) {
+      return reply.code(400).send({ error: "Lien invalide ou expiré. Redemande un lien de réinitialisation." });
+    }
+
+    const passwordHash = await bcrypt.hash(request.body.password, 12);
+    // Toutes les sessions actives sont révoquées : si le mot de passe a été
+    // réinitialisé parce qu'il était compromis, l'attaquant est déconnecté.
+    await app.prisma.$transaction([
+      app.prisma.user.update({ where: { id: resetToken.user.id }, data: { passwordHash } }),
+      app.prisma.passwordResetToken.update({ where: { id: resetToken.id }, data: { usedAt: new Date() } }),
+      revokeAllUserSessionsOp(app.prisma, resetToken.user.id),
+    ]);
+
+    return reply.code(204).send();
   });
 
   app.get("/me", { preHandler: [app.authenticate] }, async (request) => {

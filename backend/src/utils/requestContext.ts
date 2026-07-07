@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyError, FastifyReply, FastifyRequest } from "fastify";
+import { captureException } from "./sentry.js";
 
 const REQUEST_ID_HEADER = "x-request-id";
 const PUBLIC_REQUEST_ID_HEADER = "X-Request-Id";
@@ -59,6 +60,7 @@ export function handleRequestError(error: FastifyError, request: FastifyRequest,
 
   if (statusCode >= 500) {
     request.log.error(logPayload, "Unhandled request error");
+    captureException(error, { requestId: request.id, method: request.method, url: request.url });
   } else {
     request.log.warn(logPayload, "Request failed");
   }

@@ -1,5 +1,11 @@
-import { buildApp } from "./app.js";
-import { config } from "./config.js";
+import { initSentry } from "./utils/sentry.js";
+
+// Sentry doit être initialisé avant la construction de l'app pour
+// instrumenter http/fastify.
+initSentry();
+
+const { buildApp } = await import("./app.js");
+const { config } = await import("./config.js");
 
 const app = buildApp();
 

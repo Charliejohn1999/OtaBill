@@ -1,7 +1,6 @@
 import "dotenv/config";
 
 const nodeEnv = process.env.NODE_ENV ?? "development";
-const devJwtSecret = "otabill-dev-secret-change-in-production";
 
 function requireProductionEnv(name: string) {
   const value = process.env[name];
@@ -26,12 +25,6 @@ export function resolveCorsOrigin(env: NodeJS.ProcessEnv = process.env, environm
   return value || "http://localhost:5173";
 }
 
-const jwtSecret = requireProductionEnv("JWT_SECRET") ?? devJwtSecret;
-
-if (nodeEnv === "production" && jwtSecret === devJwtSecret) {
-  throw new Error("JWT_SECRET must not use the development fallback in production");
-}
-
 requireProductionEnv("DATABASE_URL");
 
 const sessionTtlDays = (() => {
@@ -54,7 +47,6 @@ export const config = {
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
   corsOrigin: resolveCorsOrigin(),
-  jwtSecret,
   sessionTtlDays,
   sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
@@ -72,6 +64,10 @@ export const config = {
   swissUidWsdlUrl: process.env.SWISS_UID_WSDL_URL ?? "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl",
   swissUidTimeoutMs: positiveEnvNumber("SWISS_UID_TIMEOUT_MS", 5000),
   frontendUrl: process.env.FRONTEND_URL ?? firstCorsOrigin(resolveCorsOrigin()),
+  emailFrom: process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>",
+  resendApiKey: process.env.RESEND_API_KEY ?? "",
+  postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
+  passwordResetTtlMinutes: positiveEnvNumber("PASSWORD_RESET_TTL_MINUTES", 60),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
   googleRedirectUri: process.env.GOOGLE_REDIRECT_URI ?? "",

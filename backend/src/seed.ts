@@ -1,8 +1,13 @@
+import { randomBytes } from "node:crypto";
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+// La seed ne contient QUE des données fictives (identités, IBAN d'exemple
+// officiel CH93…). Aucun mot de passe par défaut : le compte principal exige
+// ADMIN_PASSWORD, le compte démo reçoit un mot de passe aléatoire affiché une
+// seule fois (et n'est jamais créé en production).
 async function main() {
   const existingUsers = await prisma.user.count();
   if (existingUsers > 0) {
@@ -10,23 +15,34 @@ async function main() {
     return;
   }
 
-  const hash1 = await bcrypt.hash(process.env.ADMIN_PASSWORD || "otabill2026", 12);
-  const hash2 = await bcrypt.hash("demo123456", 12);
+  const adminPassword = process.env.ADMIN_PASSWORD;
+  if (!adminPassword || adminPassword.length < 8) {
+    throw new Error("ADMIN_PASSWORD (8 caractères minimum) est requis pour exécuter la seed.");
+  }
+  const adminEmail = process.env.ADMIN_EMAIL || "admin@otabill.local";
+  const hash1 = await bcrypt.hash(adminPassword, 12);
 
-  const [admin, demo] = await Promise.all([
-    prisma.user.create({
+  const admin = await prisma.user.create({
+    data: {
+      email: adminEmail, passwordHash: hash1, name: "Alex Exemple", initials: "AE",
+      company: "Studio Exemple", address: "Rue de l'Exemple 1",
+      phone: "+41 21 000 00 00", bankName: "Banque Exemple", iban: "CH93 0076 2011 6238 5295 7", bic: "EXAMPLECHXXX",
+      postalCode: "1000", city: "Lausanne", country: "Suisse", siret: "CHE-000.000.000",
+      paymentTerms: "Paiement à réception par virement bancaire.", legalMentions: "TVA non applicable, art. 293 B du CGI.",
+    },
+  });
+
+  if (process.env.NODE_ENV !== "production") {
+    const demoPassword = process.env.DEMO_PASSWORD || randomBytes(9).toString("base64url");
+    await prisma.user.create({
       data: {
-        email: "charles@otarie.studio", passwordHash: hash1, name: "Charles Sarfati", initials: "CS",
-        company: "SARFATI Charles-Henri EI", address: "42 avenue de cour, 1007 Lausanne, Suisse",
-        phone: "06 12 34 56 78", bankName: "BNP Paribas", iban: "FR76 3000 4009 6400 0007 6591 344", bic: "BNPAFRPPXXX",
-        postalCode: "1007", city: "Lausanne", country: "Suisse", siret: "123 456 789 00012",
-        paymentTerms: "Paiement à réception par virement bancaire.", legalMentions: "TVA non applicable, art. 293 B du CGI.",
+        email: "demo@otabill.local",
+        passwordHash: await bcrypt.hash(demoPassword, 12),
+        name: "Utilisateur Demo", initials: "UD", company: "Demo Corp",
       },
-    }),
-    prisma.user.create({
-      data: { email: "demo@otabill.com", passwordHash: hash2, name: "Utilisateur Demo", initials: "UD", company: "Demo Corp" },
-    }),
-  ]);
+    });
+    console.log(`Demo account: demo@otabill.local / ${demoPassword}`);
+  }
 
   console.log("Users seeded.");
 
