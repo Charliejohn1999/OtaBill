@@ -132,12 +132,16 @@ export default function App() {
     }
   }, [user]);
 
+  // Ne navigue pas : avec react-router, l'identité de navigate change à
+  // chaque navigation, et une dépendance dessus relançait l'effet de boot
+  // (api.auth.me) à chaque changement d'URL — le 401 renvoyait alors de force
+  // vers l'accueil, rendant /connexion inaccessible. La redirection est
+  // assurée par le rendu (branche !user), pas par cette fonction.
   const clearLocalSession = useCallback(() => {
     setToken(null);
     setUser(null);
     localStorage.removeItem("otabill_user");
-    navigate("/", { replace: true });
-  }, [navigate]);
+  }, []);
 
   const doLogout = useCallback(async () => {
     try {
@@ -146,8 +150,9 @@ export default function App() {
       // The local session still needs to be cleared if the network is unavailable.
     } finally {
       clearLocalSession();
+      navigate("/", { replace: true });
     }
-  }, [clearLocalSession]);
+  }, [clearLocalSession, navigate]);
 
   useEffect(() => {
     onAuthError(clearLocalSession);
