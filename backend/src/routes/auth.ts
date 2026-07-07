@@ -1,10 +1,11 @@
 import rateLimit from "@fastify/rate-limit";
 import bcrypt from "bcryptjs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { User } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
 import { config } from "../config.js";
 import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type GoogleProfile } from "../services/googleOAuth.js";
+import { createMailer, type Mailer } from "../services/mailer.js";
 import { clearSessionCookie, createSessionCookie } from "../utils/sessionCookie.js";
 
 type LoginBody = { email: string; password: string };
@@ -46,6 +47,32 @@ type GoogleCallbackQuery = {
 
 type GoogleOAuthLookup = Pick<GoogleOAuthService, "authorizationUrl" | "profileFromCode">;
 
+type ForgotPasswordBody = { email: string };
+type ResetPasswordBody = { token: string; password: string };
+
+const forgotPasswordSchema = {
+  type: "object",
+  required: ["email"],
+  additionalProperties: false,
+  properties: {
+    email: { type: "string", format: "email" },
+  },
+};
+
+const resetPasswordSchema = {
+  type: "object",
+  required: ["token", "password"],
+  additionalProperties: false,
+  properties: {
+    token: { type: "string", minLength: 20, maxLength: 200 },
+    password: { type: "string", minLength: 8, maxLength: 200 },
+  },
+};
+
+function hashResetToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 const loginSchema = {
   type: "object",
   required: ["email", "password"],
@@ -62,7 +89,7 @@ const registerSchema = {
   additionalProperties: false,
   properties: {
     email: { type: "string", format: "email" },
-    password: { type: "string", minLength: 6 },
+    password: { type: "string", minLength: 8 },
     name: { type: "string", minLength: 1 },
     initials: { type: "string", minLength: 1, maxLength: 4 },
     company: { type: "string" },
@@ -284,7 +311,10 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile) {
   });
 }
 
-export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthService()): FastifyPluginAsync {
+export function makeAuthRoutes(
+  googleOAuth: GoogleOAuthLookup = new GoogleOAuthService(),
+  mailer: Mailer = createMailer(),
+): FastifyPluginAsync {
   return async (app) => {
   await app.register(rateLimit, {
     max: 10,
@@ -391,6 +421,79 @@ export function makeAuthRoutes(googleOAuth: GoogleOAuthLookup = new GoogleOAuthS
 
   app.post("/logout", async (_request, reply) => {
     return reply.header("Set-Cookie", clearSessionCookie()).code(204).send();
+  });
+
+  // Réinitialisation de mot de passe. La réponse est toujours 204, que
+  // l'email existe ou non : pas d'énumération de comptes possible.
+  app.post<{ Body: ForgotPasswordBody }>("/forgot-password", { schema: { body: forgotPasswordSchema } }, async (request, reply) => {
+    const email = request.body.email.toLowerCase().trim();
+    const user = await app.prisma.user.findUnique({ where: { email } });
+
+    if (user && user.status !== "SUSPENDED") {
+      const token = randomBytes(32).toString("base64url");
+      const expiresAt = new Date(Date.now() + config.passwordResetTtlMinutes * 60 * 1000);
+
+      // Un seul lien valide à la fois : les jetons non utilisés précédents
+      // sont invalidés à chaque nouvelle demande.
+      await app.prisma.$transaction([
+        app.prisma.passwordResetToken.deleteMany({ where: { userId: user.id, usedAt: null } }),
+        app.prisma.passwordResetToken.create({
+          data: { tokenHash: hashResetToken(token), userId: user.id, expiresAt },
+        }),
+      ]);
+
+      const resetUrl = new URL(frontendRedirect("/"));
+      resetUrl.searchParams.set("reset_token", token);
+
+      try {
+        await mailer.send({
+          to: user.email,
+          subject: "Réinitialisation de votre mot de passe OtaBill",
+          text: [
+            `Bonjour ${user.name},`,
+            "",
+            "Quelqu'un (vous, normalement) a demandé à réinitialiser le mot de passe de votre compte OtaBill.",
+            `Ce lien est valable ${config.passwordResetTtlMinutes} minutes :`,
+            "",
+            resetUrl.toString(),
+            "",
+            "Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre mot de passe reste inchangé.",
+          ].join("\n"),
+        });
+      } catch (error) {
+        // L'échec d'envoi est journalisé mais la réponse reste 204 : le code
+        // de retour ne doit rien révéler de l'existence du compte.
+        request.log.error({ err: error }, "Failed to send password reset email");
+      }
+    }
+
+    return reply.code(204).send();
+  });
+
+  app.post<{ Body: ResetPasswordBody }>("/reset-password", { schema: { body: resetPasswordSchema } }, async (request, reply) => {
+    const tokenHash = hashResetToken(request.body.token);
+    const resetToken = await app.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: { select: { id: true, status: true } } },
+    });
+
+    const invalid =
+      !resetToken ||
+      resetToken.usedAt !== null ||
+      resetToken.expiresAt.getTime() < Date.now() ||
+      resetToken.user.status === "SUSPENDED";
+
+    if (invalid) {
+      return reply.code(400).send({ error: "Lien invalide ou expiré. Redemande un lien de réinitialisation." });
+    }
+
+    const passwordHash = await bcrypt.hash(request.body.password, 12);
+    await app.prisma.$transaction([
+      app.prisma.user.update({ where: { id: resetToken.user.id }, data: { passwordHash } }),
+      app.prisma.passwordResetToken.update({ where: { id: resetToken.id }, data: { usedAt: new Date() } }),
+    ]);
+
+    return reply.code(204).send();
   });
 
   app.get("/me", { preHandler: [app.authenticate] }, async (request) => {

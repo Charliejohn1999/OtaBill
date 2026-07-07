@@ -52,6 +52,7 @@ model User {
   aiDrafts         AiDraft[]
   adminAuditLogs   AdminAuditLog[]   @relation("AdminAuditLogAdmin")
   identities       UserIdentity[]
+  passwordResets   PasswordResetToken[]
 
   @@index([role])
   @@index([status])
@@ -71,6 +72,20 @@ model UserIdentity {
   @@unique([provider, providerUserId])
   @@index([userId])
   @@index([provider, email])
+}
+
+// Jeton de réinitialisation de mot de passe. Seul le hash SHA-256 du jeton est
+// stocké : un dump de la base ne permet pas de réinitialiser des comptes.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model AdminAuditLog {

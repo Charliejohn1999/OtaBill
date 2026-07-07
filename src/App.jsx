@@ -51,7 +51,12 @@ export default function App() {
   const [route, setRoute] = useState({ view: "dashboard", id: null, prefill: null });
   const [toastMsg, setToastMsg] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [authView, setAuthView] = useState("landing");
+  const [loadError, setLoadError] = useState(false);
+  // Un lien de réinitialisation de mot de passe doit atterrir directement sur
+  // l'écran de connexion (qui gère le mode "reset"), pas sur la landing.
+  const [authView, setAuthView] = useState(() =>
+    new URLSearchParams(window.location.search).has("reset_token") ? "login" : "landing",
+  );
 
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
@@ -93,6 +98,7 @@ export default function App() {
   }, [clearLocalSession]);
 
   const loadAll = useCallback(async () => {
+    setLoadError(false);
     try {
       const [c, d, f, ds] = await Promise.all([
         api.clients.list(),
@@ -105,7 +111,10 @@ export default function App() {
       setFactures(f);
       setDocumentSettings(cacheDocumentSettings(ds));
     } catch (err) {
+      // Sans cet état, un backend indisponible affiche une app vide et
+      // l'utilisateur croit avoir perdu ses données.
       console.error("Failed to load data:", err);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -126,6 +135,11 @@ export default function App() {
 
   // Doit rester avant tout return conditionnel (règle des hooks React).
   const railAutoCollapsedRef = useRef(false);
+
+  useEffect(() => {
+    const [viewTitle] = TITLES[route.view] || [];
+    document.title = viewTitle ? `${viewTitle} — OtaBill` : "OtaBill — Devis & Factures IA";
+  }, [route.view]);
 
   if (!user) {
     if (authView === "register") {
@@ -308,6 +322,36 @@ export default function App() {
     return (
       <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
         <AppLoader />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)", display: "grid", placeItems: "center", padding: 24 }}>
+        <div role="alert" style={{ maxWidth: 420, textAlign: "center", display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ fontSize: 19, fontWeight: 700, color: "var(--text-strong)" }}>Impossible de charger vos données</div>
+          <p style={{ margin: 0, fontSize: 14, color: "var(--text-muted)", lineHeight: 1.5 }}>
+            Vos données sont en sécurité, mais le serveur ne répond pas pour le moment.
+            Vérifiez votre connexion puis réessayez.
+          </p>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
+            <button
+              type="button"
+              onClick={() => { setLoading(true); loadAll(); }}
+              style={{ border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: "#fff", background: "var(--accent-grad, var(--brand))", padding: "10px 22px", borderRadius: 12 }}
+            >
+              Réessayer
+            </button>
+            <button
+              type="button"
+              onClick={doLogout}
+              style={{ cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 550, color: "var(--text-muted)", background: "transparent", border: "1px solid var(--chip-border, currentColor)", padding: "10px 18px", borderRadius: 12 }}
+            >
+              Se déconnecter
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
