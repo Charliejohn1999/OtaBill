@@ -1,67 +1,66 @@
 import { config } from "../config.js";
+import { hashSessionToken } from "../services/sessions.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "./sessionCookie.js";
 
-// Renouvelle le cookie de session quand il a dépassé la moitié de sa durée de
-// vie : un utilisateur actif reste connecté indéfiniment, sans Set-Cookie à
+// Renouvelle la session quand elle a dépassé la moitié de sa durée de vie :
+// un utilisateur actif reste connecté indéfiniment, sans écriture en base à
 // chaque requête.
 const SESSION_RENEW_AFTER_RATIO = 0.5;
 
 // Fabrique le handler d'authentification partagé (hook global + preHandler).
-// Extrait de buildApp pour être testable avec un prisma mocké.
+// Une seule requête SQL par appel (session + statut du compte via jointure) ;
+// une écriture supplémentaire uniquement lors du renouvellement glissant.
 export function createAuthenticate(app: any) {
   return async function authenticate(request: any, reply: any) {
-    try {
-      const sessionToken = readSessionCookie(request.headers.cookie);
-      if (!sessionToken) throw new Error("Missing session cookie");
-
-      request.user = await app.jwt.verify(sessionToken);
-    } catch (error) {
+    const token = readSessionCookie(request.headers.cookie);
+    if (!token) {
       request.log.warn(
-        {
-          errorName: error instanceof Error ? error.name : "UnknownAuthError",
-          hasAuthorization: Boolean(request.headers.authorization),
-          hasSessionCookie: Boolean(readSessionCookie(request.headers.cookie)),
-        },
-        "Authentication failed",
+        { hasAuthorization: Boolean(request.headers.authorization) },
+        "Authentication failed: missing session cookie",
       );
       return reply.code(401).send({ error: "Non authentifié." });
     }
 
-    // Un compte suspendu ou supprimé perd l'accès immédiatement, même avec un
-    // cookie encore valide — sinon la suspension admin resterait sans effet
-    // jusqu'à l'expiration de la session (30 jours, glissants).
-    // Coût : un SELECT par clé primaire par requête, acceptable tant que les
-    // sessions ne sont pas stockées en base.
-    const account = await app.prisma.user.findUnique({
-      where: { id: request.user.userId },
-      select: { status: true },
+    const session = await app.prisma.session.findUnique({
+      where: { tokenHash: hashSessionToken(token) },
+      include: { user: { select: { status: true } } },
     });
 
-    if (!account) {
+    const now = Date.now();
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= now) {
+      request.log.warn(
+        { reason: !session ? "unknown" : session.revokedAt ? "revoked" : "expired" },
+        "Authentication failed: invalid session",
+      );
       return reply
         .header("Set-Cookie", clearSessionCookie())
         .code(401)
         .send({ error: "Non authentifié." });
     }
 
-    if (account.status === "SUSPENDED") {
-      request.log.warn({ userId: request.user.userId }, "Rejected request from suspended account");
+    // Un compte suspendu perd l'accès immédiatement : la session est révoquée
+    // pour que même une course entre requêtes ne la réutilise pas.
+    if (session.user.status === "SUSPENDED") {
+      request.log.warn({ userId: session.userId }, "Rejected request from suspended account");
+      await app.prisma.session.update({
+        where: { id: session.id },
+        data: { revokedAt: new Date() },
+      });
       return reply
         .header("Set-Cookie", clearSessionCookie())
         .code(403)
         .send({ error: "Ce compte a été suspendu. Contacte le support pour le réactiver." });
     }
 
-    // Session glissante : si le jeton a dépassé la moitié de sa durée de vie,
-    // on en émet un neuf pour repousser l'expiration tant que l'utilisateur
-    // est actif.
-    const exp = (request.user as any)?.exp;
-    if (typeof exp === "number") {
-      const remaining = exp - Math.floor(Date.now() / 1000);
-      if (remaining < config.sessionTtlSeconds * SESSION_RENEW_AFTER_RATIO) {
-        const fresh = app.jwt.sign({ userId: request.user.userId });
-        reply.header("Set-Cookie", createSessionCookie(fresh));
-      }
+    request.user = { userId: session.userId, sessionId: session.id };
+
+    const remainingSeconds = (session.expiresAt.getTime() - now) / 1000;
+    if (remainingSeconds < config.sessionTtlSeconds * SESSION_RENEW_AFTER_RATIO) {
+      await app.prisma.session.update({
+        where: { id: session.id },
+        data: { expiresAt: new Date(now + config.sessionTtlSeconds * 1000) },
+      });
+      reply.header("Set-Cookie", createSessionCookie(token));
     }
   };
 }

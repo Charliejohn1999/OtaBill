@@ -121,11 +121,13 @@ test("forgot-password answers 204 without sending anything for an unknown email"
   });
 });
 
-test("reset-password updates the password hash and consumes the token", async () => {
+test("reset-password updates the password hash, consumes the token and revokes all sessions", async () => {
   const token = "a-valid-reset-token-that-is-long-enough";
   const tokenHash = createHash("sha256").update(token).digest("hex");
   const updates: any[] = [];
+  const sessionUpdateMany = mockFn(async () => ({ count: 2 }));
   const prisma = {
+    session: { updateMany: sessionUpdateMany },
     user: {
       update: mockFn(async (args: any) => {
         updates.push(args);
@@ -155,6 +157,8 @@ test("reset-password updates the password hash and consumes the token", async ()
     assert.equal(updates[0].where.id, "user-a");
     assert.ok(await bcrypt.compare("new-password-123", updates[0].data.passwordHash));
     assert.ok(prisma.passwordResetToken.update.calls[0][0].data.usedAt instanceof Date);
+    // Toutes les sessions actives de l'utilisateur sont déconnectées.
+    assert.deepEqual(sessionUpdateMany.calls[0][0].where, { userId: "user-a", revokedAt: null });
   });
 });
 

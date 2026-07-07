@@ -72,11 +72,15 @@ services:
       PORT: 3001
       DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
       CORS_ORIGIN: ${CORS_ORIGIN:-https://otabill.com}
-      JWT_SECRET: ${JWT_SECRET}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
       PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
       FRONTEND_URL: ${FRONTEND_URL:-https://otabill.com}
+      EMAIL_FROM: ${EMAIL_FROM:-OtaBill <onboarding@resend.dev>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-60}
+      SENTRY_DSN: ${SENTRY_DSN:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-https://otabill.com/api/auth/google/callback}

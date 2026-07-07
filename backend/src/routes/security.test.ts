@@ -216,7 +216,11 @@ test("login returns an httpOnly session cookie instead of a JSON token", async (
     defaultCurrency: "EUR",
   };
   const findUnique = mockFn(async () => user);
-  const app = await buildAuthApp({ user: { findUnique } });
+  const sessionCreate = mockFn(async (args: any) => args.data);
+  const app = await buildAuthApp({
+    user: { findUnique, update: mockFn(async () => user) },
+    session: { create: sessionCreate, deleteMany: mockFn(async () => ({ count: 0 })) },
+  });
 
   await withApp(app, async () => {
     const response = await app.inject({
@@ -229,6 +233,9 @@ test("login returns an httpOnly session cookie instead of a JSON token", async (
     assert.equal(JSON.parse(response.body).token, undefined);
     assert.deepEqual(findUnique.calls[0][0], { where: { email: "hello@example.com" } });
     assert.match(String(response.headers["set-cookie"]), /otabill_session=.*HttpOnly.*SameSite=Lax/);
+    // Une session révocable est créée en base (hash du jeton uniquement).
+    assert.equal(sessionCreate.calls.length, 1);
+    assert.equal(sessionCreate.calls[0][0].data.userId, "user-a");
   });
 });
 

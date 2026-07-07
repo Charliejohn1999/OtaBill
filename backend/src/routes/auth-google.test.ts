@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import jwt from "@fastify/jwt";
 import Fastify from "fastify";
@@ -98,9 +99,11 @@ test("Google callback creates a user, links the identity and sets the session co
   const userIdentityFindUnique = mockFn(async () => null);
   const userFindUnique = mockFn(async () => null);
   const userCreate = mockFn(async () => createdUser);
+  const sessionCreate = mockFn(async (args: any) => (args as any).data);
   const prisma = {
     userIdentity: { findUnique: userIdentityFindUnique },
     user: { findUnique: userFindUnique, create: userCreate },
+    session: { create: sessionCreate, deleteMany: mockFn(async () => ({ count: 0 })) },
   };
   const { app, googleOAuth } = await buildAuthApp(prisma, googleProfile);
 
@@ -135,7 +138,10 @@ test("Google callback creates a user, links the identity and sets the session co
       : String(setCookie);
     const token = readSessionCookie(sessionCookie);
     assert.ok(token);
-    const decoded = app.jwt.verify<{ userId: string }>(token);
-    assert.equal(decoded.userId, "user-google");
+    // Le cookie porte un jeton opaque dont seul le hash est stocké en base.
+    assert.equal(sessionCreate.calls.length, 1);
+    const createArgs2 = sessionCreate.calls[0][0] as { data: { userId: string; tokenHash: string } };
+    assert.equal(createArgs2.data.userId, "user-google");
+    assert.equal(createArgs2.data.tokenHash, createHash("sha256").update(token!).digest("hex"));
   });
 });

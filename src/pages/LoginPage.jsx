@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Mail, Lock, Eye, AlertCircle, Loader2, Moon, Sun } from "lucide-react";
 import { api } from "../utils/api";
 import { BrandLockup } from "../components/BrandMark";
@@ -17,6 +17,17 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
     return new URLSearchParams(window.location.search).get("reset_token") || "";
   });
   const [mode, setMode] = useState(resetToken ? "reset" : "login");
+
+  // Lien de vérification d'email (?verify_token=…) : on confirme l'adresse en
+  // arrivant sur la page, puis on nettoie l'URL.
+  useEffect(() => {
+    const verifyToken = new URLSearchParams(window.location.search).get("verify_token");
+    if (!verifyToken) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    api.auth.verifyEmail(verifyToken)
+      .then(() => setNotice("Adresse email confirmée. Tu peux te connecter."))
+      .catch((err) => setError(err.message || "Lien de vérification invalide ou expiré."));
+  }, []);
   const [googleError] = useState(() => {
     if (typeof window === "undefined") return "";
     return new URLSearchParams(window.location.search).has("auth_error")

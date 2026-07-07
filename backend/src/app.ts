@@ -1,5 +1,4 @@
 import cors from "@fastify/cors";
-import jwt from "@fastify/jwt";
 import Fastify from "fastify";
 import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
@@ -83,11 +82,6 @@ export function buildApp() {
     origin: parseCorsOrigin(config.corsOrigin),
     credentials: true,
     exposedHeaders: ["X-Request-Id"],
-  });
-
-  app.register(jwt, {
-    secret: config.jwtSecret,
-    sign: { expiresIn: `${config.sessionTtlDays}d` },
   });
 
   app.decorate("authenticate", createAuthenticate(app));

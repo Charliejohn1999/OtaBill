@@ -19,6 +19,7 @@
     "@fastify/jwt": "^10.1.0",
     "@fastify/rate-limit": "^10.3.0",
     "@prisma/client": "^6.19.3",
+    "@sentry/node": "^10.64.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^16.4.7",
     "fastify": "^5.2.1",

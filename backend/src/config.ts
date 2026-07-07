@@ -1,7 +1,6 @@
 import "dotenv/config";
 
 const nodeEnv = process.env.NODE_ENV ?? "development";
-const devJwtSecret = "otabill-dev-secret-change-in-production";
 
 function requireProductionEnv(name: string) {
   const value = process.env[name];
@@ -26,12 +25,6 @@ export function resolveCorsOrigin(env: NodeJS.ProcessEnv = process.env, environm
   return value || "http://localhost:5173";
 }
 
-const jwtSecret = requireProductionEnv("JWT_SECRET") ?? devJwtSecret;
-
-if (nodeEnv === "production" && jwtSecret === devJwtSecret) {
-  throw new Error("JWT_SECRET must not use the development fallback in production");
-}
-
 requireProductionEnv("DATABASE_URL");
 
 const sessionTtlDays = (() => {
@@ -54,7 +47,6 @@ export const config = {
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
   corsOrigin: resolveCorsOrigin(),
-  jwtSecret,
   sessionTtlDays,
   sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
