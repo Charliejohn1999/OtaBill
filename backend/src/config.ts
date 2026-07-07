@@ -73,6 +73,7 @@ export const config = {
   swissUidTimeoutMs: positiveEnvNumber("SWISS_UID_TIMEOUT_MS", 5000),
   frontendUrl: process.env.FRONTEND_URL ?? firstCorsOrigin(resolveCorsOrigin()),
   emailFrom: process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>",
+  resendApiKey: process.env.RESEND_API_KEY ?? "",
   postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
   passwordResetTtlMinutes: positiveEnvNumber("PASSWORD_RESET_TTL_MINUTES", 60),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
