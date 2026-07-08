@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { serializePreviewLines } from "./pdfService.js";
+import { serializeLine } from "../utils/serialization.js";
+
+// Régression : l'aperçu PDF reçoit des lignes au format API (unités
+// flottantes), les documents enregistrés sortent du format base (entiers).
+// Le refactor domaine avait fait passer l'aperçu par le sérialiseur base →
+// quantités NaN dans la preview de l'éditeur.
+
+test("preview lines keep API-shaped quantities and prices", () => {
+  const lines = serializePreviewLines([
+    { label: "Design", quantity: 1.5, unitPrice: 480.1 },
+    { label: "Dev", description: "Sprint", quantity: 6, unitPrice: 100 },
+  ]);
+
+  assert.deepEqual(lines, [
+    { label: "Design", description: null, quantity: 1.5, unitPrice: 480.1 },
+    { label: "Dev", description: "Sprint", quantity: 6, unitPrice: 100 },
+  ]);
+});
+
+test("preview lines sanitize non-numeric values instead of producing NaN", () => {
+  const lines = serializePreviewLines([
+    { label: "X", quantity: undefined as any, unitPrice: "abc" as any },
+  ]);
+
+  assert.equal(lines[0].quantity, 0);
+  assert.equal(lines[0].unitPrice, 0);
+  assert.ok(!Number.isNaN(lines[0].quantity));
+});
+
+test("stored lines convert integer columns back to units", () => {
+  const line = serializeLine({
+    id: "l1",
+    label: "Design",
+    description: null,
+    quantityMilli: 1500,
+    unitPriceCts: 48010,
+    vatRateCode: null,
+    vatRatePpm: null,
+  } as any);
+
+  assert.equal(line.quantity, 1.5);
+  assert.equal(line.unitPrice, 480.1);
+  assert.ok(!("quantityMilli" in line));
+});
