@@ -40,7 +40,9 @@ export function serializeDevis<T extends { amountCts: number; status: string; li
 }
 
 export function serializeFacture<T extends { amountCts: number; status: string; lines?: RawLine[] }>(facture: T) {
-  const { amountCts, ...rest } = facture;
+  // Le snapshot d'émission est interne (lourd et redondant avec le PDF figé) :
+  // il ne sort jamais dans l'API.
+  const { amountCts, snapshot: _snapshot, ...rest } = facture as T & { snapshot?: unknown };
   return {
     ...rest,
     status: statusLabel("facture", facture.status),

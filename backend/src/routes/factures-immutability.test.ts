@@ -1,0 +1,334 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import Fastify from "fastify";
+import type { FastifyInstance } from "fastify";
+import { makeFactureRoutes } from "./factures.js";
+
+type MockFn<T = unknown> = ((...args: any[]) => Promise<T>) & { calls: any[][] };
+
+function mockFn<T = unknown>(implementation: (...args: any[]) => Promise<T> | T): MockFn<T> {
+  const fn = (async (...args: any[]) => {
+    fn.calls.push(args);
+    return implementation(...args);
+  }) as MockFn<T>;
+  fn.calls = [];
+  return fn;
+}
+
+async function withApp(app: FastifyInstance, run: () => Promise<void>) {
+  try {
+    await app.ready();
+    await run();
+  } finally {
+    await app.close();
+  }
+}
+
+const FAKE_PDF = Buffer.from("%PDF-fake");
+
+async function buildApp(prisma: any) {
+  const app = Fastify({ logger: false });
+  app.decorate("prisma", prisma);
+  app.addHook("onRequest", async (request) => {
+    (request as any).user = { userId: "user-a" };
+  });
+  // Rendu PDF injecté : aucun appel au pdf-service dans les tests.
+  await app.register(makeFactureRoutes(async () => FAKE_PDF), { prefix: "/api/factures" });
+  return app;
+}
+
+const baseLines = [
+  { id: "l1", label: "Design", description: null, quantityMilli: 1000, unitPriceCts: 20000, vatRateCode: null, vatRatePpm: null },
+  { id: "l2", label: "Dev", description: null, quantityMilli: 1000, unitPriceCts: 15000, vatRateCode: null, vatRatePpm: null },
+];
+
+function issuedFacture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "fact-1",
+    number: "F-2026-0001",
+    kind: "INVOICE",
+    status: "SENT",
+    amountCts: 35000,
+    issuedAt: new Date("2026-07-01T10:00:00Z"),
+    snapshot: { version: 1 },
+    relatedFactureId: null,
+    clientId: "client-a",
+    userId: "user-a",
+    devisId: null,
+    date: "01.07.2026",
+    payment: "À réception",
+    legal: "Mentions",
+    subtitle: null,
+    showSubtitle: false,
+    pdfSettings: null,
+    client: { id: "client-a", name: "Client A" },
+    devis: null,
+    lines: baseLines,
+    ...overrides,
+  };
+}
+
+test("PUT rejects any content change on an issued invoice", async () => {
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({
+    facture: { findFirst: mockFn(async () => issuedFacture()), update },
+    factureLine: { deleteMany: mockFn(async () => ({})) },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PUT",
+      url: "/api/factures/fact-1",
+      payload: { status: "envoyée", amount: 1, clientId: "client-a", lines: [{ label: "X", quantity: 1, unitPrice: 100 }] },
+    });
+
+    assert.equal(response.statusCode, 409);
+    assert.match(JSON.parse(response.body).error, /émise/);
+    assert.equal(update.calls.length, 0);
+  });
+});
+
+test("DELETE rejects an issued invoice", async () => {
+  const del = mockFn(async () => ({}));
+  const app = await buildApp({
+    facture: { findFirst: mockFn(async () => issuedFacture()), delete: del },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "DELETE", url: "/api/factures/fact-1" });
+
+    assert.equal(response.statusCode, 409);
+    assert.match(JSON.parse(response.body).error, /avoir/);
+    assert.equal(del.calls.length, 0);
+  });
+});
+
+test("bulk delete skips issued invoices and reports them", async () => {
+  const deleteMany = mockFn(async () => ({ count: 1 }));
+  const app = await buildApp({
+    facture: {
+      findMany: mockFn(async () => [
+        { id: "fact-1", number: "F-2026-0001", issuedAt: new Date() },
+        { id: "fact-2", number: "F-2026-0002", issuedAt: null },
+      ]),
+      deleteMany,
+    },
+    factureLine: { deleteMany: mockFn(async () => ({})) },
+    $transaction: async (fn: any) => fn({
+      factureLine: { deleteMany: mockFn(async () => ({})) },
+      facture: { deleteMany },
+    }),
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/factures/bulk/delete",
+      payload: { ids: ["fact-1", "fact-2"] },
+    });
+
+    const body = JSON.parse(response.body);
+    assert.equal(body.deleted, 1);
+    assert.deepEqual(body.skipped, ["F-2026-0001"]);
+    assert.deepEqual(deleteMany.calls[0][0].where.id.in, ["fact-2"]);
+  });
+});
+
+test("leaving DRAFT issues the invoice: frozen PDF with hash + snapshot, then status update", async () => {
+  const draft = issuedFacture({ issuedAt: null, snapshot: null, status: "DRAFT" });
+  let issued = false;
+  const artifactCreate = mockFn(async (args: any) => args.data);
+  const factureUpdate = mockFn(async (args: any) => ({ ...draft, ...args.data, issuedAt: args.data.issuedAt ?? draft.issuedAt }));
+  const app = await buildApp({
+    facture: {
+      findFirst: mockFn(async () => (issued ? { ...draft, issuedAt: new Date() } : draft)),
+      update: factureUpdate,
+    },
+    factureArtifact: { create: artifactCreate },
+    user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", countryCode: "CH", vatRegime: "FRANCHISE" })) },
+    documentSettings: { findUnique: mockFn(async () => ({ vatMention: "TVA non applicable", showVatMention: true, footerText: null })) },
+    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/factures/fact-1/status",
+      payload: { status: "envoyée" },
+    });
+
+    assert.equal(response.statusCode, 200);
+    // Artifact : le PDF rendu est stocké avec son hash SHA-256.
+    assert.equal(artifactCreate.calls.length, 1);
+    const artifact = artifactCreate.calls[0][0].data;
+    assert.equal(artifact.sha256, createHash("sha256").update(FAKE_PDF).digest("hex"));
+    assert.equal(artifact.sizeBytes, FAKE_PDF.length);
+    // L'émission pose issuedAt + snapshot avant la mise à jour de statut.
+    const issuanceUpdate = factureUpdate.calls.find((c) => c[0].data.issuedAt);
+    assert.ok(issuanceUpdate, "issuance update ran");
+    assert.equal(issuanceUpdate![0].data.snapshot.number, "F-2026-0001");
+    assert.equal(issuanceUpdate![0].data.snapshot.emitter.countryCode, "CH");
+  });
+});
+
+test("an issued invoice can never go back to draft", async () => {
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({
+    facture: { findFirst: mockFn(async () => issuedFacture()), update },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/factures/fact-1/status",
+      payload: { status: "brouillon" },
+    });
+
+    assert.equal(response.statusCode, 409);
+    assert.equal(update.calls.length, 0);
+  });
+});
+
+test("payment tracking stays possible on an issued invoice without re-rendering", async () => {
+  const artifactCreate = mockFn(async () => ({}));
+  const update = mockFn(async (args: any) => ({ ...issuedFacture(), ...args.data }));
+  const app = await buildApp({
+    facture: { findFirst: mockFn(async () => issuedFacture()), update },
+    factureArtifact: { create: artifactCreate },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/factures/fact-1/status",
+      payload: { status: "payée", paidAt: "2026-07-08", paymentMethod: "Virement" },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(JSON.parse(response.body).status, "payée");
+    // Déjà émise : aucun nouveau rendu, aucun nouvel artifact.
+    assert.equal(artifactCreate.calls.length, 0);
+  });
+});
+
+test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
+  const artifact = { pdf: new Uint8Array(FAKE_PDF), sha256: "abc123", sizeBytes: FAKE_PDF.length };
+  const app = await buildApp({
+    factureArtifact: { findFirst: mockFn(async () => artifact) },
+    facture: { findFirst: mockFn(async () => issuedFacture()) },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "GET", url: "/api/factures/fact-1/pdf" });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["content-type"], "application/pdf");
+    assert.equal(response.headers["x-document-sha256"], "abc123");
+    assert.equal(response.rawPayload.toString(), FAKE_PDF.toString());
+  });
+});
+
+function avoirPrisma(original: any) {
+  let createdAvoir: any = null;
+  const factureUpdate = mockFn(async (args: any) => {
+    if (createdAvoir && args.where.id === createdAvoir.id) {
+      createdAvoir = { ...createdAvoir, ...args.data };
+      return createdAvoir;
+    }
+    return { ...original, ...args.data };
+  });
+  const prisma: any = {
+    facture: {
+      findFirst: mockFn(async (args: any) => {
+        if (args?.where?.number) return null; // recherche du prochain numéro
+        if (args?.where?.id === original.id) return original;
+        if (createdAvoir && args?.where?.id === createdAvoir.id) return createdAvoir;
+        return null;
+      }),
+      create: mockFn(async (args: any) => {
+        createdAvoir = {
+          id: "avoir-1",
+          ...args.data,
+          issuedAt: null,
+          snapshot: null,
+          lines: args.data.lines.create.map((l: any, i: number) => ({ id: `al${i}`, ...l })),
+          client: original.client,
+          devis: null,
+        };
+        return createdAvoir;
+      }),
+      update: factureUpdate,
+    },
+    factureArtifact: { create: mockFn(async (args: any) => args.data) },
+    user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex" })) },
+    documentSettings: { findUnique: mockFn(async () => null) },
+    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+  };
+  return { prisma, factureUpdate };
+}
+
+test("a full credit note negates every line, gets an A- number and cancels the original", async () => {
+  const original = issuedFacture();
+  const { prisma, factureUpdate } = avoirPrisma(original);
+  const app = await buildApp(prisma);
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", payload: {} });
+
+    assert.equal(response.statusCode, 201);
+    const body = JSON.parse(response.body);
+    assert.match(body.avoir.number, /^A-\d{4}-0001$/);
+    assert.equal(body.avoir.kind, "CREDIT_NOTE");
+    assert.equal(body.avoir.amount, -350);
+    assert.ok(body.avoir.lines.every((l: any) => l.unitPrice < 0));
+    assert.equal(body.avoir.relatedFactureId, "fact-1");
+    // Avoir total → l'original passe annulée.
+    assert.equal(body.originalStatus, "annulée");
+    const cancelUpdate = factureUpdate.calls.find((c) => c[0].where.id === "fact-1");
+    assert.equal(cancelUpdate![0].data.status, "CANCELLED");
+    // L'avoir est émis immédiatement (artifact + issuedAt).
+    assert.equal(prisma.factureArtifact.create.calls.length, 1);
+  });
+});
+
+test("a partial credit note leaves the original status untouched", async () => {
+  const original = issuedFacture();
+  const { prisma, factureUpdate } = avoirPrisma(original);
+  const app = await buildApp(prisma);
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/factures/fact-1/avoir",
+      payload: { lines: [{ label: "Geste commercial", quantity: 1, unitPrice: 100 }], reason: "Retard de livraison" },
+    });
+
+    assert.equal(response.statusCode, 201);
+    const body = JSON.parse(response.body);
+    assert.equal(body.avoir.amount, -100);
+    assert.equal(body.originalStatus, null);
+    assert.match(body.avoir.legal, /Motif de l'avoir : Retard de livraison/);
+    const cancelUpdate = factureUpdate.calls.find((c) => c[0].where.id === "fact-1");
+    assert.equal(cancelUpdate, undefined);
+  });
+});
+
+test("credit notes are rejected on drafts, on credit notes, and beyond the original amount", async () => {
+  const cases = [
+    { facture: issuedFacture({ issuedAt: null }), payload: {}, match: /brouillon/ },
+    { facture: issuedFacture({ kind: "CREDIT_NOTE" }), payload: {}, match: /avoir ne peut pas/ },
+    { facture: issuedFacture(), payload: { lines: [{ label: "Trop", quantity: 1, unitPrice: 9999 }] }, match: /dépasser/ },
+  ];
+
+  for (const c of cases) {
+    const { prisma } = avoirPrisma(c.facture);
+    const app = await buildApp(prisma);
+    await withApp(app, async () => {
+      const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", payload: c.payload });
+      assert.equal(response.statusCode, 400);
+      assert.match(JSON.parse(response.body).error, c.match);
+      assert.equal(prisma.facture.create.calls.length, 0);
+    });
+  }
+});

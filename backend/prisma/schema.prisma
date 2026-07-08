@@ -19,6 +19,14 @@ enum Country {
   FR
 }
 
+// Nature du document de facturation : facture ou avoir (note de crédit).
+// Un avoir référence sa facture d'origine via relatedFactureId et porte des
+// montants négatifs — c'est la seule voie légale de correction après émission.
+enum DocKind {
+  INVOICE
+  CREDIT_NOTE
+}
+
 // Statut canonique des documents. Les libellés français vivent dans
 // src/domain/status.ts ; la base ne stocke que l'enum.
 enum DocStatus {
@@ -362,8 +370,18 @@ model DevisLine {
 model Facture {
   id            String        @id @default(cuid())
   number        String
+  kind          DocKind       @default(INVOICE)
   status        DocStatus     @default(DRAFT)
   amountCts     Int
+  // Émission : à partir de là le contenu est inaltérable (verrou applicatif
+  // + trigger SQL). Le snapshot fige émetteur/client/lignes/réglages, le PDF
+  // émis vit dans FactureArtifact et n'est jamais re-rendu.
+  issuedAt      DateTime?
+  snapshot      Json?
+  relatedFactureId String?
+  relatedFacture   Facture?   @relation("FactureAvoir", fields: [relatedFactureId], references: [id], onDelete: SetNull)
+  avoirs           Facture[]  @relation("FactureAvoir")
+  artifact         FactureArtifact?
   date          String?
   due           String?
   dueDate       DateTime?
@@ -387,7 +405,21 @@ model Facture {
   @@index([clientId])
   @@index([userId])
   @@index([dueDate])
+  @@index([relatedFactureId])
   @@unique([userId, number])
+}
+
+// PDF émis, figé à l'émission : servi tel quel, jamais re-rendu (un changement
+// de template ne doit jamais altérer un document déjà émis). Le hash permet de
+// prouver l'intégrité. Stockage en base acceptable au volume actuel ; passera
+// sur stockage objet avec les pièces jointes.
+model FactureArtifact {
+  factureId String   @id
+  facture   Facture  @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  pdf       Bytes
+  sha256    String
+  sizeBytes Int
+  createdAt DateTime @default(now())
 }
 
 model FactureLine {

@@ -2,8 +2,9 @@ import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
-import { acceptedStatusInputs, parseStatus } from "../domain/status.js";
+import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { normalizeLines, totalCents } from "../domain/totals.js";
+import { issueFactureIfNeeded } from "../domain/issuance.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -148,7 +149,29 @@ function serializeFactureWithRelations<T extends Parameters<typeof serializeFact
   };
 }
 
-export const factureRoutes: FastifyPluginAsync = async (app) => {
+type RenderPdfFor = (app: any, userId: string, factureId: string) => Promise<Buffer>;
+
+const ISSUED_LOCKED_MESSAGE = "Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.";
+
+const avoirBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
+    reason: { type: ["string", "null"], maxLength: 500 },
+  },
+};
+
+// Le rendu PDF est injectable pour les tests (pas d'appel au pdf-service).
+export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsync {
+  const renderFor: RenderPdfFor = renderPdfFor ?? (async (appRef, userId, factureId) =>
+    (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId })).buffer);
+
+  return async (app) => {
+  // Émission : premier passage hors brouillon → snapshot + PDF figé + hash.
+  const issue = (userId: string, factureId: string) =>
+    issueFactureIfNeeded(app.prisma, userId, factureId, () => renderFor(app, userId, factureId));
+
   app.get("/", async (request) => {
     const { userId } = request.user;
     const factures = await app.prisma.facture.findMany({
@@ -215,7 +238,11 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
           include: includeRelations,
         }),
       });
-      return created(reply, serializeFactureWithRelations(facture));
+      // Créée directement en statut émis (envoyée/payée…) : émission immédiate.
+      const finalFacture = facture.status !== "DRAFT"
+        ? await issue(userId, facture.id) ?? facture
+        : facture;
+      return created(reply, serializeFactureWithRelations(finalFacture));
     } catch (error) {
       if (error instanceof DocumentNumberCollisionError) {
         return reply.code(409).send({ error: "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie." });
@@ -242,6 +269,20 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
 
   app.get<{ Params: IdParams; Querystring: { theme?: string } }>("/:id/pdf", async (request, reply) => {
     const { userId } = request.user;
+
+    // Facture émise : on sert le PDF figé à l'émission, jamais un re-rendu
+    // (un changement de template ne doit pas altérer un document légal).
+    const artifact = await app.prisma.factureArtifact.findFirst({
+      where: { factureId: request.params.id, facture: { userId } },
+    });
+    if (artifact) {
+      return reply
+        .header("Content-Type", "application/pdf")
+        .header("Content-Disposition", `inline; filename="${request.params.id}.pdf"`)
+        .header("X-Document-Sha256", artifact.sha256)
+        .send(Buffer.from(artifact.pdf));
+    }
+
     try {
       const { buffer, filename } = await generateDocumentPdf(app.prisma, {
         userId,
@@ -294,10 +335,23 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Facture");
 
+      const targetStatus = parseStatus("facture", body.status) ?? "DRAFT";
+
+      // Une facture émise ne redevient jamais brouillon.
+      if (existing.issuedAt && targetStatus === "DRAFT") {
+        return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
+      }
+
+      // Premier passage hors brouillon = émission (snapshot + PDF figé).
+      // En cas d'échec du rendu, le statut n'est pas modifié.
+      if (!existing.issuedAt && targetStatus !== "DRAFT") {
+        await issue(userId, existing.id);
+      }
+
       const facture = await app.prisma.facture.update({
         where: { id: existing.id },
         data: {
-          status: parseStatus("facture", body.status) ?? "DRAFT",
+          status: targetStatus,
           ...("paidAt" in body ? { paidAt: parseNullableDate(body.paidAt) } : {}),
           ...("paymentMethod" in body ? { paymentMethod: body.paymentMethod } : {}),
           ...("dueDate" in body ? { dueDate: parseNullableDate(body.dueDate) } : {}),
@@ -307,6 +361,10 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
 
       return serializeFactureWithRelations(facture);
     } catch (error) {
+      if (error instanceof PdfServiceError) {
+        request.log.error({ err: error }, "Émission impossible : rendu PDF en échec");
+        return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
+      }
       return prismaError(reply, error);
     }
   });
@@ -330,12 +388,29 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     const body = request.body as { ids: string[]; status: string; paidAt?: string | null; paymentMethod?: string | null };
 
     try {
-      const data: any = { status: parseStatus("facture", body.status) ?? "DRAFT" };
+      const targetStatus = parseStatus("facture", body.status) ?? "DRAFT";
+      const data: any = { status: targetStatus };
       if ("paidAt" in body) data.paidAt = parseNullableDate(body.paidAt);
       if ("paymentMethod" in body) data.paymentMethod = body.paymentMethod;
 
-      const result = await app.prisma.facture.updateMany({
+      const candidates = await app.prisma.facture.findMany({
         where: { id: { in: body.ids }, userId },
+        select: { id: true, issuedAt: true },
+      });
+
+      // Retour en brouillon impossible pour les émises ; passage hors
+      // brouillon = émission de chaque facture non encore émise.
+      let eligibleIds = candidates.map((f) => f.id);
+      if (targetStatus === "DRAFT") {
+        eligibleIds = candidates.filter((f) => !f.issuedAt).map((f) => f.id);
+      } else {
+        for (const f of candidates) {
+          if (!f.issuedAt) await issue(userId, f.id);
+        }
+      }
+
+      const result = await app.prisma.facture.updateMany({
+        where: { id: { in: eligibleIds }, userId },
         data,
       });
 
@@ -366,6 +441,9 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
         where: { id: request.params.id, userId },
       });
       if (!existing) return notFound(reply, "Facture");
+      if (existing.issuedAt) {
+        return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
+      }
 
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
       if (!client) return reply.code(400).send({ error: "Client not found" });
@@ -433,10 +511,12 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
 
     const facturesList = await app.prisma.facture.findMany({
       where: { id: { in: ids }, userId },
-      select: { id: true },
+      select: { id: true, number: true, issuedAt: true },
     });
 
-    const toDelete = facturesList.map(f => f.id);
+    // Les factures émises ne se suppriment pas : elles se corrigent par avoir.
+    const skipped = facturesList.filter(f => f.issuedAt).map(f => f.number);
+    const toDelete = facturesList.filter(f => !f.issuedAt).map(f => f.id);
 
     if (toDelete.length > 0) {
       await app.prisma.$transaction(async (tx) => {
@@ -445,7 +525,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
-    return { deleted: toDelete.length };
+    return { deleted: toDelete.length, skipped };
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {
@@ -453,9 +533,12 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     try {
       const existing = await app.prisma.facture.findFirst({
         where: { id: request.params.id, userId },
-        select: { id: true },
+        select: { id: true, issuedAt: true },
       });
       if (!existing) return notFound(reply, "Facture");
+      if (existing.issuedAt) {
+        return reply.code(409).send({ error: "Une facture émise ne se supprime pas : crée un avoir pour l'annuler." });
+      }
 
       await app.prisma.$transaction(async (tx) => {
         await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
@@ -466,4 +549,106 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       return prismaError(reply, error);
     }
   });
-};
+
+  // --- Avoir (note de crédit) : la seule correction possible après émission ---
+  app.post<{ Params: IdParams }>("/:id/avoir", { schema: { body: avoirBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const body = request.body as { lines?: LineInput[]; reason?: string | null };
+
+    const original = await app.prisma.facture.findFirst({
+      where: { id: request.params.id, userId },
+      include: { lines: { orderBy: { id: "asc" as const } } },
+    });
+    if (!original) return notFound(reply, "Facture");
+    if (original.kind === "CREDIT_NOTE") {
+      return reply.code(400).send({ error: "Un avoir ne peut pas être corrigé par un avoir." });
+    }
+    if (!original.issuedAt) {
+      return reply.code(400).send({ error: "Cette facture est encore en brouillon : modifie-la directement." });
+    }
+
+    // Lignes créditées : celles fournies (en positif) ou toutes les lignes de
+    // l'original. Elles sont stockées en NÉGATIF — l'avoir porte des montants
+    // négatifs de bout en bout (lignes, total, PDF, dashboard).
+    const creditedLines = body.lines?.length
+      ? normalizeLines(body.lines).map((l) => ({ ...l, unitPriceCts: -Math.abs(l.unitPriceCts) }))
+      : original.lines.map((l) => ({
+          label: l.label,
+          description: l.description,
+          quantityMilli: l.quantityMilli,
+          unitPriceCts: -Math.abs(l.unitPriceCts),
+          vatRateCode: l.vatRateCode,
+          vatRatePpm: l.vatRatePpm,
+        }));
+
+    const amountCts = totalCents(creditedLines);
+    if (amountCts >= 0) {
+      return reply.code(400).send({ error: "Le montant de l'avoir doit être strictement négatif." });
+    }
+    if (Math.abs(amountCts) > original.amountCts) {
+      return reply.code(400).send({ error: "L'avoir ne peut pas dépasser le montant de la facture d'origine." });
+    }
+
+    try {
+      const avoir = await createWithDocumentNumber({
+        delegate: app.prisma.facture,
+        userId,
+        prefix: "A",
+        log: request.log,
+        create: (number) => app.prisma.facture.create({
+          data: {
+            number,
+            kind: "CREDIT_NOTE",
+            status: "SENT",
+            amountCts,
+            date: new Date().toLocaleDateString("fr-CH"),
+            payment: original.payment,
+            legal: body.reason
+              ? `${original.legal ? original.legal + "\n" : ""}Motif de l'avoir : ${body.reason}`
+              : original.legal,
+            subtitle: `Avoir sur la facture ${original.number}`,
+            showSubtitle: true,
+            clientId: original.clientId,
+            relatedFactureId: original.id,
+            userId,
+            pdfSettings: original.pdfSettings ?? undefined,
+            lines: { create: creditedLines },
+          },
+          include: includeRelations,
+        }),
+      });
+
+      // Un avoir est émis par nature : snapshot + PDF figé immédiatement.
+      const issued = await issue(userId, avoir.id) ?? avoir;
+
+      // Avoir total → la facture d'origine est annulée (statut seulement,
+      // le contenu reste évidemment figé).
+      let originalStatus: string | null = null;
+      if (Math.abs(amountCts) === original.amountCts) {
+        const updated = await app.prisma.facture.update({
+          where: { id: original.id },
+          data: { status: "CANCELLED" },
+        });
+        originalStatus = statusLabel("facture", updated.status);
+      }
+
+      return created(reply, {
+        avoir: serializeFactureWithRelations(issued),
+        originalId: original.id,
+        originalStatus,
+      });
+    } catch (error) {
+      if (error instanceof DocumentNumberCollisionError) {
+        return reply.code(409).send({ error: "Impossible de créer l'avoir. Un numéro existe déjà, réessaie." });
+      }
+      if (error instanceof PdfServiceError) {
+        request.log.error({ err: error }, "Avoir : rendu PDF en échec");
+        return reply.code(502).send({ error: "Création de l'avoir impossible : le service PDF ne répond pas. Réessaie." });
+      }
+      return prismaError(reply, error);
+    }
+  });
+  };
+}
+
+export const factureRoutes = makeFactureRoutes();
