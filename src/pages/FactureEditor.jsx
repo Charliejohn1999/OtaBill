@@ -38,6 +38,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
+  // Miroir synchrone de savedId : l'état React est mis à jour de façon
+  // asynchrone, donc deux sauvegardes rapprochées (auto-save + clic « Émettre »)
+  // pouvaient recréer une 2e facture → 409 (numéro/devis déjà pris).
+  const savedIdRef = useRef(existing?.id || null);
   const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
@@ -96,7 +100,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       toast("Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.");
       return;
     }
-    const targetId = existing?.id || savedId;
+    const targetId = existing?.id || savedIdRef.current || savedId;
     // Réutilise l'id déjà créé : un auto-save ne doit jamais recréer un doublon.
     if (!targetId && creatingRef.current) return;
     if (!targetId) creatingRef.current = true;
@@ -111,12 +115,16 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     };
     try {
       const result = await onSave(f);
-      if (result?.id) setSavedId(result.id);
+      if (result?.id) { savedIdRef.current = result.id; setSavedId(result.id); }
       setLastSaved(new Date());
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
-    } catch (err) { if (!silent) toast(err.message || "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie."); }
+    } catch (err) {
+      // Toujours visible (même pendant un auto-save), et préfixé "Erreur" pour
+      // s'afficher en rouge (l'AppToast déduit le ton du préfixe).
+      toast("Erreur : " + (err.message || "impossible d’enregistrer la facture."));
+    }
     finally { creatingRef.current = false; setSaving(false); }
   };
 
