@@ -11,6 +11,7 @@ import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { EUR, today } from "../utils";
+import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
@@ -389,6 +390,13 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 )}
 
                 <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
+                {qrBillHint(userProfile) && (
+                  <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
+                    style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
+                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <span>{qrBillHint(userProfile)}</span>
+                  </div>
+                )}
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
