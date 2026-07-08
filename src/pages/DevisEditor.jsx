@@ -117,7 +117,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
       else if (!silent) toast("Sauvegardé");
-    } catch (err) { if (!silent) toast(err.message || "Impossible d’enregistrer le devis. Un numéro existe déjà, réessaie."); }
+    } catch (err) {
+      // Toujours visible, préfixé "Erreur" pour s'afficher en rouge.
+      toast("Erreur : " + (err.message || "impossible d’enregistrer le devis."));
+    }
     finally { creatingRef.current = false; setSaving(false); }
   };
 

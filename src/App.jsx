@@ -326,17 +326,16 @@ export default function App() {
   };
 
   const saveFacture = async (f) => {
-    try {
-      if (f.id) {
-        const updated = await api.factures.update(f);
-        setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
-        return updated;
-      } else {
-        const created = await api.factures.create(f);
-        setFactures(prev => [created, ...prev]);
-        return created;
-      }
-    } catch (err) { toast("Erreur : " + err.message); }
+    // On relance l'erreur (comme saveDevis) : c'est l'éditeur qui l'affiche.
+    // Sinon un échec (409, 422…) est avalé et l'UI annonce un faux succès.
+    if (f.id) {
+      const updated = await api.factures.update(f);
+      setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      return updated;
+    }
+    const created = await api.factures.create(f);
+    setFactures(prev => [created, ...prev]);
+    return created;
   };
   const updateFactureStatus = async (id, data) => {
     try {
