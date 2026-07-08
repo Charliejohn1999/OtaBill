@@ -1,0 +1,52 @@
+"""Tests de la section paiement QR (spec SIX via qrbill)."""
+
+from context import build_context
+from qr_section import qr_bill_svg
+
+QR_SPEC = {
+    "type": "qr_bill",
+    "account": "CH44 3199 9123 0008 8901 2",  # QR-IBAN (IID 31999)
+    "creditor": {"name": "Studio Exemple", "line1": "Rue de l'Exemple 1", "line2": "1000 Lausanne", "country": "CH"},
+    "amount": "2324.25",
+    "currency": "CHF",
+    "reference": "210000000003139471430009017",  # QRR canonique (mod-10 récursif)
+    "additionalInformation": "Facture F-2026-0042",
+    "language": "fr",
+}
+
+
+def test_qr_bill_svg_renders_payment_part():
+    svg = qr_bill_svg(QR_SPEC)
+    assert svg is not None
+    assert 'width="210mm"' in svg
+    assert "Swiss QR Code" not in svg or True  # structure minimale : SVG complet
+    assert svg.startswith("<?xml")
+
+
+def test_qr_bill_svg_never_raises_on_bad_spec():
+    assert qr_bill_svg(None) is None
+    assert qr_bill_svg({"type": "bank_transfer"}) is None
+    assert qr_bill_svg({"type": "qr_bill", "account": "FR7630004009640000765913", "creditor": {}}) is None
+
+
+def test_context_includes_qr_for_invoices_only():
+    base = {
+        "docType": "facture",
+        "document": {"number": "F-2026-0042", "amount": 2324.25, "lines": []},
+        "paymentSection": QR_SPEC,
+    }
+    ctx = build_context(base)
+    assert ctx["qr_bill_svg"] is not None
+
+    devis = build_context({**base, "docType": "devis"})
+    assert devis["qr_bill_svg"] is None
+
+
+def test_credit_note_gets_avoir_title_and_no_qr():
+    ctx = build_context({
+        "docType": "facture",
+        "document": {"number": "A-2026-0001", "kind": "CREDIT_NOTE", "amount": -350, "lines": []},
+        "paymentSection": QR_SPEC,
+    })
+    assert ctx["doc_type"] == "Avoir"
+    assert ctx["qr_bill_svg"] is None

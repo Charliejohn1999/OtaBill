@@ -30,6 +30,7 @@ type ProfileBody = {
   phone?: string;
   bankName?: string;
   iban?: string;
+  qrIban?: string;
   bic?: string;
   postalCode?: string;
   city?: string;
@@ -158,6 +159,7 @@ const profileSchema = {
     phone: { type: ["string", "null"] },
     bankName: { type: ["string", "null"] },
     iban: { type: ["string", "null"] },
+    qrIban: { type: ["string", "null"] },
     bic: { type: ["string", "null"] },
     postalCode: { type: ["string", "null"] },
     city: { type: ["string", "null"] },
@@ -224,6 +226,7 @@ function userPayload(user: User) {
     phone: user.phone || null,
     bankName: user.bankName || null,
     iban: user.iban || null,
+    qrIban: user.qrIban || null,
     bic: user.bic || null,
     postalCode: user.postalCode || null,
     city: user.city || null,
@@ -610,6 +613,7 @@ export function makeAuthRoutes(
         ...(body.phone !== undefined && { phone: body.phone }),
         ...(body.bankName !== undefined && { bankName: body.bankName }),
         ...(body.iban !== undefined && { iban: body.iban }),
+        ...(body.qrIban !== undefined && { qrIban: body.qrIban }),
         ...(body.bic !== undefined && { bic: body.bic }),
         ...(body.postalCode !== undefined && { postalCode: body.postalCode }),
         ...(body.city !== undefined && { city: body.city }),

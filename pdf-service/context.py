@@ -22,6 +22,7 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
 """
 
 from format_fr import format_date, format_money, format_qty, add_days
+from qr_section import qr_bill_svg
 
 DEFAULT_VALIDITY_DAYS = 30
 DEFAULT_UNIT = "Forfait"
@@ -149,6 +150,10 @@ def build_context(payload: dict) -> dict:
     doc_type = "Facture" if is_facture else "Devis"
 
     document = payload.get("document") or {}
+    # Un avoir (note de crédit) est rendu comme une facture, mais son titre
+    # légal est « Avoir » et il ne porte jamais de section paiement.
+    if is_facture and (document.get("kind") == "CREDIT_NOTE"):
+        doc_type = "Avoir"
     settings = payload.get("settings") or {}
 
     issue_date = format_date(document.get("date"))
@@ -202,4 +207,10 @@ def build_context(payload: dict) -> dict:
             "escompte": DEFAULT_ESCOMPTE,
         },
         "show_accord": show_accord,
+        # Section paiement QR suisse (factures uniquement, jamais les avoirs).
+        "qr_bill_svg": (
+            qr_bill_svg(payload.get("paymentSection"))
+            if is_facture and document.get("kind") != "CREDIT_NOTE"
+            else None
+        ),
     }

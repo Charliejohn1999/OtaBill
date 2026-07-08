@@ -101,3 +101,95 @@ test("les libellés suivent la locale du pack (de-CH prêt pour l'expansion)", a
     assert.ok(row.labels.de, `label de manquant pour ${row.id}`);
   }
 });
+
+// ===================== QR-facture (semaine 6) =====================
+
+import { isQrIban, qrrReference, chPack } from "./ch.js";
+
+test("qrrReference produit la clé de contrôle mod-10 récursif canonique", () => {
+  // Vecteur de référence classique (BVR/QRR) : ...0901 → clé 7.
+  assert.equal(qrrReference("21000000000313947143000901"), "210000000003139471430009017");
+  // 26 zéros → clé 0.
+  assert.equal(qrrReference(""), "0".repeat(27));
+  // Dérivée d'un numéro de facture : 27 chiffres, stable.
+  const ref = qrrReference("F-2026-0042");
+  assert.equal(ref.length, 27);
+  assert.equal(ref, qrrReference("F-2026-0042"));
+  assert.match(ref, /^\d{27}$/);
+});
+
+test("isQrIban reconnaît la plage IID 30000-31999", () => {
+  assert.equal(isQrIban("CH44 3199 9123 0008 8901 2"), true);
+  assert.equal(isQrIban("CH93 0076 2011 6238 5295 7"), false); // IBAN classique
+  assert.equal(isQrIban("FR76 3000 4009 6400 0007 6591 344"), false);
+  assert.equal(isQrIban(""), false);
+});
+
+const emitterCH = {
+  name: "Alex Exemple",
+  company: "Studio Exemple",
+  address: "Rue de l'Exemple 1",
+  postalCode: "1000",
+  city: "Lausanne",
+  iban: "CH93 0076 2011 6238 5295 7",
+  qrIban: "CH44 3199 9123 0008 8901 2",
+  defaultCurrency: "CHF",
+};
+
+test("fixture — QR-facture avec QR-IBAN : référence QRR, créancier structuré, montant exact", () => {
+  const spec = chPack.paymentSection({
+    emitter: emitterCH,
+    client: { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "Suisse" },
+    document: { number: "F-2026-0042", amountCts: 232425 },
+  });
+
+  assert.ok(spec);
+  assert.equal(spec.type, "qr_bill");
+  assert.equal(spec.account, "CH4431999123000889012");
+  assert.equal(spec.creditor.name, "Studio Exemple");
+  assert.equal(spec.creditor.line2, "1000 Lausanne");
+  assert.equal(spec.amount, "2324.25");
+  assert.equal(spec.currency, "CHF");
+  assert.match(spec.reference ?? "", /^\d{27}$/);
+  assert.equal(spec.debtor?.line2, "1201 Genève");
+  assert.equal(spec.debtor?.country, "CH");
+  assert.equal(spec.additionalInformation, "Facture F-2026-0042");
+});
+
+test("IBAN classique : QR-facture sans référence ; sans IBAN : pas de section", () => {
+  const noQrIban = chPack.paymentSection({
+    emitter: { ...emitterCH, qrIban: null },
+    client: null,
+    document: { number: "F-2026-0042", amountCts: 10000 },
+  });
+  assert.ok(noQrIban);
+  assert.equal(noQrIban.reference, null);
+  assert.equal(noQrIban.debtor, null);
+
+  const noIban = chPack.paymentSection({
+    emitter: { ...emitterCH, iban: null, qrIban: null },
+    client: null,
+    document: { number: "F-2026-0042", amountCts: 10000 },
+  });
+  assert.equal(noIban, null);
+});
+
+test("pas de QR pour un montant négatif (avoir) et pas de section paiement en France", () => {
+  assert.equal(
+    chPack.paymentSection({ emitter: emitterCH, client: null, document: { number: "A-2026-0001", amountCts: -35000 } }),
+    null,
+  );
+  assert.equal(
+    packFor("FR").paymentSection({ emitter: emitterCH, client: null, document: { number: "F-2026-0042", amountCts: 10000 } }),
+    null,
+  );
+});
+
+test("la devise suit le profil : EUR autorisé sur une QR-facture", () => {
+  const spec = chPack.paymentSection({
+    emitter: { ...emitterCH, defaultCurrency: "EUR" },
+    client: null,
+    document: { number: "F-2026-0042", amountCts: 10000 },
+  });
+  assert.equal(spec?.currency, "EUR");
+});

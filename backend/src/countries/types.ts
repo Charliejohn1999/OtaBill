@@ -38,4 +38,47 @@ export interface CountryPack {
   // Arrondi du total « espèces » du pays (CH : 5 centimes). Les totaux
   // exacts restent en centimes ; cet arrondi est une option d'affichage.
   roundCashTotalCents(cents: number): number;
+
+  // Section paiement du PDF pour une facture : QR-facture (CH), affichage
+  // bancaire classique ou rien. null si les informations de paiement du
+  // compte ne permettent pas d'en produire une.
+  paymentSection(input: PaymentSectionInput): PaymentSectionSpec | null;
 }
+
+export type PaymentSectionInput = {
+  emitter: {
+    name?: string | null;
+    company?: string | null;
+    address?: string | null;
+    postalCode?: string | null;
+    city?: string | null;
+    iban?: string | null;
+    qrIban?: string | null;
+    defaultCurrency?: string | null;
+  };
+  client?: {
+    name?: string | null;
+    address?: string | null;
+    addressLine1?: string | null;
+    postalCode?: string | null;
+    city?: string | null;
+    country?: string | null;
+  } | null;
+  document: {
+    number: string;
+    amountCts: number;
+  };
+};
+
+// Spec sérialisée telle quelle vers le pdf-service (champ paymentSection).
+export type PaymentSectionSpec = {
+  type: "qr_bill";
+  account: string;
+  creditor: { name: string; line1: string; line2: string; country: string };
+  amount: string | null;
+  currency: string;
+  reference: string | null;
+  additionalInformation: string | null;
+  debtor: { name: string; line1: string; line2: string; country: string } | null;
+  language: string;
+};
