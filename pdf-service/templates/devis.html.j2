@@ -31,6 +31,12 @@
     }
   }
 
+  /* ---- QR-facture : feuille dédiée, partie paiement au bas (spec SIX) ---- */
+  @page qr{ size: A4; margin: 0; @bottom-right{ content: none; } }
+  .qr-sheet{ page: qr; break-before: page; position: relative; height: 296mm; }
+  .qr-sheet .qr-holder{ position: absolute; bottom: 0; left: 0; width: 210mm; }
+  .qr-sheet .qr-holder svg{ display: block; width: 210mm; height: auto; }
+
   *{ box-sizing:border-box; }
   html,body{ margin:0; padding:0; }
   body{ font-family:"Lato",sans-serif; color:var(--ink); font-size:9pt; line-height:1.35; }
@@ -244,6 +250,12 @@
       </td>
     </tr>
   </table>
+
+{% if qr_bill_svg %}
+  <div class="qr-sheet">
+    <div class="qr-holder">{{ qr_bill_svg | safe }}</div>
+  </div>
+{% endif %}
 
 </body>
 </html>

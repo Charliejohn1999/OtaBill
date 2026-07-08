@@ -25,4 +25,10 @@ export const frPack: CountryPack = {
   roundCashTotalCents(cents: number) {
     return cents;
   },
+
+  // France : pas de section paiement dédiée pour l'instant (le RIB reste
+  // affiché par le template) ; le lien de paiement viendra en V1.5.
+  paymentSection() {
+    return null;
+  },
 };

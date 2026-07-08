@@ -1,6 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
 import { config } from "../config.js";
 import { fromCents, fromMilli } from "../domain/money.js";
+import { packFor } from "../countries/index.js";
+import type { PaymentSectionSpec } from "../countries/types.js";
 import { moneyToNumber } from "../utils/serialization.js";
 
 export type DocType = "devis" | "facture";
@@ -74,6 +76,7 @@ const userSelect = {
   name: true, company: true, email: true, phone: true,
   address: true, postalCode: true, city: true, country: true,
   siret: true, vatNumber: true, paymentTerms: true,
+  iban: true, qrIban: true, countryCode: true, defaultCurrency: true,
 } as const;
 
 // Lignes d'aperçu : déjà en unités, simple assainissement numérique.
@@ -160,9 +163,11 @@ function buildPayload(args: {
     showVatNumber?: boolean;
   };
   paymentTerms?: string | null;
+  paymentSection?: PaymentSectionSpec | null;
 }) {
   return {
     docType: args.docType,
+    paymentSection: args.paymentSection ?? null,
     theme: args.theme,
     document: args.document,
     client: {
@@ -208,6 +213,7 @@ export async function generateDocumentPdf(
 
   let document: Record<string, unknown>;
   let client: ClientInput;
+  let loadedFacture: { number: string; kind: string; amountCts: number; client: any } | null = null;
 
   if (docType === "devis") {
     const devis = await prisma.devis.findFirst({
@@ -232,9 +238,11 @@ export async function generateDocumentPdf(
       include: { client: true, lines: lineInclude, devis: { select: { number: true } } },
     });
     if (!facture) throw new PdfDocumentNotFoundError(docType);
+    loadedFacture = facture;
     client = facture.client;
     document = {
       number: facture.number,
+      kind: facture.kind,
       date: facture.date,
       amount: fromCents(facture.amountCts),
       payment: facture.payment,
@@ -248,6 +256,16 @@ export async function generateDocumentPdf(
     };
   }
 
+  // Section paiement du pays (QR-facture suisse) : factures uniquement,
+  // jamais les avoirs. Le Country Pack décide ; null = pas de section.
+  const paymentSection = loadedFacture && loadedFacture.kind !== "CREDIT_NOTE" && user
+    ? packFor((user as any).countryCode ?? "CH").paymentSection({
+        emitter: user as any,
+        client: loadedFacture.client,
+        document: { number: loadedFacture.number, amountCts: loadedFacture.amountCts },
+      })
+    : null;
+
   const payload = buildPayload({
     docType,
     theme: opts.theme || settings?.pdfTheme || "default",
@@ -256,6 +274,7 @@ export async function generateDocumentPdf(
     emitter: user,
     settings: settings ?? {},
     paymentTerms: user?.paymentTerms ?? null,
+    paymentSection,
   });
 
   const buffer = await renderPayload(payload);
@@ -290,6 +309,16 @@ export async function generateDocumentPdfPreview(
     document.sourceQuote = input.sourceQuote ?? null;
   }
 
+  // Aperçu : la QR-facture apparaît dès l'éditeur (« ce que verra le client »).
+  const previewAmountCts = Math.round((input.amount ?? 0) * 100);
+  const previewPaymentSection = docType === "facture" && user
+    ? packFor((user as any).countryCode ?? "CH").paymentSection({
+        emitter: user as any,
+        client: (input.client as any) ?? null,
+        document: { number: input.number || "F-0000-0000", amountCts: previewAmountCts },
+      })
+    : null;
+
   // Réglages enregistrés, surchargés par les éventuels overrides par-document.
   const mergedSettings = {
     vatMention: input.settings?.vatMention ?? settings?.vatMention,
@@ -311,6 +340,7 @@ export async function generateDocumentPdfPreview(
     emitter: user,
     settings: mergedSettings,
     paymentTerms: user?.paymentTerms ?? null,
+    paymentSection: previewPaymentSection,
   });
 
   const buffer = await renderPayload(payload);

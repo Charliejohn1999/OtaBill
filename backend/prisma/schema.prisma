@@ -57,6 +57,9 @@ model User {
   phone            String?
   bankName         String?
   iban             String?
+  // QR-IBAN suisse (IID 30000-31999) : requis pour les références QRR.
+  // S'il est absent, la QR-facture utilise l'IBAN classique sans référence.
+  qrIban           String?
   bic              String?
   postalCode       String?
   city             String?

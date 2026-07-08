@@ -111,6 +111,7 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         vatNumber: user.vatNumber || "",
         bankName: user.bankName || "",
         iban: user.iban || "",
+        qrIban: user.qrIban || "",
         bic: user.bic || "",
         paymentTerms: user.paymentTerms || "",
         legalMentions: user.legalMentions || "",
@@ -209,6 +210,7 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         <Section title="Paiement" description="Coordonnées bancaires et conditions par défaut.">
           <Field label="Banque" value={form.bankName} onChange={set("bankName")} placeholder="Nom de la banque" />
           <Field label="IBAN" value={form.iban} onChange={set("iban")} placeholder="IBAN professionnel" half />
+          <Field label="QR-IBAN (Suisse)" value={form.qrIban} onChange={set("qrIban")} placeholder="CHxx 3xxx … (références QRR)" half />
           <Field label="BIC" value={form.bic} onChange={set("bic")} placeholder="BIC" half />
           <TextArea label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Exemple : 30 jours" help="Indiquez ici les modalités affichées sur vos documents." />
         </Section>
