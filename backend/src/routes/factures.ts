@@ -3,8 +3,10 @@ import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
-import { normalizeLines, totalCents } from "../domain/totals.js";
-import { issueFactureIfNeeded } from "../domain/issuance.js";
+import { normalizeLines } from "../domain/totals.js";
+import { assignVatRates, computeVatTotals } from "../domain/vat.js";
+import { packFor } from "../countries/index.js";
+import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -14,6 +16,7 @@ type LineInput = {
   description?: string | null;
   quantity: number;
   unitPrice: number;
+  vatRateCode?: string | null;
 };
 
 type FactureBody = {
@@ -54,8 +57,20 @@ const lineInputSchema = {
     description: { type: ["string", "null"], maxLength: 5000 },
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
+    vatRateCode: { type: ["string", "null"], maxLength: 30 },
   },
 };
+
+async function resolveLinesAndTotal(prisma: any, userId: string, rawLines: LineInput[]) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { countryCode: true, vatRegime: true },
+  });
+  const pack = packFor(user?.countryCode ?? "CH");
+  const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
+  const totals = computeVatTotals(lines);
+  return { lines, totals };
+}
 
 const factureBodySchema = {
   type: "object",
@@ -135,6 +150,7 @@ const pdfPreviewBodySchema = {
           description: { type: ["string", "null"] },
           quantity: { type: "number" },
           unitPrice: { type: "number" },
+          vatRateCode: { type: ["string", "null"] },
         },
       },
     },
@@ -185,13 +201,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
   app.post("/", { schema: { body: factureBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
-    const lines = normalizeLines(body.lines);
-    const amountCts = totalCents(lines);
 
-    if (amountCts <= 0) {
-      return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
-    }
-
+    // Appartenance du client et du devis source vérifiée avant la TVA.
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
@@ -207,6 +218,13 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
       if (sourceDevis.facture) {
         return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });
       }
+    }
+
+    const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
+    const amountCts = totals.totalCts;
+
+    if (amountCts <= 0) {
+      return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
     }
 
     try {
@@ -244,6 +262,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
         : facture;
       return created(reply, serializeFactureWithRelations(finalFacture));
     } catch (error) {
+      if (error instanceof IssueValidationError) {
+        return reply.code(422).send({ error: error.message, issues: error.issues });
+      }
       if (error instanceof DocumentNumberCollisionError) {
         return reply.code(409).send({ error: "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie." });
       }
@@ -361,6 +382,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
 
       return serializeFactureWithRelations(facture);
     } catch (error) {
+      if (error instanceof IssueValidationError) {
+        return reply.code(422).send({ error: error.message, issues: error.issues });
+      }
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Émission impossible : rendu PDF en échec");
         return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
@@ -422,6 +446,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
 
       return { updated: updated.map(serializeFactureWithRelations), count: result.count };
     } catch (error) {
+      if (error instanceof IssueValidationError) {
+        return reply.code(422).send({ error: error.message, issues: error.issues });
+      }
       return prismaError(reply, error);
     }
   });
@@ -429,20 +456,22 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
   app.put<{ Params: IdParams }>("/:id", { schema: { body: factureBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
-    const lines = normalizeLines(body.lines);
-    const amountCts = totalCents(lines);
-
-    if (amountCts <= 0) {
-      return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
-    }
 
     try {
+      // L'immutabilité est vérifiée AVANT de résoudre la TVA : inutile de
+      // calculer les taux d'un document qu'on va refuser.
       const existing = await app.prisma.facture.findFirst({
         where: { id: request.params.id, userId },
       });
       if (!existing) return notFound(reply, "Facture");
       if (existing.issuedAt) {
         return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
+      }
+
+      const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
+      const amountCts = totals.totalCts;
+      if (amountCts <= 0) {
+        return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
       }
 
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
@@ -571,7 +600,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
     // l'original. Elles sont stockées en NÉGATIF — l'avoir porte des montants
     // négatifs de bout en bout (lignes, total, PDF, dashboard).
     const creditedLines = body.lines?.length
-      ? normalizeLines(body.lines).map((l) => ({ ...l, unitPriceCts: -Math.abs(l.unitPriceCts) }))
+      ? (await resolveLinesAndTotal(app.prisma, userId, body.lines)).lines.map((l) => ({ ...l, unitPriceCts: -Math.abs(l.unitPriceCts) }))
       : original.lines.map((l) => ({
           label: l.label,
           description: l.description,
@@ -581,7 +610,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
           vatRatePpm: l.vatRatePpm,
         }));
 
-    const amountCts = totalCents(creditedLines);
+    // Total TTC crédité (les taux TVA des lignes s'appliquent en négatif).
+    const amountCts = computeVatTotals(creditedLines).totalCts;
     if (amountCts >= 0) {
       return reply.code(400).send({ error: "Le montant de l'avoir doit être strictement négatif." });
     }
@@ -638,6 +668,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
         originalStatus,
       });
     } catch (error) {
+      if (error instanceof IssueValidationError) {
+        return reply.code(422).send({ error: error.message, issues: error.issues });
+      }
       if (error instanceof DocumentNumberCollisionError) {
         return reply.code(409).send({ error: "Impossible de créer l'avoir. Un numéro existe déjà, réessaie." });
       }

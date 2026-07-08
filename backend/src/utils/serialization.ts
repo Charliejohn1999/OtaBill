@@ -1,5 +1,6 @@
 import { fromCents, fromMilli } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
+import { computeVatTotals } from "../domain/vat.js";
 
 // Frontière API : la base stocke des entiers (centimes, millièmes) et des
 // enums de statut ; l'API expose des nombres en unités et des libellés
@@ -10,7 +11,23 @@ export function moneyToNumber(value: number | string | null | undefined) {
   return Number(value);
 }
 
-type RawLine = { quantityMilli: number; unitPriceCts: number };
+type RawLine = { quantityMilli: number; unitPriceCts: number; vatRatePpm?: number | null };
+
+// Ventilation TVA d'un document, en unités, pour l'API et les éditeurs.
+function vatSummary(lines: RawLine[] | undefined) {
+  if (!lines?.length) return null;
+  const totals = computeVatTotals(lines.map((l) => ({
+    quantityMilli: l.quantityMilli,
+    unitPriceCts: l.unitPriceCts,
+    vatRatePpm: l.vatRatePpm ?? null,
+  })));
+  return {
+    net: fromCents(totals.netCts),
+    vat: fromCents(totals.vatCts),
+    total: fromCents(totals.totalCts),
+    byRate: totals.byRate.map((r) => ({ ratePpm: r.ratePpm, base: fromCents(r.baseCts), amount: fromCents(r.vatCts) })),
+  };
+}
 
 export function serializeLine<T extends RawLine>(line: T) {
   const { quantityMilli, unitPriceCts, ...rest } = line;
@@ -34,6 +51,7 @@ export function serializeDevis<T extends { amountCts: number; status: string; li
     ...rest,
     status: statusLabel("devis", devis.status),
     amount: fromCents(amountCts),
+    totals: vatSummary(devis.lines),
     lines: devis.lines?.map(serializeLine),
     attachments: devis.attachments?.map(serializeAttachment),
   };
@@ -47,6 +65,7 @@ export function serializeFacture<T extends { amountCts: number; status: string; 
     ...rest,
     status: statusLabel("facture", facture.status),
     amount: fromCents(amountCts),
+    totals: vatSummary(facture.lines),
     lines: facture.lines?.map(serializeLine),
   };
 }

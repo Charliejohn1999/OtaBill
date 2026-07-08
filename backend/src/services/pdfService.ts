@@ -2,7 +2,9 @@ import type { PrismaClient } from "@prisma/client";
 import { config } from "../config.js";
 import { fromCents, fromMilli } from "../domain/money.js";
 import { packFor } from "../countries/index.js";
-import type { PaymentSectionSpec } from "../countries/types.js";
+import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
+import { toCents, toMilli } from "../domain/money.js";
+import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
 import { moneyToNumber } from "../utils/serialization.js";
 
 export type DocType = "devis" | "facture";
@@ -76,7 +78,7 @@ const userSelect = {
   name: true, company: true, email: true, phone: true,
   address: true, postalCode: true, city: true, country: true,
   siret: true, vatNumber: true, paymentTerms: true,
-  iban: true, qrIban: true, countryCode: true, defaultCurrency: true,
+  iban: true, qrIban: true, countryCode: true, defaultCurrency: true, vatRegime: true,
 } as const;
 
 // Lignes d'aperçu : déjà en unités, simple assainissement numérique.
@@ -96,6 +98,31 @@ function serializeLines(lines: RawLine[]) {
     quantity: fromMilli(l.quantityMilli),
     unitPrice: fromCents(l.unitPriceCts),
   }));
+}
+
+function ratePpmLabel(ratePpm: number) {
+  return `TVA ${(ratePpm / 10000).toString().replace(".", ",")} %`;
+}
+
+// Bloc TVA du payload : mention pilotée par le régime (fini le string-matching
+// « 293 B » côté template) + ventilation HT/TVA/TTC par taux.
+function buildVatBlock(pack: CountryPack, regime: string, lines: VatLine[]) {
+  const totals = computeVatTotals(lines);
+  return {
+    regime,
+    exempt: totals.vatCts === 0,
+    mention: pack.vatExemptionMention(regime),
+    totals: {
+      net: fromCents(totals.netCts),
+      vat: fromCents(totals.vatCts),
+      total: fromCents(totals.totalCts),
+      byRate: totals.byRate.map((r) => ({
+        label: ratePpmLabel(r.ratePpm),
+        base: fromCents(r.baseCts),
+        amount: fromCents(r.vatCts),
+      })),
+    },
+  };
 }
 
 function pdfTimeoutMs() {
@@ -164,10 +191,12 @@ function buildPayload(args: {
   };
   paymentTerms?: string | null;
   paymentSection?: PaymentSectionSpec | null;
+  vat?: ReturnType<typeof buildVatBlock> | null;
 }) {
   return {
     docType: args.docType,
     paymentSection: args.paymentSection ?? null,
+    vat: args.vat ?? null,
     theme: args.theme,
     document: args.document,
     client: {
@@ -214,6 +243,7 @@ export async function generateDocumentPdf(
   let document: Record<string, unknown>;
   let client: ClientInput;
   let loadedFacture: { number: string; kind: string; amountCts: number; client: any } | null = null;
+  let rawVatLines: VatLine[] = [];
 
   if (docType === "devis") {
     const devis = await prisma.devis.findFirst({
@@ -232,6 +262,7 @@ export async function generateDocumentPdf(
       showSubtitle: devis.showSubtitle,
       lines: serializeLines(devis.lines),
     };
+    rawVatLines = devis.lines;
   } else {
     const facture = await prisma.facture.findFirst({
       where: { id: docId, userId },
@@ -254,6 +285,7 @@ export async function generateDocumentPdf(
       sourceQuote: facture.devis?.number ?? null,
       lines: serializeLines(facture.lines),
     };
+    rawVatLines = facture.lines;
   }
 
   // Section paiement du pays (QR-facture suisse) : factures uniquement,
@@ -266,6 +298,10 @@ export async function generateDocumentPdf(
       })
     : null;
 
+  const vat = user
+    ? buildVatBlock(packFor((user as any).countryCode ?? "CH"), (user as any).vatRegime ?? "FRANCHISE", rawVatLines)
+    : null;
+
   const payload = buildPayload({
     docType,
     theme: opts.theme || settings?.pdfTheme || "default",
@@ -275,6 +311,7 @@ export async function generateDocumentPdf(
     settings: settings ?? {},
     paymentTerms: user?.paymentTerms ?? null,
     paymentSection,
+    vat,
   });
 
   const buffer = await renderPayload(payload);
@@ -309,6 +346,21 @@ export async function generateDocumentPdfPreview(
     document.sourceQuote = input.sourceQuote ?? null;
   }
 
+  // Aperçu : taux résolus comme à l'enregistrement, totaux identiques.
+  const previewPack = packFor(((user as any)?.countryCode as string) ?? "CH");
+  const previewRegime = ((user as any)?.vatRegime as string) ?? "FRANCHISE";
+  const previewVatLines = await assignVatRates(
+    prisma,
+    previewPack,
+    previewRegime,
+    (input.lines ?? []).map((l) => ({
+      quantityMilli: toMilli(Number(l.quantity) || 0),
+      unitPriceCts: toCents(Number(l.unitPrice) || 0),
+      vatRateCode: (l as any).vatRateCode ?? null,
+    })),
+  );
+  const previewVat = user ? buildVatBlock(previewPack, previewRegime, previewVatLines) : null;
+
   // Aperçu : la QR-facture apparaît dès l'éditeur (« ce que verra le client »).
   const previewAmountCts = Math.round((input.amount ?? 0) * 100);
   const previewPaymentSection = docType === "facture" && user
@@ -341,6 +393,7 @@ export async function generateDocumentPdfPreview(
     settings: mergedSettings,
     paymentTerms: user?.paymentTerms ?? null,
     paymentSection: previewPaymentSection,
+    vat: previewVat,
   });
 
   const buffer = await renderPayload(payload);

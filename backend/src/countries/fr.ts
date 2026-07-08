@@ -1,5 +1,5 @@
-import { vatRatesFor } from "./shared.js";
-import type { CountryPack, VatRegime } from "./types.js";
+import { baseIssueIssues, vatRatesFor } from "./shared.js";
+import type { CountryPack, IssueValidationInput, VatRegime } from "./types.js";
 
 // France : TVA CGI (franchise en base art. 293 B), pas d'arrondi espèces,
 // identification d'entreprise par SIREN/SIRET.
@@ -24,6 +24,20 @@ export const frPack: CountryPack = {
 
   roundCashTotalCents(cents: number) {
     return cents;
+  },
+
+  validateForIssue(input: IssueValidationInput): string[] {
+    const issues = baseIssueIssues(input);
+    if ((input.emitter?.vatRegime ?? "FRANCHISE") === "ASSUJETTI") {
+      const vatId = (input.emitter?.vatNumber ?? "").replace(/\s/g, "").toUpperCase();
+      if (!/^FR[0-9A-Z]{2}\d{9}$/.test(vatId)) {
+        issues.push("Assujetti à la TVA : le numéro de TVA intracommunautaire (FRxx…) est obligatoire (Réglages > Profil).");
+      }
+      if (input.lines?.some((l) => l.vatRatePpm === null || l.vatRatePpm === undefined)) {
+        issues.push("Chaque ligne doit porter un taux de TVA.");
+      }
+    }
+    return issues;
   },
 
   // France : pas de section paiement dédiée pour l'instant (le RIB reste

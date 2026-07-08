@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { packFor } from "../countries/index.js";
 
 // Émission d'une facture : le moment où elle devient un document légal.
 // Le contenu (émetteur, client, lignes, montants, réglages) est figé dans un
@@ -7,6 +8,14 @@ import { createHash } from "node:crypto";
 // passe par un avoir.
 
 export type RenderPdf = () => Promise<Buffer>;
+
+// Émission refusée : le document ne respecte pas les règles du pays.
+export class IssueValidationError extends Error {
+  constructor(public readonly issues: string[]) {
+    super(issues[0] ?? "Document non conforme.");
+    this.name = "IssueValidationError";
+  }
+}
 
 const factureInclude = {
   client: true,
@@ -93,6 +102,21 @@ export async function issueFactureIfNeeded(
     prisma.user.findUnique({ where: { id: userId } }),
     prisma.documentSettings.findUnique({ where: { userId } }),
   ]);
+
+  // Contrôle pré-émission : un document non conforme aux règles du pays
+  // (adresses, n° TVA si assujetti, taux par ligne…) est refusé AVANT tout
+  // rendu — c'est le verrou "conformité réglée" de la promesse produit.
+  if (user) {
+    const pack = packFor(user.countryCode ?? "CH");
+    const issues = pack.validateForIssue({
+      emitter: { ...user, vatRegime: user.vatRegime },
+      client: facture.client,
+      lines: facture.lines,
+    });
+    if (issues.length > 0) {
+      throw new IssueValidationError(issues);
+    }
+  }
 
   // Le rendu PDF précède la transaction : s'il échoue (pdf-service
   // indisponible), rien n'est écrit et l'émission peut être retentée.

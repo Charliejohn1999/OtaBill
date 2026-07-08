@@ -143,6 +143,36 @@ def _is_vat_exempt(mention: str) -> bool:
     return "293 b" in text or "non applicable" in text
 
 
+
+def _total_rows(vat: dict, fallback_label: str, fallback_total: str) -> tuple:
+    """Lignes de la barre de total + note TVA.
+
+    `vat` (calculé par le backend) pilote l'affichage : la détection du régime
+    ne se fait plus par recherche de "293 B" dans le texte.
+    Retour : (rows, tva_note) où rows = [{"label", "value", "emphasis"}].
+    """
+    if not vat:
+        return [{"label": fallback_label, "value": fallback_total, "emphasis": True}], ""
+
+    totals = vat.get("totals") or {}
+    by_rate = totals.get("byRate") or []
+    if vat.get("exempt") or not by_rate:
+        return (
+            [{"label": "Total", "value": format_money(totals.get("total", 0)), "emphasis": True}],
+            vat.get("mention") or "",
+        )
+
+    rows = [{"label": "Total HT", "value": format_money(totals.get("net", 0)), "emphasis": False}]
+    for entry in by_rate:
+        rows.append({
+            "label": entry.get("label") or "TVA",
+            "value": format_money(entry.get("amount", 0)),
+            "emphasis": False,
+        })
+    rows.append({"label": "Total TTC", "value": format_money(totals.get("total", 0)), "emphasis": True})
+    return rows, ""
+
+
 def build_context(payload: dict) -> dict:
     """Construit le context du template à partir d'un enregistrement sérialisé."""
     doc_type_key = (payload.get("docType") or "devis").lower()
@@ -172,9 +202,16 @@ def build_context(payload: dict) -> dict:
     items, computed_total = _items_block(document.get("lines"))
     total_value = computed_total if document.get("lines") else (document.get("amount") or 0)
 
+    vat_block = payload.get("vat")
+    total_rows, vat_note = _total_rows(
+        vat_block,
+        "Total HT" if _is_vat_exempt(settings.get("vatMention") or DEFAULT_VAT_MENTION) else "Total TTC",
+        format_money(computed_total if document.get("lines") else (document.get("amount") or 0)),
+    )
     show_vat = settings.get("showVatMention", True)
-    vat_mention = settings.get("vatMention") or DEFAULT_VAT_MENTION
-    tva_note = vat_mention if show_vat else ""
+    if show_vat and settings.get("vatMention"):
+        vat_note = settings.get("vatMention")
+    tva_note = vat_note if show_vat else ""
 
     subtitle = (document.get("subtitle") or "").strip()
     title = subtitle if subtitle else f"{doc_type} {document.get('number', '')}".strip()
@@ -197,8 +234,9 @@ def build_context(payload: dict) -> dict:
         "emitter": _emitter_block(payload.get("emitter"), settings),
         "client": _client_block(payload.get("client")),
         "items": items,
-        "total_label": "Total HT" if _is_vat_exempt(vat_mention) else "Total TTC",
-        "total": format_money(total_value),
+        "total_rows": total_rows,
+        "total_label": total_rows[-1]["label"],
+        "total": total_rows[-1]["value"],
         "tva_note": tva_note,
         "payment": {
             "delay_label": "Délai de paiement",

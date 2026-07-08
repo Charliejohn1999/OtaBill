@@ -40,6 +40,8 @@ type ProfileBody = {
   paymentTerms?: string;
   legalMentions?: string;
   defaultCurrency?: string;
+  countryCode?: string;
+  vatRegime?: string;
 };
 type GoogleCallbackQuery = {
   code?: string;
@@ -169,6 +171,8 @@ const profileSchema = {
     paymentTerms: { type: ["string", "null"] },
     legalMentions: { type: ["string", "null"] },
     defaultCurrency: { type: ["string", "null"], enum: ["EUR", "CHF", "USD", "GBP", null] },
+    countryCode: { type: "string", enum: ["CH", "FR"] },
+    vatRegime: { type: "string", enum: ["FRANCHISE", "ASSUJETTI"] },
   },
 };
 
@@ -236,6 +240,8 @@ function userPayload(user: User) {
     paymentTerms: user.paymentTerms || null,
     legalMentions: user.legalMentions || null,
     defaultCurrency: user.defaultCurrency || "EUR",
+    countryCode: user.countryCode || "CH",
+    vatRegime: user.vatRegime || "FRANCHISE",
     role: user.role || "USER",
     status: user.status || "ACTIVE",
   };
@@ -623,6 +629,8 @@ export function makeAuthRoutes(
         ...(body.paymentTerms !== undefined && { paymentTerms: body.paymentTerms }),
         ...(body.legalMentions !== undefined && { legalMentions: body.legalMentions }),
         ...(body.defaultCurrency !== undefined && { defaultCurrency: body.defaultCurrency }),
+        ...(body.countryCode !== undefined && { countryCode: body.countryCode as any }),
+        ...(body.vatRegime !== undefined && { vatRegime: body.vatRegime }),
       },
     });
 

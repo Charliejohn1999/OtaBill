@@ -4,7 +4,8 @@ import {
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
@@ -59,6 +60,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
   const client = clients.find(c => c.id === effectiveClient);
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  const { vatInfo, vatOptions } = useVatInfo();
+  const breakdown = computeBreakdown(effectiveLines, vatInfo);
   const validLines = effectiveLines.filter(l => l.label.trim() && Number(l.price) > 0);
   const canSave = (existing || savedId) ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
 
@@ -361,6 +364,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                           dragHandlers={getDragHandlers(i)}
                           isDragging={dragIdx === i}
                           isDragOver={dragOverIdx === i && dragIdx !== i}
+                          vatOptions={vatOptions}
                         />
                       ))}
                     </div>
@@ -376,7 +380,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   </>
                 )}
 
-                <FinancialSummary total={total} validCount={validLines.length} />
+                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>

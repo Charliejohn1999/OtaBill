@@ -43,7 +43,31 @@ export interface CountryPack {
   // bancaire classique ou rien. null si les informations de paiement du
   // compte ne permettent pas d'en produire une.
   paymentSection(input: PaymentSectionInput): PaymentSectionSpec | null;
+
+  // Contrôle pré-émission : liste des problèmes qui empêchent d'émettre le
+  // document dans ce pays. Vide = conforme. C'est le « contrôle pré-envoi »
+  // version règles ; l'explication pédagogique IA viendra par-dessus.
+  validateForIssue(input: IssueValidationInput): string[];
 }
+
+export type IssueValidationInput = {
+  emitter: {
+    name?: string | null;
+    company?: string | null;
+    address?: string | null;
+    postalCode?: string | null;
+    city?: string | null;
+    vatNumber?: string | null;
+    vatRegime?: string | null;
+  };
+  client?: {
+    name?: string | null;
+    address?: string | null;
+    addressLine1?: string | null;
+    city?: string | null;
+  } | null;
+  lines: Array<{ label?: string | null; vatRatePpm?: number | null }>;
+};
 
 export type PaymentSectionInput = {
   emitter: {

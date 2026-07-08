@@ -112,6 +112,8 @@
   .total-bar{ width:100%; border-collapse:collapse; }
   .total-bar td{ background:var(--brand); color:var(--brand-text); font-weight:700; font-size:11pt; padding:7pt 10pt; }
   .total-bar td.r{ text-align:right; }
+  /* Lignes intermédiaires (HT, TVA par taux) : plus discrètes que le TTC. */
+  .total-bar tr.sub td{ background:var(--decor-fill); color:var(--ink); font-weight:600; font-size:9.5pt; padding:5pt 10pt; }
   .tva{ color:var(--muted); font-size:8.5pt; margin:7pt 0 12pt; }
 
   .accord{ border:0.8pt solid var(--line); border-radius:3pt; padding:8pt 11pt 34pt; }
@@ -238,7 +240,13 @@
       </td>
       <td>
         <table class="total-bar">
-          <tr><td>{{ total_label | default("Total HT") }}</td><td class="r">{{ total }}</td></tr>
+          {% if total_rows %}
+            {% for row in total_rows %}
+              <tr{% if not row.emphasis %} class="sub"{% endif %}><td>{{ row.label }}</td><td class="r">{{ row.value }}</td></tr>
+            {% endfor %}
+          {% else %}
+            <tr><td>{{ total_label | default("Total HT") }}</td><td class="r">{{ total }}</td></tr>
+          {% endif %}
         </table>
         <p class="tva">{{ tva_note }}</p>
         {% if show_accord %}

@@ -4,7 +4,8 @@ import {
   Eye, EyeOff, RotateCcw, Trash2
 } from "lucide-react";
 import { Btn, Switch } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { ClientModal } from "../modals/ClientModal";
@@ -56,6 +57,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   // pour les pièces jointes, qui ont besoin d'un id et d'une liste à jour.
   const savedDevis = existing || (savedId ? devis.find(d => d.id === savedId) : null);
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  const { vatInfo, vatOptions } = useVatInfo();
+  const breakdown = computeBreakdown(lines, vatInfo);
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
 
   const updateLine = useCallback((i, field, value) => {
@@ -256,6 +259,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                       dragHandlers={getDragHandlers(i)}
                       isDragging={dragIdx === i}
                       isDragOver={dragOverIdx === i && dragIdx !== i}
+                      vatOptions={vatOptions}
                     />
                   ))}
                 </div>
@@ -268,7 +272,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   </button>
                   <AskOtaLineButton onClick={() => setShowAskOta(true)} />
                 </div>
-                <FinancialSummary total={total} validCount={validLines.length} />
+                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
