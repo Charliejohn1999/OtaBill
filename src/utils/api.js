@@ -174,6 +174,9 @@ function mapFacture(f) {
   return {
     id: f.id,
     number: f.number,
+    kind: f.kind || "INVOICE",
+    issuedAt: f.issuedAt || null,
+    relatedFactureId: f.relatedFactureId || null,
     clientId: f.clientId,
     fromDevis: f.devisId || null,
     fromDevisNumber: f.devis?.number || "",
@@ -271,6 +274,8 @@ export const api = {
     create: (f) => request("/factures", { method: "POST", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     updateStatus: (id, data) => request(`/factures/${id}/status`, { method: "PATCH", body: JSON.stringify(data) }).then(mapFacture),
+    createAvoir: (id, payload = {}) => request(`/factures/${id}/avoir`, { method: "POST", body: JSON.stringify(payload) })
+      .then((data) => ({ avoir: mapFacture(data.avoir), originalId: data.originalId, originalStatus: data.originalStatus })),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),

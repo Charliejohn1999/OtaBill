@@ -16,8 +16,11 @@ import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete }) {
+export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
+  // Facture émise : contenu inaltérable (loi FR/CH). L'éditeur passe en
+  // lecture seule et propose la correction par avoir.
+  const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
 
   const [mode, setMode] = useState(existing?.fromDevis ? "convert" : "manual");
@@ -86,6 +89,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const save = async (navigate = true, { silent = false } = {}) => {
     if (!canSave) return;
+    if (isIssued) {
+      toast("Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.");
+      return;
+    }
     const targetId = existing?.id || savedId;
     // Réutilise l'id déjà créé : un auto-save ne doit jamais recréer un doublon.
     if (!targetId && creatingRef.current) return;
@@ -117,11 +124,27 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const formSignature = JSON.stringify({ mode, src, clientId, status, payment, legal, subtitle, showSubtitle, pdfSettings, lines });
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    if (isIssued) return;
     if (!canSave) return;
     if (!existing && !savedId && mode === "convert") return;
     const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [creatingAvoir, setCreatingAvoir] = useState(false);
+  const handleCreateAvoir = async () => {
+    if (!existing?.id || !onCreateAvoir) return;
+    setCreatingAvoir(true);
+    try {
+      const result = await onCreateAvoir(existing.id);
+      toast(`Avoir ${result.avoir.number} créé${result.originalStatus ? " — facture annulée" : ""}`);
+      go("factures");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Création de l'avoir impossible"));
+    } finally {
+      setCreatingAvoir(false);
+    }
+  };
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
@@ -171,6 +194,26 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       <div className="flex flex-1 min-h-0">
         <div className="w-full lg:w-[52%] xl:w-[50%] 2xl:w-[48%] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)", background: "var(--bg)" }}>
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {isIssued && (
+              <div role="status" className="rounded-xl px-4 py-3 text-[13px] flex flex-wrap items-center gap-3"
+                style={{ background: "var(--chip-bg)", border: "1px solid var(--chip-border)", color: "var(--text-body)" }}>
+                <span style={{ flex: 1, minWidth: 220 }}>
+                  <strong style={{ color: "var(--text-strong)" }}>Facture émise{existing.kind === "CREDIT_NOTE" ? " (avoir)" : ""}</strong>
+                  {" — "}son contenu est définitif et son PDF est figé. Pour corriger : crée un avoir.
+                </span>
+                {existing.kind !== "CREDIT_NOTE" && onCreateAvoir && (
+                  <button
+                    type="button"
+                    disabled={creatingAvoir}
+                    onClick={handleCreateAvoir}
+                    className="px-3 py-1.5 rounded-lg text-[13px] font-semibold"
+                    style={{ background: "var(--accent-grad)", color: "#fff", cursor: "pointer", opacity: creatingAvoir ? 0.7 : 1 }}
+                  >
+                    {creatingAvoir ? "Création…" : "Créer un avoir"}
+                  </button>
+                )}
+              </div>
+            )}
             <EditorSection icon={Pen} title="Informations générales">
               <div className="grid gap-4">
                 {!existing && (

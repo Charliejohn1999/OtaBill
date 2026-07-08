@@ -12,7 +12,7 @@ type DocumentDelegate = {
 type CreateWithNumberOptions<T> = {
   delegate: DocumentDelegate;
   userId: string;
-  prefix: "D" | "F";
+  prefix: "D" | "F" | "A";
   log?: FastifyBaseLogger;
   create: (number: string) => Promise<T>;
 };
@@ -20,7 +20,7 @@ type CreateWithNumberOptions<T> = {
 const MAX_NUMBER_RETRIES = 3;
 
 export class DocumentNumberCollisionError extends Error {
-  constructor(public readonly prefix: "D" | "F") {
+  constructor(public readonly prefix: "D" | "F" | "A") {
     super(`Document number collision for ${prefix}`);
   }
 }
@@ -40,7 +40,7 @@ export function isNumberUniqueConstraint(error: unknown) {
   return uniqueConstraintFields(error).includes("number");
 }
 
-async function nextDocumentNumber(delegate: DocumentDelegate, userId: string, prefix: "D" | "F") {
+async function nextDocumentNumber(delegate: DocumentDelegate, userId: string, prefix: "D" | "F" | "A") {
   const year = new Date().getFullYear();
   const fullPrefix = `${prefix}-${year}-`;
   const latest = await delegate.findFirst({
