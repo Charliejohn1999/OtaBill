@@ -24,6 +24,10 @@ export type GeneratedPdf = {
 
 type RawLine = { label: string; description?: string | null; quantityMilli: number; unitPriceCts: number };
 
+// Ligne telle qu'envoyée par l'éditeur pour l'aperçu : unités flottantes
+// (format API), contrairement à RawLine qui est le format base (entiers).
+export type PreviewLine = { label: string; description?: string | null; quantity: number; unitPrice: number };
+
 export type PdfPreviewInput = {
   number?: string | null;
   date?: string | null;
@@ -37,7 +41,7 @@ export type PdfPreviewInput = {
   sourceQuote?: string | null;
   theme?: string;
   client?: ClientInput;
-  lines?: RawLine[];
+  lines?: PreviewLine[];
   settings?: {
     vatMention?: string | null;
     showVatMention?: boolean;
@@ -71,6 +75,16 @@ const userSelect = {
   address: true, postalCode: true, city: true, country: true,
   siret: true, vatNumber: true, paymentTerms: true,
 } as const;
+
+// Lignes d'aperçu : déjà en unités, simple assainissement numérique.
+export function serializePreviewLines(lines: PreviewLine[]) {
+  return lines.map((l) => ({
+    label: l.label,
+    description: l.description ?? null,
+    quantity: Number(l.quantity) || 0,
+    unitPrice: Number(l.unitPrice) || 0,
+  }));
+}
 
 function serializeLines(lines: RawLine[]) {
   return lines.map((l) => ({
@@ -268,7 +282,7 @@ export async function generateDocumentPdfPreview(
     legal: input.legal ?? null,
     subtitle: input.subtitle ?? null,
     showSubtitle: input.showSubtitle ?? false,
-    lines: serializeLines(input.lines ?? []),
+    lines: serializePreviewLines(input.lines ?? []),
   };
   if (docType === "facture") {
     document.due = input.due ?? null;
