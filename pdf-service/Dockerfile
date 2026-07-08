@@ -16,7 +16,9 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY render.py format_fr.py context.py app.py ./
+# Tous les modules Python : une liste énumérée avait déjà oublié un fichier
+# (qr_section.py), ce qui crashait le service au démarrage.
+COPY *.py ./
 COPY templates ./templates
 
 EXPOSE 8000

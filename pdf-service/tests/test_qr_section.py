@@ -50,3 +50,31 @@ def test_credit_note_gets_avoir_title_and_no_qr():
     })
     assert ctx["doc_type"] == "Avoir"
     assert ctx["qr_bill_svg"] is None
+
+
+def test_full_pdf_renders_with_qr_sheet():
+    """Rendu WeasyPrint complet avec la feuille QR — le chemin de prod."""
+    from render import render_pdf_bytes
+
+    ctx = build_context({
+        "docType": "facture",
+        "document": {
+            "number": "F-2026-0042", "date": "2026-07-08", "amount": 2324.25,
+            "lines": [{"label": "Design", "quantity": 1.5, "unitPrice": 1200}],
+        },
+        "client": {"name": "Client SA", "postalCode": "1201", "city": "Genève"},
+        "emitter": {"name": "Studio Exemple", "address": "Rue de l'Exemple 1", "postalCode": "1000", "city": "Lausanne"},
+        "settings": {},
+        "paymentSection": QR_SPEC,
+    })
+    assert ctx["qr_bill_svg"]
+    pdf = render_pdf_bytes(ctx)
+    assert pdf.startswith(b"%PDF")
+
+    sans_qr = render_pdf_bytes(build_context({
+        "docType": "facture",
+        "document": {"number": "F-1", "amount": 10, "lines": []},
+        "settings": {},
+    }))
+    # La feuille QR ajoute une page : le PDF avec QR est nettement plus lourd.
+    assert len(pdf) > len(sans_qr)
