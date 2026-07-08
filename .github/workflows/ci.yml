@@ -72,6 +72,9 @@ jobs:
       - name: Audit dependencies
         run: npm audit --audit-level=moderate
 
+      - name: Check country isolation
+        run: npm run check:country
+
       - name: Generate Prisma client
         run: npm run prisma:generate
 

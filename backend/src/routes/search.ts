@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import { parseStatus } from "../domain/status.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 
 export const searchRoutes: FastifyPluginAsync = async (app) => {
@@ -15,7 +16,10 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
   }, async (request) => {
     const { userId } = request.user;
     const q = (request.query as { q: string }).q.trim();
-    const like = `%${q}%`;
+    // Les statuts sont des enums en base : une recherche "payée" ou "impayé"
+    // matche via la normalisation du domaine, plus par LIKE.
+    const devisStatusMatch = parseStatus("devis", q);
+    const factureStatusMatch = parseStatus("facture", q);
 
     const clients = await app.prisma.client.findMany({
       where: {
@@ -38,7 +42,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
         userId,
         OR: [
           { number: { contains: q, mode: "insensitive" } },
-          { status: { contains: q, mode: "insensitive" } },
+          ...(devisStatusMatch ? [{ status: devisStatusMatch }] : []),
           { client: { name: { contains: q, mode: "insensitive" } } },
           { client: { email: { contains: q, mode: "insensitive" } } },
           ...(clientIds.length > 0 ? [{ clientId: { in: clientIds } }] : []),
@@ -54,7 +58,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
         userId,
         OR: [
           { number: { contains: q, mode: "insensitive" } },
-          { status: { contains: q, mode: "insensitive" } },
+          ...(factureStatusMatch ? [{ status: factureStatusMatch }] : []),
           { client: { name: { contains: q, mode: "insensitive" } } },
           { client: { email: { contains: q, mode: "insensitive" } } },
           ...(clientIds.length > 0 ? [{ clientId: { in: clientIds } }] : []),

@@ -2,6 +2,8 @@ import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
+import { acceptedStatusInputs, parseStatus } from "../domain/status.js";
+import { normalizeLines, totalCents } from "../domain/totals.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -38,7 +40,9 @@ type FactureStatusBody = {
   dueDate?: string | null;
 };
 
-const VALID_FACTURE_STATUSES = ["brouillon", "envoyée", "envoyé", "payée", "payé", "impayé"];
+// Libellés acceptés en entrée (canoniques + variantes historiques) ; la base
+// stocke l'enum DocStatus via parseStatus.
+const VALID_FACTURE_STATUSES = acceptedStatusInputs("facture");
 
 const lineInputSchema = {
   type: "object",
@@ -91,20 +95,6 @@ function parseNullableDate(value: string | null | undefined) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function normalizeLines(lines: LineInput[]) {
-  return lines.map((line) => ({
-    label: line.label.trim(),
-    description: line.description?.trim() || null,
-    quantity: line.quantity,
-    unitPrice: line.unitPrice,
-  }));
-}
-
-function amountFromLines(lines: LineInput[]) {
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
-  return Math.round(total * 100) / 100;
 }
 
 const includeRelations = {
@@ -173,9 +163,9 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
     const lines = normalizeLines(body.lines);
-    const amount = amountFromLines(lines);
+    const amountCts = totalCents(lines);
 
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (amountCts <= 0) {
       return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
     }
 
@@ -205,8 +195,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
         create: (number) => app.prisma.facture.create({
           data: {
             number,
-            status: body.status,
-            amount,
+            status: parseStatus("facture", body.status) ?? "DRAFT",
+            amountCts,
             date: body.date,
             due: body.due,
             dueDate: parseNullableDate(body.dueDate),
@@ -307,7 +297,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
       const facture = await app.prisma.facture.update({
         where: { id: existing.id },
         data: {
-          status: body.status,
+          status: parseStatus("facture", body.status) ?? "DRAFT",
           ...("paidAt" in body ? { paidAt: parseNullableDate(body.paidAt) } : {}),
           ...("paymentMethod" in body ? { paymentMethod: body.paymentMethod } : {}),
           ...("dueDate" in body ? { dueDate: parseNullableDate(body.dueDate) } : {}),
@@ -340,7 +330,7 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     const body = request.body as { ids: string[]; status: string; paidAt?: string | null; paymentMethod?: string | null };
 
     try {
-      const data: any = { status: body.status };
+      const data: any = { status: parseStatus("facture", body.status) ?? "DRAFT" };
       if ("paidAt" in body) data.paidAt = parseNullableDate(body.paidAt);
       if ("paymentMethod" in body) data.paymentMethod = body.paymentMethod;
 
@@ -365,9 +355,9 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
     const { userId } = request.user;
     const body = request.body as FactureBody;
     const lines = normalizeLines(body.lines);
-    const amount = amountFromLines(lines);
+    const amountCts = totalCents(lines);
 
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (amountCts <= 0) {
       return reply.code(400).send({ error: "Le montant de la facture doit être strictement positif." });
     }
 
@@ -400,8 +390,8 @@ export const factureRoutes: FastifyPluginAsync = async (app) => {
         return tx.facture.update({
           where: { id: existing.id },
           data: {
-            status: body.status,
-            amount,
+            status: parseStatus("facture", body.status) ?? "DRAFT",
+            amountCts,
             date: body.date,
             due: body.due,
             dueDate: parseNullableDate(body.dueDate),

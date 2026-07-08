@@ -12,7 +12,8 @@
     "admin:promote": "tsx src/scripts/promoteAdmin.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy"
+    "prisma:deploy": "prisma migrate deploy",
+    "check:country": "sh scripts/check-country-isolation.sh"
   },
   "dependencies": {
     "@fastify/cors": "^10.0.1",

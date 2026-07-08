@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { config } from "../config.js";
+import { fromCents, fromMilli } from "../domain/money.js";
 import { moneyToNumber } from "../utils/serialization.js";
 
 export type DocType = "devis" | "facture";
@@ -21,7 +22,7 @@ export type GeneratedPdf = {
   filename: string;
 };
 
-type RawLine = { label: string; description?: string | null; quantity: any; unitPrice: any };
+type RawLine = { label: string; description?: string | null; quantityMilli: number; unitPriceCts: number };
 
 export type PdfPreviewInput = {
   number?: string | null;
@@ -75,8 +76,8 @@ function serializeLines(lines: RawLine[]) {
   return lines.map((l) => ({
     label: l.label,
     description: l.description ?? null,
-    quantity: moneyToNumber(l.quantity),
-    unitPrice: moneyToNumber(l.unitPrice),
+    quantity: fromMilli(l.quantityMilli),
+    unitPrice: fromCents(l.unitPriceCts),
   }));
 }
 
@@ -204,7 +205,7 @@ export async function generateDocumentPdf(
     document = {
       number: devis.number,
       date: devis.date,
-      amount: moneyToNumber(devis.amount),
+      amount: fromCents(devis.amountCts),
       payment: devis.payment,
       legal: devis.legal,
       subtitle: devis.subtitle,
@@ -221,7 +222,7 @@ export async function generateDocumentPdf(
     document = {
       number: facture.number,
       date: facture.date,
-      amount: moneyToNumber(facture.amount),
+      amount: fromCents(facture.amountCts),
       payment: facture.payment,
       legal: facture.legal,
       subtitle: facture.subtitle,
