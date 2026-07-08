@@ -26,6 +26,7 @@ class RenderRequest(BaseModel):
     emitter: Optional[dict[str, Any]] = None
     settings: Optional[dict[str, Any]] = None
     paymentSection: Optional[dict[str, Any]] = None
+    vat: Optional[dict[str, Any]] = None
     theme: str = "default"
 
 

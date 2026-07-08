@@ -19,3 +19,33 @@ export async function vatRatesFor(prisma: any, country: string, at: Date, locale
     label: row.labels?.[lang] ?? row.labels?.fr ?? row.code,
   }));
 }
+
+import type { IssueValidationInput } from "./types.js";
+
+// Règles d'émission communes à tous les pays : identité et adresses
+// complètes, au moins une ligne. Les packs ajoutent leurs règles fiscales.
+export function baseIssueIssues(input: IssueValidationInput): string[] {
+  const issues: string[] = [];
+  const emitter = input.emitter ?? {};
+
+  if (!(emitter.company || emitter.name)) {
+    issues.push("Renseigne le nom de ton entreprise dans les réglages.");
+  }
+  if (!emitter.address || !emitter.postalCode || !emitter.city) {
+    issues.push("Ton adresse complète (rue, code postal, ville) est requise sur une facture.");
+  }
+
+  const client = input.client ?? {};
+  if (!client.name) {
+    issues.push("La facture doit désigner un client.");
+  }
+  if (!(client.addressLine1 || client.address) || !client.city) {
+    issues.push("L'adresse du client (rue et ville) est obligatoire sur une facture.");
+  }
+
+  if (!input.lines?.length) {
+    issues.push("La facture doit contenir au moins une ligne.");
+  }
+
+  return issues;
+}

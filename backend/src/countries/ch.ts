@@ -1,6 +1,6 @@
 import { fromCents, roundToFiveCents } from "../domain/money.js";
-import { vatRatesFor } from "./shared.js";
-import type { CountryPack, PaymentSectionInput, PaymentSectionSpec, VatRegime } from "./types.js";
+import { baseIssueIssues, vatRatesFor } from "./shared.js";
+import type { CountryPack, IssueValidationInput, PaymentSectionInput, PaymentSectionSpec, VatRegime } from "./types.js";
 
 // Suisse : TVA LTVA (franchise sous 100 000 CHF de CA), arrondi commercial
 // à 5 centimes, identification d'entreprise par IDE/UID, paiement par
@@ -64,6 +64,20 @@ export const chPack: CountryPack = {
 
   roundCashTotalCents(cents: number) {
     return roundToFiveCents(cents);
+  },
+
+  validateForIssue(input: IssueValidationInput): string[] {
+    const issues = baseIssueIssues(input);
+    if ((input.emitter?.vatRegime ?? "FRANCHISE") === "ASSUJETTI") {
+      const vatId = (input.emitter?.vatNumber ?? "").replace(/[\s.-]/g, "").toUpperCase();
+      if (!/^CHE\d{9}(TVA|MWST|IVA)?$/.test(vatId)) {
+        issues.push("Assujetti à la TVA : le numéro IDE au format CHE-xxx.xxx.xxx TVA est obligatoire (Réglages > Profil).");
+      }
+      if (input.lines?.some((l) => l.vatRatePpm === null || l.vatRatePpm === undefined)) {
+        issues.push("Chaque ligne doit porter un taux de TVA.");
+      }
+    }
+    return issues;
   },
 
   paymentSection(input: PaymentSectionInput): PaymentSectionSpec | null {

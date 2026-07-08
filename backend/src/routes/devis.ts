@@ -3,7 +3,9 @@ import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
-import { normalizeLines, totalCents } from "../domain/totals.js";
+import { normalizeLines } from "../domain/totals.js";
+import { assignVatRates, computeVatTotals } from "../domain/vat.js";
+import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -13,6 +15,7 @@ type LineInput = {
   description?: string | null;
   quantity: number;
   unitPrice: number;
+  vatRateCode?: string | null;
 };
 
 type DevisBody = {
@@ -41,8 +44,22 @@ const lineInputSchema = {
     description: { type: ["string", "null"], maxLength: 5000 },
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
+    vatRateCode: { type: ["string", "null"], maxLength: 30 },
   },
 };
+
+// Résout et fige les taux de TVA des lignes selon le pays et le régime du
+// compte, puis calcule les totaux (le montant stocké est TTC).
+async function resolveLinesAndTotal(prisma: any, userId: string, rawLines: LineInput[]) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { countryCode: true, vatRegime: true },
+  });
+  const pack = packFor(user?.countryCode ?? "CH");
+  const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
+  const totals = computeVatTotals(lines);
+  return { lines, totals };
+}
 
 const devisBodySchema = {
   type: "object",
@@ -86,6 +103,7 @@ const pdfPreviewBodySchema = {
           description: { type: ["string", "null"] },
           quantity: { type: "number" },
           unitPrice: { type: "number" },
+          vatRateCode: { type: ["string", "null"] },
         },
       },
     },
@@ -146,15 +164,17 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.post("/", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
-    const lines = normalizeLines(body.lines);
-    const amountCts = totalCents(lines);
+
+    // Appartenance du client vérifiée avant toute résolution TVA.
+    const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
+    if (!client) return reply.code(400).send({ error: "Client not found" });
+
+    const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
+    const amountCts = totals.totalCts;
 
     if (amountCts <= 0) {
       return reply.code(400).send({ error: "Le montant du devis doit être strictement positif." });
     }
-
-    const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
-    if (!client) return reply.code(400).send({ error: "Client not found" });
 
     try {
       const devis = await createWithDocumentNumber({
@@ -248,8 +268,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.put<{ Params: IdParams }>("/:id", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
-    const lines = normalizeLines(body.lines);
-    const amountCts = totalCents(lines);
+    const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
+    const amountCts = totals.totalCts;
 
     if (amountCts <= 0) {
       return reply.code(400).send({ error: "Le montant du devis doit être strictement positif." });

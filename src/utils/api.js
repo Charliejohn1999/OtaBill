@@ -129,6 +129,7 @@ function mapLine(l) {
     description: l.description || "",
     qty: Number(l.quantity),
     price: Number(l.unitPrice),
+    vatRateCode: l.vatRateCode || null,
   };
 }
 
@@ -166,6 +167,7 @@ function toApiDevis(d) {
       description: l.description || null,
       quantity: Number(l.qty),
       unitPrice: Number(l.price),
+      vatRateCode: l.vatRateCode || null,
     })),
   };
 }
@@ -217,6 +219,7 @@ function toApiFacture(f) {
       description: l.description || null,
       quantity: Number(l.qty),
       unitPrice: Number(l.price),
+      vatRateCode: l.vatRateCode || null,
     })),
   };
 }
@@ -325,6 +328,10 @@ export const api = {
   },
 
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),
+
+  vatRates: {
+    get: () => request("/vat-rates"),
+  },
 
   settings: {
     documents: {

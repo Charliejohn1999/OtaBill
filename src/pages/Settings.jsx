@@ -116,6 +116,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         paymentTerms: user.paymentTerms || "",
         legalMentions: user.legalMentions || "",
         defaultCurrency: user.defaultCurrency || "EUR",
+        countryCode: user.countryCode || "CH",
+        vatRegime: user.vatRegime || "FRANCHISE",
       });
       setFieldErrors(validateProfileForm({
         name: user.name || "",
@@ -205,6 +207,32 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         <Section title="Informations légales" description="Numéros d'identification.">
           <Field label="Numéro d'identification" value={form.siret} onChange={set("siret")} placeholder="Numéro d'identification" half required error={fieldErrors.siret} help="SIRET, IDE ou identifiant équivalent selon le pays." />
           <Field label="N° TVA intracommunautaire" value={form.vatNumber} onChange={set("vatNumber")} placeholder="Numéro de TVA si applicable" half />
+        </Section>
+
+        <Section title="Facturation & TVA" description="Pays et régime de TVA appliqués à vos documents.">
+          <div className="flex-1 min-w-[200px]">
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Pays de facturation</span>
+            <select value={form.countryCode || "CH"} onChange={e => set("countryCode")(e.target.value)}
+              className="mt-1 w-full px-3 py-2.5 rounded-xl text-sm outline-none"
+              style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+              <option value="CH">Suisse (QR-facture, TVA CH)</option>
+              <option value="FR">France (TVA CGI)</option>
+            </select>
+          </div>
+          <div className="flex-1 min-w-[200px]">
+            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Régime de TVA</span>
+            <select value={form.vatRegime || "FRANCHISE"} onChange={e => set("vatRegime")(e.target.value)}
+              className="mt-1 w-full px-3 py-2.5 rounded-xl text-sm outline-none"
+              style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+              <option value="FRANCHISE">Non assujetti (franchise / exonéré)</option>
+              <option value="ASSUJETTI">Assujetti à la TVA</option>
+            </select>
+            <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>
+              {form.vatRegime === "ASSUJETTI"
+                ? "Un taux de TVA est demandé sur chaque ligne. Renseignez votre numéro de TVA ci-dessus."
+                : "Vos documents ne portent pas de TVA. Nous vous préviendrons si vous approchez du seuil."}
+            </p>
+          </div>
         </Section>
 
         <Section title="Paiement" description="Coordonnées bancaires et conditions par défaut.">

@@ -5,8 +5,25 @@ import {
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
 import { EUR } from "../utils";
+import { api } from "../utils/api";
+import { isAssujetti } from "../utils/vat";
 import { renderPreviewBlob, isClassicTheme } from "../utils/pdfRender";
 import { PdfCanvasPreview } from "./PdfCanvasPreview";
+
+// Régime TVA du compte (taux disponibles, défaut, mention) chargé une fois.
+// Franchise = pas de sélecteur de taux ; assujetti = un select par ligne.
+export function useVatInfo() {
+  const [vatInfo, setVatInfo] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    api.vatRates.get().then((info) => { if (!cancelled) setVatInfo(info); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+  const vatOptions = isAssujetti(vatInfo)
+    ? (vatInfo.rates || []).map((r) => ({ code: r.code, label: `${r.label} (${String(r.ratePpm / 10000).replace(".", ",")} %)` }))
+    : [];
+  return { vatInfo, vatOptions };
+}
 
 function getElapsed(date) {
   const diff = Math.floor((Date.now() - date.getTime()) / 1000);
@@ -228,7 +245,7 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
   );
 }
 
-export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver }) {
+export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver, vatOptions }) {
   const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
   return (
     <div
@@ -278,12 +295,44 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
               className="w-16 px-1.5 py-1 rounded-md text-[12px] outline-none text-center" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
           </label>
         )}
+        {vatOptions && vatOptions.length > 0 && (
+          <label className="flex items-center gap-1 text-[11px]" style={{ color: "var(--muted)" }}>
+            TVA
+            <select value={line.vatRateCode || vatOptions[0].code} onChange={e => onUpdate("vatRateCode", e.target.value)}
+              aria-label={`Taux de TVA de la ligne ${index + 1}`}
+              className="px-1.5 py-1 rounded-md text-[12px] outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
+              {vatOptions.map(o => <option key={o.code} value={o.code}>{o.label}</option>)}
+            </select>
+          </label>
+        )}
       </div>
     </div>
   );
 }
 
-export function FinancialSummary({ total, validCount }) {
+export function FinancialSummary({ total, validCount, breakdown }) {
+  // Assujetti (TVA due) : ventilation HT / TVA par taux / TTC.
+  if (breakdown && !breakdown.exempt) {
+    return (
+      <div className="rounded-xl p-4 mt-3" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+        <div className="flex justify-between items-center mb-1.5">
+          <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total HT</span>
+          <span className="text-sm font-semibold font-mono" style={{ color: "var(--text)" }}>{EUR(breakdown.net)}</span>
+        </div>
+        {breakdown.byRate.map((r, i) => (
+          <div key={i} className="flex justify-between items-center text-[12px] mb-0.5" style={{ color: "var(--faint)" }}>
+            <span>{r.label}</span>
+            <span className="font-mono">{EUR(r.amount)}</span>
+          </div>
+        ))}
+        <div className="flex justify-between items-center mt-1.5 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
+          <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total TTC</span>
+          <span className="text-lg font-bold font-mono" style={{ color: "var(--accent)" }}>{EUR(breakdown.total)}</span>
+        </div>
+      </div>
+    );
+  }
+  // Franchise (défaut) : HT = TTC, mention d'exonération.
   return (
     <div className="rounded-xl p-4 mt-3" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
       <div className="flex justify-between items-center mb-2">

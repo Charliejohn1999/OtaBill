@@ -119,6 +119,8 @@ test("devis creation recomputes amount from server-side lines", async () => {
   const app = await buildRouteApp(devisRoutes, "/api/devis", {
     client: { findFirst: mockFn(async () => ({ id: "client-a" })) },
     devis: { findFirst: mockFn(async () => null), create },
+    user: { findUnique: mockFn(async () => ({ countryCode: "CH", vatRegime: "FRANCHISE" })) },
+    vatRateSchedule: { findMany: mockFn(async () => []) },
   });
 
   await withApp(app, async () => {

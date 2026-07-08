@@ -62,7 +62,7 @@ function issuedFacture(overrides: Record<string, unknown> = {}) {
     subtitle: null,
     showSubtitle: false,
     pdfSettings: null,
-    client: { id: "client-a", name: "Client A" },
+    client: { id: "client-a", name: "Client A", addressLine1: "Grand-Rue 10", city: "Genève" },
     devis: null,
     lines: baseLines,
     ...overrides,
@@ -146,7 +146,7 @@ test("leaving DRAFT issues the invoice: frozen PDF with hash + snapshot, then st
       update: factureUpdate,
     },
     factureArtifact: { create: artifactCreate },
-    user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", countryCode: "CH", vatRegime: "FRANCHISE" })) },
+    user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", company: "Studio", address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE" })) },
     documentSettings: { findUnique: mockFn(async () => ({ vatMention: "TVA non applicable", showVatMention: true, footerText: null })) },
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   });
@@ -261,7 +261,9 @@ function avoirPrisma(original: any) {
       update: factureUpdate,
     },
     factureArtifact: { create: mockFn(async (args: any) => args.data) },
-    user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex" })) },
+    user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", company: "Studio", address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE" })) },
+    // Franchise : la résolution des taux d'un avoir partiel retombe sur ZERO.
+    vatRateSchedule: { findMany: mockFn(async () => []) },
     documentSettings: { findUnique: mockFn(async () => null) },
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   };

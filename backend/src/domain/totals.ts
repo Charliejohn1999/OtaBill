@@ -7,6 +7,7 @@ export type ApiLineInput = {
   description?: string | null;
   quantity: number;
   unitPrice: number;
+  vatRateCode?: string | null;
 };
 
 export type DomainLine = {
@@ -14,6 +15,7 @@ export type DomainLine = {
   description: string | null;
   quantityMilli: number;
   unitPriceCts: number;
+  vatRateCode: string | null;
 };
 
 export function normalizeLine(line: ApiLineInput): DomainLine {
@@ -22,6 +24,7 @@ export function normalizeLine(line: ApiLineInput): DomainLine {
     description: line.description?.trim() || null,
     quantityMilli: toMilli(line.quantity),
     unitPriceCts: toCents(line.unitPrice),
+    vatRateCode: line.vatRateCode ?? null,
   };
 }
 
