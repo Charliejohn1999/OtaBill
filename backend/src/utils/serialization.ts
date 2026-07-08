@@ -1,15 +1,23 @@
-import { Prisma } from "@prisma/client";
+import { fromCents, fromMilli } from "../domain/money.js";
+import { statusLabel } from "../domain/status.js";
 
-export function moneyToNumber(value: Prisma.Decimal | number | string | null | undefined) {
+// Frontière API : la base stocke des entiers (centimes, millièmes) et des
+// enums de statut ; l'API expose des nombres en unités et des libellés
+// français — le contrat consommé par le frontend ne change pas.
+
+export function moneyToNumber(value: number | string | null | undefined) {
   if (value === null || value === undefined) return null;
   return Number(value);
 }
 
-export function serializeLine<T extends { quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }>(line: T) {
+type RawLine = { quantityMilli: number; unitPriceCts: number };
+
+export function serializeLine<T extends RawLine>(line: T) {
+  const { quantityMilli, unitPriceCts, ...rest } = line;
   return {
-    ...line,
-    quantity: moneyToNumber(line.quantity),
-    unitPrice: moneyToNumber(line.unitPrice),
+    ...rest,
+    quantity: fromMilli(quantityMilli),
+    unitPrice: fromCents(unitPriceCts),
   };
 }
 
@@ -20,19 +28,23 @@ export function serializeAttachment<T extends { size: number; createdAt: Date }>
   return meta;
 }
 
-export function serializeDevis<T extends { amount: Prisma.Decimal; lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }>; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
+export function serializeDevis<T extends { amountCts: number; status: string; lines?: RawLine[]; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
+  const { amountCts, ...rest } = devis;
   return {
-    ...devis,
-    amount: moneyToNumber(devis.amount),
+    ...rest,
+    status: statusLabel("devis", devis.status),
+    amount: fromCents(amountCts),
     lines: devis.lines?.map(serializeLine),
     attachments: devis.attachments?.map(serializeAttachment),
   };
 }
 
-export function serializeFacture<T extends { amount: Prisma.Decimal; lines?: Array<{ quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }> }>(facture: T) {
+export function serializeFacture<T extends { amountCts: number; status: string; lines?: RawLine[] }>(facture: T) {
+  const { amountCts, ...rest } = facture;
   return {
-    ...facture,
-    amount: moneyToNumber(facture.amount),
+    ...rest,
+    status: statusLabel("facture", facture.status),
+    amount: fromCents(amountCts),
     lines: facture.lines?.map(serializeLine),
   };
 }

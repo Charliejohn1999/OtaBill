@@ -110,7 +110,7 @@ test("devis creation recomputes amount from server-side lines", async () => {
     id: "devis-1",
     number: args.data.number,
     status: args.data.status,
-    amount: args.data.amount,
+    amountCts: args.data.amountCts,
     clientId: args.data.clientId,
     userId: args.data.userId,
     client: { id: args.data.clientId },
@@ -134,7 +134,8 @@ test("devis creation recomputes amount from server-side lines", async () => {
     });
 
     assert.equal(response.statusCode, 201);
-    assert.equal(create.calls[0][0].data.amount, 350);
+    // Le domaine calcule en centimes entiers ; l'API ressort des unités.
+    assert.equal(create.calls[0][0].data.amountCts, 35000);
     assert.equal(JSON.parse(response.body).amount, 350);
   });
 });

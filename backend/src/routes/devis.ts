@@ -2,6 +2,8 @@ import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
+import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
+import { normalizeLines, totalCents } from "../domain/totals.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -26,7 +28,9 @@ type DevisBody = {
   pdfSettings?: any;
 };
 
-const VALID_DEVIS_STATUSES = ["brouillon", "envoyé", "accepté", "refusé"];
+// Libellés acceptés en entrée (canoniques + variantes historiques) ; la base
+// stocke l'enum DocStatus via parseStatus.
+const VALID_DEVIS_STATUSES = acceptedStatusInputs("devis");
 
 const lineInputSchema = {
   type: "object",
@@ -128,20 +132,6 @@ const attachmentBodySchema = {
   },
 };
 
-function normalizeLines(lines: LineInput[]) {
-  return lines.map((line) => ({
-    label: line.label.trim(),
-    description: line.description?.trim() || null,
-    quantity: line.quantity,
-    unitPrice: line.unitPrice,
-  }));
-}
-
-function amountFromLines(lines: LineInput[]) {
-  const total = lines.reduce((sum, line) => sum + line.quantity * line.unitPrice, 0);
-  return Math.round(total * 100) / 100;
-}
-
 export const devisRoutes: FastifyPluginAsync = async (app) => {
   app.get("/", async (request) => {
     const { userId } = request.user;
@@ -157,9 +147,9 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
     const lines = normalizeLines(body.lines);
-    const amount = amountFromLines(lines);
+    const amountCts = totalCents(lines);
 
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (amountCts <= 0) {
       return reply.code(400).send({ error: "Le montant du devis doit être strictement positif." });
     }
 
@@ -175,8 +165,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
         create: (number) => app.prisma.devis.create({
           data: {
             number,
-            status: body.status,
-            amount,
+            status: parseStatus("devis", body.status) ?? "DRAFT",
+            amountCts,
             date: body.date,
             payment: body.payment,
             legal: body.legal,
@@ -259,9 +249,9 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
     const lines = normalizeLines(body.lines);
-    const amount = amountFromLines(lines);
+    const amountCts = totalCents(lines);
 
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (amountCts <= 0) {
       return reply.code(400).send({ error: "Le montant du devis doit être strictement positif." });
     }
 
@@ -280,8 +270,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
         return tx.devis.update({
           where: { id: existing.id },
           data: {
-            status: body.status,
-            amount,
+            status: parseStatus("devis", body.status) ?? "DRAFT",
+            amountCts,
             date: body.date,
             payment: body.payment,
             legal: body.legal,
@@ -320,7 +310,7 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     try {
       const result = await app.prisma.devis.updateMany({
         where: { id: { in: ids }, userId },
-        data: { status },
+        data: { status: parseStatus("devis", status) ?? "DRAFT" },
       });
 
       const updated = await app.prisma.devis.findMany({
@@ -358,8 +348,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
     const results: Array<{ devisId: string; devisNumber: string; success: boolean; error?: string; facture?: any }> = [];
 
     for (const d of devisList) {
-      if (d.status !== "accepté") {
-        results.push({ devisId: d.id, devisNumber: d.number, success: false, error: `Statut "${d.status}" — seuls les devis acceptés peuvent être convertis` });
+      if (d.status !== "ACCEPTED") {
+        results.push({ devisId: d.id, devisNumber: d.number, success: false, error: `Statut "${statusLabel("devis", d.status)}" — seuls les devis acceptés peuvent être convertis` });
         continue;
       }
       if ((d as any).facture) {
@@ -376,8 +366,8 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
           create: (number) => app.prisma.facture.create({
             data: {
               number,
-              status: "brouillon",
-              amount: d.amount,
+              status: "DRAFT",
+              amountCts: d.amountCts,
               date: d.date,
               payment: d.payment,
               legal: d.legal,
@@ -392,8 +382,10 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
                     create: d.lines.map((l) => ({
                       label: l.label,
                       description: l.description,
-                      quantity: l.quantity,
-                      unitPrice: l.unitPrice,
+                      quantityMilli: l.quantityMilli,
+                      unitPriceCts: l.unitPriceCts,
+                      vatRateCode: l.vatRateCode,
+                      vatRatePpm: l.vatRatePpm,
                     })),
                   }
                 : undefined,
