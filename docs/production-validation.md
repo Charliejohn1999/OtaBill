@@ -91,13 +91,17 @@ For multi-tenant safety, repeat at least one read/write check with two different
 
 ## 6. PDF-specific validation
 
-The target PDF path is WeasyPrint for the `default` theme. The legacy `epure` theme is still routed through jsPDF for compatibility. See [ADR 002](decisions/002-pdf-rendering-strategy.md).
+The active PDF path is WeasyPrint for the `default` theme. Live preview and final PDFs must both go through Fastify and `pdf-service`. See [ADR 002](decisions/002-pdf-rendering-strategy.md).
 
 Validate:
 
-- `default` quote PDF renders via the backend/pdf-service path;
-- `default` invoice PDF renders via the backend/pdf-service path;
-- `epure` documents still render if existing data uses that theme;
+- saved quote PDF renders via the backend/pdf-service path;
+- saved invoice PDF renders via the backend/pdf-service path;
+- saved credit note PDF renders and does not include a QR payment section;
+- live preview quote uses the same layout/rules as the saved quote PDF;
+- live preview invoice uses the same layout/rules as the saved invoice PDF;
+- document settings propagate to the PDF: logo, document title, emitter/client/payment sections, column number, footer, RIB, VAT mention, CGV/mediator mentions;
+- Swiss invoice QR appears only when the invoice has a valid Swiss payment payload and creditor data;
 - PDF failures return a controlled user-facing error instead of breaking login or the main API;
 - PDF latency is acceptable under the configured timeout and rate limit.
 

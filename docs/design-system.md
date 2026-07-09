@@ -92,10 +92,10 @@ Ces tokens (`--ota-*`) sont reserves a la mascotte, au logo et aux loaders. Teal
 ## Typographie
 
 - **UI** : Geist (sans-serif), Geist Mono (montants, IDs, code)
-- **PDF** : Helvetica / Arial (voir `docs/pdf-spec.md`) — jsPDF ne supporte que les fonts standard
+- **PDF** : Lato embarquee dans `pdf-service/templates/fonts/`, rendue par WeasyPrint (voir `docs/pdf-spec.md`)
 
 | Style | Taille | Poids | Usage |
-|---|---|---|---|
+|---|---|---|
 | Display | 36px | 600 | — |
 | H1 | 28px | 600 | Titre de page |
 | H2 | 22px | 600 | Section |
@@ -151,24 +151,9 @@ Calme et confiant. Entrees ease-out (`cubic-bezier(0.22,1,0.36,1)`), 120–320ms
 - Mascotte : respiration lente (scale 1→1.045), jamais de wiggle
 - Respecter `prefers-reduced-motion`
 
-## PDF — Theme epure (tokens)
+## PDF
 
-Tokens specifiques au theme PDF `epure`. Ne pas coder en dur : utiliser ces noms semantiques.
-
-| Role | Token | Valeur | RGB |
-|---|---|---|---|
-| Marine (titres, en-tete tableau, noms, montants) | `--ep-navy` | `#15233F` | `21, 35, 63` |
-| Bleu accent (numero, barre TTC, titres section) | `--ep-blue` | `#2563EB` | `37, 99, 235` |
-| Encre (texte courant) | `--ep-ink` | `#1F2937` | `31, 41, 55` |
-| Texte doux (adresses, SIRET/TVA) | `--ep-soft` | `#6B7280` | `107, 114, 128` |
-| Filets (separateurs tableau) | `--ep-hair` | `#ECEFF4` | `236, 239, 244` |
-| Fond lignes de totaux | `--ep-grey` | `#F5F7FA` | `245, 247, 250` |
-| Sous-mention italique | `--ep-sub` | `#9AA3B2` | `154, 163, 178` |
-| Lignes de signature | `--ep-sig` | `#D6DBE4` | `214, 219, 228` |
-
-Police : **Manrope** (embarquee dans le PDF via base64, Regular 400 + ExtraBold 800).
-
-Spec complete : `docs/theme-epure-spec.md`
+Les tokens PDF actifs sont documentes dans `docs/pdf-spec.md`. Le theme produit actif est `default`, rendu par le backend et `pdf-service/`; les anciens tokens `epure` ne sont plus une surface maintenue.
 
 ## Dark mode
 

@@ -1,15 +1,13 @@
 import JSZip from "jszip";
 import { getDocumentPdfBlob } from "./pdfRender";
 
-// kind: "devis" | "factures". Le moteur (jsPDF ancien / WeasyPrint) est choisi
-// par document selon son thème.
-export async function downloadBulkPdf(docs, clients, kind) {
+// kind: "devis" | "factures". Tous les documents passent par le rendu serveur.
+export async function downloadBulkPdf(docs, _clients, kind) {
   const apiKind = kind === "devis" ? "devis" : "factures";
-  const getClient = (clientId) => clients.find((c) => c.id === clientId) || null;
   const zip = new JSZip();
 
   for (const doc of docs) {
-    const blob = await getDocumentPdfBlob(apiKind, doc, getClient(doc.clientId));
+    const blob = await getDocumentPdfBlob(apiKind, doc);
     zip.file(doc.number + ".pdf", blob);
   }
 

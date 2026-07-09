@@ -9,8 +9,7 @@ Lancement :
 """
 
 from fastapi import FastAPI, Response
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Any, Optional
 
 from context import build_context
@@ -20,6 +19,8 @@ app = FastAPI(title="OtaBill PDF service", version="1.0.0")
 
 
 class RenderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     docType: str
     document: dict[str, Any]
     client: Optional[dict[str, Any]] = None
@@ -27,6 +28,11 @@ class RenderRequest(BaseModel):
     settings: Optional[dict[str, Any]] = None
     paymentSection: Optional[dict[str, Any]] = None
     vat: Optional[dict[str, Any]] = None
+    logo: Optional[str] = None
+    footer: Optional[str] = None
+    bank: Optional[dict[str, Any]] = None
+    style: Optional[dict[str, Any]] = None
+    mentions: Optional[dict[str, Any]] = None
     theme: str = "default"
 
 

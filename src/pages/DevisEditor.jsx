@@ -15,7 +15,8 @@ import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
-import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
+import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
+import { normalizeUnit } from "../utils/units";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 
@@ -26,14 +27,53 @@ const VALIDITY_CHOICES = [
   ["CUSTOM", "Personnalisé"],
 ];
 
+function toDateInput(value) {
+  if (!value) return today();
+  const text = String(value).trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const fr = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (fr) return `${fr[3]}-${fr[2]}-${fr[1]}`;
+  const d = new Date(text);
+  return Number.isNaN(d.getTime()) ? today() : d.toISOString().slice(0, 10);
+}
+
+function formatDateFr(value) {
+  const input = toDateInput(value);
+  const [y, m, d] = input.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+function addDaysInput(dateInput, days) {
+  const d = new Date(`${dateInput}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function addMonthsInput(dateInput, months) {
+  const [year, month, day] = dateInput.split("-").map(Number);
+  const target = new Date(year, month - 1 + months, 1);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, lastDay));
+  return target.toISOString().slice(0, 10);
+}
+
+function validitySummary(mode, customDate, issueDateInput) {
+  if (mode === "RECEPTION") return "Validité : à réception.";
+  if (mode === "ONE_WEEK") return `Date de validité calculée : ${formatDateFr(addDaysInput(issueDateInput, 7))}.`;
+  if (mode === "ONE_MONTH") return `Date de validité calculée : ${formatDateFr(addMonthsInput(issueDateInput, 1))}.`;
+  if (customDate) return `Date de validité personnalisée : ${formatDateFr(customDate)}.`;
+  return "Choisissez une date de validité personnalisée.";
+}
+
 export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
   const [clientId, setClientId] = useState(prefill?.clientId || existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
-    if (existing?.lines?.length) return existing.lines.map(l => ({ ...l, unit: l.unit || "" }));
-    if (prefill?.lines?.length) return prefill.lines.map(l => ({ ...l, unit: l.unit || "" }));
+    if (existing?.lines?.length) return existing.lines.map(l => ({ ...l, unit: normalizeUnit(l.unit) }));
+    if (prefill?.lines?.length) return prefill.lines.map(l => ({ ...l, unit: normalizeUnit(l.unit) }));
     return [emptyLine()];
   });
   const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
@@ -43,8 +83,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
-  // Miroir synchrone de l'id enregistré : un envoi juste après une sauvegarde
-  // doit lire l'id sans attendre le prochain rendu React.
   const savedIdRef = useRef(existing?.id || null);
   const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
@@ -58,35 +96,75 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [showOptions, setShowOptions] = useState(false);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
-  const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
-  // Objet du devis affiché par défaut (désactivable dans les options).
-  const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
+  const subtitle = existing?.subtitle || "";
+  const showSubtitle = false;
   const [validityMode, setValidityMode] = useState(existing?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
     const d = existing?.validityDate ? new Date(existing.validityDate) : null;
     return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "";
   });
+  const [validityError, setValidityError] = useState("");
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
 
   const client = clients.find(c => c.id === clientId);
-  // Le devis enregistré (édition directe, ou créé via l'auto-save) : nécessaire
-  // pour les pièces jointes, qui ont besoin d'un id et d'une liste à jour.
   const savedDevis = existing || (savedId ? devis.find(d => d.id === savedId) : null);
+  const issueDate = existing?.date || today();
+  const issueDateInput = toDateInput(issueDate);
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions } = useVatInfo();
   const breakdown = computeBreakdown(lines, vatInfo);
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
 
   const updateLine = useCallback((i, field, value) => {
-    setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: value } : l));
+    setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: field === "unit" ? normalizeUnit(value) : value } : l));
   }, []);
   const removeLine = useCallback((i) => setLines(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev), []);
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
   const handleSuggestionSelect = useCallback((s) => {
-    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "flat", qty: 1, price: s.lastPrice }]);
+    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: normalizeUnit(s.unit), qty: 1, price: s.lastPrice }]);
   }, []);
+
+  const setMode = (mode) => {
+    setValidityMode(mode);
+    if (mode !== "CUSTOM") setValidityError("");
+  };
+
+  const setCustomValidityDate = (value) => {
+    if (value && value < issueDateInput) {
+      setValidityError("La date de validité ne peut pas être antérieure à la date d'émission du devis.");
+      return;
+    }
+    setValidityDate(value);
+    setValidityError("");
+  };
+
+  const validateValidity = ({ silent = false } = {}) => {
+    if (validityMode !== "CUSTOM") return true;
+    if (!validityDate) {
+      const message = "Choisissez une date de validité personnalisée.";
+      setValidityError(message);
+      if (!silent) toast("Erreur : " + message);
+      return false;
+    }
+    if (validityDate < issueDateInput) {
+      const message = "La date de validité ne peut pas être antérieure à la date d'émission du devis.";
+      setValidityError(message);
+      if (!silent) toast("Erreur : " + message);
+      return false;
+    }
+    setValidityError("");
+    return true;
+  };
+
+  useEffect(() => {
+    if (validityMode === "CUSTOM" && validityDate && validityDate < issueDateInput) {
+      setValidityDate("");
+      setValidityError("La date de validité a été vidée car elle était antérieure à la date d'émission.");
+    }
+  }, [issueDateInput, validityDate, validityMode]);
+
   const handleCreateClient = useCallback(async (payload) => {
     if (!onCreateClient || creatingClient) return;
     setCreatingClient(true);
@@ -109,17 +187,17 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const save = async (navigate = true, { silent = false } = {}) => {
     if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
+    if (!validateValidity({ silent })) return;
     const targetId = existing?.id || savedId;
-    // Réutilise l'id déjà créé : un auto-save ne doit jamais recréer un doublon.
     if (!targetId && creatingRef.current) return;
     if (!targetId) creatingRef.current = true;
     setSaving(true);
     const d = {
       id: targetId, clientId, amount: total, status,
-      date: existing?.date || today(), payment, legal, pdfSettings,
+      date: issueDate, payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       validityMode, validityDate: validityMode === "CUSTOM" ? (validityDate || null) : null,
-      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: l.unit || null, vatRateCode: l.vatRateCode || null })),
+      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
     };
     try {
       const result = await onSave(d);
@@ -130,23 +208,21 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
         try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch {}
       }
       setLastSaved(new Date());
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
+      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch(() => {});
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
-      // Toujours visible, préfixé "Erreur" pour s'afficher en rouge.
       toast("Erreur : " + (err.message || "impossible d’enregistrer le devis."));
       return undefined;
     }
     finally { creatingRef.current = false; setSaving(false); }
   };
 
-  // Envoi par email : on persiste d'abord les modifications (le PDF joint est
-  // rendu côté serveur à partir du devis enregistré), puis on ouvre le modal.
   const openSend = async () => {
     if (!clientId) { toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
+    if (!validateValidity()) return;
     const saved = await save(false, { silent: true });
     const resolved = saved || existing || (savedIdRef.current ? devis.find(d => d.id === savedIdRef.current) : null);
     if (!resolved?.id) { toast("Erreur : enregistre le devis avant de l'envoyer."); return; }
@@ -162,18 +238,18 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       toast(`Devis envoyé à ${result.email.toEmail}`);
       go("devis");
     } catch (err) {
-      throw err; // le modal affiche l'erreur et reste ouvert
+      throw err;
     } finally {
       setSending(false);
     }
   };
 
-  // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
   const autoSaveFirstRun = useRef(true);
-  const formSignature = JSON.stringify({ clientId, status, payment, legal, subtitle, showSubtitle, validityMode, validityDate, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, status, payment, legal, validityMode, validityDate, pdfSettings, lines });
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
     if (!clientId || validLines.length === 0) return;
+    if (validityMode === "CUSTOM" && (!validityDate || validityDate < issueDateInput)) return;
     const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -184,26 +260,25 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
+  const previewParams = {
+    docId: existing?.number || "APERÇU", date: issueDate,
+    client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
+    lines: validLines, total, payment, legal, pdfSettings,
+    subtitle, showSubtitle, validityMode, validityDate,
+  };
+
   const openPreview = async () => {
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
+    if (!validateValidity()) return;
     try {
-      const url = await renderPreviewUrl("devis", {
-        docId: existing?.number || "APERÇU", date: existing?.date || today(),
-        client: client || { name: "—" }, lines: validLines, total, payment, legal, pdfSettings,
-        subtitle, showSubtitle, validityMode, validityDate,
-      });
+      const url = await renderPreviewUrl("devis", previewParams);
       setPdfPreview({ url, name: (existing?.number || "devis") + ".pdf" });
     } catch (err) {
       toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
     }
   };
 
-  const pdfParams = {
-    docId: existing?.number || "APERÇU", date: existing?.date || today(),
-    client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
-    lines: validLines, total, payment, legal, pdfSettings,
-    subtitle, showSubtitle, validityMode, validityDate,
-  };
+  const pdfParams = previewParams;
 
   return (
     <div className="flex flex-col" style={{ height: "100vh" }}>
@@ -252,23 +327,15 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Date d'émission</label>
                     <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {existing?.date || today()}
+                      {formatDateFr(issueDate)}
                     </div>
                   </div>
-                </div>
-                <div>
-                  <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Objet du devis</label>
-                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Refonte du site vitrine"
-                    className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
-                  {!showSubtitle && (
-                    <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>Masqué sur le document — réactivable dans les options.</p>
-                  )}
                 </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Validité du devis</label>
                   <div className="flex flex-wrap gap-1.5">
                     {VALIDITY_CHOICES.map(([value, label]) => (
-                      <button key={value} type="button" onClick={() => setValidityMode(value)}
+                      <button key={value} type="button" onClick={() => setMode(value)}
                         className="px-3 py-2 rounded-lg text-[12px] font-medium transition-all"
                         style={{ border: `1.5px solid ${validityMode === value ? "var(--accent)" : "var(--border)"}`, background: validityMode === value ? "var(--accent-soft)" : "var(--surface2)", color: validityMode === value ? "var(--accent-text)" : "var(--muted)" }}>
                         {label}
@@ -276,9 +343,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                     ))}
                   </div>
                   {validityMode === "CUSTOM" && (
-                    <input type="date" value={validityDate} onChange={e => setValidityDate(e.target.value)}
-                      className="mt-2 px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                    <input type="date" min={issueDateInput} value={validityDate} onChange={e => setCustomValidityDate(e.target.value)}
+                      className="mt-2 px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: `1px solid ${validityError ? "var(--red)" : "var(--border)"}`, color: "var(--text)" }} />
                   )}
+                  <p className="text-[11px] mt-1.5" style={{ color: validityError ? "var(--red)" : "var(--faint)" }}>
+                    {validityError || validitySummary(validityMode, validityDate, issueDateInput)}
+                  </p>
                 </div>
                 <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>
                   <AttachmentsPanel
@@ -307,37 +377,31 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                 </button>
               }
             >
-              <div className="hidden sm:grid grid-cols-[1fr_72px_96px_96px] gap-3 px-3 py-2 mb-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide" style={{ background: "var(--surface2)", color: "var(--faint)", border: "1px solid var(--border)" }}>
-                <div>Description</div>
-                <div className="text-center">Qté</div>
-                <div className="text-right">Prix unit. HT</div>
-                <div className="text-right">Total HT</div>
+              <div className="flex flex-col gap-2">
+                {lines.map((l, i) => (
+                  <ArticleCard
+                    key={i}
+                    line={l}
+                    index={i}
+                    onUpdate={(field, val) => updateLine(i, field, val)}
+                    onRemove={() => removeLine(i)}
+                    onDuplicate={() => duplicateLine(i)}
+                    dragHandlers={getDragHandlers(i)}
+                    isDragging={dragIdx === i}
+                    isDragOver={dragOverIdx === i && dragIdx !== i}
+                    vatOptions={vatOptions}
+                  />
+                ))}
               </div>
-                <div className="flex flex-col gap-2">
-                  {lines.map((l, i) => (
-                    <ArticleCard
-                      key={i}
-                      line={l}
-                      index={i}
-                      onUpdate={(field, val) => updateLine(i, field, val)}
-                      onRemove={() => removeLine(i)}
-                      onDuplicate={() => duplicateLine(i)}
-                      dragHandlers={getDragHandlers(i)}
-                      isDragging={dragIdx === i}
-                      isDragOver={dragOverIdx === i && dragIdx !== i}
-                      vatOptions={vatOptions}
-                    />
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-2 mt-3">
-                  <button onClick={addLine} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg transition-colors" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-                    <Plus size={13} /> Ajouter une ligne
-                  </button>
-                  <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
-                    <History size={13} /> Réutiliser
-                  </button>
-                </div>
-                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <button onClick={addLine} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg transition-colors" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+                  <Plus size={13} /> Ajouter une ligne
+                </button>
+                <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
+                  <History size={13} /> Réutiliser
+                </button>
+              </div>
+              <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
@@ -346,33 +410,33 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
                     <CreditCard size={14} /> Paiement
                   </div>
-                <div>
-                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
-                    className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
-                </div>
-                <div>
-                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
-                    className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
-                </div>
+                  <div>
+                    <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
+                    <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
+                      className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  </div>
+                  <div>
+                    <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
+                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
+                      className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  </div>
                 </div>
 
                 <div className="grid gap-2">
-                <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
-                <ToggleLine label="Afficher l'objet du devis" checked={showSubtitle} onChange={setShowSubtitle} />
-                <ToggleLine label="Bon pour accord" checked={pdfSettings.showApprovalMention} onChange={v => setPdfSettings(p => ({ ...p, showApprovalMention: v }))} />
-                <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
-                <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
-                <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
+                  <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
+                  <ToggleLine label="Afficher le titre du devis" checked={pdfSettings.showDocumentTitle !== false} onChange={v => setPdfSettings(p => ({ ...p, showDocumentTitle: v }))} />
+                  <ToggleLine label="Bon pour accord" checked={pdfSettings.showApprovalMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showApprovalMention: v }))} />
+                  <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
+                  <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
+                  <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
 
-                <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
-                <ToggleLine label="Email" checked={pdfSettings.showEmail} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
-                <ToggleLine label="Téléphone" checked={pdfSettings.showPhone} onChange={v => setPdfSettings(p => ({ ...p, showPhone: v }))} />
-                <ToggleLine label="Adresse" checked={pdfSettings.showAddress} onChange={v => setPdfSettings(p => ({ ...p, showAddress: v }))} />
-                <ToggleLine label="SIRET" checked={pdfSettings.showSiret} onChange={v => setPdfSettings(p => ({ ...p, showSiret: v }))} />
-                <ToggleLine label="IBAN" checked={pdfSettings.showIbanOnQuotes} onChange={v => setPdfSettings(p => ({ ...p, showIbanOnQuotes: v }))} />
-                <ToggleLine label="BIC" checked={pdfSettings.showBicOnQuotes} onChange={v => setPdfSettings(p => ({ ...p, showBicOnQuotes: v }))} />
+                  <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
+                  <ToggleLine label="Email" checked={pdfSettings.showEmail !== false} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
+                  <ToggleLine label="Téléphone" checked={pdfSettings.showPhone !== false} onChange={v => setPdfSettings(p => ({ ...p, showPhone: v }))} />
+                  <ToggleLine label="Adresse" checked={pdfSettings.showAddress !== false} onChange={v => setPdfSettings(p => ({ ...p, showAddress: v }))} />
+                  <ToggleLine label="SIRET" checked={pdfSettings.showSiret !== false} onChange={v => setPdfSettings(p => ({ ...p, showSiret: v }))} />
+                  <ToggleLine label="IBAN" checked={pdfSettings.showIbanOnQuotes === true} onChange={v => setPdfSettings(p => ({ ...p, showIbanOnQuotes: v }))} />
+                  <ToggleLine label="BIC" checked={pdfSettings.showBicOnQuotes === true} onChange={v => setPdfSettings(p => ({ ...p, showBicOnQuotes: v }))} />
                 </div>
 
                 <div className="grid gap-3 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
@@ -387,7 +451,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
         </div>
 
         <div className="hidden lg:flex flex-1 min-w-0">
-          <DocPreview type="devis" params={pdfParams} disabled={!clientId || validLines.length === 0} />
+          <DocPreview type="devis" params={pdfParams} disabled={!clientId || validLines.length === 0 || Boolean(validityError)} />
         </div>
       </div>
 

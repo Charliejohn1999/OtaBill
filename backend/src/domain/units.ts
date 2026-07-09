@@ -2,15 +2,15 @@
 // traduit (celui-ci peut changer sans migration). Le PDF reçoit le libellé
 // déjà résolu ; l'éditeur mappe code -> libellé pour le sélecteur.
 
-export type UnitCode = "flat" | "unit" | "hour" | "day" | "minute";
+export type UnitCode = "flat" | "hour" | "minute" | "day" | "unit";
 
 // Ordre = ordre d'affichage dans le sélecteur.
 const UNIT_LABELS: Record<UnitCode, string> = {
   flat: "Forfait",
-  unit: "Unité",
   hour: "Heure",
-  day: "Jour",
   minute: "Minute",
+  day: "Jour",
+  unit: "Unité",
 };
 
 export const UNIT_CODES = Object.keys(UNIT_LABELS) as UnitCode[];
@@ -23,7 +23,7 @@ export function isUnitCode(value: unknown): value is UnitCode {
 }
 
 // Normalise une entrée API en code stable ; null si absent/inconnu (le rendu
-// retombera sur le forfait, comportement rétrocompatible).
+// retombera sur le forfait uniquement pour les anciennes données sans unité).
 export function parseUnit(input: unknown): UnitCode | null {
   return isUnitCode(input) ? input : null;
 }

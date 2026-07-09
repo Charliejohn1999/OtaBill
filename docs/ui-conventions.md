@@ -2,7 +2,7 @@
 
 ## Layout principal
 
-```
+```text
 ┌────────────────────────────────────────────────┐
 │                   Topbar (60px, sticky)         │
 ├──────────┬─────────────────────────────────────┤
@@ -43,14 +43,15 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Onglets : Document, Articles, Paiement, Apparence
 - Lignes dynamiques : ajout, suppression, duplication, reordonnancement (drag-and-drop)
 - Selection client avec autocomplete (`ServicePicker`)
-- Preview PDF live a droite (`PdfLivePreview`) avec debounce 400ms
+- Preview PDF live a droite via `DocPreview` + `PdfCanvasPreview`
+- Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
 - Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
 - Bouton telecharger PDF + plein ecran
 
 ### Settings (Apparence, Settings)
 
 - Panneaux en grille : Design, Contenu, Preview
-- Toggles switch pour chaque option
+- Toggles switch pour chaque option visible et supportee
 - Picker couleur pour accent
 - Reset aux valeurs par defaut
 
@@ -89,8 +90,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - **Pas de librairie** (pas Redux, Zustand, Jotai)
 - State global dans `App.jsx` via `useState` : user, route, clients, devis, factures, documentSettings, dark
 - Callbacks passes en props : `onAdd`, `onUpdate`, `onDelete`, `onSave`
-- `usePersistedState` pour la persistence localStorage
-- API via `src/utils/api.js` (fetch wrapper + auth header)
+- `usePersistedState` pour la persistence localStorage non sensible
+- API via `src/utils/api.js` (fetch wrapper + credentials cookie)
 
 ## Composants du Design System
 

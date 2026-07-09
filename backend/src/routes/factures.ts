@@ -7,6 +7,7 @@ import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstrain
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
+import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
@@ -47,8 +48,6 @@ type FactureStatusBody = {
   dueDate?: string | null;
 };
 
-// Libellés acceptés en entrée (canoniques + variantes historiques) ; la base
-// stocke l'enum DocStatus via parseStatus.
 const VALID_FACTURE_STATUSES = acceptedStatusInputs("facture");
 
 const lineInputSchema = {
@@ -61,7 +60,7 @@ const lineInputSchema = {
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
     vatRateCode: { type: ["string", "null"], maxLength: 30 },
-    unit: { type: ["string", "null"], maxLength: 20 },
+    unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
   },
 };
 
@@ -155,7 +154,7 @@ const pdfPreviewBodySchema = {
           quantity: { type: "number" },
           unitPrice: { type: "number" },
           vatRateCode: { type: ["string", "null"] },
-          unit: { type: ["string", "null"] },
+          unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
         },
       },
     },
@@ -196,14 +195,11 @@ const sendBodySchema = {
   },
 };
 
-// Le rendu PDF est injectable pour les tests (pas d'appel au pdf-service).
-// Le mailer l'est aussi (pas d'envoi réel en test).
 export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = createMailer()): FastifyPluginAsync {
   const renderFor: RenderPdfFor = renderPdfFor ?? (async (appRef, userId, factureId) =>
     (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId })).buffer);
 
   return async (app) => {
-  // Émission : premier passage hors brouillon → snapshot + PDF figé + hash.
   const issue = (userId: string, factureId: string) =>
     issueFactureIfNeeded(app.prisma, userId, factureId, () => renderFor(app, userId, factureId));
 
@@ -221,7 +217,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const { userId } = request.user;
     const body = request.body as FactureBody;
 
-    // Appartenance du client et du devis source vérifiée avant la TVA.
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
@@ -275,7 +270,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
           include: includeRelations,
         }),
       });
-      // Créée directement en statut émis (envoyée/payée…) : émission immédiate.
       const finalFacture = facture.status !== "DRAFT"
         ? await issue(userId, facture.id) ?? facture
         : facture;
@@ -310,8 +304,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
   app.get<{ Params: IdParams; Querystring: { theme?: string } }>("/:id/pdf", async (request, reply) => {
     const { userId } = request.user;
 
-    // Facture émise : on sert le PDF figé à l'émission, jamais un re-rendu
-    // (un changement de template ne doit pas altérer un document légal).
     const artifact = await app.prisma.factureArtifact.findFirst({
       where: { factureId: request.params.id, facture: { userId } },
     });
@@ -377,13 +369,10 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
       const targetStatus = parseStatus("facture", body.status) ?? "DRAFT";
 
-      // Une facture émise ne redevient jamais brouillon.
       if (existing.issuedAt && targetStatus === "DRAFT") {
         return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
       }
 
-      // Premier passage hors brouillon = émission (snapshot + PDF figé).
-      // En cas d'échec du rendu, le statut n'est pas modifié.
       if (!existing.issuedAt && targetStatus !== "DRAFT") {
         await issue(userId, existing.id);
       }
@@ -441,8 +430,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         select: { id: true, issuedAt: true },
       });
 
-      // Retour en brouillon impossible pour les émises ; passage hors
-      // brouillon = émission de chaque facture non encore émise.
       let eligibleIds = candidates.map((f) => f.id);
       if (targetStatus === "DRAFT") {
         eligibleIds = candidates.filter((f) => !f.issuedAt).map((f) => f.id);
@@ -477,8 +464,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const body = request.body as FactureBody;
 
     try {
-      // L'immutabilité est vérifiée AVANT de résoudre la TVA : inutile de
-      // calculer les taux d'un document qu'on va refuser.
       const existing = await app.prisma.facture.findFirst({
         where: { id: request.params.id, userId },
       });
@@ -562,7 +547,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       select: { id: true, number: true, issuedAt: true },
     });
 
-    // Les factures émises ne se suppriment pas : elles se corrigent par avoir.
     const skipped = facturesList.filter(f => f.issuedAt).map(f => f.number);
     const toDelete = facturesList.filter(f => !f.issuedAt).map(f => f.id);
 
@@ -598,7 +582,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     }
   });
 
-  // --- Avoir (note de crédit) : la seule correction possible après émission ---
   app.post<{ Params: IdParams }>("/:id/avoir", { schema: { body: avoirBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as { lines?: LineInput[]; reason?: string | null };
@@ -615,9 +598,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       return reply.code(400).send({ error: "Cette facture est encore en brouillon : modifie-la directement." });
     }
 
-    // Lignes créditées : celles fournies (en positif) ou toutes les lignes de
-    // l'original. Elles sont stockées en NÉGATIF — l'avoir porte des montants
-    // négatifs de bout en bout (lignes, total, PDF, dashboard).
     const creditedLines = body.lines?.length
       ? (await resolveLinesAndTotal(app.prisma, userId, body.lines)).lines.map((l) => ({ ...l, unitPriceCts: -Math.abs(l.unitPriceCts) }))
       : original.lines.map((l) => ({
@@ -630,7 +610,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
           vatRatePpm: l.vatRatePpm,
         }));
 
-    // Total TTC crédité (les taux TVA des lignes s'appliquent en négatif).
     const amountCts = computeVatTotals(creditedLines).totalCts;
     if (amountCts >= 0) {
       return reply.code(400).send({ error: "Le montant de l'avoir doit être strictement négatif." });
@@ -668,11 +647,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         }),
       });
 
-      // Un avoir est émis par nature : snapshot + PDF figé immédiatement.
       const issued = await issue(userId, avoir.id) ?? avoir;
 
-      // Avoir total → la facture d'origine est annulée (statut seulement,
-      // le contenu reste évidemment figé).
       let originalStatus: string | null = null;
       if (Math.abs(amountCts) === original.amountCts) {
         const updated = await app.prisma.facture.update({
@@ -702,9 +678,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     }
   });
 
-  // --- Envoi par email ---
-  // Envoyer une facture l'émet d'abord (figée + PDF de référence), puis joint
-  // ce PDF figé : le document légal envoyé est exactement celui qui est stocké.
   app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
 
@@ -717,7 +690,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     let facture: any;
     let pdf: Buffer;
     try {
-      // Émission (idempotente) : conformité vérifiée, snapshot + PDF figé créés.
       facture = await issue(userId, existing.id);
       if (!facture) return notFound(reply, "Facture");
 
@@ -748,8 +720,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         body: request.body as SendBody,
       });
 
-      // Une facture en brouillon émise passe en « envoyée » ; un statut déjà
-      // avancé (payée…) n'est jamais rétrogradé.
       let updated = facture;
       if (facture.status === "DRAFT") {
         updated = await app.prisma.facture.update({

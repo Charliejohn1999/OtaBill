@@ -16,15 +16,12 @@ from weasyprint import HTML
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
-# Thèmes disponibles (bleu par défaut, navy "Épuré")
+# Thème actif unique. La personnalisation vient du payload (`style.brand`,
+# décorations, sections, logo, RIB, mentions), pas d'un second moteur/modèle.
 THEMES = {
     "default": {
         "brand": "#1A73E8", "brand_text": "#FFFFFF",
         "decor": "#D2D9E3", "decor_fill": "#E4EBF4",
-    },
-    "epure": {  # navy "Épuré"
-        "brand": "#1B2A4A", "brand_text": "#FFFFFF",
-        "row": "#F2F4F8", "decor": "#C9D2E0", "decor_fill": "#E6EAF2",
     },
 }
 
