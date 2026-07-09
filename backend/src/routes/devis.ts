@@ -628,7 +628,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     const { userId } = request.user;
     const devis = await app.prisma.devis.findFirst({
       where: { id: request.params.id, userId },
-      include: { client: true, lines: { orderBy: { id: "asc" as const } } },
+      include: includeRelations,
     });
     if (!devis) return notFound(reply, "Devis");
 
