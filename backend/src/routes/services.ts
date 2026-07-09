@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { notFound, prismaError } from "../utils/http.js";
+import { UNIT_CODES } from "../domain/units.js";
 
 type IdParams = { id: string };
 
@@ -128,11 +129,12 @@ export const serviceRoutes: FastifyPluginAsync = async (app) => {
             items: {
               type: "object",
               required: ["label", "unitPrice"],
+              additionalProperties: false,
               properties: {
                 label: { type: "string", minLength: 1 },
                 description: { type: ["string", "null"] },
                 unitPrice: { type: "number", minimum: 0 },
-                unit: { type: ["string", "null"] },
+                unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
               },
             },
           },
