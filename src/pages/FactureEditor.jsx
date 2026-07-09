@@ -14,14 +14,14 @@ import { EUR, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
-import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
+import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
+import { normalizeUnit } from "../utils/units";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
+const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
 export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
-  // Facture émise : contenu inaltérable (loi FR/CH). L'éditeur passe en
-  // lecture seule et propose la correction par avoir.
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
 
@@ -29,7 +29,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [src, setSrc] = useState(existing?.fromDevis || acceptedDevis[0]?.id || "");
   const [clientId, setClientId] = useState(existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
-    if (existing?.lines?.length) return existing.lines.map(l => ({ ...l, unit: l.unit || "" }));
+    if (existing?.lines?.length) return existing.lines.map(normalizeEditorLine);
     return [emptyLine()];
   });
   const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
@@ -39,9 +39,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
-  // Miroir synchrone de savedId : l'état React est mis à jour de façon
-  // asynchrone, donc deux sauvegardes rapprochées (auto-save + clic « Émettre »)
-  // pouvaient recréer une 2e facture → 409 (numéro/devis déjà pris).
   const savedIdRef = useRef(existing?.id || null);
   const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
@@ -54,7 +51,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
-  // Objet de la facture affiché par défaut (désactivable dans les options).
   const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
@@ -63,7 +59,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
   const srcAlreadyConverted = mode === "convert" && src && alreadyConverted(src);
 
-  const effectiveLines = mode === "convert" && srcDevis && !existing ? srcDevis.lines : lines;
+  const effectiveLines = mode === "convert" && srcDevis && !existing ? srcDevis.lines.map(normalizeEditorLine) : lines;
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
   const client = clients.find(c => c.id === effectiveClient);
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
@@ -73,20 +69,20 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const canSave = (existing || savedId) ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
 
   const updateLine = useCallback((i, field, value) => {
-    setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: value } : l));
+    setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: field === "unit" ? normalizeUnit(value) : value } : l));
   }, []);
   const removeLine = useCallback((i) => setLines(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev), []);
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
   const handleSuggestionSelect = useCallback((s) => {
-    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "flat", qty: 1, price: s.lastPrice }]);
+    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: normalizeUnit(s.unit), qty: 1, price: s.lastPrice }]);
   }, []);
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
 
   const importFromDevis = () => {
     if (srcDevis?.lines?.length) {
-      setLines(srcDevis.lines.map(l => ({ ...l, unit: l.unit || "" })));
+      setLines(srcDevis.lines.map(normalizeEditorLine));
       setMode("manual");
       setClientId(srcDevis.clientId);
       if (srcDevis.payment) setPayment(srcDevis.payment);
@@ -101,7 +97,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       return;
     }
     const targetId = existing?.id || savedIdRef.current || savedId;
-    // Réutilise l'id déjà créé : un auto-save ne doit jamais recréer un doublon.
     if (!targetId && creatingRef.current) return;
     if (!targetId) creatingRef.current = true;
     setSaving(true);
@@ -111,28 +106,23 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       date: existing?.date || today(), due: status === "payée" || status === "payé" ? "Réglée" : "À réception",
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
-      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: l.unit || null, vatRateCode: l.vatRateCode || null })),
+      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
     };
     try {
       const result = await onSave(f);
       if (result?.id) { savedIdRef.current = result.id; setSavedId(result.id); }
       setLastSaved(new Date());
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
+      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch(() => {});
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
-      // Toujours visible (même pendant un auto-save), et préfixé "Erreur" pour
-      // s'afficher en rouge (l'AppToast déduit le ton du préfixe).
       toast("Erreur : " + (err.message || "impossible d’enregistrer la facture."));
       return undefined;
     }
     finally { creatingRef.current = false; setSaving(false); }
   };
 
-  // Envoi par email : émet la facture (contenu figé) puis joint le PDF de
-  // référence. On persiste d'abord les modifications si elle est encore
-  // en brouillon ; une facture déjà émise est renvoyée telle quelle.
   const openSend = async () => {
     let resolved = existing;
     if (!isIssued) {
@@ -153,15 +143,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       toast(`Facture envoyée à ${result.email.toEmail}`);
       go("factures");
     } catch (err) {
-      throw err; // le modal affiche l'erreur et reste ouvert
+      throw err;
     } finally {
       setSending(false);
     }
   };
 
-  // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
-  // On n'auto-crée pas une facture neuve issue d'une conversion (ce flux se
-  // termine par un enregistrement explicite + navigation).
   const autoSaveFirstRun = useRef(true);
   const formSignature = JSON.stringify({ mode, src, clientId, status, payment, legal, subtitle, showSubtitle, pdfSettings, lines });
   useEffect(() => {
@@ -194,29 +181,25 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
+  const previewParams = {
+    docId: existing?.number || "APERÇU", date: existing?.date || today(),
+    client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
+    amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
+    lines: validLines, payment, legal, pdfSettings,
+    subtitle, showSubtitle,
+  };
+
   const openPreview = async () => {
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
     try {
-      const url = await renderPreviewUrl("facture", {
-        docId: existing?.number || "APERÇU", date: existing?.date || today(),
-        client: client || { name: "—" }, amount: total, status,
-        fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
-        lines: validLines, payment, legal, pdfSettings,
-        subtitle, showSubtitle,
-      });
+      const url = await renderPreviewUrl("facture", previewParams);
       setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
     } catch (err) {
       toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
     }
   };
 
-  const pdfParams = {
-    docId: existing?.number || "APERÇU", date: existing?.date || today(),
-    client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
-    amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
-    lines: validLines, payment, legal, pdfSettings,
-    subtitle: showSubtitle ? subtitle : null,
-  };
+  const pdfParams = previewParams;
 
   return (
     <div className="flex flex-col" style={{ height: "100vh" }}>
@@ -374,12 +357,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 </button>
               )}
             >
-              <div className="hidden sm:grid grid-cols-[1fr_72px_96px_96px] gap-3 px-3 py-2 mb-2 rounded-xl text-[10px] font-semibold uppercase tracking-wide" style={{ background: "var(--surface2)", color: "var(--faint)", border: "1px solid var(--border)" }}>
-                <div>Description</div>
-                <div className="text-center">Qté</div>
-                <div className="text-right">Prix unit. HT</div>
-                <div className="text-right">Total HT</div>
-              </div>
                 {mode === "convert" && !existing && srcDevis && srcDevis.lines?.length > 0 && (
                   <div className="mb-4">
                     <div className="text-[11px] font-medium mb-2" style={{ color: "var(--faint)" }}>Lignes du devis source (lecture seule)</div>
@@ -395,7 +372,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   </div>
                 )}
 
-                {/* Editable lines */}
                 {(mode === "manual" || existing) && (
                   <>
                     <div className="flex flex-col gap-2">
@@ -456,18 +432,18 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 <div className="grid gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
                 <ToggleLine label="Afficher l'objet de la facture" checked={showSubtitle} onChange={setShowSubtitle} />
-                <ToggleLine label="Référence devis source" checked={pdfSettings.showSourceQuoteRef} onChange={v => setPdfSettings(p => ({ ...p, showSourceQuoteRef: v }))} />
-                <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
+                <ToggleLine label="Titre de la facture" checked={pdfSettings.showDocumentTitle !== false} onChange={v => setPdfSettings(p => ({ ...p, showDocumentTitle: v }))} />
+                <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
                 <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
                 <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
 
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
-                <ToggleLine label="Email" checked={pdfSettings.showEmail} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
-                <ToggleLine label="Téléphone" checked={pdfSettings.showPhone} onChange={v => setPdfSettings(p => ({ ...p, showPhone: v }))} />
-                <ToggleLine label="Adresse" checked={pdfSettings.showAddress} onChange={v => setPdfSettings(p => ({ ...p, showAddress: v }))} />
-                <ToggleLine label="SIRET" checked={pdfSettings.showSiret} onChange={v => setPdfSettings(p => ({ ...p, showSiret: v }))} />
-                <ToggleLine label="IBAN" checked={pdfSettings.showIbanOnInvoices} onChange={v => setPdfSettings(p => ({ ...p, showIbanOnInvoices: v }))} />
-                <ToggleLine label="BIC" checked={pdfSettings.showBicOnInvoices} onChange={v => setPdfSettings(p => ({ ...p, showBicOnInvoices: v }))} />
+                <ToggleLine label="Email" checked={pdfSettings.showEmail !== false} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
+                <ToggleLine label="Téléphone" checked={pdfSettings.showPhone !== false} onChange={v => setPdfSettings(p => ({ ...p, showPhone: v }))} />
+                <ToggleLine label="Adresse" checked={pdfSettings.showAddress !== false} onChange={v => setPdfSettings(p => ({ ...p, showAddress: v }))} />
+                <ToggleLine label="SIRET" checked={pdfSettings.showSiret !== false} onChange={v => setPdfSettings(p => ({ ...p, showSiret: v }))} />
+                <ToggleLine label="IBAN" checked={pdfSettings.showIbanOnInvoices !== false} onChange={v => setPdfSettings(p => ({ ...p, showIbanOnInvoices: v }))} />
+                <ToggleLine label="BIC" checked={pdfSettings.showBicOnInvoices !== false} onChange={v => setPdfSettings(p => ({ ...p, showBicOnInvoices: v }))} />
                 </div>
 
                 <div className="grid gap-3 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
