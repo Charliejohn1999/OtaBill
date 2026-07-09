@@ -9,7 +9,7 @@
   @font-face { font-family:"Lato"; font-weight:900; font-style:normal; src:url("fonts/Lato-Black.ttf"); }
   @font-face { font-family:"Lato"; font-weight:400; font-style:italic; src:url("fonts/Lato-Italic.ttf"); }
 
-  /* ---- Thème (surchargeable : bleu par défaut, navy "Épuré"...) ---- */
+  /* ---- Thème et personnalisation ---- */
   :root{
     --brand: {{ (style.brand if style and style.brand else theme.brand) | default("#1A73E8") }};
     --brand-text: {{ theme.brand_text | default("#FFFFFF") }};
@@ -34,10 +34,8 @@
     }
   }
 
-  /* Pied de page configurable (élément « running », répété sur chaque page). */
   .footer-run{ position: running(footer); font-family:"Lato"; font-size:7.5pt; color:var(--soft); text-align:center; }
 
-  /* ---- QR-facture : feuille dédiée, partie paiement au bas (spec SIX) ---- */
   @page qr{ size: A4; margin: 0; @bottom-right{ content: none; } }
   .qr-sheet{ page: qr; break-before: page; position: relative; height: 296mm; }
   .qr-sheet .qr-holder{ position: absolute; bottom: 0; left: 0; width: 210mm; }
@@ -47,13 +45,11 @@
   html,body{ margin:0; padding:0; }
   body{ font-family:"Lato",sans-serif; color:var(--ink); font-size:9pt; line-height:1.35; }
 
-  /* ---- Décorations d'angles (répétées sur chaque page) ---- */
   .decor{ position:fixed; left:-13mm; width:210mm; z-index:-1; }
   .decor svg{ display:block; width:100%; height:auto; }
   .decor-top{ top:-16mm; }
   .decor-bottom{ bottom:-17mm; }
 
-  /* ---- En-tête : logo à gauche, type/objet/numéro à droite ---- */
   .head{ width:100%; border-collapse:collapse; margin-bottom:14pt; }
   .head td{ vertical-align:top; padding:0; }
   .head .head-left{ width:45%; }
@@ -63,20 +59,17 @@
   .head .title{ font-weight:700; color:var(--brand); font-size:14.5pt; margin:0 0 3pt; }
   .head .number{ font-weight:700; color:var(--brand); font-size:13pt; margin:0; }
 
-  /* ---- Émetteur / client ---- */
   .parties{ width:100%; border-collapse:collapse; margin-bottom:16pt; }
   .parties td{ vertical-align:top; width:50%; padding:0; }
   .parties .right{ text-align:right; }
   .name{ font-weight:700; }
   .gap{ display:block; height:7pt; }
 
-  /* ---- Dates ---- */
   .dates{ margin-bottom:14pt; }
   .dates .row{ margin:0 0 2pt; }
   .dates .lbl{ font-weight:700; color:var(--brand); }
   .dates .val{ font-weight:700; color:var(--ink); margin-left:14pt; }
 
-  /* ---- Tableau des lignes ---- */
   table.items{ width:100%; border-collapse:collapse; table-layout:fixed; }
   table.items thead th{
     background:var(--brand); color:var(--brand-text); font-weight:700; font-size:8pt;
@@ -110,7 +103,6 @@
   .desc .note-sep{ width:120pt; border-top:0.6pt solid var(--line); margin:6pt 0 4pt; }
   .desc .note{ color:var(--muted); font-size:7.5pt; }
 
-  /* ---- Bas de page : conditions + total ---- */
   .lower{ width:100%; border-collapse:collapse; margin-top:18pt; }
   .lower td{ vertical-align:top; width:50%; padding:0; }
   .lower td.left{ padding-right:14pt; }
@@ -122,11 +114,9 @@
   .total-bar{ width:100%; border-collapse:collapse; }
   .total-bar td{ background:var(--brand); color:var(--brand-text); font-weight:700; font-size:11pt; padding:7pt 10pt; }
   .total-bar td.r{ text-align:right; }
-  /* Lignes intermédiaires (HT, TVA par taux) : plus discrètes que le TTC. */
   .total-bar tr.sub td{ background:var(--decor-fill); color:var(--ink); font-weight:600; font-size:9.5pt; padding:5pt 10pt; }
   .tva{ color:var(--muted); font-size:8.5pt; margin:7pt 0 12pt; }
 
-  /* ---- Mentions bas de document (CGV, médiation) ---- */
   .mentions{ margin-top:16pt; }
   .mentions .m-title{ font-weight:700; color:var(--brand); font-size:8.5pt; margin:8pt 0 2pt; }
   .mentions .m-text{ color:var(--muted); font-size:7.5pt; margin:0; white-space:pre-line; }
@@ -139,7 +129,6 @@
 </head>
 <body>
 
-  <!-- Décorations (désactivables) -->
   {% if style.get('decorations', True) %}
   <div class="decor decor-top">
     {% set c_decor = theme.decor | default("#D2D9E3") %}
@@ -172,24 +161,21 @@
   </div>
   {% endif %}
 
-  <!-- Pied de page configurable -->
   {% if footer %}<div class="footer-run">{{ footer }}</div>{% endif %}
 
-  <!-- En-tête -->
   <table class="head">
     <tr>
       <td class="head-left">
         {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
       </td>
       <td class="head-right">
-        <p class="doctype">{{ doc_type }}</p>
+        {% if style.get('showDocumentTitle', True) %}<p class="doctype">{{ doc_type }}</p>{% endif %}
         {% if title %}<p class="title">{{ title }}</p>{% endif %}
         <p class="number">{{ number }}</p>
       </td>
     </tr>
   </table>
 
-  <!-- Émetteur / client -->
   <table class="parties">
     <tr>
       <td>
@@ -215,13 +201,11 @@
     </tr>
   </table>
 
-  <!-- Dates -->
   <div class="dates">
     <p class="row"><span class="lbl">Date d&#8217;émission</span><span class="val">{{ issue_date }}</span></p>
     <p class="row"><span class="lbl">{{ due_label }}</span><span class="val">{{ due_date }}</span></p>
   </div>
 
-  <!-- Lignes -->
   {% set show_num = style.get('showColumnNumber', True) %}
   <table class="items">
     <thead>
@@ -258,7 +242,6 @@
     </tbody>
   </table>
 
-  <!-- Conditions + total -->
   <table class="lower">
     <tr>
       <td class="left">
