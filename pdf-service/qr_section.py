@@ -41,9 +41,9 @@ def _qrbill_party(party: dict | None) -> dict | None:
     pcode = (party.get("pcode") or party.get("postalCode") or "").strip() or None
     city = (party.get("city") or "").strip() or None
     if not pcode or not city:
-      parsed_pcode, parsed_city = _split_postal_city(party.get("line2"))
-      pcode = pcode or parsed_pcode
-      city = city or parsed_city
+        parsed_pcode, parsed_city = _split_postal_city(party.get("line2"))
+        pcode = pcode or parsed_pcode
+        city = city or parsed_city
 
     if not name or not pcode or not city:
         return None
