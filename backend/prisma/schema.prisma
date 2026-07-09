@@ -87,6 +87,7 @@ model User {
   passwordResets   PasswordResetToken[]
   sessions         Session[]
   emailVerifications EmailVerificationToken[]
+  emailMessages    EmailMessage[]
 
   @@index([role])
   @@index([status])
@@ -329,6 +330,7 @@ model Devis {
   facture   Facture?
   aiDrafts  AiDraft[]
   attachments DevisAttachment[]
+  emailMessages EmailMessage[]
   subtitle    String?
   showSubtitle Boolean  @default(false)
   pdfSettings Json?
@@ -351,6 +353,31 @@ model DevisAttachment {
   createdAt DateTime @default(now())
 
   @@index([devisId])
+}
+
+// Historique des emails envoyés (devis/factures) : traçabilité de l'envoi,
+// base de la timeline « envoyé le… » et des relances à venir.
+model EmailMessage {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType    String   // "devis" | "facture"
+  devisId    String?
+  devis      Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  factureId  String?
+  facture    Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  toEmail    String
+  cc         String?
+  subject    String
+  bodyText   String   @db.Text
+  status     String   @default("queued") // queued | sent | failed
+  providerId String?
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([devisId])
+  @@index([factureId])
 }
 
 model DevisLine {
@@ -399,6 +426,7 @@ model Facture {
   devis         Devis?        @relation(fields: [devisId], references: [id], onDelete: SetNull)
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines         FactureLine[]
+  emailMessages EmailMessage[]
   subtitle      String?
   showSubtitle  Boolean       @default(false)
   pdfSettings   Json?

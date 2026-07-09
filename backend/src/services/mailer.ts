@@ -1,13 +1,24 @@
 import { config } from "../config.js";
 
-export type Mail = {
-  to: string;
-  subject: string;
-  text: string;
+export type MailAttachment = {
+  filename: string;
+  content: Buffer;
+  contentType?: string;
 };
 
+export type Mail = {
+  to: string;
+  cc?: string[];
+  subject: string;
+  text: string;
+  html?: string;
+  attachments?: MailAttachment[];
+};
+
+export type MailResult = { id: string | null };
+
 export interface Mailer {
-  send(mail: Mail): Promise<void>;
+  send(mail: Mail): Promise<MailResult>;
 }
 
 export class MailerError extends Error {
@@ -18,12 +29,11 @@ export class MailerError extends Error {
 }
 
 // Provider Postmark (HTTP, sans dépendance). Choisi pour la délivrabilité :
-// un email de réinitialisation ou de relance qui atterrit en spam casse la
-// promesse du produit.
+// un email de relance qui atterrit en spam casse la promesse du produit.
 class PostmarkMailer implements Mailer {
   constructor(private readonly serverToken: string, private readonly from: string) {}
 
-  async send(mail: Mail) {
+  async send(mail: Mail): Promise<MailResult> {
     const response = await fetch("https://api.postmarkapp.com/email", {
       method: "POST",
       headers: {
@@ -34,9 +44,16 @@ class PostmarkMailer implements Mailer {
       body: JSON.stringify({
         From: this.from,
         To: mail.to,
+        Cc: mail.cc?.join(", ") || undefined,
         Subject: mail.subject,
         TextBody: mail.text,
+        HtmlBody: mail.html,
         MessageStream: "outbound",
+        Attachments: mail.attachments?.map((a) => ({
+          Name: a.filename,
+          Content: a.content.toString("base64"),
+          ContentType: a.contentType ?? "application/octet-stream",
+        })),
       }),
     });
 
@@ -44,6 +61,8 @@ class PostmarkMailer implements Mailer {
       const detail = await response.text().catch(() => "");
       throw new MailerError(`Postmark a répondu ${response.status}${detail ? ` : ${detail}` : ""}`);
     }
+    const data = (await response.json().catch(() => ({}))) as { MessageID?: string };
+    return { id: data.MessageID ?? null };
   }
 }
 
@@ -54,7 +73,7 @@ class PostmarkMailer implements Mailer {
 class ResendMailer implements Mailer {
   constructor(private readonly apiKey: string, private readonly from: string) {}
 
-  async send(mail: Mail) {
+  async send(mail: Mail): Promise<MailResult> {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -64,8 +83,14 @@ class ResendMailer implements Mailer {
       body: JSON.stringify({
         from: this.from,
         to: [mail.to],
+        cc: mail.cc,
         subject: mail.subject,
         text: mail.text,
+        html: mail.html,
+        attachments: mail.attachments?.map((a) => ({
+          filename: a.filename,
+          content: a.content.toString("base64"),
+        })),
       }),
     });
 
@@ -73,15 +98,19 @@ class ResendMailer implements Mailer {
       const detail = await response.text().catch(() => "");
       throw new MailerError(`Resend a répondu ${response.status}${detail ? ` : ${detail}` : ""}`);
     }
+    const data = (await response.json().catch(() => ({}))) as { id?: string };
+    return { id: data.id ?? null };
   }
 }
 
-// Provider de développement : journalise l'email au lieu de l'envoyer. Permet
-// de tester le flux complet (le lien de réinitialisation apparaît dans les
-// logs) sans compte email.
+// Provider de développement : journalise l'email au lieu de l'envoyer.
 class ConsoleMailer implements Mailer {
-  async send(mail: Mail) {
-    console.log(`[mailer] To: ${mail.to}\n[mailer] Subject: ${mail.subject}\n[mailer] ${mail.text}`);
+  async send(mail: Mail): Promise<MailResult> {
+    const attach = mail.attachments?.length
+      ? `\n[mailer] Pièces jointes : ${mail.attachments.map((a) => `${a.filename} (${a.content.length} o)`).join(", ")}`
+      : "";
+    console.log(`[mailer] To: ${mail.to}${mail.cc?.length ? ` Cc: ${mail.cc.join(", ")}` : ""}\n[mailer] Subject: ${mail.subject}\n[mailer] ${mail.text}${attach}`);
+    return { id: null };
   }
 }
 
