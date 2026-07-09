@@ -3,32 +3,18 @@ export const DOCUMENT_SETTINGS_STORAGE_KEY = "otabill_document_settings";
 export const DEFAULT_DOCUMENT_SETTINGS = {
   pdfTheme: "default",
   primaryColor: "#1A73E8",
-  secondaryColor: "#6E6A63",
-  decorationStyle: "none",
-  pdfTypography: "sans",
-  pdfMargin: "comfortable",
-  tableStyle: "striped",
-  footerStyle: "discreet",
   showLogo: true,
   showDocumentTitle: true,
   showCompanyInfo: true,
   showClientInfo: true,
-  showNotes: true,
   showPaymentTerms: true,
-  showLegalMentions: true,
-  showSignature: true,
   showDecorations: true,
   termsAndConditions: "",
-  headerNotes: "",
-  footerNotes: "",
   mediatorMention: "",
   showVatMention: true,
   vatMention: "TVA non applicable, art. 293 B du CGI",
-  showAgaMention: false,
-  agaMention: "",
   showApprovalMention: true,
   approvalMention: "Bon pour accord",
-  showSourceQuoteRef: true,
   showEmail: true,
   showPhone: true,
   showAddress: true,
@@ -43,35 +29,18 @@ export const DEFAULT_DOCUMENT_SETTINGS = {
   showFooter: true,
   footerText: "Document généré avec OtaBill",
   logoImage: "",
-  footerLogos: "",
   showColumnNumber: true,
-  showColumnDesignation: true,
-  showColumnUnit: false,
-  showColumnQuantity: true,
-  showColumnUnitPrice: true,
-  showColumnAmountHT: true,
-  showColumnAmountTTC: false,
 };
 
 const TEXT_FIELDS = new Set([
   "pdfTheme",
   "primaryColor",
-  "secondaryColor",
-  "decorationStyle",
-  "pdfTypography",
-  "pdfMargin",
-  "tableStyle",
-  "footerStyle",
   "termsAndConditions",
-  "headerNotes",
-  "footerNotes",
   "mediatorMention",
   "vatMention",
-  "agaMention",
   "approvalMention",
   "footerText",
   "logoImage",
-  "footerLogos",
 ]);
 
 const BOOLEAN_FIELDS = new Set([
@@ -79,15 +48,10 @@ const BOOLEAN_FIELDS = new Set([
   "showDocumentTitle",
   "showCompanyInfo",
   "showClientInfo",
-  "showNotes",
   "showPaymentTerms",
-  "showLegalMentions",
-  "showSignature",
   "showDecorations",
   "showVatMention",
-  "showAgaMention",
   "showApprovalMention",
-  "showSourceQuoteRef",
   "showEmail",
   "showPhone",
   "showAddress",
@@ -101,22 +65,10 @@ const BOOLEAN_FIELDS = new Set([
   "showBicOnInvoices",
   "showFooter",
   "showColumnNumber",
-  "showColumnDesignation",
-  "showColumnUnit",
-  "showColumnQuantity",
-  "showColumnUnitPrice",
-  "showColumnAmountHT",
-  "showColumnAmountTTC",
 ]);
 
 const ALLOWED_VALUES = {
-  // Thème unique : toute valeur héritée (ex. « epure ») retombe sur « default ».
   pdfTheme: new Set(["default"]),
-  decorationStyle: new Set(["none", "geometric", "sidebar", "abstract", "header-deco", "footer-deco"]),
-  pdfTypography: new Set(["sans", "serif", "mono"]),
-  pdfMargin: new Set(["compact", "comfortable", "spacious"]),
-  tableStyle: new Set(["simple", "striped", "bordered"]),
-  footerStyle: new Set(["discreet", "band", "signature"]),
 };
 
 function normalizeColor(value, fallback) {
@@ -131,7 +83,7 @@ export function normalizeDocumentSettings(settings = {}) {
       const hasValue = Object.prototype.hasOwnProperty.call(source, key);
       const value = hasValue ? source[key] : defaultValue;
 
-      if (key === "primaryColor" || key === "secondaryColor") return [key, normalizeColor(value, defaultValue)];
+      if (key === "primaryColor") return [key, normalizeColor(value, defaultValue)];
       if (ALLOWED_VALUES[key]) {
         const normalized = value == null ? "" : String(value);
         return [key, ALLOWED_VALUES[key].has(normalized) ? normalized : defaultValue];
