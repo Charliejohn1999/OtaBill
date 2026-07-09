@@ -7,7 +7,7 @@
     "payment": "30 jours",
     "subtitle": "Maintenance technique et accompagnement du site web",
     "showSubtitle": true,
-    "validityDays": 30,
+    "validityMonths": 1,
     "lines": [
       {
         "label": "Maintenance et sécurité",
