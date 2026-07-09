@@ -19,7 +19,7 @@ def test_build_context_devis():
     assert ctx["number"].startswith("D-2026-")
     assert ctx["title"] == "Maintenance technique et accompagnement du site web"
 
-    # Devis -> date de validité = émission + 30 jours
+    # Devis -> date de validité = émission + 1 mois calendrier par défaut.
     assert ctx["due_label"] == "Date de validité"
     assert ctx["issue_date"] == "09/06/2026"
     assert ctx["due_date"] == "09/07/2026"
@@ -145,17 +145,27 @@ def test_validity_modes():
     payload["document"]["validityDate"] = None
     assert build_context(payload)["due_date"] == "À réception"
 
-    # 1 semaine
+    # 1 semaine = date d'émission + 7 jours.
+    payload["document"]["date"] = "2026-07-10"
     payload["document"]["validityDays"] = 7
-    assert build_context(payload)["due_date"] == "16/06/2026"
+    payload["document"]["validityMonths"] = None
+    assert build_context(payload)["due_date"] == "17/07/2026"
+
+    # 1 mois = mois calendrier, pas 30 jours.
+    payload["document"]["validityDays"] = None
+    payload["document"]["validityMonths"] = 1
+    payload["document"]["validityDate"] = None
+    assert build_context(payload)["due_date"] == "10/08/2026"
 
     # Personnalisé : date explicite
-    payload["document"]["validityDays"] = None
+    payload["document"]["validityMonths"] = None
     payload["document"]["validityDate"] = "2026-08-31"
     assert build_context(payload)["due_date"] == "31/08/2026"
 
     # Devis ancien (aucune info) : repli 1 mois
+    payload["document"]["date"] = "2026-06-09"
     payload["document"]["validityDays"] = None
+    payload["document"]["validityMonths"] = None
     payload["document"]["validityDate"] = None
     assert build_context(payload)["due_date"] == "09/07/2026"
 
@@ -165,7 +175,7 @@ def test_line_unit_passthrough():
     payload["document"]["lines"][0]["unit"] = "Heure"
     ctx = build_context(payload)
     assert ctx["items"][0]["unit"] == "Heure"
-    # Unité absente -> repli « Forfait »
+    # Le service PDF reçoit déjà le libellé à afficher ; unité absente -> repli texte.
     payload["document"]["lines"][0]["unit"] = None
     assert build_context(payload)["items"][0]["unit"] == "Forfait"
 
