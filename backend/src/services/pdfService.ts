@@ -68,6 +68,14 @@ export type PdfPreviewInput = {
     showIbanOnInvoices?: boolean;
     showBicOnQuotes?: boolean;
     showBicOnInvoices?: boolean;
+    primaryColor?: string | null;
+    showDecorations?: boolean;
+    showColumnNumber?: boolean;
+    showCompanyInfo?: boolean;
+    showClientInfo?: boolean;
+    showPaymentTerms?: boolean;
+    termsAndConditions?: string | null;
+    mediatorMention?: string | null;
   };
 };
 
@@ -212,6 +220,8 @@ function buildPayload(args: {
   logo?: string | null;
   footer?: string | null;
   bank?: { name: string | null; iban: string | null; bic: string | null } | null;
+  style?: Record<string, any> | null;
+  mentions?: Record<string, any> | null;
 }) {
   return {
     docType: args.docType,
@@ -221,6 +231,8 @@ function buildPayload(args: {
     logo: args.logo ?? null,
     footer: args.footer ?? null,
     bank: args.bank ?? null,
+    style: args.style ?? null,
+    mentions: args.mentions ?? null,
     document: args.document,
     client: {
       name: args.client.name ?? "",
@@ -255,6 +267,8 @@ function buildPayload(args: {
 // Options documentaires communes aux deux thèmes (logo, pied de page, RIB).
 // `s` = réglages effectifs (réglages du compte surchargés par les overrides
 // par-document) ; identiques entre aperçu et PDF final -> preview === final.
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) {
   const isFacture = docType === "facture";
   const logo = (s.showLogo ?? true) && s.logoImage ? String(s.logoImage) : null;
@@ -264,7 +278,22 @@ function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) 
   const iban = showIban && emitter?.iban ? String(emitter.iban) : null;
   const bic = showBic && emitter?.bic ? String(emitter.bic) : null;
   const bank = iban || bic ? { name: (emitter?.bankName as string) ?? null, iban, bic } : null;
-  return { logo, footer, bank };
+
+  // Personnalisation visuelle : couleur de marque, décorations, colonnes.
+  const style = {
+    brand: typeof s.primaryColor === "string" && HEX_COLOR.test(s.primaryColor) ? s.primaryColor : null,
+    decorations: s.showDecorations ?? true,
+    showColumnNumber: s.showColumnNumber ?? true,
+    showCompanyInfo: s.showCompanyInfo ?? true,
+    showClientInfo: s.showClientInfo ?? true,
+    showPaymentTerms: s.showPaymentTerms ?? true,
+  };
+  // Mentions optionnelles en pied de document.
+  const mentions = {
+    terms: (s.termsAndConditions || "").toString().trim() || null,
+    mediator: (s.mediatorMention || "").toString().trim() || null,
+  };
+  return { logo, footer, bank, style, mentions };
 }
 
 /**
@@ -361,6 +390,8 @@ export async function generateDocumentPdf(
     logo: extras.logo,
     footer: extras.footer,
     bank: extras.bank,
+    style: extras.style,
+    mentions: extras.mentions,
   });
 
   const buffer = await renderPayload(payload);
@@ -452,6 +483,8 @@ export async function generateDocumentPdfPreview(
     logo: extras.logo,
     footer: extras.footer,
     bank: extras.bank,
+    style: extras.style,
+    mentions: extras.mentions,
   });
 
   const buffer = await renderPayload(payload);

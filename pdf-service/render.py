@@ -38,6 +38,8 @@ def _render_html(context: dict, theme: str = "default") -> str:
     )
     ctx = dict(context)
     ctx.setdefault("theme", THEMES.get(theme, THEMES["default"]))
+    ctx.setdefault("style", {})
+    ctx.setdefault("mentions", {})
     return env.get_template("devis.html.j2").render(**ctx)
 
 
