@@ -15,6 +15,30 @@ QR_SPEC = {
 }
 
 
+def _base_spec(account: str, reference: str | None = None) -> dict:
+    return {
+        "type": "qr_bill",
+        "account": account,
+        "creditor": {
+            "name": "Studio Exemple",
+            "line1": "Rue de l'Exemple 1",
+            "line2": "1000 Lausanne",
+            "country": "CH",
+        },
+        "debtor": {
+            "name": "Client SA",
+            "line1": "Grand-Rue 10",
+            "line2": "1201 Genève",
+            "country": "CH",
+        },
+        "amount": "2324.25",
+        "currency": "CHF",
+        "reference": reference,
+        "additionalInformation": "Facture F-2026-0042",
+        "language": "fr",
+    }
+
+
 def test_qr_bill_svg_renders_payment_part():
     svg = qr_bill_svg(QR_SPEC)
     assert svg is not None
@@ -23,10 +47,28 @@ def test_qr_bill_svg_renders_payment_part():
     assert svg.startswith("<?xml")
 
 
+def test_qr_bill_svg_with_classic_iban_without_qrr_reference():
+    svg = qr_bill_svg(_base_spec("CH9300762011623852957", reference=None))
+    assert svg is not None
+    assert "<svg" in svg
+
+
+def test_qr_bill_svg_with_qr_iban_and_qrr_reference():
+    svg = qr_bill_svg(_base_spec("CH4431999123000889012", reference="000000000000000000202600427"))
+    assert svg is not None
+    assert "<svg" in svg
+
+
 def test_qr_bill_svg_never_raises_on_bad_spec():
     assert qr_bill_svg(None) is None
     assert qr_bill_svg({"type": "bank_transfer"}) is None
     assert qr_bill_svg({"type": "qr_bill", "account": "FR7630004009640000765913", "creditor": {}}) is None
+
+
+def test_qr_bill_svg_returns_none_for_incomplete_creditor():
+    spec = _base_spec("CH9300762011623852957", reference=None)
+    spec["creditor"] = {"name": "Studio Exemple", "line1": "Rue de l'Exemple 1"}
+    assert qr_bill_svg(spec) is None
 
 
 def test_context_includes_qr_for_invoices_only():

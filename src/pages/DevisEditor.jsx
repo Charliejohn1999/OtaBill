@@ -98,6 +98,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const subtitle = existing?.subtitle || "";
   const showSubtitle = false;
+  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || today()));
   const [validityMode, setValidityMode] = useState(existing?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
     const d = existing?.validityDate ? new Date(existing.validityDate) : null;
@@ -109,8 +110,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   const client = clients.find(c => c.id === clientId);
   const savedDevis = existing || (savedId ? devis.find(d => d.id === savedId) : null);
-  const issueDate = existing?.date || today();
-  const issueDateInput = toDateInput(issueDate);
+  const issueDate = issueDateInput;
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions } = useVatInfo();
   const breakdown = computeBreakdown(lines, vatInfo);
@@ -194,7 +194,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     setSaving(true);
     const d = {
       id: targetId, clientId, amount: total, status,
-      date: issueDate, payment, legal, pdfSettings,
+      date: issueDateInput, payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       validityMode, validityDate: validityMode === "CUSTOM" ? (validityDate || null) : null,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
@@ -245,7 +245,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   };
 
   const autoSaveFirstRun = useRef(true);
-  const formSignature = JSON.stringify({ clientId, status, payment, legal, validityMode, validityDate, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, status, issueDateInput, payment, legal, validityMode, validityDate, pdfSettings, lines });
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
     if (!clientId || validLines.length === 0) return;
@@ -261,7 +261,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   };
 
   const previewParams = {
-    docId: existing?.number || "APERÇU", date: issueDate,
+    docId: existing?.number || "APERÇU", date: issueDateInput,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
     subtitle, showSubtitle, validityMode, validityDate,
@@ -326,9 +326,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   </div>
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Date d'émission</label>
-                    <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {formatDateFr(issueDate)}
-                    </div>
+                    <input
+                      type="date"
+                      value={issueDateInput}
+                      onChange={e => setIssueDateInput(e.target.value || today())}
+                      className="w-full px-3 py-2 rounded-xl text-sm outline-none"
+                      style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
+                    />
                   </div>
                 </div>
                 <div>

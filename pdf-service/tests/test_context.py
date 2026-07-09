@@ -157,7 +157,12 @@ def test_validity_modes():
     payload["document"]["validityDate"] = None
     assert build_context(payload)["due_date"] == "10/08/2026"
 
+    # Fin de mois : si le jour n'existe pas dans le mois cible, dernier jour.
+    payload["document"]["date"] = "2026-01-31"
+    assert build_context(payload)["due_date"] == "28/02/2026"
+
     # Personnalisé : date explicite
+    payload["document"]["date"] = "2026-07-10"
     payload["document"]["validityMonths"] = None
     payload["document"]["validityDate"] = "2026-08-31"
     assert build_context(payload)["due_date"] == "31/08/2026"
