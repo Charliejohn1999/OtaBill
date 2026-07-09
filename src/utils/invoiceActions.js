@@ -69,7 +69,7 @@ export function getClient(clients, clientId) {
 }
 
 export async function downloadInvoicePdf(invoice, client) {
-  // Thème « épuré » -> ancien design jsPDF ; sinon WeasyPrint (serveur).
+  // Rendu PDF serveur unique.
   await downloadDocumentPdfRouted("factures", invoice, client);
 }
 
