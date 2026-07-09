@@ -142,6 +142,35 @@ test("devis creation recomputes amount from server-side lines", async () => {
   });
 });
 
+test("devis creation rejects custom validity before issue date", async () => {
+  const clientFindFirst = mockFn(async () => {
+    throw new Error("client lookup should not be called");
+  });
+  const app = await buildRouteApp(devisRoutes, "/api/devis", {
+    client: { findFirst: clientFindFirst },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/devis",
+      payload: {
+        status: "brouillon",
+        amount: 100,
+        clientId: "client-a",
+        date: "2026-07-10",
+        validityMode: "CUSTOM",
+        validityDate: "2026-07-09",
+        lines: [quoteLine],
+      },
+    });
+
+    assert.equal(response.statusCode, 400);
+    assert.match(JSON.parse(response.body).error, /antérieure à la date d'émission/);
+    assert.equal(clientFindFirst.calls.length, 0);
+  });
+});
+
 test("facture creation rejects a source devis outside the user scope", async () => {
   const devisFindFirst = mockFn(async () => null);
   const factureCreate = mockFn(async () => {

@@ -195,7 +195,7 @@ test("document settings read is keyed by the authenticated user", async () => {
     assert.equal(response.statusCode, 200);
     assert.deepEqual(upsert.calls[0][0], {
       where: { userId: "user-a" },
-      create: { userId: "user-a" },
+      create: { userId: "user-a", pdfTheme: "default" },
       update: {},
     });
   });
@@ -211,14 +211,36 @@ test("document settings write cannot override the authenticated user", async () 
     const response = await app.inject({
       method: "PUT",
       url: "/api/settings/documents",
-      payload: { pdfTheme: "epure", userId: "user-other" },
+      payload: { primaryColor: "#C2410C", userId: "user-other" },
     });
 
     assert.equal(response.statusCode, 200);
     assert.deepEqual(upsert.calls[0][0].where, { userId: "user-a" });
     assert.equal(upsert.calls[0][0].create.userId, "user-a");
     assert.equal(upsert.calls[0][0].update.userId, undefined);
-    assert.equal(upsert.calls[0][0].update.pdfTheme, "epure");
+    assert.equal(upsert.calls[0][0].update.primaryColor, "#C2410C");
+  });
+});
+
+test("document settings write is keyed by the authenticated user and active PDF theme", async () => {
+  const upsert = mockFn(async (args) => ({ id: "settings-a", userId: args.where.userId, ...args.update }));
+  const app = await buildRouteApp(documentSettingsRoutes, "/api/settings", {
+    documentSettings: { upsert },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PUT",
+      url: "/api/settings/documents",
+      payload: { primaryColor: "#C2410C" },
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(upsert.calls[0][0].where, { userId: "user-a" });
+    assert.equal(upsert.calls[0][0].create.userId, "user-a");
+    assert.equal(upsert.calls[0][0].update.userId, undefined);
+    assert.equal(upsert.calls[0][0].update.pdfTheme, "default");
+    assert.equal(upsert.calls[0][0].update.primaryColor, "#C2410C");
   });
 });
 
