@@ -6,7 +6,7 @@ maître de l'affichage côté serveur : séparateur de milliers et espace avant 
 symbole monétaire en espace insécable (U+00A0), décimale virgule, dates JJ/MM/AAAA.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 NBSP = " "  # espace insécable
@@ -59,6 +59,22 @@ _DATE_INPUT_FORMATS = (
 )
 
 
+def _parse_date(value):
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    iso_candidate = str(value).replace("Z", "").split("T")[0].split(" ")[0]
+    for fmt in _DATE_INPUT_FORMATS:
+        try:
+            return datetime.strptime(iso_candidate, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def format_date(value, *, fallback: str = "") -> str:
     """Formate une date en JJ/MM/AAAA.
 
@@ -67,40 +83,40 @@ def format_date(value, *, fallback: str = "") -> str:
     """
     if value is None or value == "":
         return fallback
-    if isinstance(value, datetime):
-        return value.strftime("%d/%m/%Y")
-    if isinstance(value, date):
-        return value.strftime("%d/%m/%Y")
-    text = str(value).strip()
-    # ISO avec horodatage : on tronque sur la partie date
-    iso_candidate = text.replace("Z", "").split("T")[0].split(" ")[0]
-    for fmt in _DATE_INPUT_FORMATS:
-        try:
-            parsed = datetime.strptime(iso_candidate, fmt)
-            return parsed.strftime("%d/%m/%Y")
-        except ValueError:
-            continue
+    parsed = _parse_date(value)
+    if parsed:
+        return parsed.strftime("%d/%m/%Y")
     # déjà formaté JJ/MM/AAAA ou texte libre ("À réception") -> passthrough
-    return text
+    return str(value).strip()
 
 
 def add_days(value, days: int, *, fallback: str = "") -> str:
     """Renvoie (date + N jours) en JJ/MM/AAAA, ou fallback si non parsable."""
-    if value is None or value == "":
-        return fallback
-    base = None
-    if isinstance(value, (datetime, date)):
-        base = value if isinstance(value, date) else value.date()
-    else:
-        iso_candidate = str(value).replace("Z", "").split("T")[0].split(" ")[0]
-        for fmt in _DATE_INPUT_FORMATS:
-            try:
-                base = datetime.strptime(iso_candidate, fmt).date()
-                break
-            except ValueError:
-                continue
+    base = _parse_date(value)
     if base is None:
         return fallback
-    from datetime import timedelta
-
     return (base + timedelta(days=days)).strftime("%d/%m/%Y")
+
+
+def _days_in_month(year: int, month: int) -> int:
+    if month == 12:
+        next_month = date(year + 1, 1, 1)
+    else:
+        next_month = date(year, month + 1, 1)
+    return (next_month - timedelta(days=1)).day
+
+
+def add_months(value, months: int, *, fallback: str = "") -> str:
+    """Renvoie (date + N mois calendaires) en JJ/MM/AAAA.
+
+    Exemple métier : 10/07/2026 + 1 mois -> 10/08/2026. Si le jour n'existe
+    pas dans le mois cible, on utilise le dernier jour du mois cible.
+    """
+    base = _parse_date(value)
+    if base is None:
+        return fallback
+    total_month = base.month - 1 + int(months)
+    year = base.year + total_month // 12
+    month = total_month % 12 + 1
+    day = min(base.day, _days_in_month(year, month))
+    return date(year, month, day).strftime("%d/%m/%Y")
