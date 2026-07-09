@@ -1,11 +1,8 @@
 // Routeur de moteur PDF.
 //
-// Depuis l'uniformisation des modèles, TOUS les thèmes (« default » bleu,
-// « épuré » navy) passent par le rendu serveur WeasyPrint (`pdf-service`) :
-// l'aperçu de l'éditeur et le PDF final sont produits par le même moteur, à
-// partir des mêmes données normalisées et des mêmes options documentaires.
-// Le moteur jsPDF (`generatePdf.js`) est conservé pour compatibilité mais
-// n'est plus branché ici — le thème n'est plus qu'une couche de présentation.
+// Source de vérité unique : l'aperçu de l'éditeur et le PDF final passent tous
+// par le backend puis le microservice WeasyPrint (`pdf-service`). Il n'existe
+// plus de chemin jsPDF actif côté client.
 import {
   fetchDocumentPdfBlob,
   fetchPreviewPdfBlob,
@@ -13,8 +10,7 @@ import {
   triggerDownload,
 } from "./serverPdf";
 
-// Conservé pour compatibilité d'API (débounce de l'aperçu). Plus de chemin
-// jsPDF : tous les thèmes sont rendus côté serveur.
+// Conservé pour compatibilité d'API (choix de debounce de l'aperçu).
 export const isClassicTheme = () => false;
 
 // Renvoie un blob PDF pour un document enregistré (liste, zip groupé).
@@ -23,7 +19,7 @@ export async function getDocumentPdfBlob(kind, doc) {
   return fetchDocumentPdfBlob(kind, doc.id);
 }
 
-// Télécharge le PDF d'un document enregistré (rendu serveur, thème inclus).
+// Télécharge le PDF d'un document enregistré (rendu serveur unique).
 export async function downloadDocumentPdfRouted(kind, doc) {
   const blob = await getDocumentPdfBlob(kind, doc);
   triggerDownload(blob, `${doc.number || "document"}.pdf`);
