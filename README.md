@@ -22,7 +22,7 @@ Before calling a staging or production deploy ready, complete [docs/production-v
 
 ## PDF rendering
 
-OtaBill currently has a transitional PDF architecture: the `default` theme is rendered server-side through Fastify and `pdf-service/` with WeasyPrint, while the legacy `epure` theme is still rendered client-side with jsPDF for compatibility. New PDF behavior should target the WeasyPrint path first. Read [docs/decisions/002-pdf-rendering-strategy.md](docs/decisions/002-pdf-rendering-strategy.md) before changing PDF rendering or routing.
+OtaBill uses one active PDF rendering path: the frontend asks Fastify for saved PDFs or live previews, and Fastify sends the normalized payload to `pdf-service/`, rendered server-side with WeasyPrint and the Jinja template. The previous client-side jsPDF route is no longer active; new PDF behavior must be implemented in the server path only. Read [docs/decisions/002-pdf-rendering-strategy.md](docs/decisions/002-pdf-rendering-strategy.md) before changing PDF rendering or routing.
 
 ## Ollama + Hermes 3
 
