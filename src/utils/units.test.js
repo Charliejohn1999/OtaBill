@@ -26,7 +26,7 @@ describe("unitLabel", () => {
 });
 
 describe("UNIT_OPTIONS", () => {
-  it("expose forfait, unité, heure, jour, minute", () => {
-    expect(UNIT_OPTIONS.map((u) => u.code)).toEqual(["flat", "unit", "hour", "day", "minute"]);
+  it("expose forfait, heure, minute, jour, unité", () => {
+    expect(UNIT_OPTIONS.map((u) => u.code)).toEqual(["flat", "hour", "minute", "day", "unit"]);
   });
 });
