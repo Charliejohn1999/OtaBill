@@ -7,7 +7,6 @@ import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
 import { unitLabel } from "../domain/units.js";
 import { parseValidityMode, resolveValidity } from "../domain/validity.js";
-import { moneyToNumber } from "../utils/serialization.js";
 
 export type DocType = "devis" | "facture";
 
@@ -32,7 +31,14 @@ type RawLine = { label: string; description?: string | null; quantityMilli: numb
 
 // Ligne telle qu'envoyée par l'éditeur pour l'aperçu : unités flottantes
 // (format API), contrairement à RawLine qui est le format base (entiers).
-export type PreviewLine = { label: string; description?: string | null; quantity: number; unitPrice: number; unit?: string | null };
+export type PreviewLine = {
+  label: string;
+  description?: string | null;
+  quantity: number;
+  unitPrice: number;
+  unit?: string | null;
+  vatRateCode?: string | null;
+};
 
 export type PdfPreviewInput = {
   number?: string | null;
@@ -64,6 +70,7 @@ export type PdfPreviewInput = {
     logoImage?: string | null;
     showFooter?: boolean;
     footerText?: string | null;
+    showDocumentTitle?: boolean;
     showIbanOnQuotes?: boolean;
     showIbanOnInvoices?: boolean;
     showBicOnQuotes?: boolean;
@@ -101,6 +108,12 @@ const userSelect = {
   iban: true, qrIban: true, bic: true, bankName: true,
   countryCode: true, defaultCurrency: true, vatRegime: true,
 } as const;
+
+const ACTIVE_PDF_THEME = "default";
+
+function normalizePdfTheme(_theme?: string | null) {
+  return ACTIVE_PDF_THEME;
+}
 
 // Lignes d'aperçu : déjà en unités, simple assainissement numérique.
 // L'unité est envoyée au PDF sous son LIBELLÉ (le microservice n'affiche que
@@ -227,7 +240,7 @@ function buildPayload(args: {
     docType: args.docType,
     paymentSection: args.paymentSection ?? null,
     vat: args.vat ?? null,
-    theme: args.theme,
+    theme: normalizePdfTheme(args.theme),
     logo: args.logo ?? null,
     footer: args.footer ?? null,
     bank: args.bank ?? null,
@@ -264,17 +277,16 @@ function buildPayload(args: {
   };
 }
 
-// Options documentaires communes aux deux thèmes (logo, pied de page, RIB).
-// `s` = réglages effectifs (réglages du compte surchargés par les overrides
-// par-document) ; identiques entre aperçu et PDF final -> preview === final.
+// Options documentaires communes au template unique (logo, pied de page, RIB,
+// couleur, sections visibles). `s` = réglages effectifs (compte + document).
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) {
   const isFacture = docType === "facture";
   const logo = (s.showLogo ?? true) && s.logoImage ? String(s.logoImage) : null;
   const footer = (s.showFooter ?? true) ? (s.footerText ?? null) : null;
-  const showIban = isFacture ? (s.showIbanOnInvoices ?? true) : (s.showIbanOnQuotes ?? false);
-  const showBic = isFacture ? (s.showBicOnInvoices ?? true) : (s.showBicOnQuotes ?? false);
+  const showIban = (s.showIban ?? true) && (isFacture ? (s.showIbanOnInvoices ?? true) : (s.showIbanOnQuotes ?? false));
+  const showBic = (s.showBic ?? true) && (isFacture ? (s.showBicOnInvoices ?? true) : (s.showBicOnQuotes ?? false));
   const iban = showIban && emitter?.iban ? String(emitter.iban) : null;
   const bic = showBic && emitter?.bic ? String(emitter.bic) : null;
   const bank = iban || bic ? { name: (emitter?.bankName as string) ?? null, iban, bic } : null;
@@ -283,6 +295,7 @@ function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) 
   const style = {
     brand: typeof s.primaryColor === "string" && HEX_COLOR.test(s.primaryColor) ? s.primaryColor : null,
     decorations: s.showDecorations ?? true,
+    showDocumentTitle: s.showDocumentTitle ?? true,
     showColumnNumber: s.showColumnNumber ?? true,
     showCompanyInfo: s.showCompanyInfo ?? true,
     showClientInfo: s.showClientInfo ?? true,
@@ -331,6 +344,7 @@ export async function generateDocumentPdf(
       subtitle: devis.subtitle,
       showSubtitle: devis.showSubtitle,
       validityDays: validity.validityDays,
+      validityMonths: validity.validityMonths,
       validityDate: validity.validityDate,
       lines: serializeLines(devis.lines),
     };
@@ -375,15 +389,16 @@ export async function generateDocumentPdf(
     ? buildVatBlock(packFor((user as any).countryCode ?? "CH"), (user as any).vatRegime ?? "FRANCHISE", rawVatLines)
     : null;
 
-  const extras = buildDocExtras(docType, { ...(settings ?? {}), ...docPdfSettings }, user);
+  const effectiveSettings = { ...(settings ?? {}), ...docPdfSettings };
+  const extras = buildDocExtras(docType, effectiveSettings, user);
 
   const payload = buildPayload({
     docType,
-    theme: opts.theme || docPdfSettings.pdfTheme || settings?.pdfTheme || "default",
+    theme: opts.theme || docPdfSettings.pdfTheme || settings?.pdfTheme || ACTIVE_PDF_THEME,
     document,
     client,
     emitter: user,
-    settings: settings ?? {},
+    settings: effectiveSettings,
     paymentTerms: user?.paymentTerms ?? null,
     paymentSection,
     vat,
@@ -427,6 +442,7 @@ export async function generateDocumentPdfPreview(
   } else {
     const validity = resolveValidity(parseValidityMode(input.validityMode), input.validityDate);
     document.validityDays = validity.validityDays;
+    document.validityMonths = validity.validityMonths;
     document.validityDate = validity.validityDate;
   }
 
@@ -440,7 +456,7 @@ export async function generateDocumentPdfPreview(
     (input.lines ?? []).map((l) => ({
       quantityMilli: toMilli(Number(l.quantity) || 0),
       unitPriceCts: toCents(Number(l.unitPrice) || 0),
-      vatRateCode: (l as any).vatRateCode ?? null,
+      vatRateCode: l.vatRateCode ?? null,
     })),
   );
   const previewVat = user ? buildVatBlock(previewPack, previewRegime, previewVatLines) : null;
@@ -456,23 +472,24 @@ export async function generateDocumentPdfPreview(
     : null;
 
   // Réglages enregistrés, surchargés par les éventuels overrides par-document.
+  const effectiveSettings = { ...(settings ?? {}), ...(input.settings ?? {}) };
   const mergedSettings = {
-    vatMention: input.settings?.vatMention ?? settings?.vatMention,
-    showVatMention: input.settings?.showVatMention ?? settings?.showVatMention,
-    approvalMention: input.settings?.approvalMention ?? settings?.approvalMention,
-    showApprovalMention: input.settings?.showApprovalMention ?? settings?.showApprovalMention,
-    showEmail: input.settings?.showEmail ?? settings?.showEmail,
-    showPhone: input.settings?.showPhone ?? settings?.showPhone,
-    showAddress: input.settings?.showAddress ?? settings?.showAddress,
-    showSiret: input.settings?.showSiret ?? settings?.showSiret,
-    showVatNumber: input.settings?.showVatNumber ?? settings?.showVatNumber,
+    vatMention: effectiveSettings.vatMention,
+    showVatMention: effectiveSettings.showVatMention,
+    approvalMention: effectiveSettings.approvalMention,
+    showApprovalMention: effectiveSettings.showApprovalMention,
+    showEmail: effectiveSettings.showEmail,
+    showPhone: effectiveSettings.showPhone,
+    showAddress: effectiveSettings.showAddress,
+    showSiret: effectiveSettings.showSiret,
+    showVatNumber: effectiveSettings.showVatNumber,
   };
 
-  const extras = buildDocExtras(docType, { ...(settings ?? {}), ...(input.settings ?? {}) }, user);
+  const extras = buildDocExtras(docType, effectiveSettings, user);
 
   const payload = buildPayload({
     docType,
-    theme: input.theme || settings?.pdfTheme || "default",
+    theme: input.theme || settings?.pdfTheme || ACTIVE_PDF_THEME,
     document,
     client: input.client ?? {},
     emitter: user,
