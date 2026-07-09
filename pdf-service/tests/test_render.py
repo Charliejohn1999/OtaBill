@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from context import build_context
 
@@ -10,6 +11,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 # WeasyPrint a des dépendances système (Pango/Cairo). Si absentes, on saute
 # les tests de rendu plutôt que de faire échouer la suite du mapper.
 weasyprint = pytest.importorskip("weasyprint", reason="WeasyPrint non installé")
+from app import RenderRequest  # noqa: E402
 from render import render_pdf_bytes, _render_html, SAMPLE, THEMES  # noqa: E402
 
 
@@ -18,6 +20,7 @@ def test_personalization_gates_apply_to_the_single_template():
     payload["style"] = {
         "brand": "#C2410C", "decorations": False, "showColumnNumber": False,
         "showCompanyInfo": True, "showClientInfo": False, "showPaymentTerms": False,
+        "showDocumentTitle": False,
     }
     payload["mentions"] = {"terms": "Pénalités de retard applicables.", "mediator": "Médiateur CM2C."}
     payload["footer"] = "Merci de votre confiance"
@@ -26,12 +29,35 @@ def test_personalization_gates_apply_to_the_single_template():
     assert "#C2410C" in html                       # couleur de marque appliquée
     assert 'class="decor decor-top"' not in html   # décorations masquées
     assert '<th class="c">#</th>' not in html       # colonne # masquée
+    assert '<p class="doctype">Devis</p>' not in html  # titre document masqué
     assert "Lausanne" in html                       # émetteur visible
     assert "Montreuil" not in html                  # client masqué
     assert "Conditions de paiement" not in html     # conditions masquées
     assert "Pénalités de retard" in html            # CGV rendue
     assert "CM2C" in html                           # médiation rendue
     assert "Merci de votre confiance" in html       # pied de page rendu
+
+
+def test_render_request_accepts_active_personalization_blocks():
+    req = RenderRequest(
+        docType="devis",
+        document={},
+        logo="data:image/png;base64,AAAA",
+        footer="Merci",
+        bank={"name": "PostFinance", "iban": "CH9300762011623852957", "bic": "POFICHBEXXX"},
+        style={"brand": "#C2410C", "showDocumentTitle": False},
+        mentions={"terms": "CGV"},
+    )
+    payload = req.model_dump()
+    assert payload["logo"].startswith("data:image/png")
+    assert payload["bank"]["iban"].startswith("CH93")
+    assert payload["style"]["showDocumentTitle"] is False
+    assert payload["mentions"]["terms"] == "CGV"
+
+
+def test_render_request_rejects_unknown_blocks():
+    with pytest.raises(ValidationError):
+        RenderRequest(docType="devis", document={}, legacyPdfOptions={"ignored": True})
 
 
 def _is_pdf(data: bytes) -> bool:
@@ -74,13 +100,13 @@ def test_render_devis_with_very_long_line_text():
 
 def test_render_from_facture_fixture():
     payload = json.loads((FIXTURES / "facture.json").read_text(encoding="utf-8"))
-    pdf = render_pdf_bytes(build_context(payload), theme="epure")
+    pdf = render_pdf_bytes(build_context(payload), theme="default")
     assert _is_pdf(pdf)
 
 
 @pytest.mark.parametrize("theme", sorted(THEMES.keys()))
-def test_render_with_logo_bank_footer_both_themes(theme):
-    # Logo (data URI 1x1 PNG), RIB et pied de page rendent sur les deux thèmes.
+def test_render_with_logo_bank_footer_single_template(theme):
+    # Logo (data URI 1x1 PNG), RIB et pied de page rendent sur le template actif.
     png_1x1 = (
         "data:image/png;base64,"
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII="
