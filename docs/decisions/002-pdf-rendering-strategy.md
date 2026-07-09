@@ -37,7 +37,7 @@ Le live preview et le PDF final doivent utiliser ce meme pipeline. Aucune nouvel
 ## Consequences
 
 - `epure` n'est plus un modele produit actif.
-- `generatePdf.js` n'est plus un moteur de rendu maintenu.
+- L'ancien module jsPDF `src/utils/generatePdf.js` a ete retire.
 - Les personnalisations visibles doivent traverser `DocumentSettings` / `pdfSettings`, le backend, `RenderRequest`, `build_context`, puis le template Jinja.
 - Les donnees metier restent normalisees cote backend : codes d'unite, TVA, paiement suisse et validite des devis ne sont pas deduits dans le template.
 - Toute nouvelle option doit etre testee sur le preview serveur et le PDF final, pas seulement dans l'interface.
