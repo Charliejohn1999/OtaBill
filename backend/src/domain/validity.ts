@@ -20,23 +20,24 @@ export function parseValidityMode(input: unknown): ValidityMode {
 
 // Traduit le mode (+ date personnalisée) en instruction d'affichage pour le
 // PDF : `validityDays` = nombre de jours à ajouter à la date d'émission
-// (0 = « À réception »), ou `validityDate` = date explicite (mode CUSTOM).
-// Le microservice PDF applique cette instruction (une seule source d'add-days).
+// (0 = « À réception »), `validityMonths` = mois calendaires à ajouter, ou
+// `validityDate` = date explicite (mode CUSTOM). Le microservice PDF applique
+// cette instruction (une seule source d'add-days/add-months).
 export function resolveValidity(
   mode: ValidityMode,
   customDate?: string | Date | null,
-): { validityDays: number | null; validityDate: string | null } {
+): { validityDays: number | null; validityMonths: number | null; validityDate: string | null } {
   switch (mode) {
     case "RECEPTION":
-      return { validityDays: 0, validityDate: null };
+      return { validityDays: 0, validityMonths: null, validityDate: null };
     case "ONE_WEEK":
-      return { validityDays: 7, validityDate: null };
+      return { validityDays: 7, validityMonths: null, validityDate: null };
     case "CUSTOM": {
       const iso = customDate instanceof Date ? customDate.toISOString() : (customDate || null);
-      return { validityDays: null, validityDate: iso };
+      return { validityDays: null, validityMonths: null, validityDate: iso };
     }
     case "ONE_MONTH":
     default:
-      return { validityDays: 30, validityDate: null };
+      return { validityDays: null, validityMonths: 1, validityDate: null };
   }
 }
