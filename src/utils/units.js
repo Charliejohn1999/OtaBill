@@ -3,10 +3,10 @@
 
 export const UNIT_OPTIONS = [
   { code: "flat", label: "Forfait" },
-  { code: "unit", label: "Unité" },
   { code: "hour", label: "Heure" },
-  { code: "day", label: "Jour" },
   { code: "minute", label: "Minute" },
+  { code: "day", label: "Jour" },
+  { code: "unit", label: "Unité" },
 ];
 
 export const DEFAULT_UNIT_CODE = "flat";
