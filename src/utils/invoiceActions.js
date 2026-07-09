@@ -68,9 +68,9 @@ export function getClient(clients, clientId) {
   return clients.find(client => client.id === clientId) || null;
 }
 
-export async function downloadInvoicePdf(invoice, client) {
+export async function downloadInvoicePdf(invoice, _client) {
   // Rendu PDF serveur unique.
-  await downloadDocumentPdfRouted("factures", invoice, client);
+  await downloadDocumentPdfRouted("factures", invoice);
 }
 
 export function buildReminderMailto(invoice, client) {
