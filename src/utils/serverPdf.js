@@ -1,7 +1,6 @@
 // Récupération des PDF rendus côté serveur (microservice WeasyPrint).
-// Source de vérité pour le PDF « officiel » d'un devis/facture enregistré :
-// GET /api/devis/:id/pdf et GET /api/factures/:id/pdf.
-// La prévisualisation live de l'éditeur reste en jsPDF (état non enregistré).
+// Source de vérité unique pour le PDF officiel et l'aperçu live :
+// GET /api/devis/:id/pdf, GET /api/factures/:id/pdf et POST /preview-pdf.
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -48,7 +47,7 @@ export async function downloadDocumentPdf(kind, doc, { theme } = {}) {
 const PREVIEW_SETTING_KEYS = [
   "vatMention", "showVatMention", "approvalMention", "showApprovalMention",
   "showEmail", "showPhone", "showAddress", "showSiret", "showVatNumber",
-  "showLogo", "logoImage", "showFooter", "footerText",
+  "showLogo", "logoImage", "showFooter", "footerText", "showDocumentTitle",
   "showIbanOnQuotes", "showIbanOnInvoices", "showBicOnQuotes", "showBicOnInvoices",
   "primaryColor", "showDecorations", "showColumnNumber", "termsAndConditions", "mediatorMention",
   "showCompanyInfo", "showClientInfo", "showPaymentTerms",
@@ -76,7 +75,7 @@ export function buildPreviewBody(type, params = {}) {
       contact: params.client?.contact || null,
       email: params.client?.email || null,
       phone: params.client?.phone || null,
-      address: params.client?.address || null,
+      address: params.client?.address || params.client?.addressLine1 || null,
       postalCode: params.client?.postalCode || null,
       city: params.client?.city || null,
       country: params.client?.country || null,
@@ -89,6 +88,7 @@ export function buildPreviewBody(type, params = {}) {
       quantity: Number(l.qty ?? l.quantity ?? 0),
       unitPrice: Number(l.price ?? l.unitPrice ?? 0),
       unit: l.unit || null,
+      vatRateCode: l.vatRateCode || null,
     })),
     settings,
   };
