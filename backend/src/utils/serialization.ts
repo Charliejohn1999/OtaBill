@@ -57,6 +57,34 @@ export function serializeDevis<T extends { amountCts: number; status: string; li
   };
 }
 
+type RawEmail = {
+  id: string;
+  docType: string;
+  toEmail: string;
+  cc?: string | null;
+  subject: string;
+  status: string;
+  providerId?: string | null;
+  error?: string | null;
+  createdAt: Date;
+};
+
+// Historique d'envoi exposé à l'API : jamais le corps complet du message (déjà
+// visible dans l'éditeur), seulement destinataire, sujet, statut et erreur.
+export function serializeEmail<T extends RawEmail>(email: T) {
+  return {
+    id: email.id,
+    docType: email.docType,
+    toEmail: email.toEmail,
+    cc: email.cc ?? null,
+    subject: email.subject,
+    status: email.status,
+    providerId: email.providerId ?? null,
+    error: email.error ?? null,
+    createdAt: email.createdAt,
+  };
+}
+
 export function serializeFacture<T extends { amountCts: number; status: string; lines?: RawLine[] }>(facture: T) {
   // Le snapshot d'émission est interne (lourd et redondant avec le PDF figé) :
   // il ne sort jamais dans l'API.

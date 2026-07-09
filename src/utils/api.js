@@ -262,6 +262,9 @@ export const api = {
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
     bulkDelete: (ids) => request("/devis/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+    send: (id, payload = {}) => request(`/devis/${id}/send`, { method: "POST", body: JSON.stringify(payload) })
+      .then((data) => ({ email: data.email, devis: mapDevis(data.devis) })),
+    emails: (id) => request(`/devis/${id}/emails`),
     attachments: {
       upload: (id, { filename, mimeType, data }) =>
         request(`/devis/${id}/attachments`, { method: "POST", body: JSON.stringify({ filename, mimeType, data }) }),
@@ -280,6 +283,9 @@ export const api = {
     createAvoir: (id, payload = {}) => request(`/factures/${id}/avoir`, { method: "POST", body: JSON.stringify(payload) })
       .then((data) => ({ avoir: mapFacture(data.avoir), originalId: data.originalId, originalStatus: data.originalStatus })),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
+    send: (id, payload = {}) => request(`/factures/${id}/send`, { method: "POST", body: JSON.stringify(payload) })
+      .then((data) => ({ email: data.email, facture: mapFacture(data.facture) })),
+    emails: (id) => request(`/factures/${id}/emails`),
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
     bulkDelete: (ids) => request("/factures/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),

@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
-import { serializeDevis, serializeFacture } from "../utils/serialization.js";
+import { createMailer, type Mailer } from "../services/mailer.js";
+import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
+import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { normalizeLines } from "../domain/totals.js";
@@ -150,7 +152,27 @@ const attachmentBodySchema = {
   },
 };
 
-export const devisRoutes: FastifyPluginAsync = async (app) => {
+type SendBody = { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+
+const sendBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    to: { type: ["string", "null"], maxLength: 200 },
+    subject: { type: ["string", "null"], maxLength: 300 },
+    message: { type: ["string", "null"], maxLength: 10000 },
+    ccSelf: { type: "boolean" },
+  },
+};
+
+type RenderDevisPdf = (prisma: any, userId: string, devisId: string) => Promise<Buffer>;
+
+// Le mailer et le rendu PDF sont injectables pour les tests (aucun appel réel
+// au pdf-service ni au provider email).
+export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: RenderDevisPdf): FastifyPluginAsync {
+  const renderFor: RenderDevisPdf = renderPdfFor ?? (async (prisma, userId, devisId) =>
+    (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
+  return async (app) => {
   app.get("/", async (request) => {
     const { userId } = request.user;
     const devis = await app.prisma.devis.findMany({
@@ -600,4 +622,68 @@ export const devisRoutes: FastifyPluginAsync = async (app) => {
       return prismaError(reply, error);
     }
   });
-};
+
+  // --- Envoi par email ---
+  app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const devis = await app.prisma.devis.findFirst({
+      where: { id: request.params.id, userId },
+      include: includeRelations,
+    });
+    if (!devis) return notFound(reply, "Devis");
+
+    const user = await app.prisma.user.findUnique({ where: { id: userId } });
+
+    let pdf: Buffer;
+    try {
+      pdf = await renderFor(app.prisma, userId, devis.id);
+    } catch (error) {
+      if (error instanceof PdfServiceError) {
+        return reply.code(502).send({ error: "Génération du PDF indisponible. Réessaie plus tard." });
+      }
+      return prismaError(reply, error);
+    }
+
+    try {
+      const { record } = await sendDocumentEmail(app.prisma, userId, mailer, {
+        docType: "devis",
+        doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, payment: devis.payment },
+        emitter: user ?? {},
+        client: devis.client ?? {},
+        pdf,
+        body: request.body as SendBody,
+      });
+
+      // Un devis envoyé passe en statut « envoyé » (sauf s'il est déjà accepté/refusé).
+      let updated = devis;
+      if (devis.status === "DRAFT") {
+        updated = await app.prisma.devis.update({
+          where: { id: devis.id },
+          data: { status: "SENT" },
+          include: includeRelations,
+        });
+      }
+      return { email: serializeEmail(record), devis: serializeDevis(updated) };
+    } catch (error) {
+      if (error instanceof SendDocumentError) {
+        return reply.code(error.statusCode).send({ error: error.message });
+      }
+      return prismaError(reply, error);
+    }
+  });
+
+  app.get<{ Params: IdParams }>("/:id/emails", async (request, reply) => {
+    const { userId } = request.user;
+    const devis = await app.prisma.devis.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
+    if (!devis) return notFound(reply, "Devis");
+    const emails = await app.prisma.emailMessage.findMany({
+      where: { devisId: devis.id, userId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return emails.map(serializeEmail);
+  });
+  };
+}
+
+export const devisRoutes = makeDevisRoutes();

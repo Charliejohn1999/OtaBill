@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
-  Eye, EyeOff, RotateCcw, Trash2
+  Eye, EyeOff, RotateCcw, Trash2, Send
 } from "lucide-react";
 import { Btn, Switch } from "../components/primitives";
 import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
+import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
@@ -19,7 +20,7 @@ import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -36,9 +37,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
+  // Miroir synchrone de l'id enregistré : un envoi juste après une sauvegarde
+  // doit lire l'id sans attendre le prochain rendu React.
+  const savedIdRef = useRef(existing?.id || null);
   const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+  const [sendDoc, setSendDoc] = useState(null);
+  const [sending, setSending] = useState(false);
   const [showClientModal, setShowClientModal] = useState(false);
   const [creatingClient, setCreatingClient] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -109,6 +115,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     try {
       const result = await onSave(d);
       if (!result?.id) throw new Error("Le devis n'a pas pu être enregistré.");
+      savedIdRef.current = result.id;
       setSavedId(result.id);
       if (!targetId && prefill?.aiDraftId && onAiDraftUsed) {
         try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch {}
@@ -117,11 +124,39 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
       else if (!silent) toast("Sauvegardé");
+      return result;
     } catch (err) {
       // Toujours visible, préfixé "Erreur" pour s'afficher en rouge.
       toast("Erreur : " + (err.message || "impossible d’enregistrer le devis."));
+      return undefined;
     }
     finally { creatingRef.current = false; setSaving(false); }
+  };
+
+  // Envoi par email : on persiste d'abord les modifications (le PDF joint est
+  // rendu côté serveur à partir du devis enregistré), puis on ouvre le modal.
+  const openSend = async () => {
+    if (!clientId) { toast("Sélectionnez un client."); return; }
+    if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
+    const saved = await save(false, { silent: true });
+    const resolved = saved || existing || (savedIdRef.current ? devis.find(d => d.id === savedIdRef.current) : null);
+    if (!resolved?.id) { toast("Erreur : enregistre le devis avant de l'envoyer."); return; }
+    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment });
+  };
+
+  const handleSend = async (payload) => {
+    if (!sendDoc?.id || !onSend) return;
+    setSending(true);
+    try {
+      const result = await onSend(sendDoc.id, payload);
+      setSendDoc(null);
+      toast(`Devis envoyé à ${result.email.toEmail}`);
+      go("devis");
+    } catch (err) {
+      throw err; // le modal affiche l'erreur et reste ouvert
+    } finally {
+      setSending(false);
+    }
   };
 
   // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
@@ -173,6 +208,11 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
         status={status}
         statusOptions={["brouillon", "envoyé", "accepté", "refusé"]}
         onStatusChange={setStatus}
+        extraActions={onSend && (
+          <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
+            <span className="hidden sm:inline">Envoyer</span>
+          </Btn>
+        )}
       />
 
       <div className="flex flex-1 min-h-0">
@@ -339,6 +379,17 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       )}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       <AskOtaLineDialog open={showAskOta} onClose={() => setShowAskOta(false)} onInsert={handleAskLineInsert} />
+      {sendDoc && (
+        <SendDocumentModal
+          docType="devis"
+          doc={sendDoc}
+          client={client}
+          emitter={userProfile}
+          onClose={() => setSendDoc(null)}
+          onSend={handleSend}
+          loadEmails={() => api.devis.emails(sendDoc.id)}
+        />
+      )}
     </div>
   );
 }

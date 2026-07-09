@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
-  Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight
+  Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
 import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
+import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { EUR, today } from "../utils";
@@ -18,7 +19,7 @@ import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_
 
 const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onDelete, onCreateAvoir }) {
+export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
   // Facture émise : contenu inaltérable (loi FR/CH). L'éditeur passe en
   // lecture seule et propose la correction par avoir.
@@ -46,6 +47,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const creatingRef = useRef(false);
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
+  const [sendDoc, setSendDoc] = useState(null);
+  const [sending, setSending] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
@@ -121,12 +124,43 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: null }))).catch(() => {});
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
+      return result;
     } catch (err) {
       // Toujours visible (même pendant un auto-save), et préfixé "Erreur" pour
       // s'afficher en rouge (l'AppToast déduit le ton du préfixe).
       toast("Erreur : " + (err.message || "impossible d’enregistrer la facture."));
+      return undefined;
     }
     finally { creatingRef.current = false; setSaving(false); }
+  };
+
+  // Envoi par email : émet la facture (contenu figé) puis joint le PDF de
+  // référence. On persiste d'abord les modifications si elle est encore
+  // en brouillon ; une facture déjà émise est renvoyée telle quelle.
+  const openSend = async () => {
+    let resolved = existing;
+    if (!isIssued) {
+      if (!canSave) { toast("Complète la facture avant de l'envoyer."); return; }
+      const saved = await save(false, { silent: true });
+      resolved = saved || existing || (savedIdRef.current ? factures.find(f => f.id === savedIdRef.current) : null);
+    }
+    if (!resolved?.id) { toast("Erreur : enregistre la facture avant de l'envoyer."); return; }
+    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment });
+  };
+
+  const handleSend = async (payload) => {
+    if (!sendDoc?.id || !onSend) return;
+    setSending(true);
+    try {
+      const result = await onSend(sendDoc.id, payload);
+      setSendDoc(null);
+      toast(`Facture envoyée à ${result.email.toEmail}`);
+      go("factures");
+    } catch (err) {
+      throw err; // le modal affiche l'erreur et reste ouvert
+    } finally {
+      setSending(false);
+    }
   };
 
   // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
@@ -200,7 +234,16 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
         status={status}
         statusOptions={["impayé", "payé"]}
         onStatusChange={setStatus}
-        extraActions={existing && <Badge kind={existing.status}>{existing.status}</Badge>}
+        extraActions={
+          <>
+            {existing && <Badge kind={existing.status}>{existing.status}</Badge>}
+            {onSend && (
+              <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
+                <span className="hidden sm:inline">Envoyer</span>
+              </Btn>
+            )}
+          </>
+        }
       />
 
       <div className="flex flex-1 min-h-0">
@@ -453,6 +496,18 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       <AskOtaLineDialog open={showAskOta} onClose={() => setShowAskOta(false)} onInsert={handleAskLineInsert} />
+      {sendDoc && (
+        <SendDocumentModal
+          docType="facture"
+          doc={sendDoc}
+          client={client}
+          emitter={userProfile}
+          warning={!isIssued ? "L'envoi émet la facture : son contenu et son PDF deviennent définitifs. Toute correction ultérieure passera par un avoir." : null}
+          onClose={() => setSendDoc(null)}
+          onSend={handleSend}
+          loadEmails={() => api.factures.emails(sendDoc.id)}
+        />
+      )}
     </div>
   );
 }

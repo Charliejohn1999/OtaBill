@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
-import { serializeDevis, serializeFacture } from "../utils/serialization.js";
+import { createMailer, type Mailer } from "../services/mailer.js";
+import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
+import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { normalizeLines } from "../domain/totals.js";
@@ -178,8 +180,22 @@ const avoirBodySchema = {
   },
 };
 
+type SendBody = { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+
+const sendBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    to: { type: ["string", "null"], maxLength: 200 },
+    subject: { type: ["string", "null"], maxLength: 300 },
+    message: { type: ["string", "null"], maxLength: 10000 },
+    ccSelf: { type: "boolean" },
+  },
+};
+
 // Le rendu PDF est injectable pour les tests (pas d'appel au pdf-service).
-export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsync {
+// Le mailer l'est aussi (pas d'envoi réel en test).
+export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = createMailer()): FastifyPluginAsync {
   const renderFor: RenderPdfFor = renderPdfFor ?? (async (appRef, userId, factureId) =>
     (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId })).buffer);
 
@@ -680,6 +696,83 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor): FastifyPluginAsy
       }
       return prismaError(reply, error);
     }
+  });
+
+  // --- Envoi par email ---
+  // Envoyer une facture l'émet d'abord (figée + PDF de référence), puis joint
+  // ce PDF figé : le document légal envoyé est exactement celui qui est stocké.
+  app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+
+    const existing = await app.prisma.facture.findFirst({
+      where: { id: request.params.id, userId },
+      select: { id: true },
+    });
+    if (!existing) return notFound(reply, "Facture");
+
+    let facture: any;
+    let pdf: Buffer;
+    try {
+      // Émission (idempotente) : conformité vérifiée, snapshot + PDF figé créés.
+      facture = await issue(userId, existing.id);
+      if (!facture) return notFound(reply, "Facture");
+
+      const artifact = await app.prisma.factureArtifact.findFirst({
+        where: { factureId: facture.id },
+        select: { pdf: true },
+      });
+      pdf = artifact ? Buffer.from(artifact.pdf) : await renderFor(app, userId, facture.id);
+    } catch (error) {
+      if (error instanceof IssueValidationError) {
+        return reply.code(422).send({ error: error.message, issues: error.issues });
+      }
+      if (error instanceof PdfServiceError) {
+        return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
+      }
+      return prismaError(reply, error);
+    }
+
+    const user = await app.prisma.user.findUnique({ where: { id: userId } });
+
+    try {
+      const { record } = await sendDocumentEmail(app.prisma, userId, mailer, {
+        docType: "facture",
+        doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, payment: facture.payment },
+        emitter: user ?? {},
+        client: facture.client ?? {},
+        pdf,
+        body: request.body as SendBody,
+      });
+
+      // Une facture en brouillon émise passe en « envoyée » ; un statut déjà
+      // avancé (payée…) n'est jamais rétrogradé.
+      let updated = facture;
+      if (facture.status === "DRAFT") {
+        updated = await app.prisma.facture.update({
+          where: { id: facture.id },
+          data: { status: "SENT" },
+          include: includeRelations,
+        });
+      }
+      return { email: serializeEmail(record), facture: serializeFactureWithRelations(updated) };
+    } catch (error) {
+      if (error instanceof SendDocumentError) {
+        return reply.code(error.statusCode).send({ error: error.message });
+      }
+      return prismaError(reply, error);
+    }
+  });
+
+  app.get<{ Params: IdParams }>("/:id/emails", async (request, reply) => {
+    const { userId } = request.user;
+    const facture = await app.prisma.facture.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
+    if (!facture) return notFound(reply, "Facture");
+    const emails = await app.prisma.emailMessage.findMany({
+      where: { factureId: facture.id, userId },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    });
+    return emails.map(serializeEmail);
   });
   };
 }
