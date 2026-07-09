@@ -173,6 +173,24 @@ def _total_rows(vat: dict, fallback_label: str, fallback_total: str) -> tuple:
     return rows, ""
 
 
+def _resolve_validity(document: dict) -> str:
+    """Date de validité affichée d'un devis, d'après l'instruction du backend :
+
+    - `validityDate` (mode personnalisé) -> date explicite ;
+    - `validityDays == 0` -> « À réception » ;
+    - `validityDays` (7, 30…) -> date d'émission + N jours ;
+    - rien (devis anciens) -> repli 30 jours (« 1 mois »), comportement legacy.
+    """
+    validity_date = document.get("validityDate")
+    if validity_date:
+        return format_date(validity_date)
+    validity_days = document.get("validityDays")
+    if validity_days == 0:
+        return "À réception"
+    days = int(validity_days) if validity_days is not None else DEFAULT_VALIDITY_DAYS
+    return add_days(document.get("date"), days, fallback="")
+
+
 def build_context(payload: dict) -> dict:
     """Construit le context du template à partir d'un enregistrement sérialisé."""
     doc_type_key = (payload.get("docType") or "devis").lower()
@@ -196,8 +214,7 @@ def build_context(payload: dict) -> dict:
             due_date = (document.get("due") or "").strip() or "À réception"
     else:
         due_label = "Date de validité"
-        validity_days = document.get("validityDays") or DEFAULT_VALIDITY_DAYS
-        due_date = add_days(document.get("date"), int(validity_days), fallback="")
+        due_date = _resolve_validity(document)
 
     items, computed_total = _items_block(document.get("lines"))
     total_value = computed_total if document.get("lines") else (document.get("amount") or 0)
@@ -213,8 +230,12 @@ def build_context(payload: dict) -> dict:
         vat_note = settings.get("vatMention")
     tva_note = vat_note if show_vat else ""
 
+    # Titre (objet) du document : UNIQUEMENT l'objet saisi, jamais un repli sur
+    # « {type} {numéro} » (le numéro est déjà affiché seul dans l'en-tête, ce
+    # repli le dupliquait). Affiché par défaut ; masquable via showSubtitle.
+    show_subtitle = document.get("showSubtitle", True)
     subtitle = (document.get("subtitle") or "").strip()
-    title = subtitle if subtitle else f"{doc_type} {document.get('number', '')}".strip()
+    title = subtitle if (show_subtitle and subtitle) else None
 
     payment_delay = (
         (document.get("payment") or "").strip()
@@ -245,6 +266,10 @@ def build_context(payload: dict) -> dict:
             "escompte": DEFAULT_ESCOMPTE,
         },
         "show_accord": show_accord,
+        # Options documentaires communes aux deux thèmes (logo, RIB, pied de page).
+        "logo": payload.get("logo"),
+        "bank": payload.get("bank"),
+        "footer": payload.get("footer"),
         # Section paiement QR suisse (factures uniquement, jamais les avoirs).
         "qr_bill_svg": (
             qr_bill_svg(payload.get("paymentSection"))

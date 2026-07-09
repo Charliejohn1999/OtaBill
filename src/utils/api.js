@@ -1,4 +1,5 @@
 import { normalizeDocumentSettings } from "./documentSettings";
+import { normalizeUnit } from "./units";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -129,6 +130,7 @@ function mapLine(l) {
     description: l.description || "",
     qty: Number(l.quantity),
     price: Number(l.unitPrice),
+    unit: normalizeUnit(l.unit),
     vatRateCode: l.vatRateCode || null,
   };
 }
@@ -145,7 +147,9 @@ function mapDevis(d) {
     legal: d.legal || "",
     pdfSettings: d.pdfSettings || null,
     subtitle: d.subtitle || "",
-    showSubtitle: d.showSubtitle || false,
+    showSubtitle: d.showSubtitle ?? true,
+    validityMode: d.validityMode || "ONE_MONTH",
+    validityDate: d.validityDate || "",
     lines: (d.lines || []).map(mapLine),
     attachments: d.attachments || [],
   };
@@ -160,13 +164,16 @@ function toApiDevis(d) {
     legal: d.legal || null,
     pdfSettings: d.pdfSettings || null,
     subtitle: d.subtitle || null,
-    showSubtitle: d.showSubtitle || false,
+    showSubtitle: d.showSubtitle ?? true,
+    validityMode: d.validityMode || "ONE_MONTH",
+    validityDate: d.validityDate || null,
     clientId: d.clientId,
     lines: (d.lines || []).map((l) => ({
       label: l.label,
       description: l.description || null,
       quantity: Number(l.qty),
       unitPrice: Number(l.price),
+      unit: l.unit || null,
       vatRateCode: l.vatRateCode || null,
     })),
   };
@@ -219,6 +226,7 @@ function toApiFacture(f) {
       description: l.description || null,
       quantity: Number(l.qty),
       unitPrice: Number(l.price),
+      unit: l.unit || null,
       vatRateCode: l.vatRateCode || null,
     })),
   };
@@ -293,7 +301,6 @@ export const api = {
 
   ai: {
     draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }) }).then((data) => data.draft),
-    askLine: (description) => request("/ai/line", { method: "POST", body: JSON.stringify({ description }) }),
     listDrafts: () => request("/ai/drafts"),
     getDraft: (id) => request(`/ai/drafts/${id}`),
     markDraftUsed: (id, devisId = null) => request(`/ai/drafts/${id}/use`, { method: "PATCH", body: JSON.stringify({ devisId }) }),

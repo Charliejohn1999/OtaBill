@@ -8,15 +8,15 @@ import { serializeLine } from "../utils/serialization.js";
 // Le refactor domaine avait fait passer l'aperçu par le sérialiseur base →
 // quantités NaN dans la preview de l'éditeur.
 
-test("preview lines keep API-shaped quantities and prices", () => {
+test("preview lines keep API-shaped quantities and prices, unit as label", () => {
   const lines = serializePreviewLines([
-    { label: "Design", quantity: 1.5, unitPrice: 480.1 },
+    { label: "Design", quantity: 1.5, unitPrice: 480.1, unit: "hour" },
     { label: "Dev", description: "Sprint", quantity: 6, unitPrice: 100 },
   ]);
 
   assert.deepEqual(lines, [
-    { label: "Design", description: null, quantity: 1.5, unitPrice: 480.1 },
-    { label: "Dev", description: "Sprint", quantity: 6, unitPrice: 100 },
+    { label: "Design", description: null, quantity: 1.5, unitPrice: 480.1, unit: "Heure" },
+    { label: "Dev", description: "Sprint", quantity: 6, unitPrice: 100, unit: "Forfait" },
   ]);
 });
 

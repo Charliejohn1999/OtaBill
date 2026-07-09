@@ -11,14 +11,20 @@ import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
-import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { EUR, today } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
-const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
+const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
+
+const VALIDITY_CHOICES = [
+  ["RECEPTION", "À réception"],
+  ["ONE_WEEK", "1 semaine"],
+  ["ONE_MONTH", "1 mois"],
+  ["CUSTOM", "Personnalisé"],
+];
 
 export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
@@ -48,13 +54,18 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [showClientModal, setShowClientModal] = useState(false);
   const [creatingClient, setCreatingClient] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
-  const [showSubtitle, setShowSubtitle] = useState(existing?.showSubtitle || false);
+  // Objet du devis affiché par défaut (désactivable dans les options).
+  const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
+  const [validityMode, setValidityMode] = useState(existing?.validityMode || "ONE_MONTH");
+  const [validityDate, setValidityDate] = useState(() => {
+    const d = existing?.validityDate ? new Date(existing.validityDate) : null;
+    return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "";
+  });
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
 
@@ -74,10 +85,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
   const handleSuggestionSelect = useCallback((s) => {
-    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "", qty: 1, price: s.lastPrice }]);
-  }, []);
-  const handleAskLineInsert = useCallback((generatedLines) => {
-    setLines(prev => [...prev, ...generatedLines.map(line => ({ ...line, unit: "" }))]);
+    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "flat", qty: 1, price: s.lastPrice }]);
   }, []);
   const handleCreateClient = useCallback(async (payload) => {
     if (!onCreateClient || creatingClient) return;
@@ -110,7 +118,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       id: targetId, clientId, amount: total, status,
       date: existing?.date || today(), payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
-      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
+      validityMode, validityDate: validityMode === "CUSTOM" ? (validityDate || null) : null,
+      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: l.unit || null, vatRateCode: l.vatRateCode || null })),
     };
     try {
       const result = await onSave(d);
@@ -161,7 +170,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   // Auto-save : sauvegarde silencieuse 2 s après la dernière modification.
   const autoSaveFirstRun = useRef(true);
-  const formSignature = JSON.stringify({ clientId, status, payment, legal, subtitle, showSubtitle, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, status, payment, legal, subtitle, showSubtitle, validityMode, validityDate, pdfSettings, lines });
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
     if (!clientId || validLines.length === 0) return;
@@ -181,7 +190,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
       const url = await renderPreviewUrl("devis", {
         docId: existing?.number || "APERÇU", date: existing?.date || today(),
         client: client || { name: "—" }, lines: validLines, total, payment, legal, pdfSettings,
-        subtitle: showSubtitle ? subtitle : null,
+        subtitle, showSubtitle, validityMode, validityDate,
       });
       setPdfPreview({ url, name: (existing?.number || "devis") + ".pdf" });
     } catch (err) {
@@ -193,7 +202,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     docId: existing?.number || "APERÇU", date: existing?.date || today(),
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
-    subtitle: showSubtitle ? subtitle : null,
+    subtitle, showSubtitle, validityMode, validityDate,
   };
 
   return (
@@ -248,13 +257,27 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   </div>
                 </div>
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Objet du devis</label>
-                    <Switch checked={showSubtitle} onChange={setShowSubtitle} />
+                  <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Objet du devis</label>
+                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Refonte du site vitrine"
+                    className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  {!showSubtitle && (
+                    <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>Masqué sur le document — réactivable dans les options.</p>
+                  )}
+                </div>
+                <div>
+                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Validité du devis</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {VALIDITY_CHOICES.map(([value, label]) => (
+                      <button key={value} type="button" onClick={() => setValidityMode(value)}
+                        className="px-3 py-2 rounded-lg text-[12px] font-medium transition-all"
+                        style={{ border: `1.5px solid ${validityMode === value ? "var(--accent)" : "var(--border)"}`, background: validityMode === value ? "var(--accent-soft)" : "var(--surface2)", color: validityMode === value ? "var(--accent-text)" : "var(--muted)" }}>
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  {showSubtitle && (
-                    <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Développement du site"
-                      className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  {validityMode === "CUSTOM" && (
+                    <input type="date" value={validityDate} onChange={e => setValidityDate(e.target.value)}
+                      className="mt-2 px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   )}
                 </div>
                 <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>
@@ -313,7 +336,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
                     <History size={13} /> Réutiliser
                   </button>
-                  <AskOtaLineButton onClick={() => setShowAskOta(true)} />
                 </div>
                 <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
             </EditorSection>
@@ -338,6 +360,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
                 <div className="grid gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
+                <ToggleLine label="Afficher l'objet du devis" checked={showSubtitle} onChange={setShowSubtitle} />
                 <ToggleLine label="Bon pour accord" checked={pdfSettings.showApprovalMention} onChange={v => setPdfSettings(p => ({ ...p, showApprovalMention: v }))} />
                 <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
                 <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
@@ -378,7 +401,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
         />
       )}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
-      <AskOtaLineDialog open={showAskOta} onClose={() => setShowAskOta(false)} onInsert={handleAskLineInsert} />
       {sendDoc && (
         <SendDocumentModal
           docType="devis"

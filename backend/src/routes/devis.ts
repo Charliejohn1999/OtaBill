@@ -5,6 +5,7 @@ import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js"
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
+import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { packFor } from "../countries/index.js";
@@ -18,6 +19,7 @@ type LineInput = {
   quantity: number;
   unitPrice: number;
   vatRateCode?: string | null;
+  unit?: string | null;
 };
 
 type DevisBody = {
@@ -28,6 +30,8 @@ type DevisBody = {
   legal?: string | null;
   subtitle?: string | null;
   showSubtitle?: boolean;
+  validityMode?: string | null;
+  validityDate?: string | null;
   clientId: string;
   lines: LineInput[];
   pdfSettings?: any;
@@ -47,8 +51,15 @@ const lineInputSchema = {
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
     vatRateCode: { type: ["string", "null"], maxLength: 30 },
+    unit: { type: ["string", "null"], maxLength: 20 },
   },
 };
+
+function parseNullableDate(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
 // Résout et fige les taux de TVA des lignes selon le pays et le régime du
 // compte, puis calcule les totaux (le montant stocké est TTC).
@@ -75,6 +86,8 @@ const devisBodySchema = {
     legal: { type: ["string", "null"] },
     subtitle: { type: ["string", "null"] },
     showSubtitle: { type: "boolean" },
+    validityMode: { type: ["string", "null"], enum: [...VALIDITY_MODES, null] },
+    validityDate: { type: ["string", "null"] },
     clientId: { type: "string", minLength: 1 },
     lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
     pdfSettings: { type: ["object", "null"] },
@@ -213,7 +226,9 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
             payment: body.payment,
             legal: body.legal,
             subtitle: body.subtitle ?? null,
-            showSubtitle: body.showSubtitle ?? false,
+            showSubtitle: body.showSubtitle ?? true,
+            validityMode: parseValidityMode(body.validityMode),
+            validityDate: parseNullableDate(body.validityDate),
             clientId: body.clientId,
             userId,
             pdfSettings: body.pdfSettings ?? null,
@@ -319,6 +334,8 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
             legal: body.legal,
             subtitle: body.subtitle,
             showSubtitle: body.showSubtitle,
+            validityMode: parseValidityMode(body.validityMode),
+            validityDate: parseNullableDate(body.validityDate),
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
             lines: { create: lines },
@@ -426,6 +443,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
                       description: l.description,
                       quantityMilli: l.quantityMilli,
                       unitPriceCts: l.unitPriceCts,
+                      unit: l.unit,
                       vatRateCode: l.vatRateCode,
                       vatRatePpm: l.vatRatePpm,
                     })),

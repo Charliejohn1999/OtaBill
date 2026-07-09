@@ -25,11 +25,17 @@
   @page{
     size: A4;
     margin: 16mm 13mm 17mm 13mm;
+    @bottom-center{
+      content: element(footer);
+    }
     @bottom-right{
       content: counter(page) "/" counter(pages);
       font-family:"Lato"; font-size:8pt; color:var(--soft);
     }
   }
+
+  /* Pied de page configurable (élément « running », répété sur chaque page). */
+  .footer-run{ position: running(footer); font-family:"Lato"; font-size:7.5pt; color:var(--soft); text-align:center; }
 
   /* ---- QR-facture : feuille dédiée, partie paiement au bas (spec SIX) ---- */
   @page qr{ size: A4; margin: 0; @bottom-right{ content: none; } }
@@ -47,8 +53,12 @@
   .decor-top{ top:-16mm; }
   .decor-bottom{ bottom:-17mm; }
 
-  /* ---- En-tête ---- */
-  .head{ text-align:right; margin-bottom:14pt; }
+  /* ---- En-tête : logo à gauche, type/objet/numéro à droite ---- */
+  .head{ width:100%; border-collapse:collapse; margin-bottom:14pt; }
+  .head td{ vertical-align:top; padding:0; }
+  .head .head-left{ width:45%; }
+  .head .head-right{ text-align:right; }
+  .head .logo{ max-height:22mm; max-width:60mm; }
   .head .doctype{ font-weight:900; color:var(--brand); font-size:30pt; line-height:1; margin:0 0 4pt; }
   .head .title{ font-weight:700; color:var(--brand); font-size:14.5pt; margin:0 0 3pt; }
   .head .number{ font-weight:700; color:var(--brand); font-size:13pt; margin:0; }
@@ -155,12 +165,22 @@
     </svg>
   </div>
 
+  <!-- Pied de page configurable -->
+  {% if footer %}<div class="footer-run">{{ footer }}</div>{% endif %}
+
   <!-- En-tête -->
-  <div class="head">
-    <p class="doctype">{{ doc_type }}</p>
-    <p class="title">{{ title }}</p>
-    <p class="number">{{ number }}</p>
-  </div>
+  <table class="head">
+    <tr>
+      <td class="head-left">
+        {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
+      </td>
+      <td class="head-right">
+        <p class="doctype">{{ doc_type }}</p>
+        {% if title %}<p class="title">{{ title }}</p>{% endif %}
+        <p class="number">{{ number }}</p>
+      </td>
+    </tr>
+  </table>
 
   <!-- Émetteur / client -->
   <table class="parties">
@@ -236,6 +256,12 @@
           <p>{{ payment.delay }}</p>
           <h4>{{ payment.escompte_label | default("Escompte") }}</h4>
           <p>{{ payment.escompte }}</p>
+          {% if bank and (bank.iban or bank.bic) %}
+          <h4>Coordonnées bancaires</h4>
+          {% if bank.name %}<p style="margin:0">{{ bank.name }}</p>{% endif %}
+          {% if bank.iban %}<p style="margin:0">IBAN : {{ bank.iban }}</p>{% endif %}
+          {% if bank.bic %}<p style="margin:0 0 8pt">BIC : {{ bank.bic }}</p>{% endif %}
+          {% endif %}
         </div>
       </td>
       <td>

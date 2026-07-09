@@ -55,3 +55,20 @@ def test_render_from_facture_fixture():
     payload = json.loads((FIXTURES / "facture.json").read_text(encoding="utf-8"))
     pdf = render_pdf_bytes(build_context(payload), theme="epure")
     assert _is_pdf(pdf)
+
+
+@pytest.mark.parametrize("theme", sorted(THEMES.keys()))
+def test_render_with_logo_bank_footer_both_themes(theme):
+    # Logo (data URI 1x1 PNG), RIB et pied de page rendent sur les deux thèmes.
+    png_1x1 = (
+        "data:image/png;base64,"
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAAWgmWQ0AAAAASUVORK5CYII="
+    )
+    payload = json.loads((FIXTURES / "devis.json").read_text(encoding="utf-8"))
+    payload["logo"] = png_1x1
+    payload["footer"] = "Document généré avec OtaBill"
+    payload["bank"] = {"name": "PostFinance", "iban": "CH9300762011623852957", "bic": "POFICHBEXXX"}
+    payload["document"]["subtitle"] = ""  # titre masqué -> numéro affiché une seule fois
+    pdf = render_pdf_bytes(build_context(payload), theme=theme)
+    assert _is_pdf(pdf)
+    assert len(pdf) > 1000

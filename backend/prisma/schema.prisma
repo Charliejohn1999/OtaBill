@@ -322,6 +322,12 @@ model Devis {
   date      String?
   payment   String?
   legal     String?
+  // Validité du devis : le mode choisi (À réception / 1 semaine / 1 mois /
+  // personnalisé). La date affichée est DÉRIVÉE de `date` + délai, sauf en mode
+  // CUSTOM où `validityDate` fait foi. On ne stocke jamais deux valeurs
+  // contradictoires : `validityDate` n'est renseignée qu'en mode CUSTOM.
+  validityMode String   @default("ONE_MONTH")
+  validityDate DateTime?
   clientId  String
   userId    String
   client    Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
@@ -332,7 +338,7 @@ model Devis {
   attachments DevisAttachment[]
   emailMessages EmailMessage[]
   subtitle    String?
-  showSubtitle Boolean  @default(false)
+  showSubtitle Boolean  @default(true)
   pdfSettings Json?
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
@@ -386,6 +392,9 @@ model DevisLine {
   description   String?
   quantityMilli Int
   unitPriceCts  Int
+  // Unité de la prestation : code métier stable ("flat", "hour", "day"…),
+  // jamais le libellé traduit. null = forfait (défaut historique).
+  unit          String?
   // TVA par ligne : nullable tant que les éditeurs n'envoient pas de taux ;
   // le Country Pack fournit le taux par défaut au rendu. La valeur ppm est
   // figée sur la ligne (un document porte ses taux, il ne les recalcule pas).
@@ -459,6 +468,8 @@ model FactureLine {
   description   String?
   quantityMilli Int
   unitPriceCts  Int
+  // Unité de la prestation : code métier stable (cf. DevisLine.unit).
+  unit          String?
   vatRateCode   String?
   vatRatePpm    Int?
   factureId     String

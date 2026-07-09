@@ -1,8 +1,16 @@
 # ADR 002 - PDF rendering strategy
 
-**Date**: 2026-06-17
-**Status**: Accepted
+**Date**: 2026-06-17 (mis a jour 2026-07-10)
+**Status**: Accepted — **transition terminee**
 **Supersedes**: [ADR 001 - Generation PDF 100 % client-side avec jsPDF](001-jspdf-client-side.md)
+
+> **Mise a jour 2026-07-10** : la transition est terminee. Le routage
+> (`src/utils/pdfRender.js`) n'appelle plus jsPDF ; **tous les themes** passent
+> par WeasyPrint. Le theme `epure` est desormais rendu serveur (memes donnees
+> et options que `default`, couleurs navy). `src/utils/generatePdf.js` reste
+> dans le depot pour reference mais n'est plus branche. Consequence : l'apercu
+> de l'editeur et le PDF final sont identiques, et toute option documentaire
+> (logo, RIB, QR suisse, unites, objet, validite) vaut pour tous les themes.
 
 ## Context
 

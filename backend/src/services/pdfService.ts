@@ -5,6 +5,8 @@ import { packFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
+import { unitLabel } from "../domain/units.js";
+import { parseValidityMode, resolveValidity } from "../domain/validity.js";
 import { moneyToNumber } from "../utils/serialization.js";
 
 export type DocType = "devis" | "facture";
@@ -26,11 +28,11 @@ export type GeneratedPdf = {
   filename: string;
 };
 
-type RawLine = { label: string; description?: string | null; quantityMilli: number; unitPriceCts: number };
+type RawLine = { label: string; description?: string | null; quantityMilli: number; unitPriceCts: number; unit?: string | null };
 
 // Ligne telle qu'envoyée par l'éditeur pour l'aperçu : unités flottantes
 // (format API), contrairement à RawLine qui est le format base (entiers).
-export type PreviewLine = { label: string; description?: string | null; quantity: number; unitPrice: number };
+export type PreviewLine = { label: string; description?: string | null; quantity: number; unitPrice: number; unit?: string | null };
 
 export type PdfPreviewInput = {
   number?: string | null;
@@ -39,6 +41,8 @@ export type PdfPreviewInput = {
   legal?: string | null;
   subtitle?: string | null;
   showSubtitle?: boolean;
+  validityMode?: string | null;
+  validityDate?: string | null;
   amount?: number;
   due?: string | null;
   dueDate?: string | null;
@@ -56,6 +60,14 @@ export type PdfPreviewInput = {
     showAddress?: boolean;
     showSiret?: boolean;
     showVatNumber?: boolean;
+    showLogo?: boolean;
+    logoImage?: string | null;
+    showFooter?: boolean;
+    footerText?: string | null;
+    showIbanOnQuotes?: boolean;
+    showIbanOnInvoices?: boolean;
+    showBicOnQuotes?: boolean;
+    showBicOnInvoices?: boolean;
   };
 };
 
@@ -78,16 +90,20 @@ const userSelect = {
   name: true, company: true, email: true, phone: true,
   address: true, postalCode: true, city: true, country: true,
   siret: true, vatNumber: true, paymentTerms: true,
-  iban: true, qrIban: true, countryCode: true, defaultCurrency: true, vatRegime: true,
+  iban: true, qrIban: true, bic: true, bankName: true,
+  countryCode: true, defaultCurrency: true, vatRegime: true,
 } as const;
 
 // Lignes d'aperçu : déjà en unités, simple assainissement numérique.
+// L'unité est envoyée au PDF sous son LIBELLÉ (le microservice n'affiche que
+// du texte) ; le code métier reste la source de vérité côté app/DB.
 export function serializePreviewLines(lines: PreviewLine[]) {
   return lines.map((l) => ({
     label: l.label,
     description: l.description ?? null,
     quantity: Number(l.quantity) || 0,
     unitPrice: Number(l.unitPrice) || 0,
+    unit: unitLabel(l.unit),
   }));
 }
 
@@ -97,6 +113,7 @@ function serializeLines(lines: RawLine[]) {
     description: l.description ?? null,
     quantity: fromMilli(l.quantityMilli),
     unitPrice: fromCents(l.unitPriceCts),
+    unit: unitLabel(l.unit),
   }));
 }
 
@@ -192,12 +209,18 @@ function buildPayload(args: {
   paymentTerms?: string | null;
   paymentSection?: PaymentSectionSpec | null;
   vat?: ReturnType<typeof buildVatBlock> | null;
+  logo?: string | null;
+  footer?: string | null;
+  bank?: { name: string | null; iban: string | null; bic: string | null } | null;
 }) {
   return {
     docType: args.docType,
     paymentSection: args.paymentSection ?? null,
     vat: args.vat ?? null,
     theme: args.theme,
+    logo: args.logo ?? null,
+    footer: args.footer ?? null,
+    bank: args.bank ?? null,
     document: args.document,
     client: {
       name: args.client.name ?? "",
@@ -229,6 +252,21 @@ function buildPayload(args: {
   };
 }
 
+// Options documentaires communes aux deux thèmes (logo, pied de page, RIB).
+// `s` = réglages effectifs (réglages du compte surchargés par les overrides
+// par-document) ; identiques entre aperçu et PDF final -> preview === final.
+function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) {
+  const isFacture = docType === "facture";
+  const logo = (s.showLogo ?? true) && s.logoImage ? String(s.logoImage) : null;
+  const footer = (s.showFooter ?? true) ? (s.footerText ?? null) : null;
+  const showIban = isFacture ? (s.showIbanOnInvoices ?? true) : (s.showIbanOnQuotes ?? false);
+  const showBic = isFacture ? (s.showBicOnInvoices ?? true) : (s.showBicOnQuotes ?? false);
+  const iban = showIban && emitter?.iban ? String(emitter.iban) : null;
+  const bic = showBic && emitter?.bic ? String(emitter.bic) : null;
+  const bank = iban || bic ? { name: (emitter?.bankName as string) ?? null, iban, bic } : null;
+  return { logo, footer, bank };
+}
+
 /**
  * Récupère un devis/facture enregistré, le sérialise au format attendu par le
  * microservice Python (build_context) et renvoie les octets du PDF WeasyPrint.
@@ -242,6 +280,7 @@ export async function generateDocumentPdf(
 
   let document: Record<string, unknown>;
   let client: ClientInput;
+  let docPdfSettings: Record<string, any> = {};
   let loadedFacture: { number: string; kind: string; amountCts: number; client: any } | null = null;
   let rawVatLines: VatLine[] = [];
 
@@ -252,6 +291,8 @@ export async function generateDocumentPdf(
     });
     if (!devis) throw new PdfDocumentNotFoundError(docType);
     client = devis.client;
+    docPdfSettings = (devis.pdfSettings as Record<string, any>) ?? {};
+    const validity = resolveValidity(parseValidityMode(devis.validityMode), devis.validityDate);
     document = {
       number: devis.number,
       date: devis.date,
@@ -260,6 +301,8 @@ export async function generateDocumentPdf(
       legal: devis.legal,
       subtitle: devis.subtitle,
       showSubtitle: devis.showSubtitle,
+      validityDays: validity.validityDays,
+      validityDate: validity.validityDate,
       lines: serializeLines(devis.lines),
     };
     rawVatLines = devis.lines;
@@ -271,6 +314,7 @@ export async function generateDocumentPdf(
     if (!facture) throw new PdfDocumentNotFoundError(docType);
     loadedFacture = facture;
     client = facture.client;
+    docPdfSettings = (facture.pdfSettings as Record<string, any>) ?? {};
     document = {
       number: facture.number,
       kind: facture.kind,
@@ -302,9 +346,11 @@ export async function generateDocumentPdf(
     ? buildVatBlock(packFor((user as any).countryCode ?? "CH"), (user as any).vatRegime ?? "FRANCHISE", rawVatLines)
     : null;
 
+  const extras = buildDocExtras(docType, { ...(settings ?? {}), ...docPdfSettings }, user);
+
   const payload = buildPayload({
     docType,
-    theme: opts.theme || settings?.pdfTheme || "default",
+    theme: opts.theme || docPdfSettings.pdfTheme || settings?.pdfTheme || "default",
     document,
     client,
     emitter: user,
@@ -312,6 +358,9 @@ export async function generateDocumentPdf(
     paymentTerms: user?.paymentTerms ?? null,
     paymentSection,
     vat,
+    logo: extras.logo,
+    footer: extras.footer,
+    bank: extras.bank,
   });
 
   const buffer = await renderPayload(payload);
@@ -337,13 +386,17 @@ export async function generateDocumentPdfPreview(
     payment: input.payment ?? null,
     legal: input.legal ?? null,
     subtitle: input.subtitle ?? null,
-    showSubtitle: input.showSubtitle ?? false,
+    showSubtitle: input.showSubtitle ?? true,
     lines: serializePreviewLines(input.lines ?? []),
   };
   if (docType === "facture") {
     document.due = input.due ?? null;
     document.dueDate = input.dueDate ?? null;
     document.sourceQuote = input.sourceQuote ?? null;
+  } else {
+    const validity = resolveValidity(parseValidityMode(input.validityMode), input.validityDate);
+    document.validityDays = validity.validityDays;
+    document.validityDate = validity.validityDate;
   }
 
   // Aperçu : taux résolus comme à l'enregistrement, totaux identiques.
@@ -384,6 +437,8 @@ export async function generateDocumentPdfPreview(
     showVatNumber: input.settings?.showVatNumber ?? settings?.showVatNumber,
   };
 
+  const extras = buildDocExtras(docType, { ...(settings ?? {}), ...(input.settings ?? {}) }, user);
+
   const payload = buildPayload({
     docType,
     theme: input.theme || settings?.pdfTheme || "default",
@@ -394,6 +449,9 @@ export async function generateDocumentPdfPreview(
     paymentTerms: user?.paymentTerms ?? null,
     paymentSection: previewPaymentSection,
     vat: previewVat,
+    logo: extras.logo,
+    footer: extras.footer,
+    bank: extras.bank,
   });
 
   const buffer = await renderPayload(payload);

@@ -118,3 +118,64 @@ def test_emitter_fields_visible_by_default():
     ctx = build_context(payload)
     assert ctx["emitter"]["siret"] == "90123456700019"
     assert ctx["emitter"]["vat_number"] == "CHE123456789"
+
+
+def test_title_is_never_the_number_when_no_subtitle():
+    # Régression : sans objet, le titre retombait sur « Devis D-... » et le
+    # numéro apparaissait deux fois. Désormais le titre est vide.
+    payload = _load("devis.json")
+    payload["document"]["subtitle"] = ""
+    ctx = build_context(payload)
+    assert ctx["title"] is None
+    assert ctx["number"] == "D-2026-0013"
+
+
+def test_title_hidden_when_show_subtitle_false():
+    payload = _load("devis.json")
+    payload["document"]["showSubtitle"] = False
+    ctx = build_context(payload)
+    assert ctx["title"] is None
+
+
+def test_validity_modes():
+    payload = _load("devis.json")
+
+    # À réception (0 jour)
+    payload["document"]["validityDays"] = 0
+    payload["document"]["validityDate"] = None
+    assert build_context(payload)["due_date"] == "À réception"
+
+    # 1 semaine
+    payload["document"]["validityDays"] = 7
+    assert build_context(payload)["due_date"] == "16/06/2026"
+
+    # Personnalisé : date explicite
+    payload["document"]["validityDays"] = None
+    payload["document"]["validityDate"] = "2026-08-31"
+    assert build_context(payload)["due_date"] == "31/08/2026"
+
+    # Devis ancien (aucune info) : repli 1 mois
+    payload["document"]["validityDays"] = None
+    payload["document"]["validityDate"] = None
+    assert build_context(payload)["due_date"] == "09/07/2026"
+
+
+def test_line_unit_passthrough():
+    payload = _load("devis.json")
+    payload["document"]["lines"][0]["unit"] = "Heure"
+    ctx = build_context(payload)
+    assert ctx["items"][0]["unit"] == "Heure"
+    # Unité absente -> repli « Forfait »
+    payload["document"]["lines"][0]["unit"] = None
+    assert build_context(payload)["items"][0]["unit"] == "Forfait"
+
+
+def test_logo_bank_footer_passthrough():
+    payload = _load("devis.json")
+    payload["logo"] = "data:image/png;base64,AAAA"
+    payload["footer"] = "Merci de votre confiance"
+    payload["bank"] = {"name": "PostFinance", "iban": "CH93 0076 2011 6238 5295 7", "bic": "POFICHBEXXX"}
+    ctx = build_context(payload)
+    assert ctx["logo"].startswith("data:image/png")
+    assert ctx["footer"] == "Merci de votre confiance"
+    assert ctx["bank"]["iban"].startswith("CH93")

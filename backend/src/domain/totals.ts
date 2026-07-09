@@ -1,4 +1,5 @@
 import { lineTotalCents, toCents, toMilli } from "./money.js";
+import { parseUnit } from "./units.js";
 
 // Entrée de ligne telle que reçue de l'API (unités flottantes) ; le domaine
 // la convertit immédiatement en entiers et ne travaille plus qu'en entiers.
@@ -8,6 +9,7 @@ export type ApiLineInput = {
   quantity: number;
   unitPrice: number;
   vatRateCode?: string | null;
+  unit?: string | null;
 };
 
 export type DomainLine = {
@@ -16,6 +18,7 @@ export type DomainLine = {
   quantityMilli: number;
   unitPriceCts: number;
   vatRateCode: string | null;
+  unit: string | null;
 };
 
 export function normalizeLine(line: ApiLineInput): DomainLine {
@@ -25,6 +28,7 @@ export function normalizeLine(line: ApiLineInput): DomainLine {
     quantityMilli: toMilli(line.quantity),
     unitPriceCts: toCents(line.unitPrice),
     vatRateCode: line.vatRateCode ?? null,
+    unit: parseUnit(line.unit),
   };
 }
 
