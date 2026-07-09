@@ -8,6 +8,7 @@ import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
+import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
@@ -37,8 +38,6 @@ type DevisBody = {
   pdfSettings?: any;
 };
 
-// Libellés acceptés en entrée (canoniques + variantes historiques) ; la base
-// stocke l'enum DocStatus via parseStatus.
 const VALID_DEVIS_STATUSES = acceptedStatusInputs("devis");
 
 const lineInputSchema = {
@@ -51,7 +50,7 @@ const lineInputSchema = {
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
     vatRateCode: { type: ["string", "null"], maxLength: 30 },
-    unit: { type: ["string", "null"], maxLength: 20 },
+    unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
   },
 };
 
@@ -61,8 +60,34 @@ function parseNullableDate(value: string | null | undefined) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// Résout et fige les taux de TVA des lignes selon le pays et le régime du
-// compte, puis calcule les totaux (le montant stocké est TTC).
+function toDateOnly(value: string | Date | null | undefined): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  const text = String(value).trim();
+  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  const fr = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (fr) return `${fr[3]}-${fr[2]}-${fr[1]}`;
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
+
+function validateValidity(body: DevisBody): string | null {
+  const mode = parseValidityMode(body.validityMode);
+  if (mode !== "CUSTOM") return null;
+  const issueDate = toDateOnly(body.date) ?? toDateOnly(new Date());
+  const validityDate = toDateOnly(body.validityDate);
+  if (!validityDate) return "Choisis une date de validité personnalisée.";
+  if (issueDate && validityDate < issueDate) {
+    return "La date de validité ne peut pas être antérieure à la date d'émission du devis.";
+  }
+  return null;
+}
+
+function normalizedCustomValidityDate(body: DevisBody) {
+  return parseValidityMode(body.validityMode) === "CUSTOM" ? parseNullableDate(body.validityDate) : null;
+}
+
 async function resolveLinesAndTotal(prisma: any, userId: string, rawLines: LineInput[]) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -121,7 +146,7 @@ const pdfPreviewBodySchema = {
           quantity: { type: "number" },
           unitPrice: { type: "number" },
           vatRateCode: { type: ["string", "null"] },
-          unit: { type: ["string", "null"] },
+          unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
         },
       },
     },
@@ -138,14 +163,8 @@ const includeRelations = {
   },
 };
 
-// Limite par fichier : 10 Mo. La requête transporte le fichier en base64
-// (≈ +33 %), d'où une limite de corps un peu plus large sur la route d'upload.
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const ATTACHMENT_BODY_LIMIT = 15 * 1024 * 1024;
-
-// Types autorisés : uniquement des formats non exécutables dans le navigateur.
-// On exclut volontairement SVG, HTML, XML… qui peuvent embarquer du script et
-// provoquer un XSS stocké (le fichier est servi depuis l'origine de l'app).
 const ALLOWED_ATTACHMENT_TYPES = new Set([
   "image/png",
   "image/jpeg",
@@ -183,8 +202,6 @@ const sendBodySchema = {
 
 type RenderDevisPdf = (prisma: any, userId: string, devisId: string) => Promise<Buffer>;
 
-// Le mailer et le rendu PDF sont injectables pour les tests (aucun appel réel
-// au pdf-service ni au provider email).
 export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: RenderDevisPdf): FastifyPluginAsync {
   const renderFor: RenderDevisPdf = renderPdfFor ?? (async (prisma, userId, devisId) =>
     (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
@@ -203,7 +220,9 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     const { userId } = request.user;
     const body = request.body as DevisBody;
 
-    // Appartenance du client vérifiée avant toute résolution TVA.
+    const validityError = validateValidity(body);
+    if (validityError) return reply.code(400).send({ error: validityError });
+
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
@@ -231,7 +250,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
             subtitle: body.subtitle ?? null,
             showSubtitle: body.showSubtitle ?? true,
             validityMode: parseValidityMode(body.validityMode),
-            validityDate: parseNullableDate(body.validityDate),
+            validityDate: normalizedCustomValidityDate(body),
             clientId: body.clientId,
             userId,
             pdfSettings: body.pdfSettings ?? null,
@@ -286,11 +305,23 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
 
   app.post("/preview-pdf", { schema: { body: pdfPreviewBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
+    const input = request.body as PdfPreviewInput;
+    const validityError = validateValidity({
+      status: "brouillon",
+      amount: input.amount ?? 0,
+      clientId: "preview",
+      lines: [],
+      date: input.date,
+      validityMode: input.validityMode,
+      validityDate: input.validityDate,
+    });
+    if (validityError) return reply.code(400).send({ error: validityError });
+
     try {
       const { buffer, filename } = await generateDocumentPdfPreview(app.prisma, {
         userId,
         docType: "devis",
-        input: request.body as PdfPreviewInput,
+        input,
       });
       return reply
         .header("Content-Type", "application/pdf")
@@ -308,6 +339,9 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
   app.put<{ Params: IdParams }>("/:id", { schema: { body: devisBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as DevisBody;
+    const validityError = validateValidity(body);
+    if (validityError) return reply.code(400).send({ error: validityError });
+
     const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
     const amountCts = totals.totalCts;
 
@@ -338,7 +372,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
             subtitle: body.subtitle,
             showSubtitle: body.showSubtitle,
             validityMode: parseValidityMode(body.validityMode),
-            validityDate: parseNullableDate(body.validityDate),
+            validityDate: normalizedCustomValidityDate(body),
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
             lines: { create: lines },
@@ -482,8 +516,8 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       }
     }
 
-    const notFound = ids.filter(id => !devisList.some(d => d.id === id));
-    for (const id of notFound) {
+    const notFoundIds = ids.filter(id => !devisList.some(d => d.id === id));
+    for (const id of notFoundIds) {
       results.push({ devisId: id, devisNumber: "?", success: false, error: "Devis introuvable" });
     }
 
@@ -535,8 +569,6 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     return { deleted: toDelete.length, skipped };
   });
 
-  // --- Pièces jointes (preuve de signature, bon de commande, etc.) ---
-
   app.post<{ Params: IdParams }>("/:id/attachments", {
     bodyLimit: ATTACHMENT_BODY_LIMIT,
     schema: { body: attachmentBodySchema },
@@ -587,9 +619,6 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     });
     if (!attachment) return notFound(reply, "Pièce jointe");
 
-    // Affichage inline seulement pour les types sûrs ; tout le reste est forcé
-    // en téléchargement et servi en octet-stream. `nosniff` empêche le
-    // navigateur de réinterpréter le type déclaré.
     const forceDownload = Boolean(request.query && (request.query as any).download === "1");
     const inline = !forceDownload && ALLOWED_ATTACHMENT_TYPES.has(attachment.mimeType);
     return reply
@@ -644,7 +673,6 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     }
   });
 
-  // --- Envoi par email ---
   app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const devis = await app.prisma.devis.findFirst({
@@ -675,7 +703,6 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
         body: request.body as SendBody,
       });
 
-      // Un devis envoyé passe en statut « envoyé » (sauf s'il est déjà accepté/refusé).
       let updated = devis;
       if (devis.status === "DRAFT") {
         updated = await app.prisma.devis.update({
