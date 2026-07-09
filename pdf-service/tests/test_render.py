@@ -10,7 +10,28 @@ FIXTURES = Path(__file__).parent / "fixtures"
 # WeasyPrint a des dépendances système (Pango/Cairo). Si absentes, on saute
 # les tests de rendu plutôt que de faire échouer la suite du mapper.
 weasyprint = pytest.importorskip("weasyprint", reason="WeasyPrint non installé")
-from render import render_pdf_bytes, SAMPLE, THEMES  # noqa: E402
+from render import render_pdf_bytes, _render_html, SAMPLE, THEMES  # noqa: E402
+
+
+def test_personalization_gates_apply_to_the_single_template():
+    payload = json.loads((FIXTURES / "devis.json").read_text(encoding="utf-8"))
+    payload["style"] = {
+        "brand": "#C2410C", "decorations": False, "showColumnNumber": False,
+        "showCompanyInfo": True, "showClientInfo": False, "showPaymentTerms": False,
+    }
+    payload["mentions"] = {"terms": "Pénalités de retard applicables.", "mediator": "Médiateur CM2C."}
+    payload["footer"] = "Merci de votre confiance"
+    html = _render_html(build_context(payload), theme="default")
+
+    assert "#C2410C" in html                       # couleur de marque appliquée
+    assert 'class="decor decor-top"' not in html   # décorations masquées
+    assert '<th class="c">#</th>' not in html       # colonne # masquée
+    assert "Lausanne" in html                       # émetteur visible
+    assert "Montreuil" not in html                  # client masqué
+    assert "Conditions de paiement" not in html     # conditions masquées
+    assert "Pénalités de retard" in html            # CGV rendue
+    assert "CM2C" in html                           # médiation rendue
+    assert "Merci de votre confiance" in html       # pied de page rendu
 
 
 def _is_pdf(data: bytes) -> bool:

@@ -11,7 +11,7 @@
 
   /* ---- Thème (surchargeable : bleu par défaut, navy "Épuré"...) ---- */
   :root{
-    --brand: {{ theme.brand | default("#1A73E8") }};
+    --brand: {{ (style.brand if style and style.brand else theme.brand) | default("#1A73E8") }};
     --brand-text: {{ theme.brand_text | default("#FFFFFF") }};
     --ink: {{ theme.ink | default("#1F2937") }};
     --muted: {{ theme.muted | default("#5B6472") }};
@@ -126,6 +126,11 @@
   .total-bar tr.sub td{ background:var(--decor-fill); color:var(--ink); font-weight:600; font-size:9.5pt; padding:5pt 10pt; }
   .tva{ color:var(--muted); font-size:8.5pt; margin:7pt 0 12pt; }
 
+  /* ---- Mentions bas de document (CGV, médiation) ---- */
+  .mentions{ margin-top:16pt; }
+  .mentions .m-title{ font-weight:700; color:var(--brand); font-size:8.5pt; margin:8pt 0 2pt; }
+  .mentions .m-text{ color:var(--muted); font-size:7.5pt; margin:0; white-space:pre-line; }
+
   .accord{ border:0.8pt solid var(--line); border-radius:3pt; padding:8pt 11pt 34pt; }
   .accord .a-title{ font-weight:700; color:var(--brand); font-size:11pt; margin:0 0 7pt; }
   .accord .a-line{ font-size:9pt; }
@@ -134,7 +139,8 @@
 </head>
 <body>
 
-  <!-- Décorations -->
+  <!-- Décorations (désactivables) -->
+  {% if style.get('decorations', True) %}
   <div class="decor decor-top">
     {% set c_decor = theme.decor | default("#D2D9E3") %}
     {% set c_fill = theme.decor_fill | default("#E4EBF4") %}
@@ -164,6 +170,7 @@
       </g>
     </svg>
   </div>
+  {% endif %}
 
   <!-- Pied de page configurable -->
   {% if footer %}<div class="footer-run">{{ footer }}</div>{% endif %}
@@ -186,6 +193,7 @@
   <table class="parties">
     <tr>
       <td>
+        {% if style.get('showCompanyInfo', True) %}
         <div class="name">{{ emitter.name }}</div>
         {% if emitter.contact %}<div>{{ emitter.contact }}</div>{% endif %}
         {% if emitter.email %}<div>{{ emitter.email }}</div>{% endif %}
@@ -194,12 +202,15 @@
         {% for l in emitter.address_lines %}<div>{{ l }}</div>{% endfor %}
         {% if emitter.siret %}<div>N° SIRET : {{ emitter.siret }}</div>{% endif %}
         {% if emitter.vat_number %}<div>N° TVA : {{ emitter.vat_number }}</div>{% endif %}
+        {% endif %}
       </td>
       <td class="right">
+        {% if style.get('showClientInfo', True) %}
         <div class="name">{{ client.name }}</div>
         {% for l in client.address_lines %}<div>{{ l }}</div>{% endfor %}
         {% if client.siret %}<div>N° SIRET : {{ client.siret }}</div>{% endif %}
         {% if client.vat_number %}<div>N° TVA : {{ client.vat_number }}</div>{% endif %}
+        {% endif %}
       </td>
     </tr>
   </table>
@@ -211,10 +222,11 @@
   </div>
 
   <!-- Lignes -->
+  {% set show_num = style.get('showColumnNumber', True) %}
   <table class="items">
     <thead>
       <tr>
-        <th class="c">#</th>
+        {% if show_num %}<th class="c">#</th>{% endif %}
         <th>Désignation et description</th>
         <th>Unité</th>
         <th>Quantité</th>
@@ -225,7 +237,7 @@
     <tbody>
       {% for it in items %}
       <tr class="{{ 'alt' if loop.index0 % 2 == 1 else '' }}">
-        <td class="num">{{ it.num }}</td>
+        {% if show_num %}<td class="num">{{ it.num }}</td>{% endif %}
         <td class="desc">
           <div class="d-title">{{ it.title }}</div>
           {% if it.subtitle %}<div class="d-sub">{{ it.subtitle }}</div>{% endif %}
@@ -250,6 +262,7 @@
   <table class="lower">
     <tr>
       <td class="left">
+        {% if style.get('showPaymentTerms', True) %}
         <p class="cond-title">Conditions de paiement</p>
         <div class="cond">
           <h4>{{ payment.delay_label | default("Délai de paiement") }}</h4>
@@ -263,6 +276,7 @@
           {% if bank.bic %}<p style="margin:0 0 8pt">BIC : {{ bank.bic }}</p>{% endif %}
           {% endif %}
         </div>
+        {% endif %}
       </td>
       <td>
         <table class="total-bar">
@@ -284,6 +298,19 @@
       </td>
     </tr>
   </table>
+
+  {% if mentions.terms or mentions.mediator %}
+  <div class="mentions">
+    {% if mentions.terms %}
+    <p class="m-title">Conditions générales</p>
+    <p class="m-text">{{ mentions.terms }}</p>
+    {% endif %}
+    {% if mentions.mediator %}
+    <p class="m-title">Médiation</p>
+    <p class="m-text">{{ mentions.mediator }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
 
 {% if qr_bill_svg %}
   <div class="qr-sheet">

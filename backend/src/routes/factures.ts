@@ -155,6 +155,7 @@ const pdfPreviewBodySchema = {
           quantity: { type: "number" },
           unitPrice: { type: "number" },
           vatRateCode: { type: ["string", "null"] },
+          unit: { type: ["string", "null"] },
         },
       },
     },

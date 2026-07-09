@@ -50,6 +50,8 @@ const PREVIEW_SETTING_KEYS = [
   "showEmail", "showPhone", "showAddress", "showSiret", "showVatNumber",
   "showLogo", "logoImage", "showFooter", "footerText",
   "showIbanOnQuotes", "showIbanOnInvoices", "showBicOnQuotes", "showBicOnInvoices",
+  "primaryColor", "showDecorations", "showColumnNumber", "termsAndConditions", "mediatorMention",
+  "showCompanyInfo", "showClientInfo", "showPaymentTerms",
 ];
 
 // Convertit l'état courant de l'éditeur (pdfParams) en corps d'aperçu serveur.

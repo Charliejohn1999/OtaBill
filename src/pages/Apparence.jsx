@@ -5,7 +5,7 @@ import {
   Eye, EyeOff, Upload, X, Plus
 } from "lucide-react";
 import { Card, Btn, Switch } from "../components/primitives";
-import { renderPreviewBlob, isClassicTheme } from "../utils/pdfRender";
+import { renderPreviewBlob } from "../utils/pdfRender";
 import { triggerDownload } from "../utils/serverPdf";
 import { PdfCanvasPreview } from "../components/PdfCanvasPreview";
 import { DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
@@ -14,38 +14,12 @@ const TABS = [
   { id: "couleur", icon: Palette, label: "Couleur" },
   { id: "logo", icon: Image, label: "Logo" },
   { id: "footer-logos", icon: Award, label: "Badges" },
-  { id: "theme", icon: Layout, label: "Thème" },
-  { id: "colonnes", icon: Columns3, label: "Colonnes" },
   { id: "decoration", icon: Sparkles, label: "Déco" },
   { id: "avance", icon: Settings2, label: "Avancé" },
 ];
 
-const THEMES = [
-  { value: "default", label: "Moderne", description: "Nouveau rendu OtaBill (serveur) : motifs gris, arc bleu, police Lato. Mise en page figée." },
-  { value: "epure", label: "Classique", description: "Votre ancien design, entièrement personnalisable : couleurs, décorations, colonnes, logo." },
-];
-
-const DECORATIONS = [
-  { value: "none", label: "Aucun", description: "Pas de décoration" },
-  { value: "geometric", label: "Géométrique", description: "Cercles discrets dans les coins" },
-  { value: "sidebar", label: "Bande latérale", description: "Liseré vertical sur le bord gauche" },
-  { value: "abstract", label: "Formes abstraites", description: "Ellipses légères en arrière-plan" },
-  { value: "header-deco", label: "En-tête décoratif", description: "Double bande colorée en haut" },
-  { value: "footer-deco", label: "Pied de page décoratif", description: "Bandes en bas de page" },
-];
-
-const COLOR_SWATCHES = ["#5B57E0", "#2563EB", "#0F766E", "#C2410C", "#7C3AED", "#111827", "#DB2777", "#059669"];
+const COLOR_SWATCHES = ["#1A73E8", "#2563EB", "#5B57E0", "#0F766E", "#C2410C", "#7C3AED", "#111827", "#DB2777"];
 const SECONDARY_SWATCHES = ["#6E6A63", "#64748B", "#374151", "#78716C", "#334155"];
-
-const COLUMN_DEFS = [
-  { key: "showColumnNumber", label: "#", description: "Numéro de ligne" },
-  { key: "showColumnDesignation", label: "Désignation", description: "Libellé et description" },
-  { key: "showColumnUnit", label: "Unité", description: "Unité de mesure (jour, heure…)" },
-  { key: "showColumnQuantity", label: "Quantité", description: "Nombre d'unités" },
-  { key: "showColumnUnitPrice", label: "Prix unitaire HT", description: "Tarif par unité" },
-  { key: "showColumnAmountHT", label: "Montant HT", description: "Total hors taxes" },
-  { key: "showColumnAmountTTC", label: "Montant TTC", description: "Total toutes taxes" },
-];
 
 const SAMPLE_CLIENT = { name: "CPTS Montreuil", contact: "Marie Dupont", email: "marie@cpts-montreuil.fr", phone: "06 12 34 56 78", city: "Montreuil" };
 const SAMPLE_LINES = [
@@ -74,36 +48,6 @@ function ToggleLine({ label, description, checked, onChange }) {
       </button>
       <Switch checked={checked} onChange={onChange} />
     </div>
-  );
-}
-
-function ThemeCard({ theme, selected, onSelect }) {
-  return (
-    <button type="button" onClick={onSelect} className="rounded-xl p-4 text-left transition-all" style={{ border: `2px solid ${selected ? "var(--accent)" : "var(--border)"}`, background: selected ? "var(--accent-soft)" : "var(--surface2)" }}>
-      <div className="flex items-center justify-between gap-2 mb-1.5">
-        <span className="text-sm font-bold" style={{ color: selected ? "var(--accent-text)" : "var(--text)" }}>{theme.label}</span>
-        {selected && <span className="w-5 h-5 rounded-full grid place-items-center" style={{ background: "var(--accent)", color: "#fff" }}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>}
-      </div>
-      <p className="text-[11px] leading-snug" style={{ color: selected ? "var(--accent-text)" : "var(--muted)" }}>{theme.description}</p>
-    </button>
-  );
-}
-
-function DecorationCard({ deco, selected, onSelect, accentColor }) {
-  return (
-    <button type="button" onClick={onSelect} className="rounded-lg p-2.5 text-left transition-all flex items-center gap-2.5" style={{ border: `1.5px solid ${selected ? "var(--accent)" : "var(--border)"}`, background: selected ? "var(--accent-soft)" : "var(--surface2)" }}>
-      <div className="w-8 h-10 rounded bg-white shrink-0 relative overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-        {deco.value === "geometric" && <><div className="absolute -top-1 -right-1 w-4 h-4 rounded-full opacity-20" style={{ background: accentColor }} /><div className="absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-full opacity-15" style={{ background: accentColor }} /></>}
-        {deco.value === "sidebar" && <div className="absolute left-0 top-0 w-1 h-full" style={{ background: accentColor }} />}
-        {deco.value === "abstract" && <div className="absolute -top-1 -right-2 w-6 h-4 rounded-full opacity-15" style={{ background: accentColor }} />}
-        {deco.value === "header-deco" && <><div className="absolute top-0 left-0 w-full h-0.5" style={{ background: accentColor }} /><div className="absolute top-0.5 left-0 w-full h-[1px] opacity-30" style={{ background: accentColor }} /></>}
-        {deco.value === "footer-deco" && <><div className="absolute bottom-0 left-0 w-full h-0.5" style={{ background: accentColor }} /><div className="absolute bottom-0.5 left-0 w-full h-[1px] opacity-30" style={{ background: accentColor }} /></>}
-      </div>
-      <div className="min-w-0">
-        <div className="text-[12px] font-semibold" style={{ color: selected ? "var(--accent-text)" : "var(--text)" }}>{deco.label}</div>
-        <div className="text-[10px]" style={{ color: "var(--muted)" }}>{deco.description}</div>
-      </div>
-    </button>
   );
 }
 
@@ -200,7 +144,7 @@ function MultiImageUploader({ value, onChange, label, hint, max = 5 }) {
 
 function LivePdfPreview({ type, settings }) {
   const serialized = JSON.stringify({ type, ...settings });
-  const debounce = isClassicTheme(settings?.pdfTheme) ? 250 : 700;
+  const debounce = 700;
   return (
     <PdfCanvasPreview
       getBlob={({ signal }) => renderPreviewBlob(type, buildSampleParams(type, settings), { signal })}
@@ -265,42 +209,14 @@ function TabFooterLogos({ settings, set }) {
   );
 }
 
-function TabTheme({ settings, set }) {
-  return (
-    <div className="grid gap-2.5">
-      {THEMES.map(theme => (
-        <ThemeCard key={theme.value} theme={theme} selected={settings.pdfTheme === theme.value} onSelect={() => set("pdfTheme", theme.value)} />
-      ))}
-    </div>
-  );
-}
-
-function TabColonnes({ settings, set }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="text-[12px] mb-1" style={{ color: "var(--muted)" }}>
-        Les colonnes désactivées disparaissent de l'aperçu, des éditeurs et du PDF final.
-      </p>
-      {COLUMN_DEFS.map(col => {
-        const defaultOff = col.key === "showColumnUnit" || col.key === "showColumnAmountTTC";
-        const checked = defaultOff ? !!settings[col.key] : settings[col.key] !== false;
-        return <ToggleLine key={col.key} label={col.label} description={col.description} checked={checked} onChange={v => set(col.key, v)} />;
-      })}
-    </div>
-  );
-}
-
 function TabDecoration({ settings, set }) {
   return (
     <div className="flex flex-col gap-3">
-      <ToggleLine label="Activer les décorations" checked={settings.showDecorations} onChange={v => set("showDecorations", v)} />
-      {settings.showDecorations && (
-        <div className="grid sm:grid-cols-2 gap-2">
-          {DECORATIONS.map(deco => (
-            <DecorationCard key={deco.value} deco={deco} selected={settings.decorationStyle === deco.value} onSelect={() => set("decorationStyle", deco.value)} accentColor={settings.primaryColor || "#5B57E0"} />
-          ))}
-        </div>
-      )}
+      <p className="text-[12px] mb-1" style={{ color: "var(--muted)" }}>
+        Motifs décoratifs dans les coins du document, et colonne « numéro » du tableau.
+      </p>
+      <ToggleLine label="Décorations" description="Motifs graphiques dans les coins" checked={settings.showDecorations !== false} onChange={v => set("showDecorations", v)} />
+      <ToggleLine label="Colonne numéro (#)" description="Numéro de ligne dans le tableau" checked={settings.showColumnNumber !== false} onChange={v => set("showColumnNumber", v)} />
     </div>
   );
 }
@@ -309,26 +225,13 @@ function TabAvance({ settings, set }) {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <div className="text-[12px] font-bold mb-2.5" style={{ color: "var(--text)" }}>Typographie et mise en page</div>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <SelectField label="Typographie" value={settings.pdfTypography} onChange={v => set("pdfTypography", v)} options={[["sans", "Sans-serif"], ["serif", "Serif"], ["mono", "Monospace"]]} />
-          <SelectField label="Marges" value={settings.pdfMargin} onChange={v => set("pdfMargin", v)} options={[["compact", "Compact"], ["comfortable", "Confort"], ["spacious", "Aéré"]]} />
-          <SelectField label="Style tableau" value={settings.tableStyle} onChange={v => set("tableStyle", v)} options={[["simple", "Simple"], ["striped", "Lignes alternées"], ["bordered", "Encadré"]]} />
-          <SelectField label="Style pied de page" value={settings.footerStyle} onChange={v => set("footerStyle", v)} options={[["discreet", "Discret"], ["band", "Bandeau"], ["signature", "Signature"]]} />
-        </div>
-      </div>
-
-      <div>
         <div className="text-[12px] font-bold mb-2.5" style={{ color: "var(--text)" }}>Sections visibles</div>
         <div className="grid sm:grid-cols-2 gap-2">
-          <ToggleLine label="Titre du document" checked={settings.showDocumentTitle} onChange={v => set("showDocumentTitle", v)} />
-          <ToggleLine label="Infos entreprise" checked={settings.showCompanyInfo} onChange={v => set("showCompanyInfo", v)} />
-          <ToggleLine label="Infos client" checked={settings.showClientInfo} onChange={v => set("showClientInfo", v)} />
-          <ToggleLine label="Notes" checked={settings.showNotes} onChange={v => set("showNotes", v)} />
-          <ToggleLine label="Conditions de paiement" checked={settings.showPaymentTerms} onChange={v => set("showPaymentTerms", v)} />
-          <ToggleLine label="Mentions légales" checked={settings.showLegalMentions} onChange={v => set("showLegalMentions", v)} />
-          <ToggleLine label="Signature (devis)" checked={settings.showApprovalMention} onChange={v => set("showApprovalMention", v)} />
-          <ToggleLine label="Pied de page" checked={settings.showFooter} onChange={v => set("showFooter", v)} />
+          <ToggleLine label="Infos entreprise" checked={settings.showCompanyInfo !== false} onChange={v => set("showCompanyInfo", v)} />
+          <ToggleLine label="Infos client" checked={settings.showClientInfo !== false} onChange={v => set("showClientInfo", v)} />
+          <ToggleLine label="Conditions de paiement" checked={settings.showPaymentTerms !== false} onChange={v => set("showPaymentTerms", v)} />
+          <ToggleLine label="Signature « Bon pour accord » (devis)" checked={settings.showApprovalMention !== false} onChange={v => set("showApprovalMention", v)} />
+          <ToggleLine label="Pied de page" checked={settings.showFooter !== false} onChange={v => set("showFooter", v)} />
         </div>
       </div>
     </div>
@@ -339,8 +242,6 @@ const TAB_COMPONENTS = {
   couleur: TabCouleur,
   logo: TabLogo,
   "footer-logos": TabFooterLogos,
-  theme: TabTheme,
-  colonnes: TabColonnes,
   decoration: TabDecoration,
   avance: TabAvance,
 };
@@ -349,7 +250,7 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   const [settings, setSettings] = useState(() => ({ ...documentSettings }));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState("theme");
+  const [activeTab, setActiveTab] = useState("couleur");
   const [previewType, setPreviewType] = useState("devis");
 
   useEffect(() => {
@@ -403,14 +304,8 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
     }
   };
 
-  // Personnalisation (couleurs/déco/colonnes/logo) = moteur jsPDF (thème « Classique »).
-  // Le thème « Moderne » (WeasyPrint) a une mise en page figée : on masque ces onglets.
-  const isClassic = settings.pdfTheme === "epure";
-  const weasyHiddenTabs = new Set(["couleur", "logo", "footer-logos", "colonnes", "decoration"]);
-  const visibleTabs = isClassic ? TABS : TABS.filter(t => !weasyHiddenTabs.has(t.id));
-  useEffect(() => {
-    if (!isClassic && weasyHiddenTabs.has(activeTab)) setActiveTab("theme");
-  }, [isClassic, activeTab]);
+  // Thème unique (WeasyPrint) : toute la personnalisation s'applique au PDF.
+  const visibleTabs = TABS;
   const TabContent = TAB_COMPONENTS[activeTab];
 
   return (

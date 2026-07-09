@@ -266,10 +266,12 @@ def build_context(payload: dict) -> dict:
             "escompte": DEFAULT_ESCOMPTE,
         },
         "show_accord": show_accord,
-        # Options documentaires communes aux deux thèmes (logo, RIB, pied de page).
+        # Options documentaires (logo, RIB, pied de page, style, mentions).
         "logo": payload.get("logo"),
         "bank": payload.get("bank"),
         "footer": payload.get("footer"),
+        "style": payload.get("style") or {},
+        "mentions": payload.get("mentions") or {},
         # Section paiement QR suisse (factures uniquement, jamais les avoirs).
         "qr_bill_svg": (
             qr_bill_svg(payload.get("paymentSection"))
