@@ -9,7 +9,7 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
 {
   "docType": "devis" | "facture",
   "document": { number, date, amount, payment, legal, subtitle, showSubtitle,
-                dueDate?, due?, validityDays?, sourceQuote?,
+                dueDate?, due?, validityDays?, validityMonths?, sourceQuote?,
                 lines: [{ label, description, quantity, unitPrice, unit? }] },
   "client":  { name, contact?, email?, phone?, address?, postalCode?, city?,
                country?, siret?, vatNumber?, addressLines? },
@@ -21,10 +21,10 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
 }
 """
 
-from format_fr import format_date, format_money, format_qty, add_days
+from format_fr import format_date, format_money, format_qty, add_days, add_months
 from qr_section import qr_bill_svg
 
-DEFAULT_VALIDITY_DAYS = 30
+DEFAULT_VALIDITY_MONTHS = 1
 DEFAULT_UNIT = "Forfait"
 DEFAULT_VAT_MENTION = "TVA non applicable, art. 293 B du CGI"
 DEFAULT_ESCOMPTE = "Pas d’escompte en cas de paiement anticipé"
@@ -143,7 +143,6 @@ def _is_vat_exempt(mention: str) -> bool:
     return "293 b" in text or "non applicable" in text
 
 
-
 def _total_rows(vat: dict, fallback_label: str, fallback_total: str) -> tuple:
     """Lignes de la barre de total + note TVA.
 
@@ -178,8 +177,9 @@ def _resolve_validity(document: dict) -> str:
 
     - `validityDate` (mode personnalisé) -> date explicite ;
     - `validityDays == 0` -> « À réception » ;
-    - `validityDays` (7, 30…) -> date d'émission + N jours ;
-    - rien (devis anciens) -> repli 30 jours (« 1 mois »), comportement legacy.
+    - `validityDays` (7…) -> date d'émission + N jours ;
+    - `validityMonths` (1…) -> date d'émission + N mois calendaires ;
+    - rien (devis anciens) -> repli 1 mois, comportement produit actuel.
     """
     validity_date = document.get("validityDate")
     if validity_date:
@@ -187,8 +187,10 @@ def _resolve_validity(document: dict) -> str:
     validity_days = document.get("validityDays")
     if validity_days == 0:
         return "À réception"
-    days = int(validity_days) if validity_days is not None else DEFAULT_VALIDITY_DAYS
-    return add_days(document.get("date"), days, fallback="")
+    if validity_days is not None:
+        return add_days(document.get("date"), int(validity_days), fallback="")
+    months = int(document.get("validityMonths") or DEFAULT_VALIDITY_MONTHS)
+    return add_months(document.get("date"), months, fallback="")
 
 
 def build_context(payload: dict) -> dict:
@@ -223,7 +225,7 @@ def build_context(payload: dict) -> dict:
     total_rows, vat_note = _total_rows(
         vat_block,
         "Total HT" if _is_vat_exempt(settings.get("vatMention") or DEFAULT_VAT_MENTION) else "Total TTC",
-        format_money(computed_total if document.get("lines") else (document.get("amount") or 0)),
+        format_money(total_value),
     )
     show_vat = settings.get("showVatMention", True)
     if show_vat and settings.get("vatMention"):
