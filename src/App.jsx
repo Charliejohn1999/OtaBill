@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken, onAuthError } from "./utils/api";
+import { EDITOR_VIEWS, pathForView, routeFromPath } from "./utils/routing";
 import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
@@ -39,60 +40,6 @@ const TITLES = {
   assistant: ["Otarie IA", "Copilote"],
   admin: ["Administration", "Espace"],
 };
-
-const EDITOR_VIEWS = ["devis-new", "devis-edit", "facture-new", "facture-edit"];
-
-// Chaque écran a une URL : deep links, bouton retour et partage fonctionnent.
-// L'API interne go(view, id, prefill) est conservée — elle navigue désormais
-// vers l'URL correspondante (le prefill transite par location.state).
-const VIEW_PATHS = {
-  dashboard: "/",
-  suivi: "/suivi",
-  clients: "/clients",
-  client: (id) => `/clients/${id}`,
-  devis: "/devis",
-  "devis-new": "/devis/nouveau",
-  "devis-edit": (id) => `/devis/${id}`,
-  factures: "/factures",
-  "facture-new": "/factures/nouvelle",
-  "facture-edit": (id) => `/factures/${id}`,
-  apparence: "/apparence",
-  settings: "/reglages",
-  assistant: "/assistant",
-  admin: "/admin",
-};
-
-function pathForView(view, id = null) {
-  const entry = VIEW_PATHS[view];
-  if (!entry) return "/";
-  return typeof entry === "function" ? entry(id) : entry;
-}
-
-function routeFromPath(pathname) {
-  const staticViews = {
-    "/": "dashboard",
-    "/suivi": "suivi",
-    "/clients": "clients",
-    "/devis": "devis",
-    "/devis/nouveau": "devis-new",
-    "/factures": "factures",
-    "/factures/nouvelle": "facture-new",
-    "/apparence": "apparence",
-    "/reglages": "settings",
-    "/assistant": "assistant",
-    "/admin": "admin",
-  };
-  if (staticViews[pathname]) return { view: staticViews[pathname], id: null };
-
-  const client = pathname.match(/^\/clients\/([^/]+)$/);
-  if (client) return { view: "client", id: client[1] };
-  const devisEdit = pathname.match(/^\/devis\/([^/]+)$/);
-  if (devisEdit) return { view: "devis-edit", id: devisEdit[1] };
-  const factureEdit = pathname.match(/^\/factures\/([^/]+)$/);
-  if (factureEdit) return { view: "facture-edit", id: factureEdit[1] };
-
-  return { view: "dashboard", id: null };
-}
 
 export default function App() {
   const location = useLocation();
