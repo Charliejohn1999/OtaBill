@@ -1,160 +1,132 @@
 # Spec PDF - Facture et Devis
 
-Spec du rendu cible pour les documents PDF generes par OtaBill.
+Spec du rendu actif pour les documents PDF generes par OtaBill.
 
-**Architecture actuelle** : OtaBill a **un seul moteur PDF**. Tous les themes (`default` bleu, `epure` navy) passent par le backend Fastify puis le microservice WeasyPrint (`pdf-service/`), a partir des memes donnees normalisees (`context.py`) et des memes options documentaires. Le theme n'est plus qu'une **couche de presentation** (couleurs injectees dans un template unique) : l'apercu de l'editeur et le PDF final sont produits par le meme moteur, donc identiques. Voir [ADR 002 - PDF rendering strategy](decisions/002-pdf-rendering-strategy.md).
+**Architecture actuelle** : OtaBill a un seul moteur PDF. Le frontend demande un PDF au backend Fastify, qui normalise les donnees metier et appelle le microservice WeasyPrint (`pdf-service/`). Le live preview et le PDF final passent par le meme pipeline, le meme template Jinja et les memes regles de rendu. Voir [ADR 002 - PDF rendering strategy](decisions/002-pdf-rendering-strategy.md).
 
-Le moteur jsPDF historique (`src/utils/generatePdf.js`) n'est plus branche dans le routage (`src/utils/pdfRender.js`) ; il est conserve pour reference mais ne doit pas etre reintroduit. Toute nouvelle fonctionnalite documentaire s'implemente dans le chemin WeasyPrint et vaut donc pour tous les themes.
+Le theme produit actif est `default`. Les anciens rendus client jsPDF et le theme `epure` ne sont plus des chemins maintenus.
 
 ---
 
 ## Format et marges
 
 - Format : **A4** (210 x 297 mm)
-- Marges : ~26 mm haut, ~18 mm cotes, ~20 mm bas
-- Police cible : **Helvetica Neue / Arial** ou fonte sans-serif equivalente. Le chemin jsPDF legacy reste limite aux fontes embarquees ou explicitement integrees.
+- Template actif : `pdf-service/templates/devis.html.j2`
+- Moteur : WeasyPrint via `pdf-service/render.py`
+- Police PDF : Lato embarquee dans `pdf-service/templates/fonts/`
 
 ## Palette PDF
 
-Ces couleurs sont specifiques au PDF et independantes du Design System UI (teal).
+Ces couleurs sont specifiques au PDF et independantes du Design System UI (teal). La couleur principale peut etre surchargee par les reglages documentaires (`style.brand`).
 
-| Token PDF | Hex | Usage |
+| Token PDF | Hex par defaut | Usage |
 |---|---|---|
 | Bleu primaire | `#1A73E8` | Titres, libelles, numeros de ligne, en-tetes de colonnes |
-| Bleu barre total | `#5B9BD5` | Fond de la barre "Total HT", texte blanc |
-| Bleu fond en-tete tableau | `#EAF1FB` | Fond de la ligne d'en-tete du tableau |
-| Bleu bordure tableau | `#D7E3F4` | Bordures du tableau |
-| Texte principal | `#333333` | Corps de texte |
-| Texte description | `#555555` | Descriptions dans les cellules |
-| Sous-mention gris | `#8893A4` | Mention "Prestation de service", sous-textes italiques |
-| Blanc | `#FFFFFF` | Texte sur fond bleu (barre total) |
+| Bleu decoration | `#D2D9E3` / `#E4EBF4` | Motifs decoratifs |
+| Texte principal | `#1F2937` | Corps de texte |
+| Texte secondaire | `#5B6472` | Descriptions, mentions |
+| Blanc | `#FFFFFF` | Texte sur fond couleur |
 
 ## Structure du document
 
 ### 1. Motifs decoratifs SVG
 
-**En haut a gauche :**
-
-- Grappe de cercles bleu clair (pleins + contours)
-- Une croix "x"
-- Une grille 4x4 de points
-
-**En bas a droite :**
-
-- Une grille de points
-- Une croix "x"
-- Un cercle au contour bleu avec un quart de disque bleu plein
-- Deux vagues bleues
-
-> Etat attendu : le chemin WeasyPrint peut exprimer ces motifs en HTML/CSS/SVG. Le chemin jsPDF legacy ne doit pas etre etendu pour atteindre une parite parfaite sauf si `epure` reste officiellement supporte.
+Motifs haut et bas rendus par le template Jinja. Leur affichage est pilote par `style.decorations`.
 
 ### 2. Header
 
-- **Titre du document** : "Facture" ou "Devis" en haut a droite, ~40px, gras (weight 800), bleu `#1A73E8`
-- **Numero** : juste en dessous du titre, noir, bold. Format : `F-2026-0042` ou `D-2026-0042`
-- **Logo / monogramme** : en haut a gauche (selon settings)
+- **Titre du document** : `Facture`, `Avoir` ou `Devis`, affiche par defaut, masquable via `style.showDocumentTitle`.
+- **Numero** : affiche sous le titre, format backend (`F-2026-0042`, `D-2026-0042`, etc.).
+- **Objet/sous-titre** : uniquement si le document porte un `subtitle` et que `showSubtitle` est vrai.
+- **Logo** : `logo` data URI transmis par le backend si l'option est active.
 
-### 3. Sous-titre de projet (optionnel)
-
-- Centre, bleu `#1A73E8`, gras, ~18px
-- Affiche si un titre de projet est renseigne
-
-### 4. Blocs emetteur / client
+### 3. Blocs emetteur / client
 
 Deux colonnes :
 
-- **Gauche : Emetteur** - nom societe, contact, adresse, CP/ville, pays, SIRET, TVA
-- **Droite : Client** - nom, contact, email, telephone, ville
+- **Emetteur** : societe, contact, email, telephone, adresse, SIRET, TVA selon les toggles `showCompanyInfo`, `showEmail`, `showPhone`, `showAddress`, `showSiret`, `showVatNumber`.
+- **Client** : nom, adresse, SIRET, TVA selon `showClientInfo`.
 
-Les libelles de dates sont en bleu gras `#1A73E8` :
+Dates :
 
-- Facture : "Date d'emission" + "Date d'echeance"
-- Devis : "Date d'emission" + "Date de validite"
+- Facture : `Date d'emission` + `Date d'echeance`
+- Devis : `Date d'emission` + `Date de validite`
 
-### 5. Tableau des lignes
+### 4. Tableau des lignes
 
-**Colonnes dans cet ordre** :
+Colonnes dans cet ordre :
 
-| # | Colonne | Alignement |
+| # | Colonne | Source |
 |---|---|---|
-| 1 | **#** (numero de ligne) | Centre, bleu `#1A73E8` |
-| 2 | **Designation et description** | Gauche |
-| 3 | **Unite** | Centre |
-| 4 | **Quantite** | Centre |
-| 5 | **Prix unitaire** | Droite |
-| 6 | **Montant HT** | Droite |
+| 1 | `#` | Index, masquable via `style.showColumnNumber` |
+| 2 | Designation et description | `line.label`, `line.description` |
+| 3 | Unite | Libelle d'unite fourni par le backend |
+| 4 | Quantite | `line.quantity` formatee FR |
+| 5 | Prix unitaire | `line.unitPrice` formatte FR |
+| 6 | Montant HT | `quantity * unitPrice` |
 
-**En-tete du tableau** :
+La cellule designation gere les descriptions longues avec retour a la ligne, listes a puces et `overflow-wrap:anywhere`.
 
-- Fond `#EAF1FB`
-- Texte bleu `#1A73E8`, bold
-- Bordures `#D7E3F4`
+### 5. Totaux et TVA
 
-**Cellule designation** :
+Le bloc TVA est calcule par le backend (`vat`) puis rendu par `context.py` :
 
-- Titre de la prestation en **gras**, couleur `#333333`
-- Sous-mention optionnelle "Prestation de service" en *italique*, couleur `#8893A4`
-- Liste a puces possible pour le detail
+- regime exonere : une ligne total + mention TVA si active ;
+- regime soumis : total HT, ventilation par taux, total TTC.
 
-### 6. Barre Total HT
+Le template ne detecte pas le regime par recherche de texte.
 
-- Fond `#5B9BD5`, texte blanc
-- Alignee a droite, largeur ~46 % de la page
-- Affiche le montant total hors taxes
+### 6. Conditions, RIB, mentions et accord
 
-### 7. Mention TVA
+- Conditions de paiement affichees selon `style.showPaymentTerms`.
+- RIB affiche depuis `bank` si les options IBAN/BIC sont actives pour le type de document.
+- Mentions CGV et mediateur depuis `mentions`.
+- Bon pour accord affiche sur les devis selon `showApprovalMention`, jamais sur les factures.
 
-- Sous la barre total
-- Texte : "TVA non applicable, art. 293 B du CGI"
-- Style : *italique*, couleur `#8893A4`
+### 7. Footer
 
-### 8. Pied de page - conditions et accord
+Texte de pied configurable via `footer`. Numero de page gere par WeasyPrint.
 
-**Colonne gauche - Conditions de paiement** :
+### 8. QR-facture suisse
 
-- Titre "Conditions de paiement" en bleu `#1A73E8`
-- Contenu : delai, escompte, moyens de paiement, RIB (IBAN / BIC)
-
-**Colonne droite - Bon pour accord** (optionnel sur facture) :
-
-- Case bordee
-- Texte : "Bon pour accord"
-- Ligne : "Signe le : ____   A : ____"
-
-### 9. Footer
-
-- Texte de pied configurable
-- Logos footer optionnels
-- Numero de page
+Les factures suisses peuvent afficher une section QR si le backend transmet `paymentSection.type == "qr_bill"` avec une spec valide : compte IBAN/QR-IBAN, creancier complet, montant/devise et reference si requise. La section QR n'est jamais affichee sur les avoirs. Une spec invalide est loguee par `pdf-service/qr_section.py` et le document reste rendu sans QR.
 
 ---
 
 ## Correspondance avec le code actuel
 
-| Zone | Chemin WeasyPrint cible | Chemin jsPDF legacy | Action |
-|---|---|---|---|
-| Routage moteur | `src/utils/pdfRender.js` appelle `src/utils/serverPdf.js` | `src/utils/pdfRender.js` appelle `src/utils/generatePdf.js` pour `epure` | Ne pas ajouter de nouveau routage implicite. |
-| Mapping donnees | `backend/src/services/pdfService.ts` puis `pdf-service/context.py` | Mapping local dans `src/utils/generatePdf.js` | Faire evoluer le mapping serveur en premier. |
-| Template/layout | `pdf-service/templates/devis.html.j2`, `pdf-service/render.py` | Imperatif jsPDF dans `src/utils/generatePdf.js` | Porter `epure` vers WeasyPrint ou supprimer le theme. |
-| Tests | `pdf-service/tests/` + CI `pdf-service` | Pas de couverture equivalente | Eviter les nouvelles features jsPDF-only. |
-| Themes | `default` et `epure` existent dans `pdf-service/render.py` | `epure` est force vers l'ancien design jsPDF | Valider visuellement avant de basculer `epure`. |
-
-## Relation avec les themes existants
-
-Le produit expose aujourd'hui deux themes supportes par `DocumentSettings.pdfTheme` :
-
-- `default` : chemin cible, rendu serveur WeasyPrint ;
-- `epure` : chemin legacy, rendu client jsPDF pour conserver l'ancien rendu.
-
-Tant que les deux moteurs existent, chaque changement PDF doit indiquer explicitement s'il modifie WeasyPrint, jsPDF, ou les deux. Une divergence volontaire doit etre documentee dans la PR.
+| Zone | Fichier |
+|---|---|
+| Routage frontend | `src/utils/pdfRender.js`, `src/utils/serverPdf.js` |
+| Live preview | `POST /api/devis/preview-pdf`, `POST /api/factures/preview-pdf` |
+| PDF final | `GET /api/devis/:id/pdf`, `GET /api/factures/:id/pdf` |
+| Mapping backend | `backend/src/services/pdfService.ts` |
+| Validation devis | `backend/src/routes/devis.ts`, `backend/src/domain/validity.ts` |
+| Validation factures | `backend/src/routes/factures.ts` |
+| Unites | `src/utils/units.js`, `backend/src/domain/units.ts`, `unitLabel()` dans `pdfService.ts` |
+| PDF service API | `pdf-service/app.py` (`RenderRequest`) |
+| Mapper PDF | `pdf-service/context.py` |
+| Template/layout | `pdf-service/templates/devis.html.j2`, `pdf-service/render.py` |
+| QR suisse | `backend/src/countries/ch.ts`, `pdf-service/qr_section.py` |
+| Tests | `backend/src/domain/*.test.ts`, `src/utils/*.test.js`, `pdf-service/tests/` |
 
 ## Donnees necessaires au PDF
 
-Le PDF consomme :
+Le payload PDF consomme :
 
-- **User** (emetteur) : name, company, address, postalCode, city, country, siret, vatNumber, iban, bic, bankName, email, phone
-- **Client** : name, contact, email, phone, city (manque address, postalCode, country, siret, vatNumber dans le schema actuel - voir `docs/business-rules.md`)
-- **Document** (Devis ou Facture) : number, date, status, amount, payment, legal
-- **Lignes** : label, description, quantity, unitPrice (unit absent du schema DevisLine/FactureLine)
-- **DocumentSettings** : toggles de visibilite, theme, couleurs, mentions
-- **pdfSettings** (JSON par document) : overrides locaux
+- **User/emetteur** : name, company, address, postalCode, city, country, siret, vatNumber, iban, qrIban, bic, bankName, email, phone, countryCode, defaultCurrency, vatRegime.
+- **Client** : name, contact, email, phone, address, postalCode, city, country, siret, vatNumber.
+- **Document** : number, date, status/kind, amount, payment, legal, subtitle, showSubtitle, dueDate/due ou validityDays/validityMonths/validityDate.
+- **Lignes** : label, description, quantity, unitPrice, unit, vatRateCode.
+- **DocumentSettings** : toggles de visibilite, couleur, logo, footer, RIB, mentions.
+- **pdfSettings** par document : overrides locaux supportes.
+- **paymentSection** : spec QR suisse construite par le country pack.
+- **vat** : resultats de calcul TVA par regime et par taux.
+
+## Regles a conserver
+
+- Ne pas ajouter de chemin de rendu client parallele.
+- Ne pas ajouter d'option visible si elle ne traverse pas jusqu'au template.
+- Ne pas deduire les unites, la TVA ou le QR dans le template : le backend doit normaliser.
+- Le preview serveur et le PDF final doivent rester equivalents.
+- Les avoirs utilisent le rendu facture mais ne doivent jamais afficher de section paiement QR.
