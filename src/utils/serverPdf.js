@@ -48,6 +48,8 @@ export async function downloadDocumentPdf(kind, doc, { theme } = {}) {
 const PREVIEW_SETTING_KEYS = [
   "vatMention", "showVatMention", "approvalMention", "showApprovalMention",
   "showEmail", "showPhone", "showAddress", "showSiret", "showVatNumber",
+  "showLogo", "logoImage", "showFooter", "footerText",
+  "showIbanOnQuotes", "showIbanOnInvoices", "showBicOnQuotes", "showBicOnInvoices",
 ];
 
 // Convertit l'état courant de l'éditeur (pdfParams) en corps d'aperçu serveur.
@@ -64,7 +66,7 @@ export function buildPreviewBody(type, params = {}) {
     payment: params.payment || null,
     legal: params.legal || null,
     subtitle: params.subtitle || null,
-    showSubtitle: Boolean(params.subtitle),
+    showSubtitle: params.showSubtitle !== undefined ? Boolean(params.showSubtitle) : Boolean(params.subtitle),
     amount: Number(params.total ?? params.amount ?? 0),
     theme: s.pdfTheme || undefined,
     client: {
@@ -84,6 +86,7 @@ export function buildPreviewBody(type, params = {}) {
       description: l.description || null,
       quantity: Number(l.qty ?? l.quantity ?? 0),
       unitPrice: Number(l.price ?? l.unitPrice ?? 0),
+      unit: l.unit || null,
     })),
     settings,
   };
@@ -92,6 +95,9 @@ export function buildPreviewBody(type, params = {}) {
     body.sourceQuote = params.fromDevis || null;
     if (params.dueDate) body.dueDate = params.dueDate;
     if (params.due) body.due = params.due;
+  } else {
+    body.validityMode = params.validityMode || null;
+    body.validityDate = params.validityDate || null;
   }
   return body;
 }

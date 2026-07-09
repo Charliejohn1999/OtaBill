@@ -19,6 +19,7 @@ type LineInput = {
   quantity: number;
   unitPrice: number;
   vatRateCode?: string | null;
+  unit?: string | null;
 };
 
 type FactureBody = {
@@ -60,6 +61,7 @@ const lineInputSchema = {
     quantity: { type: "number", exclusiveMinimum: 0 },
     unitPrice: { type: "number", minimum: 0 },
     vatRateCode: { type: ["string", "null"], maxLength: 30 },
+    unit: { type: ["string", "null"], maxLength: 20 },
   },
 };
 
@@ -622,6 +624,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
           description: l.description,
           quantityMilli: l.quantityMilli,
           unitPriceCts: -Math.abs(l.unitPriceCts),
+          unit: l.unit,
           vatRateCode: l.vatRateCode,
           vatRatePpm: l.vatRatePpm,
         }));

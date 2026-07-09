@@ -2,9 +2,9 @@
 
 Spec du rendu cible pour les documents PDF generes par OtaBill.
 
-**Architecture actuelle** : OtaBill a deux moteurs PDF. Le theme `default` passe par le backend Fastify puis le microservice WeasyPrint (`pdf-service/`). Le theme legacy `epure` passe encore par jsPDF dans le navigateur. Voir [ADR 002 - PDF rendering strategy](decisions/002-pdf-rendering-strategy.md).
+**Architecture actuelle** : OtaBill a **un seul moteur PDF**. Tous les themes (`default` bleu, `epure` navy) passent par le backend Fastify puis le microservice WeasyPrint (`pdf-service/`), a partir des memes donnees normalisees (`context.py`) et des memes options documentaires. Le theme n'est plus qu'une **couche de presentation** (couleurs injectees dans un template unique) : l'apercu de l'editeur et le PDF final sont produits par le meme moteur, donc identiques. Voir [ADR 002 - PDF rendering strategy](decisions/002-pdf-rendering-strategy.md).
 
-**Cible maintenable** : cette spec doit etre implementee d'abord dans le chemin serveur WeasyPrint. Le chemin jsPDF ne doit recevoir que des corrections de compatibilite du theme `epure` tant que ce theme n'est pas porte vers WeasyPrint ou retire.
+Le moteur jsPDF historique (`src/utils/generatePdf.js`) n'est plus branche dans le routage (`src/utils/pdfRender.js`) ; il est conserve pour reference mais ne doit pas etre reintroduit. Toute nouvelle fonctionnalite documentaire s'implemente dans le chemin WeasyPrint et vaut donc pour tous les themes.
 
 ---
 

@@ -10,14 +10,13 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
-import { AskOtaLineButton, AskOtaLineDialog } from "../components/AskOtaLineDialog";
 import { EUR, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings, getCachedDocumentSettings, DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
-const emptyLine = () => ({ label: "", description: "", unit: "", qty: 1, price: 0 });
+const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 
 export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
@@ -50,13 +49,13 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [showAskOta, setShowAskOta] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
   const globalDocSettings = getCachedDocumentSettings();
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
-  const [showSubtitle, setShowSubtitle] = useState(existing?.showSubtitle || false);
+  // Objet de la facture affiché par défaut (désactivable dans les options).
+  const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
 
   useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
 
@@ -80,10 +79,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
   const handleSuggestionSelect = useCallback((s) => {
-    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "", qty: 1, price: s.lastPrice }]);
-  }, []);
-  const handleAskLineInsert = useCallback((generatedLines) => {
-    setLines(prev => [...prev, ...generatedLines.map(line => ({ ...line, unit: "" }))]);
+    setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: "flat", qty: 1, price: s.lastPrice }]);
   }, []);
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
@@ -115,7 +111,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       date: existing?.date || today(), due: status === "payée" || status === "payé" ? "Réglée" : "À réception",
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
-      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price) })),
+      lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: l.unit || null, vatRateCode: l.vatRateCode || null })),
     };
     try {
       const result = await onSave(f);
@@ -206,7 +202,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
         client: client || { name: "—" }, amount: total, status,
         fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
         lines: validLines, payment, legal, pdfSettings,
-        subtitle: showSubtitle ? subtitle : null,
+        subtitle, showSubtitle,
       });
       setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
     } catch (err) {
@@ -354,13 +350,11 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   )}
                 </div>
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Objet de la facture</label>
-                    <Switch checked={showSubtitle} onChange={setShowSubtitle} />
-                  </div>
-                  {showSubtitle && (
-                    <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Développement du site"
-                      className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Objet de la facture</label>
+                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Développement du site vitrine"
+                    className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  {!showSubtitle && (
+                    <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>Masqué sur le document — réactivable dans les options.</p>
                   )}
                 </div>
                 {existing && (
@@ -427,7 +421,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                       <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
                         <History size={13} /> Réutiliser
                       </button>
-                      <AskOtaLineButton onClick={() => setShowAskOta(true)} />
                     </div>
                   </>
                 )}
@@ -462,6 +455,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
                 <div className="grid gap-2">
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Options PDF</div>
+                <ToggleLine label="Afficher l'objet de la facture" checked={showSubtitle} onChange={setShowSubtitle} />
                 <ToggleLine label="Référence devis source" checked={pdfSettings.showSourceQuoteRef} onChange={v => setPdfSettings(p => ({ ...p, showSourceQuoteRef: v }))} />
                 <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
                 <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
@@ -495,7 +489,6 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
-      <AskOtaLineDialog open={showAskOta} onClose={() => setShowAskOta(false)} onInsert={handleAskLineInsert} />
       {sendDoc && (
         <SendDocumentModal
           docType="facture"
