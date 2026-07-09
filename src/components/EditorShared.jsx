@@ -8,7 +8,7 @@ import { EUR } from "../utils";
 import { api } from "../utils/api";
 import { isAssujetti } from "../utils/vat";
 import { UNIT_OPTIONS } from "../utils/units";
-import { renderPreviewBlob, isClassicTheme } from "../utils/pdfRender";
+import { renderPreviewBlob } from "../utils/pdfRender";
 import { PdfCanvasPreview } from "./PdfCanvasPreview";
 
 // Régime TVA du compte (taux disponibles, défaut, mention) chargé une fois.
@@ -389,8 +389,6 @@ export function FinancialSummary({ total, validCount, breakdown }) {
 export function DocPreview({ type, params, disabled }) {
   const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
   const serialized = canGenerate ? JSON.stringify({ type, ...params }) : null;
-  // Ancien design jsPDF (épuré) = local et quasi instantané -> debounce court.
-  const debounce = isClassicTheme(params?.pdfSettings?.pdfTheme) ? 250 : 700;
 
   return (
     <div className="flex-1 flex flex-col items-center justify-start p-4 lg:p-6 overflow-y-auto" style={{ background: "var(--surface2)" }}>
@@ -398,7 +396,7 @@ export function DocPreview({ type, params, disabled }) {
         <PdfCanvasPreview
           getBlob={({ signal }) => renderPreviewBlob(type, params, { signal })}
           serialized={serialized}
-          debounce={debounce}
+          debounce={700}
           className="rounded-lg"
           style={{ background: "#e9edf2", aspectRatio: "210/297" }}
           placeholder={
