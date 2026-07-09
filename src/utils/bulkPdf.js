@@ -2,7 +2,7 @@ import JSZip from "jszip";
 import { getDocumentPdfBlob } from "./pdfRender";
 
 // kind: "devis" | "factures". Tous les documents passent par le rendu serveur.
-export async function downloadBulkPdf(docs, clients, kind) {
+export async function downloadBulkPdf(docs, _clients, kind) {
   const apiKind = kind === "devis" ? "devis" : "factures";
   const zip = new JSZip();
 
