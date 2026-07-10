@@ -17,7 +17,8 @@ type RawLine = {
 export type DevisExpiryInput = {
   validityMode: string;
   validityDate?: Date | null;
-  createdAt: Date;
+  // Date métier d'émission (issueDate) ; jamais createdAt directement.
+  anchorDate: Date;
 };
 
 function addDays(base: Date, days: number): Date {
@@ -27,9 +28,15 @@ function addDays(base: Date, days: number): Date {
 }
 
 function addMonths(base: Date, months: number): Date {
-  const d = new Date(base.getTime());
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return d;
+  // Mois calendaire avec clamp de fin de mois (31 jan + 1 mois = 28/29 fév),
+  // cohérent avec add_months du pdf-service.
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth() + months;
+  const day = base.getUTCDate();
+  const firstOfTarget = new Date(Date.UTC(year, month, 1, base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds()));
+  const daysInTarget = new Date(Date.UTC(firstOfTarget.getUTCFullYear(), firstOfTarget.getUTCMonth() + 1, 0)).getUTCDate();
+  firstOfTarget.setUTCDate(Math.min(day, daysInTarget));
+  return firstOfTarget;
 }
 
 // Date d'expiration d'un devis, ancrée sur createdAt (date réelle, contrairement
@@ -39,13 +46,13 @@ export function resolveDevisExpiry(input: DevisExpiryInput): Date | null {
     case "CUSTOM":
       return input.validityDate ?? null;
     case "ONE_WEEK":
-      return addDays(input.createdAt, 7);
+      return addDays(input.anchorDate, 7);
     case "ONE_MONTH":
-      return addMonths(input.createdAt, 1);
+      return addMonths(input.anchorDate, 1);
     case "RECEPTION":
-      return addDays(input.createdAt, 1); // À réception : validité courte.
+      return addDays(input.anchorDate, 1); // À réception : validité courte.
     default:
-      return addMonths(input.createdAt, 1);
+      return addMonths(input.anchorDate, 1);
   }
 }
 
@@ -86,7 +93,7 @@ export function buildPublicDocument(input: BuildInput) {
 
   const isDevis = docType === "devis";
   const expiry = isDevis
-    ? resolveDevisExpiry({ validityMode: doc.validityMode, validityDate: doc.validityDate, createdAt: doc.createdAt })
+    ? resolveDevisExpiry({ validityMode: doc.validityMode, validityDate: doc.validityDate, anchorDate: doc.issueDate ?? doc.createdAt })
     : null;
 
   return {

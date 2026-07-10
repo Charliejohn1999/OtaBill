@@ -55,8 +55,15 @@ const EMITTER = { id: "user-a", name: "Alex", company: "Studio", email: "alex@st
 // --- Devis ---
 
 async function buildDevisApp(prisma: any, mailer: Mailer) {
+  // Défauts pour le flux de partage public (token/artefact) ; surchargeables.
+  const withDefaults = {
+    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+    devisArtifact: { upsert: async () => ({}) },
+    devisAcceptance: { findUnique: async () => null },
+    ...prisma,
+  };
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", withDefaults);
   app.addHook("onRequest", async (request) => {
     (request as any).user = { userId: "user-a" };
   });
@@ -119,7 +126,7 @@ test("sending a draft devis emails the client with the PDF, records it and moves
 
     // Historique enregistré en « sent », statut passé à SENT.
     assert.equal(emailCreate.calls[0][0].data.status, "sent");
-    assert.equal(devisUpdate.calls[0][0].data.status, "SENT");
+    assert.ok(devisUpdate.calls.some((c) => c[0].data.status === "SENT"));
     // Traçabilité : le From/Reply-To exact envoyé est persisté sur le record.
     assert.equal(emailCreate.calls[0][0].data.fromHeader, `Studio <${COMMERCIAL_ADDR}>`);
     assert.equal(emailCreate.calls[0][0].data.replyTo, "alex@studio.test");
@@ -217,9 +224,10 @@ test("a provider failure is recorded as failed, returned as 200 with a failed em
     const body = JSON.parse(response.body);
     assert.equal(body.email.status, "failed");
     assert.match(body.email.error, /domaine non vérifié/);
-    // Tentative tracée en « failed », statut du devis inchangé.
+    // Tentative tracée en « failed », statut du devis inchangé (la rotation du
+    // token public ne touche pas au statut).
     assert.equal(emailCreate.calls[0][0].data.status, "failed");
-    assert.equal(devisUpdate.calls.length, 0);
+    assert.ok(!devisUpdate.calls.some((c) => c[0].data.status));
   });
 });
 
@@ -239,7 +247,7 @@ test("an already accepted devis is emailed without downgrading its status", asyn
 
     assert.equal(response.statusCode, 200);
     assert.equal(JSON.parse(response.body).devis.status, "accepté");
-    assert.equal(devisUpdate.calls.length, 0);
+    assert.ok(!devisUpdate.calls.some((c) => c[0].data.status));
   });
 });
 
@@ -386,10 +394,11 @@ test("sending an already issued paid facture reuses the frozen PDF and keeps the
     const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/send", payload: {} });
 
     assert.equal(response.statusCode, 200);
-    // Déjà émise : aucun nouvel artifact, statut « payée » préservé.
+    // Déjà émise : aucun nouvel artifact, statut « payée » préservé (la rotation
+    // du token public ne touche pas au statut).
     assert.equal(artifactCreate.calls.length, 0);
     assert.equal(JSON.parse(response.body).facture.status, "payée");
-    assert.equal(factureUpdate.calls.length, 0);
+    assert.ok(!factureUpdate.calls.some((c) => c[0].data.status));
   });
 });
 

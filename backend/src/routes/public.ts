@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import { buildPublicDocument, isDevisExpired } from "../domain/publicDocument.js";
 import { recordDocumentEvent } from "../domain/documentEvents.js";
+import { hashPublicToken } from "../domain/publicToken.js";
 import { generateDocumentPdf, PdfServiceError } from "../services/pdfService.js";
 
 // Routes publiques d'un document (page client sans compte). Autorisation :
@@ -39,12 +40,8 @@ export type PublicPdfRenderer = (
 
 const defaultRenderer: PublicPdfRenderer = (prisma, args) => generateDocumentPdf(prisma, args);
 
-const devisInclude = { client: true, lines: { orderBy: { id: "asc" as const } }, acceptance: true };
+const devisInclude = { client: true, lines: { orderBy: { id: "asc" as const } }, acceptance: true, artifact: true };
 const factureInclude = { client: true, lines: { orderBy: { id: "asc" as const } } };
-
-function todayKey(date = new Date()) {
-  return date.toISOString().slice(0, 10);
-}
 
 function clientIp(request: any): string | null {
   return typeof request.ip === "string" ? request.ip : null;
@@ -58,11 +55,12 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     keyGenerator: (request) => request.ip,
   });
 
+  // Recherche par HASH du token (le clair n'est jamais en base).
   async function resolveDevis(token: string): Promise<DevisRecord | null> {
-    return app.prisma.devis.findFirst({ where: { publicToken: token }, include: devisInclude });
+    return app.prisma.devis.findFirst({ where: { publicTokenHash: hashPublicToken(token) }, include: devisInclude });
   }
   async function resolveFacture(token: string): Promise<FactureRecord | null> {
-    return app.prisma.facture.findFirst({ where: { publicToken: token }, include: factureInclude });
+    return app.prisma.facture.findFirst({ where: { publicTokenHash: hashPublicToken(token) }, include: factureInclude });
   }
 
   // --- Consultation ---
@@ -76,16 +74,30 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     const doc = devis ?? facture;
     const user = await app.prisma.user.findUnique({ where: { id: doc.userId } });
 
-    // VIEWED : une seule fois par jour et par document (évite le bruit des
-    // rafraîchissements) ; un nouveau jour recrée un événement de consultation.
+    // VIEWED : événement métier UNIQUE (dedupeKey par document, pas par jour) ->
+    // le journal reste lisible (une seule consultation). Les consultations
+    // répétées sont mesurées à part, hors journal (compteurs firstViewedAt/
+    // lastViewedAt/viewCount).
+    const now = new Date();
     await recordDocumentEvent(app.prisma, {
       userId: doc.userId,
       docType,
       docId: doc.id,
       type: "VIEWED",
       source: "public",
-      dedupeKey: `VIEWED:${doc.id}:${todayKey()}`,
+      dedupeKey: `VIEWED:${doc.id}`,
+      occurredAt: now,
     });
+    const viewData = {
+      viewCount: { increment: 1 },
+      lastViewedAt: now,
+      ...(doc.firstViewedAt ? {} : { firstViewedAt: now }),
+    };
+    if (devis) {
+      await app.prisma.devis.update({ where: { id: doc.id }, data: viewData });
+    } else {
+      await app.prisma.facture.update({ where: { id: doc.id }, data: viewData });
+    }
 
     const acceptance = devis?.acceptance ?? null;
     const payload = buildPublicDocument({
@@ -96,7 +108,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
       signerName: acceptance?.signerName ?? null,
     });
 
-    const expired = devis ? isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, createdAt: devis.createdAt }) : false;
+    const expired = devis ? isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, anchorDate: devis.issueDate ?? devis.createdAt }) : false;
     const acceptable =
       docType === "devis" &&
       !acceptance &&
@@ -116,9 +128,10 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     const doc = devis ?? facture;
     const docType = devis ? "devis" : "facture";
 
-    // Devis accepté -> le PDF figé de l'acceptation ; facture émise -> l'artefact.
-    if (devis?.acceptance) {
-      return reply.header("Content-Type", "application/pdf").send(Buffer.from(devis.acceptance.pdf));
+    // Une seule source de vérité : l'artefact figé au partage (devis) ou à
+    // l'émission (facture). On ne re-rend jamais si l'artefact existe.
+    if (devis?.artifact) {
+      return reply.header("Content-Type", "application/pdf").send(Buffer.from(devis.artifact.pdf));
     }
     if (facture) {
       const artifact = await app.prisma.factureArtifact.findFirst({ where: { factureId: facture.id }, select: { pdf: true } });
@@ -146,8 +159,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
       const devis = await resolveDevis(token);
       if (!devis) return reply.code(404).send({ error: "Devis introuvable." });
 
-      // Idempotence : déjà accepté -> on renvoie l'acceptation existante, pas
-      // une seconde. Le contenu accepté est figé (DevisAcceptance.pdf).
+      // Idempotence : déjà accepté -> on renvoie l'acceptation existante.
       if (devis.acceptance) {
         return reply.code(200).send({ accepted: true, at: devis.acceptance.acceptedAt.toISOString(), signerName: devis.acceptance.signerName, alreadyAccepted: true });
       }
@@ -155,22 +167,29 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
       if (devis.status === "CANCELLED" || devis.status === "REFUSED") {
         return reply.code(409).send({ error: "Ce devis n'est plus disponible." });
       }
-      if (isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, createdAt: devis.createdAt })) {
+      if (isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, anchorDate: devis.issueDate ?? devis.createdAt })) {
         return reply.code(410).send({ error: "Ce devis a expiré. Contactez l'entreprise pour un nouveau devis." });
       }
 
-      // Fige le PDF exact accepté : après acceptation, le devis ne peut plus être
-      // modifié silencieusement (le contenu accepté vit dans DevisAcceptance).
-      let pdf: Buffer;
-      try {
-        const rendered = await renderPdf(app.prisma, { userId: devis.userId, docType: "devis", docId: devis.id });
-        pdf = rendered.buffer;
-      } catch (error) {
-        if (error instanceof PdfServiceError) return reply.code(502).send({ error: "Acceptation impossible : PDF indisponible. Réessaie." });
-        throw error;
+      // La version acceptée = l'artefact public figé au partage (ce que le client
+      // a réellement vu). S'il manque (devis jamais partagé publiquement), on le
+      // fige maintenant. L'acceptation référence son hash — pas de duplication.
+      let artifact = devis.artifact;
+      if (!artifact) {
+        try {
+          const rendered = await renderPdf(app.prisma, { userId: devis.userId, docType: "devis", docId: devis.id });
+          const sha = createHash("sha256").update(rendered.buffer).digest("hex");
+          artifact = await app.prisma.devisArtifact.upsert({
+            where: { devisId: devis.id },
+            create: { devisId: devis.id, pdf: new Uint8Array(rendered.buffer), sha256: sha, sizeBytes: rendered.buffer.length },
+            update: { pdf: new Uint8Array(rendered.buffer), sha256: sha, sizeBytes: rendered.buffer.length },
+          });
+        } catch (error) {
+          if (error instanceof PdfServiceError) return reply.code(502).send({ error: "Acceptation impossible : PDF indisponible. Réessaie." });
+          throw error;
+        }
       }
 
-      const sha256 = createHash("sha256").update(pdf).digest("hex");
       const signerName = request.body.signerName.trim();
       const acceptedAt = new Date();
 
@@ -183,8 +202,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
               acceptedAt,
               ip: clientIp(request),
               userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"].slice(0, 400) : null,
-              pdf: new Uint8Array(pdf),
-              sha256,
+              sha256: artifact.sha256,
             },
           }),
           app.prisma.devis.update({ where: { id: devis.id }, data: { status: "ACCEPTED" } }),

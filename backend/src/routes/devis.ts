@@ -5,8 +5,9 @@ import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js"
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
-import { generatePublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
+import { createHash } from "node:crypto";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { normalizeLines } from "../domain/totals.js";
@@ -248,6 +249,9 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
             status: parseStatus("devis", body.status) ?? "DRAFT",
             amountCts,
             date: body.date,
+            // Date métier (source de vérité des calculs de validité). La chaîne
+            // `date` reste purement d'affichage.
+            issueDate: new Date(),
             payment: body.payment,
             legal: body.legal,
             subtitle: body.subtitle ?? null,
@@ -356,8 +360,14 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     try {
       const existing = await app.prisma.devis.findFirst({
         where: { id: request.params.id, userId },
+        include: { acceptance: { select: { devisId: true } } },
       });
       if (!existing) return notFound(reply, "Devis");
+      // Verrou d'immutabilité : un devis accepté ne peut plus être modifié
+      // (le contenu accepté, figé via l'artefact, reste probant).
+      if (existing.acceptance) {
+        return reply.code(409).send({ error: "Ce devis a été accepté par le client et ne peut plus être modifié." });
+      }
 
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
       if (!client) return reply.code(400).send({ error: "Client not found" });
@@ -697,12 +707,26 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       return prismaError(reply, error);
     }
 
-    // Jeton public généré au premier envoi : le lien dans l'email est stable.
-    let publicToken = devis.publicToken;
-    if (!publicToken) {
-      publicToken = generatePublicToken();
-      await app.prisma.devis.update({ where: { id: devis.id }, data: { publicToken } });
-    }
+    // Token public régénéré à chaque envoi (rotation) : seul le hash est stocké,
+    // le clair ne pouvant pas être reconstruit. L'ancien lien devient caduc →
+    // une seule vérité publique valide à la fois.
+    const publicToken = generatePublicToken();
+    const artifactSha = createHash("sha256").update(pdf).digest("hex");
+    const accepted = await app.prisma.devisAcceptance.findUnique({ where: { devisId: devis.id }, select: { devisId: true } });
+    await app.prisma.$transaction([
+      app.prisma.devis.update({ where: { id: devis.id }, data: { publicTokenHash: hashPublicToken(publicToken) } }),
+      // Fige l'artefact public officiel (la version partagée/acceptable). Si le
+      // devis est déjà accepté, on conserve l'artefact accepté tel quel.
+      ...(accepted
+        ? []
+        : [
+            app.prisma.devisArtifact.upsert({
+              where: { devisId: devis.id },
+              create: { devisId: devis.id, pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
+              update: { pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
+            }),
+          ]),
+    ]);
 
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
