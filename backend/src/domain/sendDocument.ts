@@ -1,6 +1,7 @@
 import type { Mailer } from "../services/mailer.js";
 import { MailerError } from "../services/mailer.js";
 import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEmail.js";
+import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
 
 // Envoi d'un document par email : sujet/message par défaut ou fournis, PDF en
 // pièce jointe, enregistrement d'un EmailMessage (sent/failed), et le message
@@ -16,7 +17,7 @@ export class SendDocumentError extends Error {
 type SendInput = {
   docType: "devis" | "facture";
   doc: { id: string; number: string; amountCts: number; payment?: string | null };
-  emitter: { name?: string | null; company?: string | null; email?: string | null; defaultCurrency?: string | null };
+  emitter: EmailIdentitySource & { defaultCurrency?: string | null };
   client: { name?: string | null; contact?: string | null; email?: string | null };
   pdf: Buffer;
   body?: { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
@@ -40,6 +41,10 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
   const cc = input.body?.ccSelf && emitter.email ? [emitter.email] : undefined;
   const filename = `${doc.number}.pdf`;
 
+  // Identité commerciale : From = « Nom entreprise <documents@domaine> »,
+  // Reply-To = adresse professionnelle configurée (repli sur l'email du compte).
+  const identity = resolveCommercialEmailIdentity(emitter);
+
   const baseRecord = {
     userId,
     docType,
@@ -55,9 +60,11 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     const result = await mailer.send({
       to,
       cc,
+      from: identity.from,
+      replyTo: identity.replyTo,
       subject,
       text,
-      html: textToHtml(text),
+      html: textToHtml(text, { footer: true }),
       attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
     });
 
