@@ -118,6 +118,9 @@ test("sending a draft devis emails the client with the PDF, records it and moves
     // Historique enregistré en « sent », statut passé à SENT.
     assert.equal(emailCreate.calls[0][0].data.status, "sent");
     assert.equal(devisUpdate.calls[0][0].data.status, "SENT");
+    // Traçabilité : le From/Reply-To exact envoyé est persisté sur le record.
+    assert.equal(emailCreate.calls[0][0].data.fromHeader, `Studio <${COMMERCIAL_ADDR}>`);
+    assert.equal(emailCreate.calls[0][0].data.replyTo, "alex@studio.test");
   });
 });
 

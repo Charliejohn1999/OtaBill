@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ResendMailer, PostmarkMailer, type Mail } from "./mailer.js";
+import { resolveCommercialEmailIdentity } from "../domain/emailIdentity.js";
 
 const SYSTEM_FROM = "OtaBill <no-reply@mail.otabill.com>";
 
@@ -38,6 +39,27 @@ test("Resend uses the per-message from and reply_to when provided", async () => 
   );
   assert.equal(body.from, "Atelier Dupont <documents@mail.otabill.com>");
   assert.equal(body.reply_to, "contact@atelierdupont.ch");
+});
+
+// Bout-en-bout du header From : reproduit le scénario réel signalé.
+// Vérifie la valeur EXACTE sérialisée pour le provider, pas seulement la
+// valeur dans le domaine métier — c'est le maillon que les tests précédents
+// (fake mailer enregistrant mail.from) ne validaient pas.
+test("the full pipeline serializes 'Charles en pattes <documents@mail.otabill.com>' to the Resend from field", async () => {
+  const identity = resolveCommercialEmailIdentity(
+    { emailSenderName: "Charles en pattes", email: "charles@atelier.ch" },
+    "documents@mail.otabill.com",
+  );
+  assert.equal(identity.from, "Charles en pattes <documents@mail.otabill.com>");
+
+  const mailer = new ResendMailer("re_key", SYSTEM_FROM);
+  const body = await captureBody(() =>
+    mailer.send({ ...baseMail, from: identity.from, replyTo: identity.replyTo }),
+  );
+  // Le header From transmis à Resend porte bien le nom d'affichage.
+  assert.equal(body.from, "Charles en pattes <documents@mail.otabill.com>");
+  assert.notEqual(body.from, "documents@mail.otabill.com");
+  assert.equal(body.reply_to, "charles@atelier.ch");
 });
 
 test("Postmark maps per-message from and ReplyTo, defaulting from to the system identity", async () => {

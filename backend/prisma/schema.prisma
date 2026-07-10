@@ -378,6 +378,10 @@ model EmailMessage {
   facture    Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
   toEmail    String
   cc         String?
+  // En-tête From et Reply-To réellement transmis au provider. Traçabilité :
+  // permet de confirmer l'identité d'expédition d'un envoi passé.
+  fromHeader String?
+  replyTo    String?
   subject    String
   bodyText   String   @db.Text
   status     String   @default("queued") // queued | sent | failed
