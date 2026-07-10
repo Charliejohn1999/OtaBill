@@ -62,17 +62,22 @@ brouillon → envoyee → payee
 
 ## Echeances et paiement
 
-### Etat actuel
+### Echeance calculee (implemente)
 
-- **Champ `payment`** : texte libre decrivant les conditions (ex : « Paiement a reception par virement bancaire »)
-- **Champ `dueDate`** : DateTime nullable, saisi manuellement
-- **Pas de calcul automatique** : le systeme ne calcule pas « a reception → date d'emission » ni « 30 jours → date d'emission + 30j »
-
-### Cible a implementer
-
-- « A reception » → dueDate = date d'emission
-- Delai en jours (ex : 30j) → dueDate = date d'emission + N jours
-- Affichage dans le PDF : date calculee en clair
+- **`dueMode`** : mode d'echeance structure — `RECEPTION`, `NET_15`, `NET_30`,
+  `NET_45`, `NET_60`, `CUSTOM`. Defaut : `RECEPTION`.
+- **`dueDays`** : delai en jours derive du mode (0 pour « a reception »).
+- **`dueDate`** : DateTime materialise, derive par le backend :
+  - `RECEPTION` → pas de date, le PDF affiche « À réception » ;
+  - `NET_N` → `dueDate` = date de facture + N jours ;
+  - `CUSTOM` → date explicite saisie.
+- **Ancrage** : la date de facture = `createdAt` (aussi la « Date d'émission »
+  imprimee). L'echeance n'est **pas** re-ancree sur `issuedAt` a l'emission,
+  pour rester coherente avec la date affichee et le PDF fige.
+- **Champ `payment`** : texte libre complementaire (modalites, ex. « virement
+  bancaire »), independant du calcul d'echeance.
+- Logique centralisee : `backend/src/domain/dueTerms.ts` (`resolveDue`), miroir
+  frontend `src/utils/dueTerms.js` pour l'apercu.
 
 ### Exemples de conditions existantes (seed)
 
@@ -106,15 +111,22 @@ brouillon → envoyee → payee
 | email | Optionnel | — |
 | phone | Optionnel | — |
 | city | Optionnel | — |
-| **address** | **Absent du schema** | **A ajouter** |
-| **postalCode** | **Absent du schema** | **A ajouter** |
-| **country** | **Absent du schema** | **A ajouter** |
-| **siret** | **Absent du schema** | **A ajouter** |
-| **vatNumber** | **Absent du schema** | **A ajouter** |
+| address / addressLine1 / addressLine2 | Optionnel | Présent au schema. Adresse imprimee (émetteur et débiteur QR-facture). |
+| postalCode | Optionnel | Présent au schema. |
+| country | Optionnel | Présent au schema (débiteur QR-facture CH). |
+| siret / establishmentNumber | Optionnel | Présent au schema. |
+| vatNumber | Optionnel | Présent au schema. |
+| registryNumber / legalForm / registrySource… | Optionnel | Auto-remplis via le registre d'entreprises (SIRENE / UID). |
+
+> Une facture exige l'adresse client (rue + ville) : la conformite est validee
+> a l'emission (`backend/src/countries/shared.ts`), et l'adresse alimente le
+> debiteur de la QR-facture suisse (`backend/src/countries/ch.ts`).
 
 ### Champ `unit` sur les lignes
 
-Le champ `unit` existe sur `LineSuggestion` mais est **absent de `DevisLine` et `FactureLine`** dans le schema Prisma. L'editeur le gere en state local. A ajouter au schema si l'unite doit etre persistee par document.
+Le champ `unit` est **persiste** sur `DevisLine` et `FactureLine` (code métier
+stable : `flat`, `hour`, `day`…), en plus de `LineSuggestion`. L'editeur le
+transmet et le backend le stocke par document.
 
 ### Mentions configurables (DocumentSettings)
 

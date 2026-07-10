@@ -432,6 +432,10 @@ model Facture {
   date          String?
   due           String?
   dueDate       DateTime?
+  // Échéance structurée : mode (« à réception », « 30 jours », personnalisée)
+  // et délai en jours. `dueDate` est la date matérialisée dérivée de ce mode.
+  dueMode       String?
+  dueDays       Int?
   paidAt        DateTime?
   paymentMethod String?
   payment       String?
