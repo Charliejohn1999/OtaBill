@@ -33,4 +33,19 @@ describe("qrBillHint", () => {
     const hint = qrBillHint({ iban: "FR76 3000 4009 6400 0007 6591 344" });
     expect(hint).toMatch(/IBAN/);
   });
+
+  it("signale un IBAN suisse dont la clé de contrôle est invalide", () => {
+    const hint = qrBillHint({ countryCode: "CH", iban: "CH00 3199 9123 0008 8901 2", postalCode: "1007", city: "Lausanne" });
+    expect(hint).toMatch(/IBAN.*valide/i);
+  });
+
+  it("reste silencieux si un QR-IBAN invalide accompagne un IBAN suisse valide", () => {
+    expect(qrBillHint({
+      countryCode: "CH",
+      qrIban: "CH00 3199 9123 0008 8901 2",
+      iban: "CH93 0076 2011 6238 5295 7",
+      postalCode: "1007",
+      city: "Lausanne",
+    })).toBeNull();
+  });
 });
