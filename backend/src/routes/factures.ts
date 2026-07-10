@@ -12,6 +12,8 @@ import { packFor } from "../countries/index.js";
 import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
+import { generatePublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -729,6 +731,12 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
     const user = await app.prisma.user.findUnique({ where: { id: userId } });
 
+    let publicToken = facture.publicToken;
+    if (!publicToken) {
+      publicToken = generatePublicToken();
+      await app.prisma.facture.update({ where: { id: facture.id }, data: { publicToken } });
+    }
+
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
         docType: "facture",
@@ -736,6 +744,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         emitter: user ?? {},
         client: facture.client ?? {},
         pdf,
+        publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
         body: request.body as SendBody,
       });
 

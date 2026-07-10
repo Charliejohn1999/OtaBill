@@ -5,6 +5,8 @@ import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js"
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
+import { generatePublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { config } from "../config.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { normalizeLines } from "../domain/totals.js";
@@ -695,6 +697,13 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       return prismaError(reply, error);
     }
 
+    // Jeton public généré au premier envoi : le lien dans l'email est stable.
+    let publicToken = devis.publicToken;
+    if (!publicToken) {
+      publicToken = generatePublicToken();
+      await app.prisma.devis.update({ where: { id: devis.id }, data: { publicToken } });
+    }
+
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
         docType: "devis",
@@ -702,6 +711,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
         emitter: user ?? {},
         client: devis.client ?? {},
         pdf,
+        publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
         body: request.body as SendBody,
       });
 

@@ -343,6 +343,10 @@ model Devis {
   attachments DevisAttachment[]
   emailMessages EmailMessage[]
   events        DocumentEvent[]
+  // Jeton d'accès public (page client sans compte). Aléatoire non prédictible,
+  // généré au premier envoi. NULL tant que le devis n'a pas été partagé.
+  publicToken String?      @unique
+  acceptance  DevisAcceptance?
   subtitle    String?
   showSubtitle Boolean  @default(true)
   pdfSettings Json?
@@ -485,6 +489,8 @@ model Facture {
   lines         FactureLine[]
   emailMessages EmailMessage[]
   events        DocumentEvent[]
+  // Jeton d'accès public (consultation/téléchargement sans compte).
+  publicToken   String?       @unique
   subtitle      String?
   showSubtitle  Boolean       @default(false)
   pdfSettings   Json?
@@ -509,6 +515,22 @@ model FactureArtifact {
   sha256    String
   sizeBytes Int
   createdAt DateTime @default(now())
+}
+
+// Acceptation d'un devis par le client sur la page publique. Fige le contenu
+// accepté : le PDF exact (bytes + hash) est stocké ici, de sorte que le devis ne
+// puisse plus être modifié silencieusement après acceptation. Relation 1:1 avec
+// le devis (une seule acceptation possible → idempotence de l'endpoint).
+model DevisAcceptance {
+  devisId    String   @id
+  devis      Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  signerName String
+  acceptedAt DateTime @default(now())
+  ip         String?
+  userAgent  String?
+  pdf        Bytes
+  sha256     String
+  createdAt  DateTime @default(now())
 }
 
 model FactureLine {
