@@ -92,7 +92,15 @@ export function buildApp() {
 
   app.addHook("onRequest", async (request, reply) => {
     const url = request.url;
-    if (url === "/health" || url.startsWith("/api/auth/")) {
+    // Routes hors session : santé, auth, webhooks provider (signature/jeton) et
+    // pages publiques de documents (token public). Elles portent leur propre
+    // autorisation — ne jamais les passer par l'auth de session.
+    if (
+      url === "/health" ||
+      url.startsWith("/api/auth/") ||
+      url.startsWith("/api/webhooks/") ||
+      url.startsWith("/api/public/")
+    ) {
       return;
     }
     if (url.startsWith("/api/")) {

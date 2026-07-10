@@ -41,6 +41,7 @@ type ProfileBody = {
   legalMentions?: string;
   emailSenderName?: string | null;
   emailReplyTo?: string | null;
+  remindersEnabled?: boolean;
   defaultCurrency?: string;
   countryCode?: string;
   vatRegime?: string;
@@ -174,6 +175,7 @@ const profileSchema = {
     legalMentions: { type: ["string", "null"] },
     emailSenderName: { type: ["string", "null"], maxLength: 200 },
     emailReplyTo: { type: ["string", "null"], maxLength: 320 },
+    remindersEnabled: { type: "boolean" },
     defaultCurrency: { type: ["string", "null"], enum: ["EUR", "CHF", "USD", "GBP", null] },
     countryCode: { type: "string", enum: ["CH", "FR"] },
     vatRegime: { type: "string", enum: ["FRANCHISE", "ASSUJETTI"] },
@@ -245,6 +247,7 @@ function userPayload(user: User) {
     legalMentions: user.legalMentions || null,
     emailSenderName: user.emailSenderName || null,
     emailReplyTo: user.emailReplyTo || null,
+    remindersEnabled: user.remindersEnabled ?? false,
     // Adresse technique d'envoi (lecture seule) : sert à la preview côté client.
     commercialEmailAddress: config.commercialEmailAddress,
     defaultCurrency: user.defaultCurrency || "EUR",
@@ -644,6 +647,7 @@ export function makeAuthRoutes(
         // Chaîne vide -> null : réactive le fallback (nom d'entreprise / email du compte).
         ...(body.emailSenderName !== undefined && { emailSenderName: body.emailSenderName?.trim() || null }),
         ...(body.emailReplyTo !== undefined && { emailReplyTo: body.emailReplyTo?.trim() || null }),
+        ...(body.remindersEnabled !== undefined && { remindersEnabled: body.remindersEnabled }),
         ...(body.defaultCurrency !== undefined && { defaultCurrency: body.defaultCurrency }),
         ...(body.countryCode !== undefined && { countryCode: body.countryCode as any }),
         ...(body.vatRegime !== undefined && { vatRegime: body.vatRegime }),

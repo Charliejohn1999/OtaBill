@@ -10,8 +10,14 @@ import { searchRoutes } from "./search.js";
 import { adminRoutes } from "./admin.js";
 import { companyRegistryRoutes } from "./companyRegistry.js";
 import { vatRatesRoutes } from "./vatRates.js";
+import { webhookRoutes } from "./webhooks.js";
+import { publicRoutes } from "./public.js";
 
 export const registerRoutes: FastifyPluginAsync = async (app) => {
+  // Webhooks provider : auth propre (signature/jeton), hors session.
+  await app.register(webhookRoutes, { prefix: "/api/webhooks" });
+  // Pages publiques : autorisation par token public uniquement, hors session.
+  await app.register(publicRoutes, { prefix: "/api/public" });
   await app.register(clientRoutes, { prefix: "/api/clients" });
   await app.register(devisRoutes, { prefix: "/api/devis" });
   await app.register(factureRoutes, { prefix: "/api/factures" });

@@ -2,6 +2,7 @@ import type { Mailer } from "../services/mailer.js";
 import { MailerError } from "../services/mailer.js";
 import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEmail.js";
 import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
+import { recordDocumentEvent } from "./documentEvents.js";
 
 // Envoi d'un document par email : sujet/message par défaut ou fournis, PDF en
 // pièce jointe, enregistrement d'un EmailMessage (sent/failed), et le message
@@ -21,6 +22,8 @@ type SendInput = {
   client: { name?: string | null; contact?: string | null; email?: string | null };
   pdf: Buffer;
   body?: { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+  // Lien vers la page publique du document, ajouté au corps de l'email.
+  publicUrl?: string | null;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -37,7 +40,12 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
   }
 
   const subject = (input.body?.subject || "").trim() || defaultEmailSubject(docType, doc, emitter);
-  const text = (input.body?.message || "").trim() || defaultEmailBody(docType, doc, emitter, client);
+  const baseText = (input.body?.message || "").trim() || defaultEmailBody(docType, doc, emitter, client);
+  // Le lien public est toujours ajouté (même si l'utilisateur a édité le message)
+  // pour que le client puisse consulter/accepter en ligne.
+  const text = input.publicUrl
+    ? `${baseText}\n\nConsulter le document en ligne : ${input.publicUrl}`
+    : baseText;
   const cc = input.body?.ccSelf && emitter.email ? [emitter.email] : undefined;
   const filename = `${doc.number}.pdf`;
 
@@ -74,6 +82,16 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     const record = await prisma.emailMessage.create({
       data: { ...baseRecord, status: "sent", providerId: result.id },
     });
+    // SENT = l'envoi a été accepté par le provider (pas un simple clic UI).
+    await recordDocumentEvent(prisma, {
+      userId,
+      docType,
+      docId: doc.id,
+      type: "SENT",
+      source: "system",
+      providerEventId: result.id ?? null,
+      metadata: { toEmail: to },
+    });
     return { record, sent: true };
   } catch (error) {
     // L'échec de livraison est tracé (statut failed) et renvoyé comme une
@@ -84,6 +102,14 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     const message = error instanceof MailerError ? error.message : "Envoi de l'email impossible.";
     const record = await prisma.emailMessage.create({
       data: { ...baseRecord, status: "failed", error: `L'email n'a pas pu être envoyé : ${message}` },
+    });
+    await recordDocumentEvent(prisma, {
+      userId,
+      docType,
+      docId: doc.id,
+      type: "FAILED",
+      source: "system",
+      metadata: { toEmail: to },
     });
     return { record, sent: false };
   }

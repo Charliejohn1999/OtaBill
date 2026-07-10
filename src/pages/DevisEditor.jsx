@@ -490,7 +490,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
           emitter={userProfile}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}
-          loadEmails={() => api.devis.emails(sendDoc.id)}
+          loadTimeline={() => api.devis.timeline(sendDoc.id)}
         />
       )}
     </div>

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Save, Loader2, Palette, ArrowRight, LogOut } from "lucide-react";
-import { Btn, Card } from "../components/primitives";
+import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
 
 const REQUIRED_PROFILE_LABELS = {
@@ -94,6 +94,13 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
+  const [reminderSummary, setReminderSummary] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.factures.remindersSummary().then((s) => { if (!cancelled) setReminderSummary(s); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -117,6 +124,7 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         legalMentions: user.legalMentions || "",
         emailSenderName: user.emailSenderName || "",
         emailReplyTo: user.emailReplyTo || "",
+        remindersEnabled: user.remindersEnabled ?? false,
         defaultCurrency: user.defaultCurrency || "EUR",
         countryCode: user.countryCode || "CH",
         vatRegime: user.vatRegime || "FRANCHISE",
@@ -247,7 +255,32 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
           </div>
         </Section>
 
+        <Section title="Relances automatiques" description="Rappels de paiement envoyés automatiquement pour vos factures impayées.">
+          <div className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)" }}>
+            <div>
+              <div className="text-sm font-medium" style={{ color: "var(--text)" }}>Activer les relances</div>
+              <div className="text-[11px]" style={{ color: "var(--faint)" }}>Paliers : 3, 7 et 14 jours après l'échéance. Ton adapté à chaque palier.</div>
+            </div>
+            <Switch checked={!!form.remindersEnabled} onChange={set("remindersEnabled")} />
+          </div>
+          {reminderSummary && (
+            <div className="w-full grid grid-cols-3 gap-2">
+              {[
+                { label: "À relancer", value: reminderSummary.toRemind, color: "var(--amber)" },
+                { label: "Envoyées", value: reminderSummary.sent, color: "var(--green)" },
+                { label: "Erreurs", value: reminderSummary.failed, color: reminderSummary.failed > 0 ? "var(--red)" : "var(--muted)" },
+              ].map((stat) => (
+                <div key={stat.label} className="rounded-xl px-3 py-2.5 text-center" style={{ background: "var(--surface2)" }}>
+                  <div className="text-lg font-bold" style={{ color: stat.color }}>{stat.value}</div>
+                  <div className="text-[11px]" style={{ color: "var(--faint)" }}>{stat.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
+
         <Section title="Informations légales" description="Numéros d'identification.">
+
 
           <Field label="Numéro d'identification" value={form.siret} onChange={set("siret")} placeholder="Numéro d'identification" half required error={fieldErrors.siret} help="SIRET, IDE ou identifiant équivalent selon le pays." />
           <Field label="N° TVA intracommunautaire" value={form.vatNumber} onChange={set("vatNumber")} placeholder="Numéro de TVA si applicable" half />
