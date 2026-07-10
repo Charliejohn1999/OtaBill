@@ -160,7 +160,7 @@ test("a devis without a client email and no recipient is rejected before sending
   });
 });
 
-test("a provider failure is recorded as failed, surfaced as 502, and the status is not changed", async () => {
+test("a provider failure is recorded as failed, returned as 200 with a failed email, and the status is not changed", async () => {
   const mailer = fakeMailer(() => {
     throw new MailerError("Resend a répondu 403 : domaine non vérifié");
   });
@@ -176,8 +176,12 @@ test("a provider failure is recorded as failed, surfaced as 502, and the status 
   await withApp(app, async () => {
     const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
 
-    assert.equal(response.statusCode, 502);
-    assert.match(JSON.parse(response.body).error, /domaine non vérifié/);
+    // La requête aboutit (200) mais l'email porte le statut « failed » et le
+    // motif : un proxy avalant les corps 5xx ne peut plus masquer l'erreur.
+    assert.equal(response.statusCode, 200);
+    const body = JSON.parse(response.body);
+    assert.equal(body.email.status, "failed");
+    assert.match(body.email.error, /domaine non vérifié/);
     // Tentative tracée en « failed », statut du devis inchangé.
     assert.equal(emailCreate.calls[0][0].data.status, "failed");
     assert.equal(devisUpdate.calls.length, 0);

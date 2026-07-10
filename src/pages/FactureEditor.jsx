@@ -139,6 +139,11 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     setSending(true);
     try {
       const result = await onSend(sendDoc.id, payload);
+      // Le serveur répond 200 même si la remise a échoué (pour ne pas être
+      // masqué par un proxy) : on détecte l'échec via le statut de l'email.
+      if (result?.email?.status !== "sent") {
+        throw new Error(result?.email?.error || "L'email n'a pas pu être envoyé.");
+      }
       setSendDoc(null);
       toast(`Facture envoyée à ${result.email.toEmail}`);
       go("factures");

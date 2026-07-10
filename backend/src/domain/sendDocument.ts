@@ -66,12 +66,15 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     });
     return { record, sent: true };
   } catch (error) {
-    // L'échec d'envoi est tracé (statut failed) puis remonté : l'utilisateur
-    // voit un message clair, et l'historique garde la trace de la tentative.
+    // L'échec de livraison est tracé (statut failed) et renvoyé comme une
+    // réponse normale, pas une erreur serveur : la requête a bien abouti, seule
+    // la remise a échoué. On évite ainsi qu'un proxy/LB en amont remplace le
+    // corps d'une réponse 5xx par une page d'erreur générique et masque le vrai
+    // motif (domaine non vérifié, délivrabilité…). L'appelant lit record.status.
     const message = error instanceof MailerError ? error.message : "Envoi de l'email impossible.";
-    await prisma.emailMessage.create({
-      data: { ...baseRecord, status: "failed", error: message },
+    const record = await prisma.emailMessage.create({
+      data: { ...baseRecord, status: "failed", error: `L'email n'a pas pu être envoyé : ${message}` },
     });
-    throw new SendDocumentError(`L'email n'a pas pu être envoyé : ${message}`, 502);
+    return { record, sent: false };
   }
 }

@@ -694,7 +694,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     }
 
     try {
-      const { record } = await sendDocumentEmail(app.prisma, userId, mailer, {
+      const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
         docType: "devis",
         doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, payment: devis.payment },
         emitter: user ?? {},
@@ -703,8 +703,10 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
         body: request.body as SendBody,
       });
 
+      // Livraison échouée : on ne fait pas avancer le statut. La réponse reste
+      // un 200 (record.status = "failed", record.error décrit le motif).
       let updated = devis;
-      if (devis.status === "DRAFT") {
+      if (sent && devis.status === "DRAFT") {
         updated = await app.prisma.devis.update({
           where: { id: devis.id },
           data: { status: "SENT" },
