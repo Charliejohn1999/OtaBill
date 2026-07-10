@@ -711,7 +711,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const user = await app.prisma.user.findUnique({ where: { id: userId } });
 
     try {
-      const { record } = await sendDocumentEmail(app.prisma, userId, mailer, {
+      const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
         docType: "facture",
         doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, payment: facture.payment },
         emitter: user ?? {},
@@ -720,8 +720,10 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         body: request.body as SendBody,
       });
 
+      // Livraison échouée : la facture est déjà émise (artifact figé) mais on ne
+      // la fait pas passer à SENT. Réponse 200, record.status = "failed".
       let updated = facture;
-      if (facture.status === "DRAFT") {
+      if (sent && facture.status === "DRAFT") {
         updated = await app.prisma.facture.update({
           where: { id: facture.id },
           data: { status: "SENT" },
