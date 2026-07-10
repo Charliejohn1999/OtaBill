@@ -12,6 +12,7 @@ import { packFor } from "../countries/index.js";
 import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
+import { evaluateReminder } from "../domain/reminderPolicy.js";
 import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
@@ -789,6 +790,34 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       take: 100,
     });
     return serializeTimeline(events, "facture");
+  });
+
+  // Résumé des relances (tenant courant) : à relancer / envoyées / en erreur.
+  app.get("/reminders/summary", async (request) => {
+    const { userId } = request.user;
+    const now = new Date();
+    const [user, candidates, sentCount, failedCount] = await Promise.all([
+      app.prisma.user.findUnique({ where: { id: userId }, select: { remindersEnabled: true } }),
+      app.prisma.facture.findMany({
+        where: { userId, kind: "INVOICE", status: { in: ["SENT", "OVERDUE"] }, dueDate: { lt: now } },
+        select: { status: true, dueDate: true, reminders: { select: { stage: true, status: true } } },
+      }),
+      app.prisma.reminder.count({ where: { userId, status: "sent" } }),
+      app.prisma.reminder.count({ where: { userId, status: "failed" } }),
+    ]);
+
+    const toRemind = candidates.filter((f: any) => {
+      const sentStages = f.reminders.filter((r: any) => r.status === "sent").map((r: any) => r.stage);
+      return evaluateReminder({ status: f.status, dueDate: f.dueDate, now, sentStages }).eligible;
+    }).length;
+
+    return {
+      remindersEnabled: user?.remindersEnabled ?? false,
+      overdue: candidates.length,
+      toRemind,
+      sent: sentCount,
+      failed: failedCount,
+    };
   });
   };
 }

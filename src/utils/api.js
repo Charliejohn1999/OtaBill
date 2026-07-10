@@ -300,6 +300,7 @@ export const api = {
       .then((data) => ({ email: data.email, facture: mapFacture(data.facture) })),
     emails: (id) => request(`/factures/${id}/emails`),
     timeline: (id) => request(`/factures/${id}/timeline`),
+    remindersSummary: () => request("/factures/reminders/summary"),
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
     bulkDelete: (ids) => request("/factures/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),

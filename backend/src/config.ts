@@ -86,6 +86,11 @@ export const config = {
   resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",
   postmarkWebhookToken: process.env.POSTMARK_WEBHOOK_TOKEN ?? "",
   passwordResetTtlMinutes: positiveEnvNumber("PASSWORD_RESET_TTL_MINUTES", 60),
+  // Relances automatiques (pg-boss). Worker désactivé par défaut : à activer
+  // explicitement en prod (REMINDERS_WORKER_ENABLED=1). Balayage horaire.
+  databaseUrl: process.env.DATABASE_URL ?? "",
+  remindersWorkerEnabled: process.env.REMINDERS_WORKER_ENABLED === "1",
+  remindersCron: process.env.REMINDERS_CRON ?? "0 * * * *",
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
   googleRedirectUri: process.env.GOOGLE_REDIRECT_URI ?? "",
