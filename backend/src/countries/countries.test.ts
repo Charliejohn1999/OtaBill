@@ -104,7 +104,7 @@ test("les libellés suivent la locale du pack (de-CH prêt pour l'expansion)", a
 
 // ===================== QR-facture (semaine 6) =====================
 
-import { isQrIban, qrrReference, chPack } from "./ch.js";
+import { isQrIban, isValidChLiIban, qrrReference, chPack } from "./ch.js";
 
 test("qrrReference produit la clé de contrôle mod-10 récursif canonique", () => {
   // Vecteur de référence classique (BVR/QRR) : ...0901 → clé 7.
@@ -123,6 +123,13 @@ test("isQrIban reconnaît la plage IID 30000-31999", () => {
   assert.equal(isQrIban("CH93 0076 2011 6238 5295 7"), false); // IBAN classique
   assert.equal(isQrIban("FR76 3000 4009 6400 0007 6591 344"), false);
   assert.equal(isQrIban(""), false);
+});
+
+test("un IBAN CH/LI doit avoir une clé de contrôle valide", () => {
+  assert.equal(isValidChLiIban("CH44 3199 9123 0008 8901 2"), true);
+  assert.equal(isValidChLiIban("CH93 0076 2011 6238 5295 7"), true);
+  assert.equal(isValidChLiIban("CH00 3199 9123 0008 8901 2"), false);
+  assert.equal(isValidChLiIban("CH0000000000000000000"), false);
 });
 
 const emitterCH = {
@@ -172,6 +179,18 @@ test("IBAN classique : QR-facture sans référence ; sans IBAN : pas de section"
     document: { number: "F-2026-0042", amountCts: 10000 },
   });
   assert.equal(noIban, null);
+});
+
+test("un QR-IBAN invalide se replie sur l'IBAN suisse valide", () => {
+  const spec = chPack.paymentSection({
+    emitter: { ...emitterCH, qrIban: "CH00 3199 9123 0008 8901 2" },
+    client: null,
+    document: { number: "F-2026-0042", amountCts: 10000 },
+  });
+
+  assert.ok(spec);
+  assert.equal(spec.account, "CH9300762011623852957");
+  assert.equal(spec.reference, null);
 });
 
 test("pas de QR pour un montant négatif (avoir) et pas de section paiement en France", () => {
