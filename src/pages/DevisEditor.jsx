@@ -12,7 +12,7 @@ import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
-import { EUR, today } from "../utils";
+import { EUR } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
@@ -27,15 +27,22 @@ const VALIDITY_CHOICES = [
   ["CUSTOM", "Personnalisé"],
 ];
 
+function localDateInput(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function toDateInput(value) {
-  if (!value) return today();
+  if (!value) return localDateInput();
   const text = String(value).trim();
   const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
   const fr = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (fr) return `${fr[3]}-${fr[2]}-${fr[1]}`;
   const d = new Date(text);
-  return Number.isNaN(d.getTime()) ? today() : d.toISOString().slice(0, 10);
+  return Number.isNaN(d.getTime()) ? localDateInput() : localDateInput(d);
 }
 
 function formatDateFr(value) {
@@ -46,16 +53,18 @@ function formatDateFr(value) {
 
 function addDaysInput(dateInput, days) {
   const d = new Date(`${dateInput}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return localDateInput();
   d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return localDateInput(d);
 }
 
 function addMonthsInput(dateInput, months) {
   const [year, month, day] = dateInput.split("-").map(Number);
+  if (!year || !month || !day) return localDateInput();
   const target = new Date(year, month - 1 + months, 1);
   const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
   target.setDate(Math.min(day, lastDay));
-  return target.toISOString().slice(0, 10);
+  return localDateInput(target);
 }
 
 function validitySummary(mode, customDate, issueDateInput) {
@@ -98,11 +107,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
   const subtitle = existing?.subtitle || "";
   const showSubtitle = false;
-  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || today()));
+  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
   const [validityMode, setValidityMode] = useState(existing?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
-    const d = existing?.validityDate ? new Date(existing.validityDate) : null;
-    return d && !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : "";
+    return existing?.validityDate ? toDateInput(existing.validityDate) : "";
   });
   const [validityError, setValidityError] = useState("");
 
@@ -329,7 +337,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                     <input
                       type="date"
                       value={issueDateInput}
-                      onChange={e => setIssueDateInput(e.target.value || today())}
+                      onChange={e => setIssueDateInput(e.target.value || localDateInput())}
                       className="w-full px-3 py-2 rounded-xl text-sm outline-none"
                       style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
                     />
