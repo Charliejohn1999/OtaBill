@@ -62,6 +62,8 @@ type RawEmail = {
   docType: string;
   toEmail: string;
   cc?: string | null;
+  fromHeader?: string | null;
+  replyTo?: string | null;
   subject: string;
   status: string;
   providerId?: string | null;
@@ -77,6 +79,8 @@ export function serializeEmail<T extends RawEmail>(email: T) {
     docType: email.docType,
     toEmail: email.toEmail,
     cc: email.cc ?? null,
+    fromHeader: email.fromHeader ?? null,
+    replyTo: email.replyTo ?? null,
     subject: email.subject,
     status: email.status,
     providerId: email.providerId ?? null,

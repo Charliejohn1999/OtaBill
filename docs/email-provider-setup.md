@@ -35,6 +35,26 @@ L'entreprise règle ces deux valeurs dans **Paramètres → Identité d'envoi de
 emails**. Adresse technique configurable via `COMMERCIAL_EMAIL_ADDRESS`
 (défaut : `documents@<domaine de EMAIL_FROM>`).
 
+## Vérifier l'identité réellement envoyée
+
+Chaque envoi enregistre l'en-tête From et le Reply-To exact transmis au provider
+sur la table `EmailMessage` (colonnes `fromHeader`, `replyTo`). Pour confirmer
+qu'un envoi porte bien le nom d'affichage :
+
+```bash
+docker compose exec postgres psql -U otabill -d otabill -c \
+  'SELECT "toEmail", "fromHeader", "replyTo", status, "createdAt" FROM "EmailMessage" ORDER BY "createdAt" DESC LIMIT 5;'
+```
+
+`fromHeader` doit valoir p. ex. `Charles en pattes <documents@mail.otabill.com>`
+(nom d'affichage + adresse), pas l'adresse nue. Côté provider, le même From est
+visible dans le dashboard Resend (Emails → message → en-têtes).
+
+> Si `fromHeader` porte le nom mais que Gmail n'affiche que l'adresse, le backend
+> en production n'exécute pas le code à jour (image non reconstruite après un
+> déploiement) : reconstruire le conteneur backend, ne pas seulement le
+> redémarrer.
+
 ## Le piège du domaine non vérifié
 
 Tant que ton domaine d'envoi n'est **pas vérifié** chez le provider, l'envoi vers

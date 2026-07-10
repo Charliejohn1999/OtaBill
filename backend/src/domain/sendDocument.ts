@@ -52,6 +52,9 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     factureId: docType === "facture" ? doc.id : null,
     toEmail: to,
     cc: cc?.join(", ") || null,
+    // Traçabilité : l'en-tête From/Reply-To exact transmis au provider.
+    fromHeader: identity.from,
+    replyTo: identity.replyTo,
     subject,
     bodyText: text,
   };
