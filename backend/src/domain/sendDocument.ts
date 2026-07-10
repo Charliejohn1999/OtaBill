@@ -2,6 +2,7 @@ import type { Mailer } from "../services/mailer.js";
 import { MailerError } from "../services/mailer.js";
 import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEmail.js";
 import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
+import { recordDocumentEvent } from "./documentEvents.js";
 
 // Envoi d'un document par email : sujet/message par défaut ou fournis, PDF en
 // pièce jointe, enregistrement d'un EmailMessage (sent/failed), et le message
@@ -74,6 +75,16 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     const record = await prisma.emailMessage.create({
       data: { ...baseRecord, status: "sent", providerId: result.id },
     });
+    // SENT = l'envoi a été accepté par le provider (pas un simple clic UI).
+    await recordDocumentEvent(prisma, {
+      userId,
+      docType,
+      docId: doc.id,
+      type: "SENT",
+      source: "system",
+      providerEventId: result.id ?? null,
+      metadata: { toEmail: to },
+    });
     return { record, sent: true };
   } catch (error) {
     // L'échec de livraison est tracé (statut failed) et renvoyé comme une
@@ -84,6 +95,14 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     const message = error instanceof MailerError ? error.message : "Envoi de l'email impossible.";
     const record = await prisma.emailMessage.create({
       data: { ...baseRecord, status: "failed", error: `L'email n'a pas pu être envoyé : ${message}` },
+    });
+    await recordDocumentEvent(prisma, {
+      userId,
+      docType,
+      docId: doc.id,
+      type: "FAILED",
+      source: "system",
+      metadata: { toEmail: to },
     });
     return { record, sent: false };
   }

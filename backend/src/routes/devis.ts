@@ -4,6 +4,7 @@ import { createMailer, type Mailer } from "../services/mailer.js";
 import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
+import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { normalizeLines } from "../domain/totals.js";
@@ -259,6 +260,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
           include: includeRelations,
         }),
       });
+      await recordDocumentEvent(app.prisma, { userId, docType: "devis", docId: devis.id, type: "CREATED", source: "system" });
       return created(reply, serializeDevis(devis));
     } catch (error) {
       if (error instanceof DocumentNumberCollisionError) {
@@ -732,6 +734,18 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       take: 20,
     });
     return emails.map(serializeEmail);
+  });
+
+  app.get<{ Params: IdParams }>("/:id/timeline", async (request, reply) => {
+    const { userId } = request.user;
+    const devis = await app.prisma.devis.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
+    if (!devis) return notFound(reply, "Devis");
+    const events = await app.prisma.documentEvent.findMany({
+      where: { devisId: devis.id, userId },
+      orderBy: { occurredAt: "asc" },
+      take: 100,
+    });
+    return serializeTimeline(events, "devis");
   });
   };
 }

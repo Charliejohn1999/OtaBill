@@ -92,6 +92,7 @@ test("sending a draft devis emails the client with the PDF, records it and moves
     devis: { findFirst: mockFn(async () => draftDevis()), update: devisUpdate },
     user: { findUnique: mockFn(async () => EMITTER) },
     emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
@@ -131,6 +132,7 @@ test("a custom recipient, subject, message and cc-self are honored", async () =>
     devis: { findFirst: mockFn(async () => draftDevis()), update: mockFn(async () => draftDevis({ status: "SENT" })) },
     user: { findUnique: mockFn(async () => EMITTER) },
     emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
@@ -157,6 +159,7 @@ test("a custom sender name and reply-to are used in the commercial identity", as
     devis: { findFirst: mockFn(async () => draftDevis()), update: mockFn(async () => draftDevis({ status: "SENT" })) },
     user: { findUnique: mockFn(async () => emitter) },
     emailMessage: { create: emailRecordMock() },
+    documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
@@ -176,6 +179,7 @@ test("a devis without a client email and no recipient is rejected before sending
     devis: { findFirst: mockFn(async () => draftDevis({ client: { id: "client-a", name: "Client A", email: null } })), update: mockFn(async () => ({})) },
     user: { findUnique: mockFn(async () => EMITTER) },
     emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
@@ -199,6 +203,7 @@ test("a provider failure is recorded as failed, returned as 200 with a failed em
     devis: { findFirst: mockFn(async () => draftDevis()), update: devisUpdate },
     user: { findUnique: mockFn(async () => EMITTER) },
     emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
@@ -224,6 +229,7 @@ test("an already accepted devis is emailed without downgrading its status", asyn
     devis: { findFirst: mockFn(async () => draftDevis({ status: "ACCEPTED" })), update: devisUpdate },
     user: { findUnique: mockFn(async () => EMITTER) },
     emailMessage: { create: emailRecordMock() },
+    documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
@@ -327,6 +333,7 @@ test("sending a draft facture issues it (frozen artifact) then emails that PDF a
     user: { findUnique: mockFn(async () => ({ ...EMITTER, address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE" })) },
     documentSettings: { findUnique: mockFn(async () => null) },
     emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   };
   const app = await buildFactureApp(prisma, mailer);
@@ -368,6 +375,7 @@ test("sending an already issued paid facture reuses the frozen PDF and keeps the
     user: { findUnique: mockFn(async () => EMITTER) },
     documentSettings: { findUnique: mockFn(async () => null) },
     emailMessage: { create: emailRecordMock() },
+    documentEvent: { create: async () => ({}) },
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   };
   const app = await buildFactureApp(prisma, mailer);
@@ -396,6 +404,7 @@ test("a non-conforming facture is refused with 422 and never emailed", async () 
     user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", countryCode: "CH", vatRegime: "REEL", email: "alex@studio.test" })) },
     documentSettings: { findUnique: mockFn(async () => null) },
     emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   };
   const app = await buildFactureApp(prisma, mailer);

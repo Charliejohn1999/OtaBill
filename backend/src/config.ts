@@ -81,6 +81,10 @@ export const config = {
     `documents@${emailDomain(process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>")}`,
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
+  // Secrets de vérification des webhooks email (événements delivered/opened/
+  // bounced). Sans secret, l'endpoint correspondant refuse les requêtes.
+  resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",
+  postmarkWebhookToken: process.env.POSTMARK_WEBHOOK_TOKEN ?? "",
   passwordResetTtlMinutes: positiveEnvNumber("PASSWORD_RESET_TTL_MINUTES", 60),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",

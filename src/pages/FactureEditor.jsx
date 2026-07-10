@@ -505,7 +505,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
           warning={!isIssued ? "L'envoi émet la facture : son contenu et son PDF deviennent définitifs. Toute correction ultérieure passera par un avoir." : null}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}
-          loadEmails={() => api.factures.emails(sendDoc.id)}
+          loadTimeline={() => api.factures.timeline(sendDoc.id)}
         />
       )}
     </div>

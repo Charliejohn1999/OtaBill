@@ -11,6 +11,7 @@ import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
+import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -287,6 +288,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
           include: includeRelations,
         }),
       });
+      await recordDocumentEvent(app.prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
       const finalFacture = facture.status !== "DRAFT"
         ? await issue(userId, facture.id) ?? facture
         : facture;
@@ -766,6 +768,18 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       take: 20,
     });
     return emails.map(serializeEmail);
+  });
+
+  app.get<{ Params: IdParams }>("/:id/timeline", async (request, reply) => {
+    const { userId } = request.user;
+    const facture = await app.prisma.facture.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
+    if (!facture) return notFound(reply, "Facture");
+    const events = await app.prisma.documentEvent.findMany({
+      where: { factureId: facture.id, userId },
+      orderBy: { occurredAt: "asc" },
+      take: 100,
+    });
+    return serializeTimeline(events, "facture");
   });
   };
 }

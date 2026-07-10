@@ -1,28 +1,23 @@
 import React, { useState, useEffect } from "react";
-import { Send, Loader2, AlertTriangle, Check, X } from "lucide-react";
+import { Send, Loader2, AlertTriangle, X } from "lucide-react";
 import { Btn, Switch } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
+import { DocumentTimeline } from "../components/DocumentTimeline";
 import { defaultEmailSubject, defaultEmailBody } from "../utils/documentEmail";
 
 // Envoi d'un devis/facture par email. Le destinataire est pré-rempli depuis la
 // fiche client mais reste modifiable ; sujet et message sont pré-remplis avec
 // les valeurs par défaut et éditables. En cas d'échec, l'erreur reste affichée
 // et le formulaire est conservé.
-export function SendDocumentModal({ docType, doc, client, emitter, warning, onClose, onSend, loadEmails }) {
+export function SendDocumentModal({ docType, doc, client, emitter, warning, onClose, onSend, loadTimeline }) {
   const [to, setTo] = useState(client?.email || "");
   const [subject, setSubject] = useState(() => defaultEmailSubject(docType, doc, emitter));
   const [message, setMessage] = useState(() => defaultEmailBody(docType, doc, emitter, client || {}));
   const [ccSelf, setCcSelf] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
-  const [history, setHistory] = useState(null);
-
-  useEffect(() => {
-    if (!loadEmails) return;
-    let cancelled = false;
-    loadEmails().then((list) => { if (!cancelled) setHistory(list || []); }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [loadEmails]);
+  // Rafraîchit la timeline après un envoi (nouvel événement SENT/FAILED).
+  const [timelineKey, setTimelineKey] = useState(0);
 
   const label = docType === "devis" ? "le devis" : "la facture";
   const inputStyle = { background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" };
@@ -37,6 +32,7 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
     } catch (err) {
       setError(err.message || "Envoi impossible.");
       setSending(false);
+      setTimelineKey((k) => k + 1);
     }
   };
 
@@ -94,33 +90,13 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
           </div>
         )}
 
-        {history && history.length > 0 && (
+        {loadTimeline && (
           <div className="pt-1">
-            <div className="text-[11px] font-semibold uppercase tracking-wide mb-1.5" style={{ color: "var(--faint)" }}>Historique d'envoi</div>
-            <div className="flex flex-col gap-1">
-              {history.map(h => (
-                <div key={h.id} className="flex items-center gap-2 text-[12px]" style={{ color: "var(--muted)" }}>
-                  {h.status === "sent"
-                    ? <Check size={13} style={{ color: "var(--green)", flexShrink: 0 }} />
-                    : <X size={13} style={{ color: "var(--red)", flexShrink: 0 }} />}
-                  <span className="truncate">{h.toEmail}</span>
-                  <span style={{ color: "var(--faint)" }}>·</span>
-                  <span style={{ color: "var(--faint)" }} className="shrink-0">{formatWhen(h.createdAt)}</span>
-                  {h.status !== "sent" && <span className="shrink-0" style={{ color: "var(--red)" }} title={h.error || ""}>échec</span>}
-                </div>
-              ))}
-            </div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Suivi du document</div>
+            <DocumentTimeline load={loadTimeline} refreshKey={timelineKey} />
           </div>
         )}
       </div>
     </DialogShell>
   );
-}
-
-function formatWhen(value) {
-  try {
-    return new Date(value).toLocaleString("fr-CH", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return "";
-  }
 }

@@ -277,6 +277,7 @@ export const api = {
     send: (id, payload = {}) => request(`/devis/${id}/send`, { method: "POST", body: JSON.stringify(payload) })
       .then((data) => ({ email: data.email, devis: mapDevis(data.devis) })),
     emails: (id) => request(`/devis/${id}/emails`),
+    timeline: (id) => request(`/devis/${id}/timeline`),
     attachments: {
       upload: (id, { filename, mimeType, data }) =>
         request(`/devis/${id}/attachments`, { method: "POST", body: JSON.stringify({ filename, mimeType, data }) }),
@@ -298,6 +299,7 @@ export const api = {
     send: (id, payload = {}) => request(`/factures/${id}/send`, { method: "POST", body: JSON.stringify(payload) })
       .then((data) => ({ email: data.email, facture: mapFacture(data.facture) })),
     emails: (id) => request(`/factures/${id}/emails`),
+    timeline: (id) => request(`/factures/${id}/timeline`),
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
     bulkDelete: (ids) => request("/factures/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),

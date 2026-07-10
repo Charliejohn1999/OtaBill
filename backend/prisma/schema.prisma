@@ -92,6 +92,7 @@ model User {
   sessions         Session[]
   emailVerifications EmailVerificationToken[]
   emailMessages    EmailMessage[]
+  documentEvents   DocumentEvent[]
 
   @@index([role])
   @@index([status])
@@ -341,6 +342,7 @@ model Devis {
   aiDrafts  AiDraft[]
   attachments DevisAttachment[]
   emailMessages EmailMessage[]
+  events        DocumentEvent[]
   subtitle    String?
   showSubtitle Boolean  @default(true)
   pdfSettings Json?
@@ -392,6 +394,40 @@ model EmailMessage {
   @@index([userId, createdAt])
   @@index([devisId])
   @@index([factureId])
+}
+
+// Cycle de vie observable d'un document (devis/facture). Journal append-only :
+// on n'y écrit jamais d'UPDATE ni de DELETE, chaque fait métier est un
+// enregistrement. C'est la source de la timeline ; distinct du STATUT du
+// document (Devis.status / Facture.status), qui reste l'état courant.
+//
+// Types : CREATED, SENT, DELIVERED, OPENED, VIEWED, ACCEPTED, FAILED, BOUNCED,
+// PAID (préparé), REMINDER_SENT (relances).
+// Sources : "system" (interne), "provider" (webhook email), "public" (page
+// client), "user" (action authentifiée).
+model DocumentEvent {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType         String   // "devis" | "facture"
+  devisId         String?
+  devis           Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  factureId       String?
+  facture         Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  type            String
+  occurredAt      DateTime @default(now())
+  source          String
+  providerEventId String?
+  // Clé de déduplication : garantit l'idempotence des webhooks provider (un
+  // même événement reçu plusieurs fois n'insère qu'une ligne). NULL pour les
+  // événements sans besoin de dédup (Postgres autorise plusieurs NULL).
+  dedupeKey       String?  @unique
+  metadata        Json?
+  createdAt       DateTime @default(now())
+
+  @@index([devisId, occurredAt])
+  @@index([factureId, occurredAt])
+  @@index([userId, occurredAt])
 }
 
 model DevisLine {
@@ -448,6 +484,7 @@ model Facture {
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines         FactureLine[]
   emailMessages EmailMessage[]
+  events        DocumentEvent[]
   subtitle      String?
   showSubtitle  Boolean       @default(false)
   pdfSettings   Json?
