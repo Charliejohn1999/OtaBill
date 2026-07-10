@@ -10,6 +10,7 @@ import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
+import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
 type IdParams = { id: string };
@@ -29,6 +30,8 @@ type FactureBody = {
   date?: string | null;
   due?: string | null;
   dueDate?: string | null;
+  dueMode?: string | null;
+  dueDays?: number | null;
   paidAt?: string | null;
   paymentMethod?: string | null;
   payment?: string | null;
@@ -85,6 +88,8 @@ const factureBodySchema = {
     date: { type: ["string", "null"] },
     due: { type: ["string", "null"] },
     dueDate: { type: ["string", "null"] },
+    dueMode: { type: ["string", "null"], enum: [...DUE_MODES, null] },
+    dueDays: { type: ["integer", "null"] },
     paidAt: { type: ["string", "null"] },
     paymentMethod: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
@@ -114,6 +119,17 @@ function parseNullableDate(value: string | null | undefined) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+// Champs d'échéance à persister. Si un mode structuré est fourni, on dérive
+// dueDate/due/dueDays de ce mode et de la date d'ancrage (date de facture) ;
+// sinon on conserve les champs libres (compat ascendante des anciens clients).
+function resolveDueFields(body: FactureBody, anchor: Date) {
+  if (body.dueMode == null) {
+    return { dueMode: null, dueDays: null, dueDate: parseNullableDate(body.dueDate), due: body.due ?? null };
+  }
+  const resolved = resolveDue(parseDueMode(body.dueMode), anchor, body.dueDate);
+  return { dueMode: resolved.dueMode, dueDays: resolved.dueDays, dueDate: resolved.dueDate, due: resolved.due };
 }
 
 const includeRelations = {
@@ -253,8 +269,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             status: parseStatus("facture", body.status) ?? "DRAFT",
             amountCts,
             date: body.date,
-            due: body.due,
-            dueDate: parseNullableDate(body.dueDate),
+            // Échéance : ancrée sur la date de création (≈ date de facture).
+            // Re-ancrée sur issuedAt à l'émission (cf. issuance.ts).
+            ...resolveDueFields(body, new Date()),
             paidAt: parseNullableDate(body.paidAt),
             paymentMethod: body.paymentMethod,
             payment: body.payment,
@@ -504,8 +521,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             status: parseStatus("facture", body.status) ?? "DRAFT",
             amountCts,
             date: body.date,
-            due: body.due,
-            dueDate: parseNullableDate(body.dueDate),
+            // Ancrage stable sur la date de création tant que non émise.
+            ...resolveDueFields(body, existing.createdAt),
             paidAt: parseNullableDate(body.paidAt),
             paymentMethod: body.paymentMethod,
             payment: body.payment,

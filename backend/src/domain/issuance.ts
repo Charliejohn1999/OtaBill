@@ -123,6 +123,9 @@ export async function issueFactureIfNeeded(
   const pdf = await renderPdf();
   const sha256 = createHash("sha256").update(pdf).digest("hex");
   const issuedAt = new Date();
+  // NB : l'échéance reste ancrée sur la date de facture (createdAt), qui est
+  // aussi la « Date d'émission » imprimée. On ne re-ancre pas sur issuedAt,
+  // sinon dueDate ne collerait plus à la date affichée et au PDF déjà figé.
   const snapshot = buildSnapshot(facture, user, settings, issuedAt);
 
   const [, updated] = await prisma.$transaction([

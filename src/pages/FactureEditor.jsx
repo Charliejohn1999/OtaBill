@@ -16,6 +16,7 @@ import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
+import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
@@ -34,6 +35,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   });
   const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
   const [payment, setPayment] = useState(existing?.payment || userProfile.paymentTerms || "Paiement à réception par virement.");
+  const [dueMode, setDueMode] = useState(existing?.dueMode || "RECEPTION");
+  const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
   const [legal, setLegal] = useState(existing?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   const [status, setStatus] = useState(existing?.status || "impayé");
   const [saving, setSaving] = useState(false);
@@ -103,7 +106,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     const f = {
       id: targetId, clientId: effectiveClient,
       fromDevis: mode === "convert" ? src : null, amount: total, status,
-      date: existing?.date || today(), due: status === "payée" || status === "payé" ? "Réglée" : "À réception",
+      date: existing?.date || today(),
+      dueMode, dueDays: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDays, dueDate: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDate,
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
@@ -155,7 +159,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   };
 
   const autoSaveFirstRun = useRef(true);
-  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, legal, subtitle, showSubtitle, pdfSettings, lines });
+  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines });
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
     if (isIssued) return;
@@ -186,11 +190,16 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
+  // Échéance : dérivée du mode + date d'ancrage (aujourd'hui côté aperçu ;
+  // le backend re-ancre sur la date de création à l'enregistrement).
+  const duePreview = resolveDuePreview(dueMode, new Date(), dueCustomDate);
+
   const previewParams = {
     docId: existing?.number || "APERÇU", date: existing?.date || today(),
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
     lines: validLines, payment, legal, pdfSettings,
+    dueDate: duePreview.dueDate, due: duePreview.dueDate ? null : duePreview.dueLabel,
     subtitle, showSubtitle,
   };
 
@@ -423,8 +432,25 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                     <CreditCard size={14} /> Paiement
                   </div>
                 <div>
+                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Échéance de paiement</label>
+                  <select value={dueMode} onChange={e => setDueMode(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
+                    {DUE_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                  </select>
+                  {dueMode === "CUSTOM" && (
+                    <input type="date" value={dueCustomDate} onChange={e => setDueCustomDate(e.target.value)}
+                      className="w-full mt-2 px-3 py-2.5 rounded-xl text-sm outline-none"
+                      style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  )}
+                  <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                    {dueMode === "RECEPTION"
+                      ? "Payable dès réception de la facture."
+                      : `Date d'échéance : ${duePreview.dueLabel}`}
+                  </p>
+                </div>
+                <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
+                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : virement bancaire"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
                 <div>
