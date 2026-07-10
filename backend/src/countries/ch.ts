@@ -18,11 +18,36 @@ export function qrrReference(seed: string): string {
   return digits + String((10 - carry) % 10);
 }
 
-// QR-IBAN : IBAN CH/LI dont l'IID (positions 5-9) est dans 30000-31999.
-// Il impose une référence QRR ; un IBAN classique part sans référence.
-export function isQrIban(iban: string): boolean {
-  const compact = iban.replace(/\s/g, "").toUpperCase();
+function normalizeIban(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s/g, "").toUpperCase();
+}
+
+// Contrôle ISO 13616 / mod-97. La forme CHxx… seule ne suffit pas : une
+// valeur avec une clé erronée était acceptée ici puis rejetée silencieusement
+// par qrbill au moment du rendu.
+export function isValidChLiIban(value: string | null | undefined): boolean {
+  const compact = normalizeIban(value);
   if (!/^(CH|LI)\d{19}$/.test(compact)) return false;
+
+  const rearranged = compact.slice(4) + compact.slice(0, 4);
+  let remainder = 0;
+  for (const character of rearranged) {
+    const numeric = character >= "A" && character <= "Z"
+      ? String(character.charCodeAt(0) - 55)
+      : character;
+    for (const digit of numeric) {
+      remainder = (remainder * 10 + Number(digit)) % 97;
+    }
+  }
+  return remainder === 1;
+}
+
+// QR-IBAN : IBAN CH/LI valide dont l'IID (positions 5-9) est dans
+// 30000-31999. Il impose une référence QRR ; un IBAN classique part sans
+// référence.
+export function isQrIban(iban: string): boolean {
+  const compact = normalizeIban(iban);
+  if (!isValidChLiIban(compact)) return false;
   const iid = Number(compact.slice(4, 9));
   return iid >= 30000 && iid <= 31999;
 }
@@ -83,9 +108,16 @@ export const chPack: CountryPack = {
   paymentSection(input: PaymentSectionInput): PaymentSectionSpec | null {
     const { emitter, client, document } = input;
 
-    const account = (emitter.qrIban || emitter.iban || "").replace(/\s/g, "").toUpperCase();
-    // Une QR-facture exige un compte CH/LI et une adresse émettrice complète.
-    if (!/^(CH|LI)\d{19}$/.test(account)) return null;
+    // Un QR-IBAN erroné ne doit jamais masquer un IBAN classique valide.
+    // Le champ QR-IBAN reste prioritaire seulement lorsqu'il est réellement
+    // utilisable par qrbill.
+    const qrIban = normalizeIban(emitter.qrIban);
+    const iban = normalizeIban(emitter.iban);
+    const account = isValidChLiIban(qrIban)
+      ? qrIban
+      : (isValidChLiIban(iban) ? iban : "");
+    // Une QR-facture exige un compte CH/LI valide et une adresse émettrice complète.
+    if (!account) return null;
     const creditorName = (emitter.company || emitter.name || "").trim();
     const creditorLine1 = firstAddressLine(emitter.address);
     const creditorLine2 = [emitter.postalCode, emitter.city].filter(Boolean).join(" ").trim();
