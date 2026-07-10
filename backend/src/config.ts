@@ -42,6 +42,13 @@ function firstCorsOrigin(origin: string) {
   return origin.split(",")[0]?.trim() || "http://localhost:5173";
 }
 
+// Extrait le domaine d'un en-tête From (« Nom <local@domaine> » ou « local@domaine »).
+function emailDomain(from: string) {
+  const match = from.match(/<([^>]+)>/);
+  const address = (match ? match[1] : from).trim();
+  return address.split("@")[1]?.trim() || "otabill.com";
+}
+
 export const config = {
   nodeEnv,
   port: Number(process.env.PORT ?? 3001),
@@ -64,7 +71,14 @@ export const config = {
   swissUidWsdlUrl: process.env.SWISS_UID_WSDL_URL ?? "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl",
   swissUidTimeoutMs: positiveEnvNumber("SWISS_UID_TIMEOUT_MS", 5000),
   frontendUrl: process.env.FRONTEND_URL ?? firstCorsOrigin(resolveCorsOrigin()),
+  // Expéditeur des emails système (auth, réinitialisation…) : identité OtaBill.
   emailFrom: process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>",
+  // Adresse technique d'envoi des emails commerciaux (devis/factures). Le nom
+  // d'affichage vient de l'entreprise cliente ; seule l'adresse reste sur le
+  // domaine vérifié. Par défaut : documents@<domaine de EMAIL_FROM>.
+  commercialEmailAddress:
+    process.env.COMMERCIAL_EMAIL_ADDRESS ??
+    `documents@${emailDomain(process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>")}`,
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
   passwordResetTtlMinutes: positiveEnvNumber("PASSWORD_RESET_TTL_MINUTES", 60),

@@ -6,6 +6,9 @@ import { makeDevisRoutes } from "./devis.js";
 import { makeFactureRoutes } from "./factures.js";
 import type { Mail, Mailer, MailResult } from "../services/mailer.js";
 import { MailerError } from "../services/mailer.js";
+import { config } from "../config.js";
+
+const COMMERCIAL_ADDR = config.commercialEmailAddress;
 
 // Semaine 8 : envoi d'un devis/facture par email. Le provider email et le
 // rendu PDF sont injectés — les tests ne touchent ni le pdf-service ni Resend.
@@ -105,6 +108,10 @@ test("sending a draft devis emails the client with the PDF, records it and moves
     // L'email part avec le PDF en pièce jointe nommée d'après le document.
     assert.equal(mailer.sent.length, 1);
     assert.equal(mailer.sent[0].to, "jean@client.test");
+    // Identité commerciale : From = nom entreprise <documents@domaine>,
+    // Reply-To = email du compte (aucune adresse de réponse personnalisée).
+    assert.equal(mailer.sent[0].from, `Studio <${COMMERCIAL_ADDR}>`);
+    assert.equal(mailer.sent[0].replyTo, "alex@studio.test");
     assert.equal(mailer.sent[0].attachments?.[0].filename, "D-2026-0001.pdf");
     assert.equal(mailer.sent[0].attachments?.[0].content.toString(), FAKE_PDF.toString());
 
@@ -137,6 +144,25 @@ test("a custom recipient, subject, message and cc-self are honored", async () =>
     assert.deepEqual(mailer.sent[0].cc, ["alex@studio.test"]);
     assert.equal(emailCreate.calls[0][0].data.toEmail, "autre@client.test");
     assert.equal(emailCreate.calls[0][0].data.cc, "alex@studio.test");
+  });
+});
+
+test("a custom sender name and reply-to are used in the commercial identity", async () => {
+  const mailer = fakeMailer(() => ({ id: "p1" }));
+  const emitter = { ...EMITTER, emailSenderName: "Atelier Dupont", emailReplyTo: "contact@atelierdupont.ch" };
+  const prisma = {
+    devis: { findFirst: mockFn(async () => draftDevis()), update: mockFn(async () => draftDevis({ status: "SENT" })) },
+    user: { findUnique: mockFn(async () => emitter) },
+    emailMessage: { create: emailRecordMock() },
+  };
+  const app = await buildDevisApp(prisma, mailer);
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(mailer.sent[0].from, `Atelier Dupont <${COMMERCIAL_ADDR}>`);
+    assert.equal(mailer.sent[0].replyTo, "contact@atelierdupont.ch");
   });
 });
 
@@ -312,6 +338,9 @@ test("sending a draft facture issues it (frozen artifact) then emails that PDF a
     // Le PDF envoyé est le PDF figé de l'artifact.
     assert.equal(mailer.sent[0].attachments?.[0].content.toString(), FAKE_PDF.toString());
     assert.equal(mailer.sent[0].attachments?.[0].filename, "F-2026-0001.pdf");
+    // Même identité commerciale sur les factures.
+    assert.equal(mailer.sent[0].from, `Studio <${COMMERCIAL_ADDR}>`);
+    assert.equal(mailer.sent[0].replyTo, "alex@studio.test");
     assert.equal(body.email.status, "sent");
     assert.equal(body.facture.status, "envoyée");
     // La mise à jour finale de statut passe la facture à SENT.

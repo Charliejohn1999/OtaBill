@@ -13,6 +13,7 @@ type DocForEmail = {
 type EmitterForEmail = {
   name?: string | null;
   company?: string | null;
+  emailSenderName?: string | null;
   defaultCurrency?: string | null;
 };
 
@@ -26,7 +27,9 @@ function formatAmount(cts: number, currency: string) {
 }
 
 function senderName(emitter: EmitterForEmail) {
-  return (emitter.company || emitter.name || "").trim();
+  // Même ordre de priorité que resolveSenderName (identité d'envoi) : le nom
+  // affiché dans le corps colle à celui de l'en-tête From.
+  return (emitter.emailSenderName || emitter.company || emitter.name || "").trim();
 }
 
 export function defaultEmailSubject(docType: "devis" | "facture", doc: DocForEmail, emitter: EmitterForEmail) {
@@ -72,9 +75,15 @@ export function defaultEmailBody(
   return lines.filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
 }
 
+// Mention discrète en pied d'email commercial : le branding reste celui de
+// l'entreprise cliente, OtaBill n'apparaît que sobrement.
+const COMMERCIAL_FOOTER_HTML =
+  `<p style="margin:20px 0 0;padding-top:12px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af;">Envoyé avec OtaBill</p>`;
+
 // Rendu HTML minimal (paragraphes) à partir du texte, pour une meilleure
-// présentation dans les clients mail qui l'affichent.
-export function textToHtml(text: string) {
+// présentation dans les clients mail qui l'affichent. `footer` ajoute la mention
+// discrète « Envoyé avec OtaBill » (emails commerciaux).
+export function textToHtml(text: string, { footer = false }: { footer?: boolean } = {}) {
   const escaped = text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -83,5 +92,5 @@ export function textToHtml(text: string) {
     .split(/\n{2,}/)
     .map((p) => `<p style="margin:0 0 12px;">${p.replace(/\n/g, "<br>")}</p>`)
     .join("");
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${paragraphs}</div>`;
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#1f2937;line-height:1.5;">${paragraphs}${footer ? COMMERCIAL_FOOTER_HTML : ""}</div>`;
 }

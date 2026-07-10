@@ -13,6 +13,11 @@ export type Mail = {
   text: string;
   html?: string;
   attachments?: MailAttachment[];
+  // En-tête From complet (« Nom <adresse> »). Absent → identité système par
+  // défaut (config.emailFrom). Les emails commerciaux le fournissent.
+  from?: string;
+  // Adresse de réponse (Reply-To). Absente → pas d'en-tête Reply-To.
+  replyTo?: string | null;
 };
 
 export type MailResult = { id: string | null };
@@ -30,7 +35,7 @@ export class MailerError extends Error {
 
 // Provider Postmark (HTTP, sans dépendance). Choisi pour la délivrabilité :
 // un email de relance qui atterrit en spam casse la promesse du produit.
-class PostmarkMailer implements Mailer {
+export class PostmarkMailer implements Mailer {
   constructor(private readonly serverToken: string, private readonly from: string) {}
 
   async send(mail: Mail): Promise<MailResult> {
@@ -42,9 +47,10 @@ class PostmarkMailer implements Mailer {
         "X-Postmark-Server-Token": this.serverToken,
       },
       body: JSON.stringify({
-        From: this.from,
+        From: mail.from || this.from,
         To: mail.to,
         Cc: mail.cc?.join(", ") || undefined,
+        ReplyTo: mail.replyTo || undefined,
         Subject: mail.subject,
         TextBody: mail.text,
         HtmlBody: mail.html,
@@ -70,7 +76,7 @@ class PostmarkMailer implements Mailer {
 // vérifié dans le dashboard Resend, seul l'expéditeur onboarding@resend.dev
 // est accepté et uniquement vers l'adresse du compte — passer EMAIL_FROM sur
 // le domaine vérifié avant la production.
-class ResendMailer implements Mailer {
+export class ResendMailer implements Mailer {
   constructor(private readonly apiKey: string, private readonly from: string) {}
 
   async send(mail: Mail): Promise<MailResult> {
@@ -81,9 +87,10 @@ class ResendMailer implements Mailer {
         Authorization: `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify({
-        from: this.from,
+        from: mail.from || this.from,
         to: [mail.to],
         cc: mail.cc,
+        reply_to: mail.replyTo || undefined,
         subject: mail.subject,
         text: mail.text,
         html: mail.html,
@@ -109,7 +116,7 @@ class ConsoleMailer implements Mailer {
     const attach = mail.attachments?.length
       ? `\n[mailer] Pièces jointes : ${mail.attachments.map((a) => `${a.filename} (${a.content.length} o)`).join(", ")}`
       : "";
-    console.log(`[mailer] To: ${mail.to}${mail.cc?.length ? ` Cc: ${mail.cc.join(", ")}` : ""}\n[mailer] Subject: ${mail.subject}\n[mailer] ${mail.text}${attach}`);
+    console.log(`[mailer] From: ${mail.from || config.emailFrom}${mail.replyTo ? ` Reply-To: ${mail.replyTo}` : ""}\n[mailer] To: ${mail.to}${mail.cc?.length ? ` Cc: ${mail.cc.join(", ")}` : ""}\n[mailer] Subject: ${mail.subject}\n[mailer] ${mail.text}${attach}`);
     return { id: null };
   }
 }

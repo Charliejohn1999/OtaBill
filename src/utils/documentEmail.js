@@ -4,7 +4,9 @@
 // l'éditeur pour que l'utilisateur voie et ajuste le texte avant d'envoyer.
 
 function senderName(emitter) {
-  return (emitter?.company || emitter?.name || "").trim();
+  // Même priorité que le backend (resolveSenderName) : nom d'expéditeur
+  // personnalisé, puis entreprise, puis nom du compte.
+  return (emitter?.emailSenderName || emitter?.company || emitter?.name || "").trim();
 }
 
 export function defaultEmailSubject(docType, doc, emitter) {

@@ -68,6 +68,10 @@ model User {
   siret            String?
   paymentTerms     String?
   legalMentions    String?
+  // Identité d'envoi des emails commerciaux (devis/factures). Nullable :
+  // le fallback (company -> name, puis email du compte) s'applique si non défini.
+  emailSenderName  String?
+  emailReplyTo     String?
   defaultCurrency  String?           @default("EUR")
   countryCode      Country           @default(CH)
   vatRegime        String            @default("FRANCHISE")

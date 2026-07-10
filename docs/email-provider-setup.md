@@ -11,6 +11,30 @@ Sélection du provider au démarrage (`createMailer`) :
 3. sinon → `ConsoleMailer` : les emails sont **journalisés**, pas envoyés
    (utile en dev ; en production un avertissement est loggé).
 
+## Identité d'envoi : emails commerciaux vs système
+
+Deux identités distinctes, résolues au même endroit
+(`backend/src/domain/emailIdentity.ts`, `resolveCommercialEmailIdentity`) :
+
+| Type | Exemples | From | Reply-To |
+|---|---|---|---|
+| **Commercial** | devis, factures, relances | `${nom entreprise} <documents@mail.otabill.com>` | adresse pro configurée par l'entreprise |
+| **Système** | inscription, vérification, reset mot de passe | `OtaBill <no-reply@…>` (`EMAIL_FROM`) | aucun |
+
+Le client final voit le nom de l'entreprise cliente (p. ex. « Atelier Dupont »)
+et non « OtaBill ». Le domaine d'envoi reste `mail.otabill.com` (vérifié) ; on
+n'envoie jamais depuis le domaine du client tant qu'il n'est pas vérifié.
+
+Résolution des valeurs :
+
+- **Nom d'expéditeur** = nom d'expéditeur personnalisé → nom d'entreprise → nom du
+  compte → « OtaBill ». Nettoyé (anti-injection d'en-tête, longueur bornée).
+- **Reply-To** = adresse de réponse personnalisée (validée) → email du compte → aucun.
+
+L'entreprise règle ces deux valeurs dans **Paramètres → Identité d'envoi des
+emails**. Adresse technique configurable via `COMMERCIAL_EMAIL_ADDRESS`
+(défaut : `documents@<domaine de EMAIL_FROM>`).
+
 ## Le piège du domaine non vérifié
 
 Tant que ton domaine d'envoi n'est **pas vérifié** chez le provider, l'envoi vers

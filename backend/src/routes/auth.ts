@@ -39,6 +39,8 @@ type ProfileBody = {
   siret?: string;
   paymentTerms?: string;
   legalMentions?: string;
+  emailSenderName?: string | null;
+  emailReplyTo?: string | null;
   defaultCurrency?: string;
   countryCode?: string;
   vatRegime?: string;
@@ -170,6 +172,8 @@ const profileSchema = {
     siret: { type: ["string", "null"] },
     paymentTerms: { type: ["string", "null"] },
     legalMentions: { type: ["string", "null"] },
+    emailSenderName: { type: ["string", "null"], maxLength: 200 },
+    emailReplyTo: { type: ["string", "null"], maxLength: 320 },
     defaultCurrency: { type: ["string", "null"], enum: ["EUR", "CHF", "USD", "GBP", null] },
     countryCode: { type: "string", enum: ["CH", "FR"] },
     vatRegime: { type: "string", enum: ["FRANCHISE", "ASSUJETTI"] },
@@ -239,6 +243,10 @@ function userPayload(user: User) {
     siret: user.siret || null,
     paymentTerms: user.paymentTerms || null,
     legalMentions: user.legalMentions || null,
+    emailSenderName: user.emailSenderName || null,
+    emailReplyTo: user.emailReplyTo || null,
+    // Adresse technique d'envoi (lecture seule) : sert à la preview côté client.
+    commercialEmailAddress: config.commercialEmailAddress,
     defaultCurrency: user.defaultCurrency || "EUR",
     countryCode: user.countryCode || "CH",
     vatRegime: user.vatRegime || "FRANCHISE",
@@ -601,7 +609,12 @@ export function makeAuthRoutes(
     }
 
     const merged = { ...existing, ...body } as Record<string, unknown>;
-    const fieldErrors = validateProfessionalProfile(merged);
+    const fieldErrors: Record<string, string> = validateProfessionalProfile(merged);
+    // L'adresse de réponse est optionnelle mais, si fournie, doit être valide.
+    const replyTo = typeof body.emailReplyTo === "string" ? body.emailReplyTo.trim() : "";
+    if (replyTo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {
+      fieldErrors.emailReplyTo = "Adresse de réponse invalide.";
+    }
     if (Object.keys(fieldErrors).length > 0) {
       return reply.code(422).send({
         error: "Complétez les informations obligatoires de l'entreprise.",
@@ -628,6 +641,9 @@ export function makeAuthRoutes(
         ...(body.siret !== undefined && { siret: body.siret }),
         ...(body.paymentTerms !== undefined && { paymentTerms: body.paymentTerms }),
         ...(body.legalMentions !== undefined && { legalMentions: body.legalMentions }),
+        // Chaîne vide -> null : réactive le fallback (nom d'entreprise / email du compte).
+        ...(body.emailSenderName !== undefined && { emailSenderName: body.emailSenderName?.trim() || null }),
+        ...(body.emailReplyTo !== undefined && { emailReplyTo: body.emailReplyTo?.trim() || null }),
         ...(body.defaultCurrency !== undefined && { defaultCurrency: body.defaultCurrency }),
         ...(body.countryCode !== undefined && { countryCode: body.countryCode as any }),
         ...(body.vatRegime !== undefined && { vatRegime: body.vatRegime }),

@@ -115,6 +115,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         bic: user.bic || "",
         paymentTerms: user.paymentTerms || "",
         legalMentions: user.legalMentions || "",
+        emailSenderName: user.emailSenderName || "",
+        emailReplyTo: user.emailReplyTo || "",
         defaultCurrency: user.defaultCurrency || "EUR",
         countryCode: user.countryCode || "CH",
         vatRegime: user.vatRegime || "FRANCHISE",
@@ -143,6 +145,10 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
 
   const save = async () => {
     const errors = validateProfileForm(form);
+    const replyTo = String(form.emailReplyTo || "").trim();
+    if (replyTo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {
+      errors.emailReplyTo = "Adresse de réponse invalide.";
+    }
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
       toast("Complétez les champs obligatoires.");
@@ -166,6 +172,14 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
   };
 
   const hasMissingRequiredProfile = Object.values(fieldErrors).some(Boolean);
+
+  // Preview de l'identité d'envoi : mêmes règles de repli que le backend.
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const resolvedSenderName = (form.emailSenderName || form.company || form.name || "OtaBill").trim();
+  const commercialAddress = user?.commercialEmailAddress || "documents@mail.otabill.com";
+  const replyToRaw = (form.emailReplyTo || "").trim();
+  const replyToInvalid = Boolean(replyToRaw) && !EMAIL_RE.test(replyToRaw);
+  const resolvedReplyTo = (!replyToInvalid && replyToRaw) || form.email || "";
 
   return (
     <div className="max-w-6xl mx-auto p-6 pb-24 flex flex-col gap-5" style={{ animation: "slideUp .25s ease" }}>
@@ -204,7 +218,37 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
           <Field label="Pays" value={form.country} onChange={set("country")} placeholder="Pays" half required error={fieldErrors.country} />
         </Section>
 
+        <Section title="Identité d'envoi des emails" description="Ce que vos clients voient quand ils reçoivent un devis ou une facture.">
+          <Field
+            label="Nom affiché comme expéditeur"
+            value={form.emailSenderName}
+            onChange={set("emailSenderName")}
+            placeholder={form.company || form.name || "Votre entreprise"}
+            help="Vos clients verront ce nom lorsqu'ils recevront vos devis et factures."
+          />
+          <Field
+            label="Adresse de réponse"
+            value={form.emailReplyTo}
+            onChange={set("emailReplyTo")}
+            placeholder={form.email || "contact@votre-entreprise.com"}
+            type="email"
+            error={replyToInvalid ? "Adresse de réponse invalide." : fieldErrors.emailReplyTo}
+            help="Lorsqu'un client répond à un email, son message sera envoyé à cette adresse."
+          />
+          <div className="w-full rounded-xl p-4" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+            <div className="text-[11px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Vos clients verront</div>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <span className="text-sm font-semibold" style={{ color: "var(--text)" }}>{resolvedSenderName}</span>
+              <span className="text-xs" style={{ color: "var(--faint)" }}>{commercialAddress}</span>
+            </div>
+            <div className="text-xs mt-1.5" style={{ color: "var(--muted)" }}>
+              Répondre à : <span style={{ color: "var(--text)" }}>{resolvedReplyTo || "—"}</span>
+            </div>
+          </div>
+        </Section>
+
         <Section title="Informations légales" description="Numéros d'identification.">
+
           <Field label="Numéro d'identification" value={form.siret} onChange={set("siret")} placeholder="Numéro d'identification" half required error={fieldErrors.siret} help="SIRET, IDE ou identifiant équivalent selon le pays." />
           <Field label="N° TVA intracommunautaire" value={form.vatNumber} onChange={set("vatNumber")} placeholder="Numéro de TVA si applicable" half />
         </Section>
