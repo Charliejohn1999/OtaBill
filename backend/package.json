@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "test": "find src -name '*.test.ts' -print0 | xargs -0 node --import tsx --test",
+    "test:integration": "node --import tsx --test src/integration/*.integration.ts",
     "test:uid-live": "tsx src/scripts/uidLiveSmoke.ts",
     "build": "tsc",
     "start": "node dist/server.js",
@@ -13,6 +14,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
+    "prisma:drift": "prisma migrate diff --from-url \"$DATABASE_URL\" --to-schema-datamodel prisma/schema.prisma --exit-code",
     "check:country": "sh scripts/check-country-isolation.sh"
   },
   "dependencies": {

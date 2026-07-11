@@ -9,7 +9,7 @@ import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
-import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
+import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
@@ -264,22 +264,24 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const factureIssueDate = new Date();
     try {
       const facture = await createWithDocumentNumber({
-        delegate: app.prisma.facture,
+        prisma: app.prisma,
         userId,
         prefix: "F",
         log: request.log,
-        create: (number) => app.prisma.facture.create({
+        create: (tx, number) => tx.facture.create({
           data: {
             number,
-            status: parseStatus("facture", body.status) ?? "DRAFT",
+            // Invariant absolu : création et autosave restent des brouillons.
+            // L'émission passe exclusivement par POST /:id/issue.
+            status: "DRAFT",
             amountCts,
             date: body.date,
             // Date métier (source de vérité de l'échéance) ; `date` reste l'affichage.
             issueDate: factureIssueDate,
             // Échéance ancrée sur la date métier de la facture.
             ...resolveDueFields(body, factureIssueDate),
-            paidAt: parseNullableDate(body.paidAt),
-            paymentMethod: body.paymentMethod,
+            paidAt: null,
+            paymentMethod: null,
             payment: body.payment,
             legal: body.legal,
             subtitle: body.subtitle ?? null,
@@ -294,10 +296,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         }),
       });
       await recordDocumentEvent(app.prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
-      const finalFacture = facture.status !== "DRAFT"
-        ? await issue(userId, facture.id) ?? facture
-        : facture;
-      return created(reply, serializeFactureWithRelations(finalFacture));
+      return created(reply, serializeFactureWithRelations(facture));
     } catch (error) {
       if (error instanceof IssueValidationError) {
         return reply.code(422).send({ error: error.message, issues: error.issues });
@@ -323,6 +322,36 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       include: includeRelations,
     });
     return facture ? serializeFactureWithRelations(facture) : notFound(reply, "Facture");
+  });
+
+  app.post<{ Params: IdParams }>("/:id/issue", async (request, reply) => {
+    const { userId } = request.user;
+    try {
+      const facture = await issue(userId, request.params.id);
+      if (!facture) return notFound(reply, "Facture");
+      await recordDocumentEvent(app.prisma, {
+        userId,
+        docType: "facture",
+        docId: facture.id,
+        type: "ISSUED",
+        source: "user",
+        dedupeKey: `ISSUED:${facture.id}`,
+        occurredAt: facture.issuedAt ?? new Date(),
+      });
+      return serializeFactureWithRelations(facture);
+    } catch (error) {
+      if (error instanceof IssueInProgressError) {
+        return reply.header("Retry-After", String(error.retryAfterSeconds)).code(409).send({ error: error.message });
+      }
+      if (error instanceof IssueValidationError) {
+        return reply.code(422).send({ error: error.message, issues: error.issues });
+      }
+      if (error instanceof PdfServiceError) {
+        request.log.error({ err: error }, "Émission impossible : rendu PDF en échec");
+        return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
+      }
+      return prismaError(reply, error);
+    }
   });
 
   app.get<{ Params: IdParams; Querystring: { theme?: string } }>("/:id/pdf", async (request, reply) => {
@@ -398,7 +427,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       }
 
       if (!existing.issuedAt && targetStatus !== "DRAFT") {
-        await issue(userId, existing.id);
+        return reply.code(409).send({
+          error: "Cette facture est encore un brouillon. Émettez-la explicitement avant de modifier son statut.",
+        });
       }
 
       const facture = await app.prisma.facture.update({
@@ -414,13 +445,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
       return serializeFactureWithRelations(facture);
     } catch (error) {
-      if (error instanceof IssueValidationError) {
-        return reply.code(422).send({ error: error.message, issues: error.issues });
-      }
-      if (error instanceof PdfServiceError) {
-        request.log.error({ err: error }, "Émission impossible : rendu PDF en échec");
-        return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
-      }
       return prismaError(reply, error);
     }
   });
@@ -458,8 +482,12 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (targetStatus === "DRAFT") {
         eligibleIds = candidates.filter((f) => !f.issuedAt).map((f) => f.id);
       } else {
-        for (const f of candidates) {
-          if (!f.issuedAt) await issue(userId, f.id);
+        const drafts = candidates.filter((f) => !f.issuedAt).map((f) => f.id);
+        if (drafts.length > 0) {
+          return reply.code(409).send({
+            error: "Une ou plusieurs factures sont encore des brouillons. Émettez-les explicitement avant de modifier leur statut.",
+            draftIds: drafts,
+          });
         }
       }
 
@@ -476,9 +504,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
       return { updated: updated.map(serializeFactureWithRelations), count: result.count };
     } catch (error) {
-      if (error instanceof IssueValidationError) {
-        return reply.code(422).send({ error: error.message, issues: error.issues });
-      }
       return prismaError(reply, error);
     }
   });
@@ -525,13 +550,15 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         return tx.facture.update({
           where: { id: existing.id },
           data: {
-            status: parseStatus("facture", body.status) ?? "DRAFT",
+            // Une mise à jour de contenu ne peut jamais être un raccourci vers
+            // l'émission ou le paiement.
+            status: "DRAFT",
             amountCts,
             date: body.date,
             // Ancrage stable sur la date métier (repli createdAt pour l'historique).
             ...resolveDueFields(body, existing.issueDate ?? existing.createdAt),
-            paidAt: parseNullableDate(body.paidAt),
-            paymentMethod: body.paymentMethod,
+            paidAt: null,
+            paymentMethod: null,
             payment: body.payment,
             legal: body.legal,
             subtitle: body.subtitle,
@@ -644,11 +671,11 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
     try {
       const avoir = await createWithDocumentNumber({
-        delegate: app.prisma.facture,
+        prisma: app.prisma,
         userId,
         prefix: "A",
         log: request.log,
-        create: (number) => app.prisma.facture.create({
+        create: (tx, number) => tx.facture.create({
           data: {
             number,
             kind: "CREDIT_NOTE",
@@ -705,30 +732,29 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
   app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
 
-    const existing = await app.prisma.facture.findFirst({
+    const facture = await app.prisma.facture.findFirst({
       where: { id: request.params.id, userId },
-      select: { id: true },
+      include: includeRelations,
     });
-    if (!existing) return notFound(reply, "Facture");
+    if (!facture) return notFound(reply, "Facture");
+    if (!facture.issuedAt) {
+      return reply.code(409).send({
+        error: "Cette facture doit être émise explicitement avant l'envoi de l'email.",
+      });
+    }
 
-    let facture: any;
     let pdf: Buffer;
     try {
-      facture = await issue(userId, existing.id);
-      if (!facture) return notFound(reply, "Facture");
-
       const artifact = await app.prisma.factureArtifact.findFirst({
         where: { factureId: facture.id },
         select: { pdf: true },
       });
-      pdf = artifact ? Buffer.from(artifact.pdf) : await renderFor(app, userId, facture.id);
+      if (!artifact) {
+        request.log.error({ factureId: facture.id }, "Facture émise sans artefact PDF");
+        return reply.code(500).send({ error: "L'artefact PDF émis est introuvable. Contactez le support." });
+      }
+      pdf = Buffer.from(artifact.pdf);
     } catch (error) {
-      if (error instanceof IssueValidationError) {
-        return reply.code(422).send({ error: error.message, issues: error.issues });
-      }
-      if (error instanceof PdfServiceError) {
-        return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
-      }
       return prismaError(reply, error);
     }
 

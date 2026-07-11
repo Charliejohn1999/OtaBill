@@ -239,11 +239,11 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
 
     try {
       const devis = await createWithDocumentNumber({
-        delegate: app.prisma.devis,
+        prisma: app.prisma,
         userId,
         prefix: "D",
         log: request.log,
-        create: (number) => app.prisma.devis.create({
+        create: (tx, number) => tx.devis.create({
           data: {
             number,
             status: parseStatus("devis", body.status) ?? "DRAFT",
@@ -469,11 +469,11 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
 
       try {
         const facture = await createWithDocumentNumber({
-          delegate: app.prisma.facture,
+          prisma: app.prisma,
           userId,
           prefix: "F",
           log: request.log,
-          create: (number) => app.prisma.facture.create({
+          create: (tx, number) => tx.facture.create({
             data: {
               number,
               status: "DRAFT",

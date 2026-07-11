@@ -97,6 +97,7 @@ model User {
   emailVerifications EmailVerificationToken[]
   emailMessages    EmailMessage[]
   documentEvents   DocumentEvent[]
+  documentCounters DocumentCounter[]
 
   @@index([role])
   @@index([status])
@@ -422,7 +423,7 @@ model EmailMessage {
 // enregistrement. C'est la source de la timeline ; distinct du STATUT du
 // document (Devis.status / Facture.status), qui reste l'état courant.
 //
-// Types : CREATED, SENT, DELIVERED, OPENED, VIEWED, ACCEPTED, FAILED, BOUNCED,
+// Types : CREATED, ISSUED, SENT, DELIVERED, OPENED, VIEWED, ACCEPTED, FAILED, BOUNCED,
 // PAID (préparé), REMINDER_SENT (relances).
 // Sources : "system" (interne), "provider" (webhook email), "public" (page
 // client), "user" (action authentifiée).
@@ -449,6 +450,23 @@ model DocumentEvent {
   @@index([devisId, occurredAt])
   @@index([factureId, occurredAt])
   @@index([userId, occurredAt])
+}
+
+// Compteur atomique de numérotation par tenant, type de document et année.
+// `lastValue` est réservé dans la même transaction que la création du document :
+// les créations concurrentes ne se disputent plus un numéro calculé par lecture
+// du dernier document.
+model DocumentCounter {
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documentType String   // D | F | A
+  year         Int
+  lastValue    Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@id([userId, documentType, year])
+  @@index([userId])
 }
 
 // Relance de paiement d'une facture (identité métier de la relance, distincte de
@@ -508,6 +526,10 @@ model Facture {
   // émis vit dans FactureArtifact et n'est jamais re-rendu.
   issuedAt      DateTime?
   snapshot      Json?
+  // Réservation courte de l'émission. Un seul rendu PDF peut être en cours ;
+  // une réservation abandonnée est récupérable après expiration.
+  issuanceToken     String?
+  issuanceStartedAt DateTime?
   relatedFactureId String?
   relatedFacture   Facture?   @relation("FactureAvoir", fields: [relatedFactureId], references: [id], onDelete: SetNull)
   avoirs           Facture[]  @relation("FactureAvoir")
@@ -552,6 +574,7 @@ model Facture {
   @@index([userId])
   @@index([dueDate])
   @@index([relatedFactureId])
+  @@index([issuanceStartedAt])
   @@unique([userId, number])
 }
 

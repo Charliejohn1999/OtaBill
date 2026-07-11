@@ -21,7 +21,7 @@ import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onSend, onDelete, onCreateAvoir }) {
+export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
@@ -38,7 +38,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [dueMode, setDueMode] = useState(existing?.dueMode || "RECEPTION");
   const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
   const [legal, setLegal] = useState(existing?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
-  const [status, setStatus] = useState(existing?.status || "impayé");
+  // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
+  // jamais un raccourci d'émission depuis l'éditeur.
+  const status = existing?.status || "brouillon";
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
@@ -48,6 +50,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
+  const [issuing, setIssuing] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
@@ -105,7 +108,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     setSaving(true);
     const f = {
       id: targetId, clientId: effectiveClient,
-      fromDevis: mode === "convert" ? src : null, amount: total, status,
+      fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon",
       date: existing?.date || today(),
       dueMode, dueDays: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDays, dueDate: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDate,
       payment, legal, pdfSettings,
@@ -128,14 +131,31 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   };
 
   const openSend = async () => {
-    let resolved = existing;
     if (!isIssued) {
-      if (!canSave) { toast("Complète la facture avant de l'envoyer."); return; }
-      const saved = await save(false, { silent: true });
-      resolved = saved || existing || (savedIdRef.current ? factures.find(f => f.id === savedIdRef.current) : null);
+      toast("Émettez explicitement la facture avant de l'envoyer.");
+      return;
     }
+    const resolved = existing;
     if (!resolved?.id) { toast("Erreur : enregistre la facture avant de l'envoyer."); return; }
     setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment });
+  };
+
+  const handleIssue = async () => {
+    if (!onIssue || issuing) return;
+    if (!canSave) { toast("Complète la facture avant de l'émettre."); return; }
+    setIssuing(true);
+    try {
+      const saved = await save(false, { silent: true });
+      const targetId = saved?.id;
+      if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
+      const issued = await onIssue(targetId);
+      toast(`Facture ${issued.number} émise — son contenu est maintenant définitif.`);
+      if (!existing?.id) go("facture-edit", issued.id);
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Émission impossible"));
+    } finally {
+      setIssuing(false);
+    }
   };
 
   const handleSend = async (payload) => {
@@ -220,17 +240,19 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
       <EditorTopBar
         title="Édition de la facture"
         onBack={() => go("factures")}
-        onSave={save}
+        onSave={isIssued ? null : save}
         onPreview={openPreview}
         saving={saving}
         lastSaved={lastSaved}
-        status={status}
-        statusOptions={["impayé", "payé"]}
-        onStatusChange={setStatus}
         extraActions={
           <>
-            {existing && <Badge kind={existing.status}>{existing.status}</Badge>}
-            {onSend && (
+            <Badge kind={isIssued ? existing.status : "brouillon"}>{isIssued ? existing.status : "brouillon"}</Badge>
+            {!isIssued && onIssue && (
+              <Btn variant="soft" size="sm" icon={FileText} onClick={handleIssue} disabled={saving || issuing}>
+                <span className="hidden sm:inline">{issuing ? "Émission…" : "Émettre"}</span>
+              </Btn>
+            )}
+            {isIssued && onSend && (
               <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
                 <span className="hidden sm:inline">Envoyer</span>
               </Btn>
@@ -502,7 +524,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
           doc={sendDoc}
           client={client}
           emitter={userProfile}
-          warning={!isIssued ? "L'envoi émet la facture : son contenu et son PDF deviennent définitifs. Toute correction ultérieure passera par un avoir." : null}
+          warning={null}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}
           loadTimeline={() => api.factures.timeline(sendDoc.id)}

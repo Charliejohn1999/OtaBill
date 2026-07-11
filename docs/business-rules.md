@@ -9,10 +9,12 @@
 
 ### Regles
 
-- Sequence auto-incrementee par utilisateur et par annee
+- Séquence atomique par utilisateur, type et année via `DocumentCounter`
 - Padding sur 4 chiffres (0001 → 9999)
 - Contrainte d'unicite : `(userId, number)` en base
-- En cas de collision concurrente : retry automatique (max 3 tentatives)
+- Réservation du compteur et création du document dans la même transaction
+- Amorçage sûr depuis le plus grand numéro historique ; cinq retries défensifs
+  restent présents pour une collision externe au compteur
 - Code : `backend/src/utils/documentNumbers.ts`
 
 ## Statuts et workflow
@@ -27,24 +29,35 @@ brouillon → envoye → accepte
 - Seul un devis en statut **`accepte`** peut etre converti en facture
 - Un devis ne peut produire qu'**une seule** facture (contrainte `devisId` unique sur Facture)
 
-### Facture
+### Facture : brouillon, émission et suivi
 
 ```
-brouillon → envoyee → payee
-                    → impaye (retard si dueDate < aujourd'hui)
+brouillon --[POST /api/factures/:id/issue]--> émise
+émise --[envoi email distinct]--> envoyée → payée / en retard / annulée
 ```
 
-- Le statut `impaye` est deduit : facture envoyee dont `dueDate` est depassee
-- La mise a jour du statut peut inclure `paidAt`, `paymentMethod`, `dueDate`
+- Une création, une conversion ou un autosave produit **toujours `DRAFT`**.
+- Modifier le champ `status` ne peut jamais émettre une facture.
+- L'émission explicite valide le document, réserve l'opération, rend un seul PDF,
+  stocke l'artefact et un snapshot versionné, puis pose `issuedAt`.
+- Deux émissions concurrentes ne rendent pas deux PDF : la seconde reçoit un
+  conflit temporaire contrôlé ; tout appel après succès réutilise l'artefact.
+- Une facture émise n'est plus modifiable par la route de contenu. Les champs de
+  suivi de règlement restent gérés par la route de statut en attendant la
+  machine d'état complète du lot 4.
+- L'envoi email refuse un brouillon et réutilise exclusivement le PDF figé.
 - Mise a jour en masse possible via `/api/factures/bulk/status`
 
 ### Conversion devis → facture
 
 1. Verifier statut = `accepte`
-2. Creer Facture en statut `brouillon`
+2. Créer la facture en statut `brouillon` (jamais émise implicitement)
 3. Copier toutes les lignes du devis vers la facture
 4. Lier via `devisId` (relation 1:1)
 5. Endpoint : `POST /api/devis/bulk/convert`
+
+L'utilisateur doit ensuite déclencher explicitement
+`POST /api/factures/:id/issue`, puis l'envoi email s'il le souhaite.
 
 ## TVA
 

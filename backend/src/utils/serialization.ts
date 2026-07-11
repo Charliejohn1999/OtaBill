@@ -91,8 +91,15 @@ export function serializeEmail<T extends RawEmail>(email: T) {
 
 export function serializeFacture<T extends { amountCts: number; status: string; lines?: RawLine[] }>(facture: T) {
   // Le snapshot d'émission est interne (lourd et redondant avec le PDF figé) :
-  // il ne sort jamais dans l'API.
-  const { amountCts, snapshot: _snapshot, ...rest } = facture as T & { snapshot?: unknown };
+  // il ne sort jamais dans l'API. Les jetons de réservation sont également
+  // internes et ne révèlent pas l'état de verrouillage au client.
+  const {
+    amountCts,
+    snapshot: _snapshot,
+    issuanceToken: _issuanceToken,
+    issuanceStartedAt: _issuanceStartedAt,
+    ...rest
+  } = facture as T & { snapshot?: unknown; issuanceToken?: unknown; issuanceStartedAt?: unknown };
   return {
     ...rest,
     status: statusLabel("facture", facture.status),

@@ -116,13 +116,22 @@ test("devis creation recomputes amount from server-side lines", async () => {
     client: { id: args.data.clientId },
     lines: args.data.lines.create,
   }));
-  const app = await buildRouteApp(devisRoutes, "/api/devis", {
+  const prisma: any = {
     client: { findFirst: mockFn(async () => ({ id: "client-a" })) },
-    devis: { findFirst: mockFn(async () => null), create },
+    devis: { create },
     user: { findUnique: mockFn(async () => ({ countryCode: "CH", vatRegime: "FRANCHISE" })) },
     vatRateSchedule: { findMany: mockFn(async () => []) },
     documentEvent: { create: mockFn(async () => ({})) },
+  };
+  let rawQuery = 0;
+  prisma.$transaction = async (fn: any) => fn({
+    ...prisma,
+    $queryRaw: async () => {
+      rawQuery += 1;
+      return [{ lastValue: rawQuery === 1 ? 0 : 1 }];
+    },
   });
+  const app = await buildRouteApp(devisRoutes, "/api/devis", prisma);
 
   await withApp(app, async () => {
     const response = await app.inject({

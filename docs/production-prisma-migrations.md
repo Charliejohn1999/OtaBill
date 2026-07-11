@@ -19,11 +19,13 @@ Procédure recommandée :
 
 1. Faire un backup PostgreSQL complet.
 2. Vérifier que le schéma réel correspond à `backend/prisma/schema.prisma`.
-3. Marquer la migration initiale comme déjà appliquée :
+3. Identifier précisément la baseline déjà présente. La migration initiale de
+   ce dépôt est `20260604201500_init`; ne jamais marquer une migration appliquée
+   sans avoir comparé son SQL au schéma réel :
 
 ```bash
 cd backend
-npx prisma migrate resolve --applied 20260616000000_init
+npx prisma migrate resolve --applied 20260604201500_init
 ```
 
 4. Déployer ensuite normalement :
@@ -48,3 +50,52 @@ npx prisma migrate dev --name nom_de_la_migration
 ```
 
 Relire ensuite le SQL généré avant merge. En production, appliquer uniquement avec `npx prisma migrate deploy`.
+
+## Remédiation 20260712100000 — DocumentEvent, émission et compteurs
+
+La migration historique `20260710190000_document_events` a été rangée par erreur
+sous `backend/backend/prisma/migrations/` et n'a donc jamais fait partie de
+`prisma migrate deploy`. La migration canonique
+`20260712100000_remediation_lot1` répare ce point sans modifier l'ancien fichier :
+
+- `DocumentEvent` est créé avec `IF NOT EXISTS`, afin de supporter une table
+  éventuellement créée manuellement ;
+- les contraintes et index du journal sont ajoutés de façon idempotente ;
+- `DocumentCounter` et les colonnes de réservation d'émission sont purement
+  additifs ;
+- la garde d'immutabilité est remplacée par une version couvrant les champs de
+  contenu récents et les insertions/suppressions de lignes.
+
+### Procédure base existante
+
+```bash
+# 1. Sauvegarde complète vérifiée avant toute migration
+docker exec otabill-postgres pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -f /tmp/otabill-before-20260712100000.dump
+
+# 2. État avant migration : conserver les sorties dans le journal de déploiement
+cd backend
+npx prisma migrate status
+
+# 3. Vérifier si la table avait été créée manuellement (les deux résultats sont supportés)
+docker exec otabill-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c 'SELECT to_regclass(''public."DocumentEvent"'');'
+
+# 4. Déployer, puis contrôler le drift et les objets critiques
+npx prisma migrate deploy
+npm run prisma:drift
+docker exec otabill-postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -c 'SELECT to_regclass(''public."DocumentEvent"''), to_regclass(''public."DocumentCounter"'');'
+```
+
+Ne pas exécuter manuellement la migration égarée et ne pas utiliser
+`migrate resolve` pour la nouvelle migration sauf diagnostic Prisma documenté.
+
+### Rollback
+
+Cette migration est conçue en roll-forward. Si elle échoue avant validation,
+arrêter le backend et diagnostiquer `_prisma_migrations`; ne pas supprimer les
+tables ou colonnes. Si un retour applicatif est impératif après mise en service,
+restaurer le dump préalable dans une base séparée, valider son intégrité, puis
+basculer explicitement. Les factures émises avec le nouveau verrou ne doivent
+jamais être réécrites par un ancien binaire.

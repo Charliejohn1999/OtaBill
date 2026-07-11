@@ -299,6 +299,11 @@ export default function App() {
       throw err;
     }
   };
+  const issueFacture = async (id) => {
+    const issued = await api.factures.issue(id);
+    setFactures(prev => prev.map(x => x.id === issued.id ? issued : x));
+    return issued;
+  };
   const updateDocumentSettings = async (data) => {
     const updated = await api.settings.documents.update(data);
     setDocumentSettings(cacheDocumentSettings(updated));
@@ -325,7 +330,7 @@ export default function App() {
     } catch (err) { throw err; }
   };
   const sendFacture = async (id, payload) => {
-    // L'envoi émet la facture côté serveur : la version renvoyée est figée.
+    // L'envoi est distinct de l'émission : le backend refuse un brouillon.
     const result = await api.factures.send(id, payload);
     setFactures(prev => prev.map(x => x.id === result.facture.id ? result.facture : x));
     return result;
@@ -420,8 +425,8 @@ export default function App() {
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
       case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
-      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onSend={sendFacture} onDelete={deleteFacture} />;
-      case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
+      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} />;
+      case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;

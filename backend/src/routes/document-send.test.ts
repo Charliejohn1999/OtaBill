@@ -318,53 +318,19 @@ function facture(overrides: Record<string, unknown> = {}) {
   };
 }
 
-test("sending a draft facture issues it (frozen artifact) then emails that PDF and moves to SENT", async () => {
+test("sending a draft facture is rejected until the explicit issue command", async () => {
   const mailer = fakeMailer(() => ({ id: "provider-fact" }));
-  const emailCreate = emailRecordMock();
-  const artifactCreate = mockFn(async (args: any) => args.data);
-  let issued = false;
-  const factureUpdate = mockFn(async (args: any) => {
-    if (args.data.issuedAt) issued = true;
-    return { ...facture(), ...args.data, issuedAt: issued ? new Date("2026-07-09T12:00:00Z") : null };
-  });
   const prisma = {
-    facture: {
-      // Après émission, findFirst renvoie une facture émise (issuedAt posé).
-      findFirst: mockFn(async (args: any) => {
-        if (args?.select) return { id: "fact-1" };
-        return issued ? facture({ issuedAt: new Date("2026-07-09T12:00:00Z") }) : facture();
-      }),
-      update: factureUpdate,
-    },
-    factureArtifact: {
-      create: artifactCreate,
-      findFirst: mockFn(async () => ({ pdf: new Uint8Array(FAKE_PDF) })),
-    },
-    user: { findUnique: mockFn(async () => ({ ...EMITTER, address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE" })) },
-    documentSettings: { findUnique: mockFn(async () => null) },
-    emailMessage: { create: emailCreate },
-    documentEvent: { create: async () => ({}) },
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+    facture: { findFirst: mockFn(async () => facture()) },
   };
   const app = await buildFactureApp(prisma, mailer);
 
   await withApp(app, async () => {
     const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/send", payload: {} });
 
-    assert.equal(response.statusCode, 200);
-    const body = JSON.parse(response.body);
-    // Émission : un artifact figé a été créé.
-    assert.equal(artifactCreate.calls.length, 1);
-    // Le PDF envoyé est le PDF figé de l'artifact.
-    assert.equal(mailer.sent[0].attachments?.[0].content.toString(), FAKE_PDF.toString());
-    assert.equal(mailer.sent[0].attachments?.[0].filename, "F-2026-0001.pdf");
-    // Même identité commerciale sur les factures.
-    assert.equal(mailer.sent[0].from, `Studio <${COMMERCIAL_ADDR}>`);
-    assert.equal(mailer.sent[0].replyTo, "alex@studio.test");
-    assert.equal(body.email.status, "sent");
-    assert.equal(body.facture.status, "envoyée");
-    // La mise à jour finale de statut passe la facture à SENT.
-    assert.ok(factureUpdate.calls.some((c) => c[0].data.status === "SENT"));
+    assert.equal(response.statusCode, 409);
+    assert.match(JSON.parse(response.body).error, /émise explicitement/);
+    assert.equal(mailer.sent.length, 0);
   });
 });
 
@@ -405,9 +371,17 @@ test("sending an already issued paid facture reuses the frozen PDF and keeps the
 test("a non-conforming facture is refused with 422 and never emailed", async () => {
   const mailer = fakeMailer(() => ({ id: "nope" }));
   const emailCreate = emailRecordMock();
+  let issuanceToken: string | null = null;
   const prisma = {
     facture: {
-      findFirst: mockFn(async (args: any) => (args?.select ? { id: "fact-1" } : facture({ client: { id: "client-a", name: "Client A", email: "jean@client.test" } }))),
+      findFirst: mockFn(async (args: any) => {
+        if (args?.where?.issuanceToken && args.where.issuanceToken !== issuanceToken) return null;
+        return facture({ issuanceToken, client: { id: "client-a", name: "Client A", email: "jean@client.test" } });
+      }),
+      updateMany: mockFn(async (args: any) => {
+        issuanceToken = args.data.issuanceToken ?? null;
+        return { count: 1 };
+      }),
       update: mockFn(async () => ({})),
     },
     factureArtifact: { create: mockFn(async () => ({})), findFirst: mockFn(async () => null) },
@@ -421,7 +395,7 @@ test("a non-conforming facture is refused with 422 and never emailed", async () 
   const app = await buildFactureApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/issue", payload: {} });
 
     assert.equal(response.statusCode, 422);
     assert.ok(Array.isArray(JSON.parse(response.body).issues));

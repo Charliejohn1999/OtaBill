@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import {
   createWithDocumentNumber,
   DocumentNumberCollisionError,
+  formatDocumentNumber,
   uniqueConstraintFields,
 } from "./documentNumbers.js";
 
@@ -15,62 +16,70 @@ function p2002(target: string[]) {
   });
 }
 
-function delegate(numbers: string[]) {
+function fakePrisma(maximums: number[]) {
+  let transaction = 0;
   return {
-    async findFirst() {
-      const latest = [...numbers].sort().at(-1);
-      return latest ? { number: latest } : null;
+    async $transaction<T>(fn: (tx: any) => Promise<T>) {
+      const maximum = maximums[Math.min(transaction, maximums.length - 1)] ?? 0;
+      transaction += 1;
+      let query = 0;
+      const tx = {
+        async $queryRaw() {
+          query += 1;
+          return [{ lastValue: query === 1 ? maximum : maximum + 1 }];
+        },
+      };
+      return fn(tx);
     },
-  };
+  } as any;
 }
 
 test("uniqueConstraintFields returns the Prisma P2002 target", () => {
   assert.deepEqual(uniqueConstraintFields(p2002(["userId", "number"])), ["userId", "number"]);
 });
 
-test("createWithDocumentNumber generates the next per-user devis number", async () => {
-  const year = new Date().getFullYear();
-  const created = await createWithDocumentNumber({
-    delegate: delegate([`D-${year}-0001`, `D-${year}-0002`]),
-    userId: "user-a",
-    prefix: "D",
-    create: async (number) => ({ number }),
-  });
-
-  assert.equal(created.number, `D-${year}-0003`);
+test("formatDocumentNumber keeps a stable UTC year/prefix format", () => {
+  assert.equal(formatDocumentNumber("F", 2026, 7), "F-2026-0007");
+  assert.equal(formatDocumentNumber("A", 2026, 10_001), "A-2026-10001");
 });
 
-test("createWithDocumentNumber retries a number collision", async () => {
-  const year = new Date().getFullYear();
-  const numbers = [`D-${year}-0001`];
-  let attempts = 0;
-
+test("createWithDocumentNumber reserves and creates in the same transaction", async () => {
   const created = await createWithDocumentNumber({
-    delegate: delegate(numbers),
+    prisma: fakePrisma([2]),
     userId: "user-a",
     prefix: "D",
-    create: async (number) => {
+    now: new Date("2026-07-12T00:00:00Z"),
+    create: async (_tx, number) => ({ number }),
+  });
+
+  assert.equal(created.number, "D-2026-0003");
+});
+
+test("createWithDocumentNumber retries the whole transaction after a late unique collision", async () => {
+  let attempts = 0;
+  const created = await createWithDocumentNumber({
+    prisma: fakePrisma([1, 2]),
+    userId: "user-a",
+    prefix: "D",
+    now: new Date("2026-07-12T00:00:00Z"),
+    create: async (_tx, number) => {
       attempts += 1;
-      if (attempts === 1) {
-        numbers.push(number);
-        throw p2002(["userId", "number"]);
-      }
-      numbers.push(number);
+      if (attempts === 1) throw p2002(["userId", "number"]);
       return { number };
     },
   });
 
   assert.equal(attempts, 2);
-  assert.equal(created.number, `D-${year}-0003`);
+  assert.equal(created.number, "D-2026-0003");
 });
 
 test("createWithDocumentNumber fails cleanly after repeated number collisions", async () => {
-  const year = new Date().getFullYear();
   await assert.rejects(
     createWithDocumentNumber({
-      delegate: delegate([`F-${year}-0001`]),
+      prisma: fakePrisma([1, 2, 3, 4, 5]),
       userId: "user-a",
       prefix: "F",
+      now: new Date("2026-07-12T00:00:00Z"),
       create: async () => {
         throw p2002(["userId", "number"]);
       },

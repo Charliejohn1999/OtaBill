@@ -68,9 +68,11 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
         {onPreview && <Btn variant="ghost" size="sm" icon={Eye} onClick={onPreview}>
           <span className="hidden sm:inline">Aperçu PDF</span>
         </Btn>}
-        <Btn size="sm" onClick={() => onSave(false)} disabled={saving}>
-          {saving ? <><Loader2 size={14} className="animate-spin" /> Enregistrement…</> : "Enregistrer"}
-        </Btn>
+        {onSave && (
+          <Btn size="sm" onClick={() => onSave(false)} disabled={saving}>
+            {saving ? <><Loader2 size={14} className="animate-spin" /> Enregistrement…</> : "Enregistrer"}
+          </Btn>
+        )}
         <button onClick={onBack} aria-label="Fermer l'éditeur" className="hidden md:grid place-items-center w-8 h-8 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
           <X size={18} />
         </button>

@@ -84,11 +84,19 @@ jobs:
       - name: Validate Prisma migrations on empty PostgreSQL
         run: npm run prisma:deploy
 
+      - name: Verify Prisma schema has no migration drift
+        run: npm run prisma:drift
+
       - name: Build
         run: npm run build
 
       - name: Test
         run: npm test
+
+      - name: PostgreSQL integration tests
+        env:
+          RUN_DB_INTEGRATION: "1"
+        run: npm run test:integration
 
   pdf-service:
     name: PDF service tests

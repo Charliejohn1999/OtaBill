@@ -4,6 +4,7 @@
 
 export const DOCUMENT_EVENT_TYPES = [
   "CREATED",
+  "ISSUED",
   "SENT",
   "DELIVERED",
   "OPENED",
@@ -89,6 +90,8 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
   switch (type) {
     case "CREATED":
       return docType === "devis" ? "Devis créé" : "Facture créée";
+    case "ISSUED":
+      return "Facture émise";
     case "SENT": {
       const to = readString(metadata, "toEmail");
       return to ? `${noun} envoyé${docType === "devis" ? "" : "e"} à ${to}` : `${noun} envoyé${docType === "devis" ? "" : "e"}`;

@@ -135,27 +135,41 @@ test("bulk delete skips issued invoices and reports them", async () => {
   });
 });
 
-test("leaving DRAFT issues the invoice: frozen PDF with hash + snapshot, then status update", async () => {
+test("the explicit issue command freezes one PDF with a versioned snapshot", async () => {
   const draft = issuedFacture({ issuedAt: null, snapshot: null, status: "DRAFT" });
-  let issued = false;
+  let state: any = { ...draft, issuanceToken: null, issuanceStartedAt: null };
   const artifactCreate = mockFn(async (args: any) => args.data);
-  const factureUpdate = mockFn(async (args: any) => ({ ...draft, ...args.data, issuedAt: args.data.issuedAt ?? draft.issuedAt }));
-  const app = await buildApp({
+  const factureUpdate = mockFn(async (args: any) => {
+    state = { ...state, ...args.data };
+    return state;
+  });
+  const factureFindFirst = mockFn(async (args: any) => {
+    if (args?.where?.issuanceToken && args.where.issuanceToken !== state.issuanceToken) return null;
+    if (args?.select) return { id: state.id };
+    return state;
+  });
+  const factureUpdateMany = mockFn(async (args: any) => {
+    state = { ...state, ...args.data };
+    return { count: 1 };
+  });
+  const prisma: any = {
     facture: {
-      findFirst: mockFn(async () => (issued ? { ...draft, issuedAt: new Date() } : draft)),
+      findFirst: factureFindFirst,
+      updateMany: factureUpdateMany,
       update: factureUpdate,
     },
     factureArtifact: { create: artifactCreate },
     user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", company: "Studio", address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE" })) },
     documentSettings: { findUnique: mockFn(async () => ({ vatMention: "TVA non applicable", showVatMention: true, footerText: null })) },
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
-  });
+    documentEvent: { create: mockFn(async () => ({})) },
+  };
+  prisma.$transaction = async (fn: any) => fn(prisma);
+  const app = await buildApp(prisma);
 
   await withApp(app, async () => {
     const response = await app.inject({
-      method: "PATCH",
-      url: "/api/factures/fact-1/status",
-      payload: { status: "envoyée" },
+      method: "POST",
+      url: "/api/factures/fact-1/issue",
     });
 
     assert.equal(response.statusCode, 200);
@@ -164,11 +178,33 @@ test("leaving DRAFT issues the invoice: frozen PDF with hash + snapshot, then st
     const artifact = artifactCreate.calls[0][0].data;
     assert.equal(artifact.sha256, createHash("sha256").update(FAKE_PDF).digest("hex"));
     assert.equal(artifact.sizeBytes, FAKE_PDF.length);
-    // L'émission pose issuedAt + snapshot avant la mise à jour de statut.
+    // L'émission pose issuedAt + snapshot versionné.
     const issuanceUpdate = factureUpdate.calls.find((c) => c[0].data.issuedAt);
     assert.ok(issuanceUpdate, "issuance update ran");
     assert.equal(issuanceUpdate![0].data.snapshot.number, "F-2026-0001");
+    assert.equal(issuanceUpdate![0].data.snapshot.version, 2);
     assert.equal(issuanceUpdate![0].data.snapshot.emitter.countryCode, "CH");
+  });
+});
+
+test("changing a draft status cannot implicitly issue it", async () => {
+  const artifactCreate = mockFn(async () => ({}));
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({
+    facture: { findFirst: mockFn(async () => issuedFacture({ issuedAt: null, status: "DRAFT" })), update },
+    factureArtifact: { create: artifactCreate },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/api/factures/fact-1/status",
+      payload: { status: "envoyée" },
+    });
+    assert.equal(response.statusCode, 409);
+    assert.match(JSON.parse(response.body).error, /explicitement/);
+    assert.equal(update.calls.length, 0);
+    assert.equal(artifactCreate.calls.length, 0);
   });
 });
 
@@ -231,6 +267,7 @@ test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
 
 function avoirPrisma(original: any) {
   let createdAvoir: any = null;
+  let issuanceToken: string | null = null;
   const factureUpdate = mockFn(async (args: any) => {
     if (createdAvoir && args.where.id === createdAvoir.id) {
       createdAvoir = { ...createdAvoir, ...args.data };
@@ -241,9 +278,12 @@ function avoirPrisma(original: any) {
   const prisma: any = {
     facture: {
       findFirst: mockFn(async (args: any) => {
-        if (args?.where?.number) return null; // recherche du prochain numéro
         if (args?.where?.id === original.id) return original;
-        if (createdAvoir && args?.where?.id === createdAvoir.id) return createdAvoir;
+        if (createdAvoir && args?.where?.id === createdAvoir.id) {
+          if (args.where.issuanceToken && args.where.issuanceToken !== issuanceToken) return null;
+          if (args.select) return { id: createdAvoir.id };
+          return { ...createdAvoir, issuanceToken };
+        }
         return null;
       }),
       create: mockFn(async (args: any) => {
@@ -258,6 +298,12 @@ function avoirPrisma(original: any) {
         };
         return createdAvoir;
       }),
+      updateMany: mockFn(async (args: any) => {
+        if (!createdAvoir || args.where.id !== createdAvoir.id) return { count: 0 };
+        issuanceToken = args.data.issuanceToken ?? null;
+        createdAvoir = { ...createdAvoir, ...args.data };
+        return { count: 1 };
+      }),
       update: factureUpdate,
     },
     factureArtifact: { create: mockFn(async (args: any) => args.data) },
@@ -265,7 +311,18 @@ function avoirPrisma(original: any) {
     // Franchise : la résolution des taux d'un avoir partiel retombe sur ZERO.
     vatRateSchedule: { findMany: mockFn(async () => []) },
     documentSettings: { findUnique: mockFn(async () => null) },
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+  };
+  let rawQuery = 0;
+  prisma.$transaction = async (operation: any) => {
+    if (Array.isArray(operation)) return Promise.all(operation);
+    const tx = {
+      ...prisma,
+      $queryRaw: async () => {
+        rawQuery += 1;
+        return [{ lastValue: rawQuery % 2 === 1 ? 0 : 1 }];
+      },
+    };
+    return operation(tx);
   };
   return { prisma, factureUpdate };
 }
