@@ -5,7 +5,7 @@ import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js"
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
-import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { createPublicToken, revokeDevisTokens, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { createHash } from "node:crypto";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
@@ -707,26 +707,21 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       return prismaError(reply, error);
     }
 
-    // Token public régénéré à chaque envoi (rotation) : seul le hash est stocké,
-    // le clair ne pouvant pas être reconstruit. L'ancien lien devient caduc →
-    // une seule vérité publique valide à la fois.
-    const publicToken = generatePublicToken();
+    // Devis = version publique unique active : on révoque les tokens précédents
+    // (l'ancienne version n'est plus partagée) puis on fige l'artefact de cette
+    // version et on émet un nouveau token. Si le devis est déjà accepté, on
+    // conserve l'artefact accepté tel quel.
     const artifactSha = createHash("sha256").update(pdf).digest("hex");
     const accepted = await app.prisma.devisAcceptance.findUnique({ where: { devisId: devis.id }, select: { devisId: true } });
-    await app.prisma.$transaction([
-      app.prisma.devis.update({ where: { id: devis.id }, data: { publicTokenHash: hashPublicToken(publicToken) } }),
-      // Fige l'artefact public officiel (la version partagée/acceptable). Si le
-      // devis est déjà accepté, on conserve l'artefact accepté tel quel.
-      ...(accepted
-        ? []
-        : [
-            app.prisma.devisArtifact.upsert({
-              where: { devisId: devis.id },
-              create: { devisId: devis.id, pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
-              update: { pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
-            }),
-          ]),
-    ]);
+    await revokeDevisTokens(app.prisma, devis.id);
+    if (!accepted) {
+      await app.prisma.devisArtifact.upsert({
+        where: { devisId: devis.id },
+        create: { devisId: devis.id, pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
+        update: { pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
+      });
+    }
+    const publicToken = await createPublicToken(app.prisma, { docType: "devis", docId: devis.id });
 
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {

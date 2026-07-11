@@ -13,7 +13,7 @@ import { IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.j
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
-import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { createPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 
@@ -734,9 +734,10 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
     const user = await app.prisma.user.findUnique({ where: { id: userId } });
 
-    // Token public régénéré à chaque envoi (rotation) : seul le hash est stocké.
-    const publicToken = generatePublicToken();
-    await app.prisma.facture.update({ where: { id: facture.id }, data: { publicTokenHash: hashPublicToken(publicToken) } });
+    // Facture immuable : chaque envoi crée un NOUVEAU token sans révoquer les
+    // précédents. Tous les liens (envoi initial + relances) restent valides et
+    // résolvent le même artefact officiel.
+    const publicToken = await createPublicToken(app.prisma, { docType: "facture", docId: facture.id });
 
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {

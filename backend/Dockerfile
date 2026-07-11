@@ -1,4 +1,5 @@
-FROM node:20-alpine
+# pg-boss 12 exige Node >= 22.12 : le runtime backend est aligné sur Node 22 LTS.
+FROM node:22-alpine
 
 WORKDIR /app
 

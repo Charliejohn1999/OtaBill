@@ -351,10 +351,10 @@ model Devis {
   // validité. Distincte de createdAt (date technique de persistance). NULL sur
   // les anciennes lignes -> repli createdAt documenté.
   issueDate DateTime?
-  // Accès public : on stocke le HASH SHA-256 du token, jamais le token en clair
-  // (une fuite de base ne permet pas d'ouvrir les documents). Régénéré à chaque
-  // envoi (rotation) -> une seule vérité publique valide à la fois.
-  publicTokenHash String? @unique
+  // Accès public : tokens hashés dans PublicDocumentToken (jamais en clair).
+  // Devis = version unique active : un nouvel envoi d'un devis modifié révoque
+  // les tokens précédents (cf. routes/devis).
+  publicTokens PublicDocumentToken[]
   acceptance  DevisAcceptance?
   // Artefact PDF public figé, créé/rafraîchi à l'envoi. Le lien public et
   // l'acceptation portent sur CETTE version — modifier le devis ensuite ne
@@ -536,8 +536,10 @@ model Facture {
   // Date métier (date de facture). Source de vérité des calculs d'échéance,
   // distincte de createdAt. NULL sur anciennes lignes -> repli createdAt.
   issueDate     DateTime?
-  // Hash SHA-256 du token public (jamais en clair), régénéré à chaque envoi.
-  publicTokenHash String?     @unique
+  // Accès public : tokens hashés dans PublicDocumentToken. Facture immuable ->
+  // plusieurs tokens (emails/relances successifs) coexistent et résolvent le
+  // même artefact figé ; aucune rotation destructive.
+  publicTokens  PublicDocumentToken[]
   // Métriques de consultation (hors journal métier).
   firstViewedAt DateTime?
   lastViewedAt  DateTime?
@@ -566,6 +568,28 @@ model FactureArtifact {
   sha256    String
   sizeBytes Int
   createdAt DateTime @default(now())
+}
+
+// Token d'accès public à un document. Plusieurs tokens peuvent viser le même
+// document : pour une FACTURE immuable, chaque envoi/relance crée un nouveau
+// token sans révoquer les précédents (les anciens liens restent valides et
+// résolvent le même artefact officiel). Pour un DEVIS versionné, un nouvel envoi
+// d'une version modifiée révoque les tokens antérieurs (« une version active »).
+// Seul le hash SHA-256 est stocké ; `revokedAt` permet la révocation.
+model PublicDocumentToken {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  docType   String   // "devis" | "facture"
+  devisId   String?
+  devis     Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  factureId String?
+  facture   Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+  expiresAt DateTime?
+
+  @@index([devisId])
+  @@index([factureId])
 }
 
 // Artefact PDF public d'un devis : le rendu officiel figé au moment de l'envoi.

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
 import { buildPublicDocument, isDevisExpired } from "../domain/publicDocument.js";
 import { recordDocumentEvent } from "../domain/documentEvents.js";
-import { hashPublicToken } from "../domain/publicToken.js";
+import { resolvePublicToken } from "../domain/publicToken.js";
 import { generateDocumentPdf, PdfServiceError } from "../services/pdfService.js";
 
 // Routes publiques d'un document (page client sans compte). Autorisation :
@@ -55,19 +55,25 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     keyGenerator: (request) => request.ip,
   });
 
-  // Recherche par HASH du token (le clair n'est jamais en base).
-  async function resolveDevis(token: string): Promise<DevisRecord | null> {
-    return app.prisma.devis.findFirst({ where: { publicTokenHash: hashPublicToken(token) }, include: devisInclude });
-  }
-  async function resolveFacture(token: string): Promise<FactureRecord | null> {
-    return app.prisma.facture.findFirst({ where: { publicTokenHash: hashPublicToken(token) }, include: factureInclude });
+  // Résout un token public actif -> le document ciblé. Plusieurs tokens peuvent
+  // pointer vers la même facture (liens successifs) : ils résolvent tous le même
+  // document, donc le même artefact immuable.
+  async function loadByToken(token: string): Promise<{ devis: DevisRecord | null; facture: FactureRecord | null }> {
+    const resolved = await resolvePublicToken(app.prisma, token);
+    if (!resolved) return { devis: null, facture: null };
+    if (resolved.docType === "devis" && resolved.devisId) {
+      return { devis: await app.prisma.devis.findUnique({ where: { id: resolved.devisId }, include: devisInclude }), facture: null };
+    }
+    if (resolved.docType === "facture" && resolved.factureId) {
+      return { devis: null, facture: await app.prisma.facture.findUnique({ where: { id: resolved.factureId }, include: factureInclude }) };
+    }
+    return { devis: null, facture: null };
   }
 
   // --- Consultation ---
   app.get<{ Params: { token: string } }>("/documents/:token", async (request, reply) => {
     const { token } = request.params;
-    const devis = await resolveDevis(token);
-    const facture = devis ? null : await resolveFacture(token);
+    const { devis, facture } = await loadByToken(token);
     if (!devis && !facture) return reply.code(404).send({ error: "Document introuvable." });
 
     const docType = devis ? "devis" : "facture";
@@ -121,8 +127,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
   // --- PDF officiel (une seule source de vérité : artefact figé si disponible) ---
   app.get<{ Params: { token: string } }>("/documents/:token/pdf", async (request, reply) => {
     const { token } = request.params;
-    const devis = await resolveDevis(token);
-    const facture = devis ? null : await resolveFacture(token);
+    const { devis, facture } = await loadByToken(token);
     if (!devis && !facture) return reply.code(404).send({ error: "Document introuvable." });
 
     const doc = devis ?? facture;
@@ -156,7 +161,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     { schema: { body: ACCEPT_BODY_SCHEMA }, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const { token } = request.params;
-      const devis = await resolveDevis(token);
+      const { devis } = await loadByToken(token);
       if (!devis) return reply.code(404).send({ error: "Devis introuvable." });
 
       // Idempotence : déjà accepté -> on renvoie l'acceptation existante.

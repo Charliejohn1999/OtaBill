@@ -55,11 +55,11 @@ const EMITTER = { id: "user-a", name: "Alex", company: "Studio", email: "alex@st
 // --- Devis ---
 
 async function buildDevisApp(prisma: any, mailer: Mailer) {
-  // Défauts pour le flux de partage public (token/artefact) ; surchargeables.
+  // Défauts pour le flux de partage public (tokens/artefact) ; surchargeables.
   const withDefaults = {
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
     devisArtifact: { upsert: async () => ({}) },
     devisAcceptance: { findUnique: async () => null },
+    publicDocumentToken: { create: async () => ({}), updateMany: async () => ({ count: 0 }) },
     ...prisma,
   };
   const app = Fastify({ logger: false });
@@ -278,8 +278,9 @@ test("email history lists past sends, most recent first", async () => {
 // --- Facture ---
 
 async function buildFactureApp(prisma: any, mailer: Mailer) {
+  const withDefaults = { publicDocumentToken: { create: async () => ({}) }, ...prisma };
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", withDefaults);
   app.addHook("onRequest", async (request) => {
     (request as any).user = { userId: "user-a" };
   });
