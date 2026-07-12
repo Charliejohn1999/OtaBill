@@ -64,6 +64,7 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 | **Client** | Destinataire | Lie a User. Adresse, contact, SIRET, TVA |
 | **Devis** | Devis / estimation versionné | Client, User, DevisLine[], Facture?, pdfSettings JSON |
 | **DevisLine** | Ligne de devis | label, description, quantityMilli, unitPriceCts, unit, vatRateCode |
+| **DevisAttachment** | Métadonnées et blob privé d'une pièce jointe | Ownership par devis/user, MIME réel, taille, SHA-256, clé immuable ; backend PostgreSQL actif |
 | **Facture** | Facture ou avoir, état et commandes financières versionnés | Client, User, FactureLine[], Devis? source, dueDate, status, kind, pdfSettings JSON |
 | **FactureLine** | Ligne de facture | label, description, quantityMilli, unitPriceCts, unit, vatRateCode |
 | **LineSuggestion** | Memoire de prestations | label, description, unit, prix, historique JSON |
@@ -134,6 +135,17 @@ et annulation financière exigent leur commande dédiée.
 3. `backend/src/services/pdfService.ts` charge les settings, applique les overrides document, construit TVA, bank/footer/logo/style/mentions et `paymentSection` CH si applicable.
 4. `pdf-service/app.py` valide `RenderRequest`, `context.py` mappe et formate, `render.py` rend `templates/devis.html.j2` avec WeasyPrint.
 5. Le frontend affiche le Blob via `PdfCanvasPreview` ou `PdfPreviewModal`.
+
+### Pièces jointes
+
+1. Le frontend envoie le fichier encodé à la route authentifiée du devis.
+2. Fastify vérifie base64, taille, signature binaire, MIME, extension et nom.
+3. `PostgresAttachmentStorage` réserve transactionnellement les quotas du
+   tenant et du devis, puis stocke bytes, SHA-256 et clé privée immuable.
+4. Le téléchargement recontrôle taille/hash et ownership. Seules les images
+   passives sont inline ; PDF et HEIC sont forcés en téléchargement.
+5. R2 est une cible de migration documentée, pas un backend actif. Voir
+   [politique de stockage](storage.md).
 
 ### Envoi email et accès public
 

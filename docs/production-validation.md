@@ -27,6 +27,9 @@ On the backend runtime, confirm:
 - `CORS_ORIGIN` is set explicitly, is not `*`, and exactly matches the browser origin that will call the API
 - `PDF_SERVICE_URL` points to the reachable WeasyPrint service
 - `OLLAMA_BASE_URL` and `OLLAMA_MODEL` are correct if AI drafting is enabled
+- `ATTACHMENT_STORAGE_BACKEND=postgres` jusqu'à ce qu'un adaptateur et une
+  migration R2 aient été réellement validés ; les quatre quotas attachment sont
+  définis selon la capacité du VPS ;
 - TLS is enabled on the public frontend/API entrypoints
 
 Optional but recommended for production tuning:
@@ -83,6 +86,24 @@ Minimum signoff:
 - `npx prisma migrate status` has been reviewed;
 - `npx prisma migrate deploy` has succeeded, or the documented existing-database strategy has been completed;
 - no drift, failed migration, or unexpected table history remains unresolved.
+- `npm run storage:backfill-attachments` puis
+  `npm run storage:verify-attachments` ont réussi après la migration des
+  métadonnées de pièces jointes ;
+
+## 4 bis. Storage and backups
+
+Follow [private storage policy](storage.md) and [backup runbook](backups.md).
+
+- un fichier avec MIME usurpé est refusé et un upload valide expose un SHA-256
+  sans exposer sa `storageKey` ;
+- deux uploads concurrents ne dépassent pas le quota du tenant ;
+- le dernier dump local possède un checksum valide et a moins de 25 heures ;
+- l'objet hors site correspondant est lisible depuis un compte/fournisseur
+  distinct et son dead-man switch est vert ;
+- le dernier restore automatisé a moins de huit jours et sa base jetable a été
+  supprimée ;
+- la date, le hash, le RPO et le résultat du restore sont consignés dans le
+  signoff de déploiement.
 
 ## 5. Browser smoke test
 

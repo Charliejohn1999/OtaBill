@@ -58,7 +58,13 @@ before(async () => {
       amountCts: 10000,
       currency: "CHF",
       lines: { create: [{ label: "Secret B", quantityMilli: 1000, unitPriceCts: 10000 }] },
-      attachments: { create: [{ filename: "secret.png", mimeType: "image/png", size: 8, data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }] },
+      attachments: { create: [{
+        filename: "secret.png",
+        mimeType: "image/png",
+        size: 8,
+        data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+        storageKey: `postgres/integration-lot5/${runId}`,
+      }] },
     },
     include: { attachments: true },
   });

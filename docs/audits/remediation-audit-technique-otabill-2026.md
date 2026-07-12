@@ -20,20 +20,20 @@
 | TECH-011 | Corrigé | Réservation récupérable, rendu unique, snapshot v2 complet ; `ISSUED`, version et événement finalisés atomiquement ; trigger étendu aux clés d'avoir | issuance, schéma, route, sérialisation, docs | lots 1/2/4 | mock + intégration concurrence et état | PostgreSQL 16 : double émission/artefact/immutabilité/événement verts | Timeout worker extrême couvert par TTL, à monitorer lot 9 | conflit contrôlé puis idempotence |
 | TECH-012 | Corrigé | Compteur transactionnel par tenant/type/année ; cast PostgreSQL 16 corrigé | documentNumbers, routes, schéma, docs | lot 1 | 12 créations concurrentes réelles | PostgreSQL 16 vert | trous de séquence assumés | compteur amorcé depuis historique |
 | TECH-013 | Corrigé | DTO v2 unique ; options mortes archivées sans perte puis retirées ; composant mort supprimé | Prisma, migration, settings, PDF, frontend | lot 2 | contrat v2 / personnalisation | drift nul ; fixture legacy archivée (`serif`, note, colonne) | `legacySettings` reste volontairement pour audit/rollback | aucune option visible sans rendu |
-| TECH-014 | Reporté avec justification | Audit lu, lot 6 non commencé | — | prévue lot 6 | uploads prévus | — | quota/type réel absents | ordre obligatoire : lot 6 |
+| TECH-014 | Corrigé | Base64 strict, magic bytes, concordance MIME/extension, nom borné, taille, SHA-256 ; quotas tenant/devis sous lock transactionnel ; PDF/HEIC non inline | routes devis, `attachmentStorage`, config/env, tests, docs storage | `20260712210000_attachment_storage_metadata` | spoof/base64/extension/taille/intégrité/quota + concurrence PostgreSQL | backend 300/300 ; DB réelle 9/9 ; double upload limité exactement | Pas d'antivirus : liste volontairement passive ; scan obligatoire avant formats bureautiques | backend reste source de vérité, quotas sérialisés par tenant |
 | TECH-015 | Partiellement corrigé | Pipeline unique/timeout/annulation confirmés ; tests réels ajoutés | PDF TS/Python | — | rendu Docker complet | 33/33 | cache borné et sémaphore restent lot 7 | pas de queue prématurée |
 | TECH-016 | Reporté avec justification | Audit lu, lot 7 non commencé | — | — | pagination prévue | — | listes complètes | ordre obligatoire : lot 7 |
 | TECH-017 | Reporté avec justification | Audit lu ; invariant d'émission corrigé seulement | FactureEditor (partie émission) | — | rendu brouillon/émission | frontend 38/38 OK | autosave encore non séquencé | traitement complet lot 7 |
 | TECH-018 | Reporté avec justification | Audit lu, lot 8 non commencé | — | — | IA prévus | — | tools legacy actifs | ordre obligatoire : lot 8 |
 | TECH-019 | Partiellement corrigé | Toutes les variables email/session/reminders/PDF/inscription actuelles injectées ; valeur d'inscription production fermée | Compose, env example, config | — | config production et mode d'inscription | build/config backend verts ; validation Compose lot 5 ci-dessous | Durcissement réseaux/ressources/logs reste lot 9 | configuration fonctionnelle complète, infrastructure au lot 9 |
 | TECH-020 | Reporté avec justification | Audit lu, lot 9 non commencé | — | — | Docker prévus | — | containers non durcis | ordre obligatoire : lot 9 |
-| TECH-021 | Reporté avec justification | Audit lu, lot 6 non commencé | — | — | restore prévu | — | backups même VPS | nécessite aussi action opérateur |
+| TECH-021 | Partiellement corrigé | Dump atomique validé/hashé ; sidecar rclone immutable ; restore hebdomadaire protégé ; marqueurs, healthchecks et dead-man switches | scripts backup/offsite/restore/freshness, Compose, docs | — | dump + restore PostgreSQL 16 réels ; copie rclone locale simulée | archive 88 Ko restaurée, historique Prisma valide, base test supprimée ; 3 marqueurs frais | Remote chiffré hors site, lifecycle, alertes et restore depuis objet distant à prouver sur VPS | aucune prétention de backup hors site actif sans signoff opérateur |
 | TECH-022 | Partiellement corrigé | Toutes les réponses API privées/publiques sont `private, no-store` avec compatibilité HTTP/1 et `nosniff` | hook Fastify `sensitiveHeaders`, app, validation production | — | injection réelle des headers API | test unitaire Fastify + intégration PostgreSQL verts | CSP, HSTS, Permissions-Policy et headers Nginx restent à traiter au lot 9 | politique cache centralisée maintenant ; politique navigateur au proxy ensuite |
 | TECH-023 | Reporté avec justification | Audit lu, décision V1 préparée | plan de remédiation | — | — | — | limite mono-utilisateur | conserver userId=tenant, documenter lot 10 |
-| TECH-024 | Reporté avec justification | Audit lu, lot 6 non commencé | — | prévue lot 6 | storage prévus | — | blobs PostgreSQL | abstraction d'abord si R2 non vérifiable |
-| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance et matrice tenant réelle | tests, package, CI, fixtures | lots 1/2/3/4 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation exhaustive | DB 8/8 ; PDF 33/33 dernier gate ; backend 291/291 ; frontend 41/41 | Playwright et matrices des lots suivants restent à ajouter | étendre à chaque lot, aucun faux succès |
+| TECH-024 | Partiellement corrigé | Frontière storage réellement utilisée ; métadonnées/hash/clés privées en DB ; bytes nullable pour migration ; backfill/vérification par pages et plan R2 réversible | Prisma, migration, storage service, maintenance, docs | `20260712210000_attachment_storage_metadata` | hash/clé/intégrité + backfill fixture legacy | fixture corrigée de 7→8 octets, SHA-256 vérifié, drift nul | Blobs pièces jointes et artefacts PDF restent en PostgreSQL ; aucun bucket R2 vérifiable | conserver PostgreSQL sûr maintenant, migration R2 progressive sans faux flag actif |
+| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance, tenant et stockage | tests, package, CI, fixtures | lots 1/2/3/4/6 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation + quota concurrent | DB 9/9 ; PDF 33/33 ; backend 300/300 ; frontend 41/41 | Playwright et matrices des lots suivants restent à ajouter | étendre à chaque lot, aucun faux succès |
 | TECH-026 | Partiellement corrigé | Dépendance, types, secret d'exemple et setups de tests JWT supprimés ; runtime/session documenté comme opaque | package/lock backend, types Fastify, tests auth/sécurité, env/docs | — | sessions opaques et rejet bearer | `npm ls @fastify/jwt` vide ; backend 291/291 ; build strict | Scans supply-chain et maintenance des dépendances restent au lot 9/10 | supprimer le legacy prouvé maintenant, auditer sans mise à jour majeure ensuite |
-| TECH-027 | Partiellement corrigé | Readiness DB/PDF/provider ; statuts/tentatives email inspectables | app, EmailMessage, docs email | lot 3 | config et intégration email | `/ready` implémenté ; backend vert | métriques/alertes/dashboard opérateur restent lot 9 | ne pas annoncer observabilité complète |
+| TECH-027 | Partiellement corrigé | Readiness DB/PDF/provider ; statuts email ; fraîcheur locale/offsite/restore exposée en healthchecks et hooks d'alerte | app, EmailMessage, scripts/Compose, docs | lots 3/6 | config, email, fraîcheur backup réelle | `/ready` + 3 marqueurs frais testés | métriques RED et dashboard opérateur restent lot 9 ; URLs d'alerte externes non vérifiables | ne pas annoncer observabilité complète |
 | TECH-028 | Corrigé | Secret Postmark header-only ; signature Resend ; corrélation unique provider/id ; événements rejoués dédupliqués | webhooks, schéma, docs | lot 3 | signature, query rejetée, replay mock + PostgreSQL | webhooks unitaires verts ; intégration réelle verte | Configuration du webhook dans dashboards externes non vérifiable localement | legacy corrélé séparément sans ambiguïté |
 | TECH-029 | Corrigé | Profil, IBAN/BIC/adresse, logo et réglages documents restent en mémoire ; anciennes clés sensibles purgées ; éditeurs reçoivent les données depuis App/API | App, éditeurs, dashboard, documentSettings, privacyStorage | — | purge legacy + rendu éditeurs | frontend 41/41 ; build Vite OK ; recherche runtime sans lecture/écriture sensible | Une dépendance exécutée dans la SPA peut toujours lire les données affichées en mémoire ; CSP reste lot 9 | seule la préférence de thème non sensible reste persistée |
 | TECH-030 | Reporté avec justification | Imports identifiés, suppression interdite avant lot 10 | — | — | builds prévus | — | bloat/legacy | nettoyage en dernier uniquement |
@@ -129,8 +129,33 @@ versionnées et révocables, pas un contournement de session. Les headers cache
 sont corrigés côté API ; CSP/HSTS et la défense navigateur du proxy restent
 explicitement au lot 9.
 
+## Journal des commandes — lot 6
+
+| Commande | Résultat réel |
+|---|---|
+| `npm test && npm run build` backend | 300/300 ; TypeScript strict OK |
+| tests ciblés storage/routes | 18/18 : magic bytes, spoof MIME, extension, base64, taille, SHA-256, intégrité, PDF non inline, quotas et ownership |
+| `npm test && npm run build` frontend | 41/41 ; build Vite OK (warning chunks connu) |
+| migration de la base lot 5 | 43e migration appliquée ; fixture legacy ajoutée, taille corrigée 7→8, SHA-256 backfillé et vérifié ; drift nul |
+| `prisma migrate deploy` sur base PostgreSQL 16 neuve | 43/43 migrations appliquées ; drift nul |
+| `RUN_DB_INTEGRATION=1 npm run test:integration` | 9/9 ; deux réservations concurrentes avec quota 1 n'en laissent passer qu'une, tenant B indépendant |
+| syntaxe scripts et Compose avec/sans profils | cinq scripts `sh -n` OK ; config Compose standard, offsite et restore OK |
+| backup PostgreSQL réel | dump custom 88 Ko, `pg_restore --list`, permissions/rename atomique et SHA-256 OK ; faux mot de passe retourne bien un code non nul |
+| restore PostgreSQL réel | checksum OK, restauration/base Prisma/User lisibles, base `*_restore_test` supprimée (0 restante) |
+| rclone `1.70.3` vers remote local éphémère | dump + checksum copiés avec `--immutable --checksum` ; marqueur offsite frais |
+| contrôles de fraîcheur | local, offsite et restore verts |
+| `docker compose build backend frontend pdf-service` | 3/3 images reconstruites ; warning pg-boss/Node 20 conservé pour lot 9 |
+| `pytest -q` dans le conteneur PDF | 33/33 ; aucune régression PDF/QR |
+
+R2 pour les pièces jointes n'est volontairement pas activé : aucun bucket réel,
+credential limité ou comportement de panne distante n'est vérifiable ici. Le
+lot fournit l'abstraction, les clés/hashes, les outils de backfill et un plan de
+copie/rollback précis. De même, les scripts de backup hors site sont exécutables
+et testés contre un remote rclone local, mais TECH-021 reste partiel jusqu'à la
+preuve d'un objet chiffré hors VPS et d'une restauration depuis cet objet.
+
 ## Conclusion intermédiaire
 
-Les lots 1 à 5 sont implémentés. Le parcours navigateur de bout en bout reste
-un gate final et les tickets des lots 6 à 10 restent ouverts ; aucune conclusion
+Les lots 1 à 6 sont implémentés. Le parcours navigateur de bout en bout reste
+un gate final et les tickets des lots 7 à 10 restent ouverts ; aucune conclusion
 de mise en production n'est encore formulée.

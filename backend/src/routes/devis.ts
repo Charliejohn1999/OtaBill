@@ -17,6 +17,15 @@ import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import {
+  AttachmentIntegrityError,
+  AttachmentNotFoundError,
+  AttachmentQuotaError,
+  AttachmentValidationError,
+  createAttachmentStorage,
+  type AttachmentStorage,
+  validateAttachmentUpload,
+} from "../services/attachmentStorage.js";
 
 type IdParams = { id: string };
 
@@ -165,22 +174,17 @@ const includeRelations = {
   client: true,
   lines: { orderBy: { id: "asc" as const } },
   attachments: {
-    select: { id: true, filename: true, mimeType: true, size: true, createdAt: true },
+    select: { id: true, filename: true, mimeType: true, size: true, sha256: true, createdAt: true },
     orderBy: { createdAt: "asc" as const },
   },
 };
 
-const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-const ATTACHMENT_BODY_LIMIT = 15 * 1024 * 1024;
-const ALLOWED_ATTACHMENT_TYPES = new Set([
+const ATTACHMENT_BODY_LIMIT = Math.ceil(config.attachmentMaxFileBytes * 4 / 3) + 1024 * 1024;
+const INLINE_ATTACHMENT_TYPES = new Set([
   "image/png",
   "image/jpeg",
-  "image/jpg",
   "image/webp",
   "image/gif",
-  "image/heic",
-  "image/heif",
-  "application/pdf",
 ]);
 
 const attachmentBodySchema = {
@@ -209,7 +213,11 @@ const sendBodySchema = {
 
 type RenderDevisPdf = (prisma: any, userId: string, devisId: string) => Promise<Buffer>;
 
-export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: RenderDevisPdf): FastifyPluginAsync {
+export function makeDevisRoutes(
+  mailer: Mailer = createMailer(),
+  renderPdfFor?: RenderDevisPdf,
+  attachmentStorage: AttachmentStorage = createAttachmentStorage(config.attachmentStorageBackend),
+): FastifyPluginAsync {
   const renderFor: RenderDevisPdf = renderPdfFor ?? (async (prisma, userId, devisId) =>
     (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
   return async (app) => {
@@ -601,38 +609,34 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     const { userId } = request.user;
     const body = request.body as { filename: string; mimeType: string; data: string };
 
-    const devis = await app.prisma.devis.findFirst({ where: { id: request.params.id, userId }, select: { id: true } });
-    if (!devis) return notFound(reply, "Devis");
-
-    if (!ALLOWED_ATTACHMENT_TYPES.has(body.mimeType)) {
-      return reply.code(415).send({ error: "Type de fichier non autorisé. Images (PNG, JPEG, WebP, GIF, HEIC) ou PDF uniquement." });
-    }
-
-    let buffer: Buffer;
+    let attachmentInput;
     try {
-      const base64 = body.data.includes(",") ? body.data.slice(body.data.indexOf(",") + 1) : body.data;
-      buffer = Buffer.from(base64, "base64");
-    } catch {
-      return reply.code(400).send({ error: "Fichier illisible." });
-    }
-    if (buffer.length === 0) return reply.code(400).send({ error: "Fichier vide." });
-    if (buffer.length > MAX_ATTACHMENT_BYTES) {
-      return reply.code(413).send({ error: "Fichier trop volumineux (10 Mo maximum)." });
+      attachmentInput = validateAttachmentUpload({
+        ...body,
+        maxBytes: config.attachmentMaxFileBytes,
+      });
+    } catch (error) {
+      if (error instanceof AttachmentValidationError) {
+        return reply.code(error.statusCode).send({ error: error.message });
+      }
+      throw error;
     }
 
     try {
-      const attachment = await app.prisma.devisAttachment.create({
-        data: {
-          devisId: devis.id,
-          filename: body.filename.trim() || "document",
-          mimeType: body.mimeType,
-          size: buffer.length,
-          data: new Uint8Array(buffer),
+      const attachment = await attachmentStorage.putForDevis(app.prisma, {
+        userId,
+        devisId: request.params.id,
+        attachment: attachmentInput,
+        quotas: {
+          maxFilesPerDevis: config.attachmentMaxFilesPerDevis,
+          maxFilesPerTenant: config.attachmentMaxFilesPerTenant,
+          maxBytesPerTenant: config.attachmentMaxBytesPerTenant,
         },
-        select: { id: true, filename: true, mimeType: true, size: true, createdAt: true },
       });
       return created(reply, attachment);
     } catch (error) {
+      if (error instanceof AttachmentNotFoundError) return notFound(reply, "Devis");
+      if (error instanceof AttachmentQuotaError) return reply.code(413).send({ error: error.message });
       return prismaError(reply, error);
     }
   });
@@ -644,14 +648,25 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     });
     if (!attachment) return notFound(reply, "Pièce jointe");
 
-    const forceDownload = Boolean(request.query && (request.query as any).download === "1");
-    const inline = !forceDownload && ALLOWED_ATTACHMENT_TYPES.has(attachment.mimeType);
-    return reply
-      .header("X-Content-Type-Options", "nosniff")
-      .header("Content-Security-Policy", "default-src 'none'; img-src 'self'; object-src 'self'; sandbox")
-      .header("Content-Type", inline ? attachment.mimeType : "application/octet-stream")
-      .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(attachment.filename)}"`)
-      .send(Buffer.from(attachment.data));
+    try {
+      const bytes = attachmentStorage.read(attachment);
+      const forceDownload = Boolean(request.query && (request.query as any).download === "1");
+      // PDF/HEIC restent des téléchargements : aucun contenu actif ou plugin
+      // navigateur n'est exécuté en ligne depuis une pièce jointe utilisateur.
+      const inline = !forceDownload && INLINE_ATTACHMENT_TYPES.has(attachment.mimeType);
+      return reply
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "default-src 'none'; img-src 'self'; object-src 'none'; sandbox")
+        .header("Content-Type", inline ? attachment.mimeType : "application/octet-stream")
+        .header("Content-Disposition", `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(attachment.filename)}"`)
+        .send(bytes);
+    } catch (error) {
+      if (error instanceof AttachmentIntegrityError) {
+        request.log.error({ attachmentId: attachment.id }, "Attachment integrity verification failed");
+        return reply.code(500).send({ error: "Pièce jointe indisponible : contrôle d’intégrité échoué." });
+      }
+      throw error;
+    }
   });
 
   app.delete<{ Params: IdParams & { attachmentId: string } }>("/:id/attachments/:attachmentId", async (request, reply) => {
@@ -663,7 +678,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     if (!attachment) return notFound(reply, "Pièce jointe");
 
     try {
-      await app.prisma.devisAttachment.delete({ where: { id: attachment.id } });
+      await attachmentStorage.delete(app.prisma, attachment.id);
       return reply.code(204).send();
     } catch (error) {
       return prismaError(reply, error);

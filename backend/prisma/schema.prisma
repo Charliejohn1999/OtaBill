@@ -367,16 +367,24 @@ model Devis {
 }
 
 model DevisAttachment {
-  id        String   @id @default(cuid())
-  filename  String
-  mimeType  String
-  size      Int
-  data      Bytes
-  devisId   String
-  devis     Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  filename       String
+  mimeType       String
+  size           Int
+  // Temporairement nullable pour permettre une migration progressive vers un
+  // object store privé. Le backend actif `postgres` exige toujours les bytes.
+  data           Bytes?
+  // Les lignes legacy sont backfillées par `storage:backfill-attachments`.
+  sha256         String?
+  storageBackend String   @default("postgres")
+  // Clé privée immuable, jamais exposée comme URL publique.
+  storageKey     String   @unique
+  devisId        String
+  devis          Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
 
   @@index([devisId])
+  @@index([storageBackend])
 }
 
 // Historique des emails envoyés (devis/factures) : traçabilité de l'envoi,

@@ -69,6 +69,21 @@ function positiveEnvNumber(name: string, fallback: number) {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+function positiveIntegerEnvNumber(name: string, fallback: number) {
+  const value = Number(process.env[name]);
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+export function resolveAttachmentStorageBackend(env: NodeJS.ProcessEnv = process.env) {
+  const backend = env.ATTACHMENT_STORAGE_BACKEND?.trim().toLowerCase() || "postgres";
+  if (backend !== "postgres") {
+    throw new Error(
+      "ATTACHMENT_STORAGE_BACKEND currently supports only 'postgres'; R2 must not be enabled before migration verification",
+    );
+  }
+  return backend as "postgres";
+}
+
 function firstCorsOrigin(origin: string) {
   if (origin === "*") return "http://localhost:5173";
   return origin.split(",")[0]?.trim() || "http://localhost:5173";
@@ -99,6 +114,11 @@ export const config = {
   companyRegistryCacheTtlMs: positiveEnvNumber("COMPANY_REGISTRY_CACHE_TTL_MS", 5 * 60 * 1000),
   companyRegistryRateLimitMax: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_MAX", 30),
   companyRegistryRateLimitWindowMs: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_WINDOW_MS", 60 * 1000),
+  attachmentStorageBackend: resolveAttachmentStorageBackend(),
+  attachmentMaxFileBytes: positiveIntegerEnvNumber("ATTACHMENT_MAX_FILE_BYTES", 10 * 1024 * 1024),
+  attachmentMaxFilesPerDevis: positiveIntegerEnvNumber("ATTACHMENT_MAX_FILES_PER_DEVIS", 20),
+  attachmentMaxFilesPerTenant: positiveIntegerEnvNumber("ATTACHMENT_MAX_FILES_PER_TENANT", 100),
+  attachmentMaxBytesPerTenant: positiveIntegerEnvNumber("ATTACHMENT_MAX_BYTES_PER_TENANT", 250 * 1024 * 1024),
   // Swiss company lookup: federal UID register (BFS) PublicServices SOAP web
   // service. Public and anonymous — no credentials required.
   swissUidWsdlUrl: process.env.SWISS_UID_WSDL_URL ?? "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl",

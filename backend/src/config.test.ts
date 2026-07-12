@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
+import { resolveAttachmentStorageBackend, resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -74,4 +74,13 @@ test("development can use the non-delivering mailer and fallback link secret", (
     providerConfigured: false,
     publicLinkSecret: "development-only-public-link-secret",
   });
+});
+
+test("attachment storage stays on the verified PostgreSQL backend", () => {
+  assert.equal(resolveAttachmentStorageBackend({}), "postgres");
+  assert.equal(resolveAttachmentStorageBackend({ ATTACHMENT_STORAGE_BACKEND: " postgres " }), "postgres");
+  assert.throws(
+    () => resolveAttachmentStorageBackend({ ATTACHMENT_STORAGE_BACKEND: "r2" }),
+    /must not be enabled before migration verification/,
+  );
 });
