@@ -115,7 +115,7 @@ def _parse_description(description) -> tuple:
     return lines, None
 
 
-def _items_block(lines: list) -> tuple:
+def _items_block(lines: list, currency: str) -> tuple:
     items = []
     total = 0.0
     for idx, line in enumerate(lines or [], start=1):
@@ -132,8 +132,8 @@ def _items_block(lines: list) -> tuple:
             "note": note,
             "unit": line.get("unit") or DEFAULT_UNIT,
             "qty": format_qty(qty),
-            "unit_price": format_money(unit_price),
-            "amount": format_money(amount),
+            "unit_price": format_money(unit_price, currency=currency),
+            "amount": format_money(amount, currency=currency),
         })
     return items, total
 
@@ -143,7 +143,7 @@ def _is_vat_exempt(mention: str) -> bool:
     return "293 b" in text or "non applicable" in text
 
 
-def _total_rows(vat: dict, fallback_label: str, fallback_total: str) -> tuple:
+def _total_rows(vat: dict, fallback_label: str, fallback_total: str, currency: str) -> tuple:
     """Lignes de la barre de total + note TVA.
 
     `vat` (calculé par le backend) pilote l'affichage : la détection du régime
@@ -157,18 +157,18 @@ def _total_rows(vat: dict, fallback_label: str, fallback_total: str) -> tuple:
     by_rate = totals.get("byRate") or []
     if vat.get("exempt") or not by_rate:
         return (
-            [{"label": "Total", "value": format_money(totals.get("total", 0)), "emphasis": True}],
+            [{"label": "Total", "value": format_money(totals.get("total", 0), currency=currency), "emphasis": True}],
             vat.get("mention") or "",
         )
 
-    rows = [{"label": "Total HT", "value": format_money(totals.get("net", 0)), "emphasis": False}]
+    rows = [{"label": "Total HT", "value": format_money(totals.get("net", 0), currency=currency), "emphasis": False}]
     for entry in by_rate:
         rows.append({
             "label": entry.get("label") or "TVA",
-            "value": format_money(entry.get("amount", 0)),
+            "value": format_money(entry.get("amount", 0), currency=currency),
             "emphasis": False,
         })
-    rows.append({"label": "Total TTC", "value": format_money(totals.get("total", 0)), "emphasis": True})
+    rows.append({"label": "Total TTC", "value": format_money(totals.get("total", 0), currency=currency), "emphasis": True})
     return rows, ""
 
 
@@ -198,6 +198,9 @@ def build_context(payload: dict) -> dict:
     doc_type_key = (payload.get("docType") or "devis").lower()
     is_facture = doc_type_key == "facture"
     doc_type = "Facture" if is_facture else "Devis"
+    currency = (payload.get("currency") or "").upper()
+    if currency not in {"CHF", "EUR", "USD", "GBP"}:
+        raise ValueError("Le contrat PDF exige une devise CHF, EUR, USD ou GBP.")
 
     document = payload.get("document") or {}
     # Un avoir (note de crédit) est rendu comme une facture, mais son titre
@@ -218,14 +221,15 @@ def build_context(payload: dict) -> dict:
         due_label = "Date de validité"
         due_date = _resolve_validity(document)
 
-    items, computed_total = _items_block(document.get("lines"))
+    items, computed_total = _items_block(document.get("lines"), currency)
     total_value = computed_total if document.get("lines") else (document.get("amount") or 0)
 
     vat_block = payload.get("vat")
     total_rows, vat_note = _total_rows(
         vat_block,
         "Total HT" if _is_vat_exempt(settings.get("vatMention") or DEFAULT_VAT_MENTION) else "Total TTC",
-        format_money(total_value),
+        format_money(total_value, currency=currency),
+        currency,
     )
     show_vat = settings.get("showVatMention", True)
     if show_vat and settings.get("vatMention"):
@@ -249,6 +253,7 @@ def build_context(payload: dict) -> dict:
 
     return {
         "doc_type": doc_type,
+        "currency": currency,
         "number": document.get("number") or "",
         "title": title,
         "issue_date": issue_date,

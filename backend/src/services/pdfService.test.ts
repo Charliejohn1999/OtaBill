@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { serializePreviewLines } from "./pdfService.js";
+import { buildPayload, PDF_CONTRACT_VERSION, serializePreviewLines } from "./pdfService.js";
 import { serializeLine } from "../utils/serialization.js";
 
 // Régression : l'aperçu PDF reçoit des lignes au format API (unités
@@ -44,4 +44,21 @@ test("stored lines convert integer columns back to units", () => {
   assert.equal(line.quantity, 1.5);
   assert.equal(line.unitPrice, 480.1);
   assert.ok(!("quantityMilli" in line));
+});
+
+test("preview and final share a versioned currency-aware PDF contract builder", () => {
+  const payload = buildPayload({
+    docType: "facture",
+    currency: "CHF",
+    theme: "default",
+    document: { number: "F-2026-0042", amount: 100 },
+    client: { name: "Client SA" },
+    emitter: null,
+    settings: {},
+  });
+
+  assert.equal(payload.contractVersion, PDF_CONTRACT_VERSION);
+  assert.equal(payload.contractVersion, 2);
+  assert.equal(payload.currency, "CHF");
+  assert.equal((payload.document as any).number, "F-2026-0042");
 });

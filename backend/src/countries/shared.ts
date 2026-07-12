@@ -27,19 +27,20 @@ import type { IssueValidationInput } from "./types.js";
 export function baseIssueIssues(input: IssueValidationInput): string[] {
   const issues: string[] = [];
   const emitter = input.emitter ?? {};
+  const hasText = (value: unknown) => typeof value === "string" && value.trim().length > 0;
 
-  if (!(emitter.company || emitter.name)) {
+  if (!(hasText(emitter.company) || hasText(emitter.name))) {
     issues.push("Renseigne le nom de ton entreprise dans les réglages.");
   }
-  if (!emitter.address || !emitter.postalCode || !emitter.city) {
+  if (!hasText(emitter.address) || !hasText(emitter.postalCode) || !hasText(emitter.city)) {
     issues.push("Ton adresse complète (rue, code postal, ville) est requise sur une facture.");
   }
 
   const client = input.client ?? {};
-  if (!client.name) {
+  if (!hasText(client.name)) {
     issues.push("La facture doit désigner un client.");
   }
-  if (!(client.addressLine1 || client.address) || !client.city) {
+  if (!(hasText(client.addressLine1) || hasText(client.address)) || !hasText(client.city)) {
     issues.push("L'adresse du client (rue et ville) est obligatoire sur une facture.");
   }
 

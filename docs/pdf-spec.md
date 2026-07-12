@@ -87,9 +87,24 @@ Le template ne detecte pas le regime par recherche de texte.
 
 Texte de pied configurable via `footer`. Numero de page gere par WeasyPrint.
 
-### 8. QR-facture suisse
+### 8. Devise et QR-facture suisse
 
-Les factures suisses peuvent afficher une section QR si le backend transmet `paymentSection.type == "qr_bill"` avec une spec valide : compte IBAN/QR-IBAN, creancier complet, montant/devise et reference si requise. La section QR n'est jamais affichee sur les avoirs. Une spec invalide est loguee par `pdf-service/qr_section.py` et le document reste rendu sans QR.
+Le contrat courant porte `contractVersion: 2` et une devise obligatoire parmi
+`CHF`, `EUR`, `USD`, `GBP`. Cette devise vient du document, pas du profil au
+moment du rendu, et s'applique aux prix unitaires, lignes, TVA et totaux.
+
+Pour une facture suisse, l'emission exige un IBAN CH/LI classique valide ou un
+QR-IBAN valide, une devise CHF/EUR et des adresses structurees. QR-IBAN produit
+une reference QRR controlee ; IBAN classique produit aujourd'hui une QR-facture
+sans reference. SCOR n'est pas applicable au produit courant car aucun champ de
+reference creancier n'est saisi : il ne faut pas en fabriquer une. La section QR
+n'est jamais affichee sur les avoirs. Toute spec QR transmise mais rejetee par
+`qrbill` fait echouer le rendu et donc l'emission ; le PDF ne sort plus sans QR
+silencieusement.
+
+Les logos sont limites a 512 Kio, controles par signature binaire et acceptes
+uniquement en data URI PNG/JPEG/WebP. Le fetcher WeasyPrint refuse tout acces
+HTTP(S) ou fichier local hors polices versionnees du template.
 
 ---
 
@@ -116,6 +131,7 @@ Le payload PDF consomme :
 
 - **User/emetteur** : name, company, address, postalCode, city, country, siret, vatNumber, iban, qrIban, bic, bankName, email, phone, countryCode, defaultCurrency, vatRegime.
 - **Client** : name, contact, email, phone, address, postalCode, city, country, siret, vatNumber.
+- **Contrat** : `contractVersion: 2`, `currency` obligatoire.
 - **Document** : number, date, status/kind, amount, payment, legal, subtitle, showSubtitle, dueDate/due ou validityDays/validityMonths/validityDate.
 - **Lignes** : label, description, quantity, unitPrice, unit, vatRateCode.
 - **DocumentSettings** : toggles de visibilite, couleur, logo, footer, RIB, mentions.
@@ -130,3 +146,4 @@ Le payload PDF consomme :
 - Ne pas deduire les unites, la TVA ou le QR dans le template : le backend doit normaliser.
 - Le preview serveur et le PDF final doivent rester equivalents.
 - Les avoirs utilisent le rendu facture mais ne doivent jamais afficher de section paiement QR.
+- Une facture suisse ne peut pas etre emise si sa section QR est invalide ou absente.

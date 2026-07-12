@@ -16,6 +16,7 @@ import { evaluateReminder } from "../domain/reminderPolicy.js";
 import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
+import { normalizeDocumentCurrency } from "../domain/currency.js";
 
 type IdParams = { id: string };
 
@@ -74,12 +75,12 @@ const lineInputSchema = {
 async function resolveLinesAndTotal(prisma: any, userId: string, rawLines: LineInput[]) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { countryCode: true, vatRegime: true },
+    select: { countryCode: true, vatRegime: true, defaultCurrency: true },
   });
   const pack = packFor(user?.countryCode ?? "CH");
   const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
   const totals = computeVatTotals(lines);
-  return { lines, totals };
+  return { lines, totals, currency: normalizeDocumentCurrency(user?.defaultCurrency, pack.currency) };
 }
 
 const factureBodySchema = {
@@ -151,6 +152,7 @@ const pdfPreviewBodySchema = {
   additionalProperties: false,
   properties: {
     number: { type: ["string", "null"] },
+    currency: { type: ["string", "null"], enum: ["CHF", "EUR", "USD", "GBP", null] },
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
@@ -240,8 +242,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
+    let sourceDevis: { clientId: string; currency: string; facture: { id: string } | null } | null = null;
     if (body.devisId) {
-      const sourceDevis = await app.prisma.devis.findFirst({
+      sourceDevis = await app.prisma.devis.findFirst({
         where: { id: body.devisId, userId },
         include: { facture: { select: { id: true } } },
       });
@@ -254,7 +257,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       }
     }
 
-    const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
+    const { lines, totals, currency: profileCurrency } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
     const amountCts = totals.totalCts;
 
     if (amountCts <= 0) {
@@ -275,6 +278,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             // L'émission passe exclusivement par POST /:id/issue.
             status: "DRAFT",
             amountCts,
+            currency: sourceDevis?.currency ?? profileCurrency,
             date: body.date,
             // Date métier (source de vérité de l'échéance) ; `date` reste l'affichage.
             issueDate: factureIssueDate,
@@ -681,6 +685,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             kind: "CREDIT_NOTE",
             status: "SENT",
             amountCts,
+            currency: original.currency,
             date: new Date().toLocaleDateString("fr-CH"),
             payment: original.payment,
             legal: body.reason

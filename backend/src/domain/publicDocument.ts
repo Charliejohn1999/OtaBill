@@ -102,7 +102,7 @@ export function buildPublicDocument(input: BuildInput) {
     date: doc.date ?? null,
     subtitle: doc.showSubtitle ? doc.subtitle ?? null : null,
     payment: doc.payment ?? null,
-    currency: user?.defaultCurrency || "CHF",
+    currency: doc.currency || user?.defaultCurrency || "CHF",
     emitter: emitterIdentity(user),
     clientName: doc.client?.name ?? null,
     validityDate: isDevis ? (expiry ? expiry.toISOString() : null) : null,

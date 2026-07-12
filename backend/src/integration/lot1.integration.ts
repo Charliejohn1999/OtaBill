@@ -31,6 +31,7 @@ before(async () => {
       countryCode: "CH",
       vatRegime: "FRANCHISE",
       defaultCurrency: "CHF",
+      iban: "CH9300762011623852957",
     },
   });
   userId = user.id;
@@ -125,7 +126,14 @@ integration("concurrent emission renders once, freezes an artifact, and is idemp
   };
 
   const first = issueFactureIfNeeded(prisma, userId, facture.id, render);
-  while (renders === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  let firstError: unknown;
+  void first.catch((error) => { firstError = error; });
+  const renderDeadline = Date.now() + 5000;
+  while (renders === 0 && !firstError && Date.now() < renderDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  if (firstError) throw firstError;
+  if (renders === 0) throw new Error("Le renderer PDF n'a pas démarré sous 5 secondes.");
   const second = issueFactureIfNeeded(prisma, userId, facture.id, render);
   release();
   const results = await Promise.allSettled([first, second]);

@@ -55,7 +55,8 @@ export function isQrIban(iban: string): boolean {
 // Pays d'une adresse en texte libre → code ISO pour la partie paiement.
 function isoCountry(raw: string | null | undefined): string | null {
   const text = (raw ?? "").trim().toLowerCase();
-  if (!text || text === "suisse" || text === "schweiz" || text === "switzerland" || text === "ch") return "CH";
+  if (/^[a-z]{2}$/.test(text)) return text.toUpperCase();
+  if (text === "suisse" || text === "schweiz" || text === "switzerland" || text === "ch") return "CH";
   if (text === "france" || text === "fr") return "FR";
   if (text === "liechtenstein" || text === "li") return "LI";
   if (text === "allemagne" || text === "deutschland" || text === "de") return "DE";
@@ -102,6 +103,45 @@ export const chPack: CountryPack = {
         issues.push("Chaque ligne doit porter un taux de TVA.");
       }
     }
+
+    // Les exigences QR ne concernent que les factures de paiement. Un avoir
+    // reste émissible sans section paiement.
+    if (input.document && input.document.kind !== "CREDIT_NOTE") {
+      const qrIssuesStart = issues.length;
+      const qrIban = normalizeIban(input.emitter.qrIban);
+      const iban = normalizeIban(input.emitter.iban);
+      const validQrIban = isQrIban(qrIban);
+      const validIban = isValidChLiIban(iban) && !isQrIban(iban);
+
+      if (qrIban && !validQrIban) {
+        issues.push("Le QR-IBAN configuré est invalide ou n'utilise pas un IID QR (30000–31999).");
+      }
+      if (iban && !isValidChLiIban(iban)) {
+        issues.push("L'IBAN configuré est invalide : utilise un IBAN CH ou LI avec une clé de contrôle correcte.");
+      }
+      if (!validQrIban && !validIban) {
+        issues.push("Ajoute un IBAN CH/LI classique ou un QR-IBAN valide pour générer la QR-facture.");
+      }
+      if (!(["CHF", "EUR"] as string[]).includes(input.document.currency)) {
+        issues.push("Une QR-facture suisse ne peut être émise qu'en CHF ou en EUR.");
+      }
+      if (input.document.amountCts <= 0 || input.document.amountCts > 99_999_999_999) {
+        issues.push("Le montant de la QR-facture doit être compris entre 0.01 et 999 999 999.99.");
+      }
+      if (!input.client?.postalCode) {
+        issues.push("Le code postal du client est requis pour l'adresse structurée de la QR-facture.");
+      }
+      if (!isoCountry(input.client?.country)) {
+        issues.push("Le pays du client doit être renseigné avec un pays pris en charge pour la QR-facture.");
+      }
+      if (issues.length === qrIssuesStart && !this.paymentSection({
+        emitter: input.emitter,
+        client: input.client,
+        document: input.document,
+      })) {
+        issues.push("La section QR suisse ne peut pas être générée avec les données actuelles.");
+      }
+    }
     return issues;
   },
 
@@ -113,9 +153,9 @@ export const chPack: CountryPack = {
     // utilisable par qrbill.
     const qrIban = normalizeIban(emitter.qrIban);
     const iban = normalizeIban(emitter.iban);
-    const account = isValidChLiIban(qrIban)
+    const account = isQrIban(qrIban)
       ? qrIban
-      : (isValidChLiIban(iban) ? iban : "");
+      : (isValidChLiIban(iban) && !isQrIban(iban) ? iban : "");
     // Une QR-facture exige un compte CH/LI valide et une adresse émettrice complète.
     if (!account) return null;
     const creditorName = (emitter.company || emitter.name || "").trim();
@@ -127,7 +167,8 @@ export const chPack: CountryPack = {
     // négatifs (avoirs) ne produisent pas de section paiement.
     if (document.amountCts <= 0 || document.amountCts > 99_999_999_999) return null;
 
-    const currency = emitter.defaultCurrency === "EUR" ? "EUR" : "CHF";
+    const currency = document.currency;
+    if (currency !== "CHF" && currency !== "EUR") return null;
 
     // QR-IBAN → référence QRR dérivée du numéro de document (reproductible,
     // unique par utilisateur) ; IBAN classique → sans référence.
@@ -136,8 +177,8 @@ export const chPack: CountryPack = {
     const debtorName = (client?.name ?? "").trim();
     const debtorLine1 = firstAddressLine(client?.addressLine1 || client?.address);
     const debtorLine2 = [client?.postalCode, client?.city].filter(Boolean).join(" ").trim();
-    const debtorCountry = isoCountry(client?.country) ?? "CH";
-    const debtor = debtorName && debtorLine2
+    const debtorCountry = isoCountry(client?.country);
+    const debtor = debtorName && debtorLine1 && debtorLine2 && debtorCountry
       ? { name: debtorName, line1: debtorLine1, line2: debtorLine2, country: debtorCountry }
       : null;
 

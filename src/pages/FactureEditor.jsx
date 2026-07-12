@@ -216,6 +216,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const previewParams = {
     docId: existing?.number || "APERÇU", date: existing?.date || today(),
+    currency: existing?.currency || srcDevis?.currency || null,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
     lines: validLines, payment, legal, pdfSettings,

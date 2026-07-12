@@ -17,7 +17,7 @@ export class SendDocumentError extends Error {
 
 type SendInput = {
   docType: "devis" | "facture";
-  doc: { id: string; number: string; amountCts: number; payment?: string | null };
+  doc: { id: string; number: string; amountCts: number; currency?: string | null; payment?: string | null };
   emitter: EmailIdentitySource & { defaultCurrency?: string | null };
   client: { name?: string | null; contact?: string | null; email?: string | null };
   pdf: Buffer;

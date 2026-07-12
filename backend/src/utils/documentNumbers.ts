@@ -53,7 +53,7 @@ async function existingMaximum(tx: TransactionClient, userId: string, prefix: Do
   const pattern = `^${prefix}-${year}-[0-9]+$`;
   const start = fullPrefix.length + 1; // SUBSTRING est indexé à partir de 1.
   const rows = await tx.$queryRaw<Array<{ lastValue: number }>>(Prisma.sql`
-    SELECT COALESCE(MAX(SUBSTRING("number" FROM ${start})::integer), 0)::integer AS "lastValue"
+    SELECT COALESCE(MAX(SUBSTRING("number" FROM CAST(${start} AS integer))::integer), 0)::integer AS "lastValue"
     FROM ${table}
     WHERE "userId" = ${userId} AND "number" ~ ${pattern}
   `);

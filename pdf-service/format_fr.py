@@ -24,7 +24,10 @@ def _to_decimal(value) -> Decimal:
     raise InvalidOperation(f"Montant invalide: {value!r}")
 
 
-def format_money(value, *, symbol: str = "€", decimals: int = 2) -> str:
+MONEY_SYMBOLS = {"CHF": "CHF", "EUR": "€", "USD": "$", "GBP": "£"}
+
+
+def format_money(value, *, currency: str = "EUR", decimals: int = 2) -> str:
     """1200 -> '1 200,00 €' (espaces insécables, virgule décimale)."""
     amount = _to_decimal(value)
     quantized = amount.quantize(Decimal(10) ** -decimals)
@@ -39,7 +42,10 @@ def format_money(value, *, symbol: str = "€", decimals: int = 2) -> str:
     groups.insert(0, int_part)
     grouped = NBSP.join(groups)
     body = f"{grouped},{frac_part}" if decimals else grouped
-    return f"{sign}{body}{NBSP}{symbol}" if symbol else f"{sign}{body}"
+    symbol = MONEY_SYMBOLS.get(currency)
+    if symbol is None:
+        raise ValueError(f"Devise non prise en charge: {currency!r}")
+    return f"{sign}{body}{NBSP}{symbol}"
 
 
 def format_qty(value) -> str:

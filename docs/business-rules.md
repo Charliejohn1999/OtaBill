@@ -53,8 +53,9 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 1. Verifier statut = `accepte`
 2. Créer la facture en statut `brouillon` (jamais émise implicitement)
 3. Copier toutes les lignes du devis vers la facture
-4. Lier via `devisId` (relation 1:1)
-5. Endpoint : `POST /api/devis/bulk/convert`
+4. Copier la devise contractuelle du devis vers la facture
+5. Lier via `devisId` (relation 1:1)
+6. Endpoint : `POST /api/devis/bulk/convert`
 
 L'utilisateur doit ensuite déclencher explicitement
 `POST /api/factures/:id/issue`, puis l'envoi email s'il le souhaite.
@@ -148,11 +149,14 @@ transmet et le backend le stocke par document.
 | `vatMention` | « TVA non applicable, art. 293 B du CGI » | Sous le total |
 | `approvalMention` | « Bon pour accord » | Case signature (devis, optionnel sur facture) |
 | `termsAndConditions` | — | CGV |
-| `headerNotes` | — | Notes en haut du document |
-| `footerNotes` | — | Notes en bas |
 | `footerText` | « Document genere avec OtaBill » | Pied de page |
 | `mediatorMention` | — | Mediateur de la consommation |
-| `agaMention` | — | Mention AGA |
+
+Les anciennes options sans chemin de rendu (`pdfTypography`, notes historiques,
+colonnes detaillees, AGA, etc.) ont ete archivees dans
+`DocumentSettings.legacySettings` par la migration du lot 2 puis retirees du
+contrat actif. Elles restent disponibles pour audit ou rollback mais ne sont
+jamais envoyees au service PDF.
 
 ### Visibilite RIB par type de document
 
@@ -165,9 +169,12 @@ transmet et le backend le stocke par document.
 
 ## Devise
 
-- Devise par defaut : **EUR** (champ `defaultCurrency` sur User)
-- Formatage : `Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })`
-- Affichage : `48 250,00 EUR`
+- `User.defaultCurrency` sert uniquement de valeur initiale.
+- Chaque `Devis` et `Facture` stocke sa propre `currency` (`CHF`, `EUR`, `USD`, `GBP`).
+- Une conversion ou un avoir recopie la devise du document source.
+- La devise est incluse dans le snapshot et devient inalterable a l'emission.
+- Une QR-facture suisse accepte uniquement CHF ou EUR.
+- Tous les montants d'un PDF, y compris le QR, utilisent la meme devise.
 
 ## Memoire des prestations (LineSuggestion)
 

@@ -15,6 +15,7 @@ import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
+import { normalizeDocumentCurrency } from "../domain/currency.js";
 
 type IdParams = { id: string };
 
@@ -95,12 +96,12 @@ function normalizedCustomValidityDate(body: DevisBody) {
 async function resolveLinesAndTotal(prisma: any, userId: string, rawLines: LineInput[]) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { countryCode: true, vatRegime: true },
+    select: { countryCode: true, vatRegime: true, defaultCurrency: true },
   });
   const pack = packFor(user?.countryCode ?? "CH");
   const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
   const totals = computeVatTotals(lines);
-  return { lines, totals };
+  return { lines, totals, currency: normalizeDocumentCurrency(user?.defaultCurrency, pack.currency) };
 }
 
 const devisBodySchema = {
@@ -128,6 +129,7 @@ const pdfPreviewBodySchema = {
   additionalProperties: false,
   properties: {
     number: { type: ["string", "null"] },
+    currency: { type: ["string", "null"], enum: ["CHF", "EUR", "USD", "GBP", null] },
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
@@ -230,7 +232,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
-    const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
+    const { lines, totals, currency } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
     const amountCts = totals.totalCts;
 
     if (amountCts <= 0) {
@@ -248,6 +250,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
             number,
             status: parseStatus("devis", body.status) ?? "DRAFT",
             amountCts,
+            currency,
             date: body.date,
             // Date métier (source de vérité des calculs de validité). La chaîne
             // `date` reste purement d'affichage.
@@ -478,6 +481,7 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
               number,
               status: "DRAFT",
               amountCts: d.amountCts,
+              currency: d.currency,
               date: d.date,
               payment: d.payment,
               legal: d.legal,

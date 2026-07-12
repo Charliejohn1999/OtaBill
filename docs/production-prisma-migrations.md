@@ -99,3 +99,27 @@ tables ou colonnes. Si un retour applicatif est impératif après mise en servic
 restaurer le dump préalable dans une base séparée, valider son intégrité, puis
 basculer explicitement. Les factures émises avec le nouveau verrou ne doivent
 jamais être réécrites par un ancien binaire.
+
+## Remédiation 20260712130000 — devise et contrat PDF v2
+
+Cette migration ajoute `currency` aux devis/factures, la backfill depuis la
+devise du propriétaire (repli CH→CHF, autres→EUR), puis pose une contrainte
+`CHF|EUR|USD|GBP`. Elle archive aussi les options PDF sans effet dans
+`DocumentSettings.legacySettings` avant de supprimer leurs colonnes.
+
+Avant déploiement : backup complet, `prisma migrate status`, puis requêtes de
+contrôle du nombre de documents et des devises de profil. Après déploiement :
+
+```bash
+cd backend
+npx prisma migrate deploy
+npm run prisma:drift
+psql "$DATABASE_URL" -c 'SELECT "currency", count(*) FROM "Facture" GROUP BY 1;'
+psql "$DATABASE_URL" -c 'SELECT count(*) FROM "DocumentSettings" WHERE "legacySettings" IS NOT NULL;'
+```
+
+Ne jamais régénérer les artefacts déjà émis : leur PDF reste la preuve figée.
+Pour un rollback applicatif, préférer un roll-forward. Si l'ancien binaire doit
+absolument être restauré, restaurer le backup dans une base séparée. À défaut,
+les colonnes legacy peuvent être recréées depuis les clés de `legacySettings`,
+mais cette opération doit être testée hors production avant bascule.

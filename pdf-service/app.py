@@ -10,7 +10,7 @@ Lancement :
 
 from fastapi import FastAPI, Response
 from pydantic import BaseModel, ConfigDict
-from typing import Any, Optional
+from typing import Any, Optional, Literal
 
 from context import build_context
 from render import THEMES, render_pdf_bytes, SAMPLE
@@ -21,7 +21,9 @@ app = FastAPI(title="OtaBill PDF service", version="1.0.0")
 class RenderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    contractVersion: Literal[2]
     docType: str
+    currency: Literal["CHF", "EUR", "USD", "GBP"]
     document: dict[str, Any]
     client: Optional[dict[str, Any]] = None
     emitter: Optional[dict[str, Any]] = None

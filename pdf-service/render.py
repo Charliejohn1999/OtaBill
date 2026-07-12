@@ -11,8 +11,11 @@ due_label="Date d'échéance", due_date="À réception".
 """
 
 from pathlib import Path
+from base64 import b64decode
+from urllib.parse import unquote, urlparse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from weasyprint import HTML
+from weasyprint.urls import URLFetcherResponse
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 
@@ -24,6 +27,39 @@ THEMES = {
         "decor": "#D2D9E3", "decor_fill": "#E4EBF4",
     },
 }
+
+
+def safe_url_fetcher(url: str):
+    """Autorise uniquement les data URI d'image et les polices embarquées.
+
+    Les schémas réseau sont interdits afin qu'un logo ou du CSS utilisateur ne
+    puisse transformer WeasyPrint en client SSRF. Les fichiers locaux sont
+    limités au répertoire versionné des templates.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme == "data":
+        header, separator, encoded = parsed.path.partition(",")
+        media_type = header.split(";", 1)[0].lower()
+        if media_type not in {"image/png", "image/jpeg", "image/webp"}:
+            raise ValueError("Seules les images PNG, JPEG et WebP embarquées sont autorisées.")
+        if not separator or ";base64" not in header.lower():
+            raise ValueError("L'image PDF doit être une data URI base64.")
+        return URLFetcherResponse(url, b64decode(encoded, validate=True), {"Content-Type": media_type})
+    if parsed.scheme == "file":
+        requested = Path(unquote(parsed.path)).resolve()
+        root = TEMPLATES_DIR.resolve()
+        try:
+            requested.relative_to(root)
+            inside_templates = True
+        except ValueError:
+            inside_templates = False
+        if requested.is_file() and inside_templates and requested.suffix.lower() in {".ttf", ".otf", ".woff", ".woff2"}:
+            mime = {
+                ".ttf": "font/ttf", ".otf": "font/otf",
+                ".woff": "font/woff", ".woff2": "font/woff2",
+            }[requested.suffix.lower()]
+            return URLFetcherResponse(url, requested.read_bytes(), {"Content-Type": mime})
+    raise ValueError(f"Ressource PDF externe interdite: {parsed.scheme or 'chemin local'}")
 
 
 def _render_html(context: dict, theme: str = "default") -> str:
@@ -44,7 +80,7 @@ def render_pdf_bytes(context: dict, theme: str = "default") -> bytes:
     """Génère le PDF en mémoire et renvoie ses octets (pour le microservice HTTP)."""
     html_str = _render_html(context, theme)
     # base_url = dossier des templates pour résoudre fonts/*.ttf
-    return HTML(string=html_str, base_url=str(TEMPLATES_DIR)).write_pdf()
+    return HTML(string=html_str, base_url=str(TEMPLATES_DIR), url_fetcher=safe_url_fetcher).write_pdf()
 
 
 def render_pdf(context: dict, out_path: str, theme: str = "default") -> str:

@@ -7,6 +7,8 @@ import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
 import { unitLabel } from "../domain/units.js";
 import { parseValidityMode, resolveValidity } from "../domain/validity.js";
+import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
+import { safeLogoDataUri } from "../domain/pdfAssets.js";
 
 export type DocType = "devis" | "facture";
 
@@ -41,6 +43,7 @@ export type PreviewLine = {
 };
 
 export type PdfPreviewInput = {
+  currency?: string | null;
   number?: string | null;
   date?: string | null;
   payment?: string | null;
@@ -110,6 +113,7 @@ const userSelect = {
 } as const;
 
 const ACTIVE_PDF_THEME = "default";
+export const PDF_CONTRACT_VERSION = 2;
 
 function normalizePdfTheme(_theme?: string | null) {
   return ACTIVE_PDF_THEME;
@@ -210,8 +214,9 @@ async function loadEmitterAndSettings(prisma: PrismaClient, userId: string) {
 type Emitter = Awaited<ReturnType<typeof loadEmitterAndSettings>>[0];
 type Settings = Awaited<ReturnType<typeof loadEmitterAndSettings>>[1];
 
-function buildPayload(args: {
+export function buildPayload(args: {
   docType: DocType;
+  currency: DocumentCurrency;
   theme: string;
   document: Record<string, unknown>;
   client: ClientInput;
@@ -237,7 +242,9 @@ function buildPayload(args: {
   mentions?: Record<string, any> | null;
 }) {
   return {
+    contractVersion: PDF_CONTRACT_VERSION,
     docType: args.docType,
+    currency: args.currency,
     paymentSection: args.paymentSection ?? null,
     vat: args.vat ?? null,
     theme: normalizePdfTheme(args.theme),
@@ -283,7 +290,7 @@ const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) {
   const isFacture = docType === "facture";
-  const logo = (s.showLogo ?? true) && s.logoImage ? String(s.logoImage) : null;
+  const logo = (s.showLogo ?? true) ? safeLogoDataUri(s.logoImage) : null;
   const footer = (s.showFooter ?? true) ? (s.footerText ?? null) : null;
   const showIban = (s.showIban ?? true) && (isFacture ? (s.showIbanOnInvoices ?? true) : (s.showIbanOnQuotes ?? false));
   const showBic = (s.showBic ?? true) && (isFacture ? (s.showBicOnInvoices ?? true) : (s.showBicOnQuotes ?? false));
@@ -324,6 +331,7 @@ export async function generateDocumentPdf(
   let client: ClientInput;
   let docPdfSettings: Record<string, any> = {};
   let loadedFacture: { number: string; kind: string; amountCts: number; client: any } | null = null;
+  let documentCurrency: DocumentCurrency;
   let rawVatLines: VatLine[] = [];
 
   if (docType === "devis") {
@@ -333,6 +341,7 @@ export async function generateDocumentPdf(
     });
     if (!devis) throw new PdfDocumentNotFoundError(docType);
     client = devis.client;
+    documentCurrency = normalizeDocumentCurrency(devis.currency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (devis.pdfSettings as Record<string, any>) ?? {};
     const validity = resolveValidity(parseValidityMode(devis.validityMode), devis.validityDate);
     document = {
@@ -357,6 +366,7 @@ export async function generateDocumentPdf(
     if (!facture) throw new PdfDocumentNotFoundError(docType);
     loadedFacture = facture;
     client = facture.client;
+    documentCurrency = normalizeDocumentCurrency(facture.currency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (facture.pdfSettings as Record<string, any>) ?? {};
     document = {
       number: facture.number,
@@ -381,7 +391,7 @@ export async function generateDocumentPdf(
     ? packFor((user as any).countryCode ?? "CH").paymentSection({
         emitter: user as any,
         client: loadedFacture.client,
-        document: { number: loadedFacture.number, amountCts: loadedFacture.amountCts },
+        document: { number: loadedFacture.number, amountCts: loadedFacture.amountCts, currency: documentCurrency },
       })
     : null;
 
@@ -394,6 +404,7 @@ export async function generateDocumentPdf(
 
   const payload = buildPayload({
     docType,
+    currency: documentCurrency,
     theme: opts.theme || docPdfSettings.pdfTheme || settings?.pdfTheme || ACTIVE_PDF_THEME,
     document,
     client,
@@ -424,6 +435,8 @@ export async function generateDocumentPdfPreview(
 ): Promise<GeneratedPdf> {
   const { userId, docType, input } = opts;
   const [user, settings] = await loadEmitterAndSettings(prisma, userId);
+  const previewPack = packFor(((user as any)?.countryCode as string) ?? "CH");
+  const documentCurrency = normalizeDocumentCurrency(input.currency, previewPack.currency);
 
   const document: Record<string, unknown> = {
     number: input.number ?? "",
@@ -447,7 +460,6 @@ export async function generateDocumentPdfPreview(
   }
 
   // Aperçu : taux résolus comme à l'enregistrement, totaux identiques.
-  const previewPack = packFor(((user as any)?.countryCode as string) ?? "CH");
   const previewRegime = ((user as any)?.vatRegime as string) ?? "FRANCHISE";
   const previewVatLines = await assignVatRates(
     prisma,
@@ -467,7 +479,7 @@ export async function generateDocumentPdfPreview(
     ? packFor((user as any).countryCode ?? "CH").paymentSection({
         emitter: user as any,
         client: (input.client as any) ?? null,
-        document: { number: input.number || "F-0000-0000", amountCts: previewAmountCts },
+        document: { number: input.number || "F-0000-0000", amountCts: previewAmountCts, currency: documentCurrency },
       })
     : null;
 
@@ -489,6 +501,7 @@ export async function generateDocumentPdfPreview(
 
   const payload = buildPayload({
     docType,
+    currency: documentCurrency,
     theme: input.theme || settings?.pdfTheme || ACTIVE_PDF_THEME,
     document,
     client: input.client ?? {},

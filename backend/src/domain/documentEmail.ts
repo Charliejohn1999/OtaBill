@@ -7,6 +7,7 @@ import { fromCents } from "./money.js";
 type DocForEmail = {
   number: string;
   amountCts: number;
+  currency?: string | null;
   payment?: string | null;
 };
 
@@ -44,7 +45,7 @@ export function defaultEmailBody(
   emitter: EmitterForEmail,
   client: ClientForEmail,
 ) {
-  const currency = emitter.defaultCurrency || "CHF";
+  const currency = doc.currency || emitter.defaultCurrency || "CHF";
   const amount = formatAmount(doc.amountCts, currency);
   const greeting = client.contact?.trim() || client.name?.trim() || "Madame, Monsieur";
   const from = senderName(emitter) || "Votre prestataire";

@@ -12,7 +12,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 # les tests de rendu plutôt que de faire échouer la suite du mapper.
 weasyprint = pytest.importorskip("weasyprint", reason="WeasyPrint non installé")
 from app import RenderRequest  # noqa: E402
-from render import render_pdf_bytes, _render_html, SAMPLE, THEMES  # noqa: E402
+from render import render_pdf_bytes, _render_html, safe_url_fetcher, SAMPLE, THEMES  # noqa: E402
 
 
 def test_personalization_gates_apply_to_the_single_template():
@@ -40,7 +40,9 @@ def test_personalization_gates_apply_to_the_single_template():
 
 def test_render_request_accepts_active_personalization_blocks():
     req = RenderRequest(
+        contractVersion=2,
         docType="devis",
+        currency="CHF",
         document={},
         logo="data:image/png;base64,AAAA",
         footer="Merci",
@@ -57,7 +59,21 @@ def test_render_request_accepts_active_personalization_blocks():
 
 def test_render_request_rejects_unknown_blocks():
     with pytest.raises(ValidationError):
-        RenderRequest(docType="devis", document={}, legacyPdfOptions={"ignored": True})
+        RenderRequest(contractVersion=2, docType="devis", currency="CHF", document={}, legacyPdfOptions={"ignored": True})
+
+
+def test_render_request_requires_the_versioned_contract():
+    with pytest.raises(ValidationError):
+        RenderRequest(docType="devis", currency="CHF", document={})
+    with pytest.raises(ValidationError):
+        RenderRequest(contractVersion=1, docType="devis", currency="CHF", document={})
+
+
+def test_weasyprint_fetcher_blocks_network_and_arbitrary_files():
+    with pytest.raises(ValueError):
+        safe_url_fetcher("http://169.254.169.254/latest/meta-data")
+    with pytest.raises(ValueError):
+        safe_url_fetcher("file:///etc/passwd")
 
 
 def _is_pdf(data: bytes) -> bool:

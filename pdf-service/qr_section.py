@@ -5,8 +5,9 @@ Le backend envoie une spec `paymentSection` de type `qr_bill` (construite par
 le Country Pack CH) ; ce module la transforme en SVG de partie paiement
 (récépissé + section paiement, 210 × 105 mm) via la librairie `qrbill`.
 
-Un échec de génération ne doit JAMAIS faire échouer le rendu du document :
-le backend valide en amont, et en dernier recours le PDF sort sans section QR.
+Une section absente reste autorisée. En revanche, une section explicitement
+fournie mais invalide fait échouer le rendu : une facture ne doit jamais être
+émise silencieusement sans son moyen de paiement.
 """
 
 import logging
@@ -15,6 +16,10 @@ from io import StringIO
 from qrbill import QRBill
 
 logger = logging.getLogger("uvicorn.error")
+
+
+class QRBillValidationError(ValueError):
+    pass
 
 
 def _split_postal_city(line2: str | None) -> tuple[str | None, str | None]:
@@ -61,14 +66,15 @@ def _qrbill_party(party: dict | None) -> dict | None:
 
 
 def qr_bill_svg(spec: dict) -> str | None:
-    """Rend la partie paiement en SVG, ou None si la spec est inutilisable."""
-    if not spec or spec.get("type") != "qr_bill":
+    """Rend la partie paiement en SVG ; une spec fournie doit être valide."""
+    if not spec:
         return None
+    if spec.get("type") != "qr_bill":
+        raise QRBillValidationError("Type de section paiement non pris en charge.")
 
     creditor = _qrbill_party(spec.get("creditor"))
     if not creditor:
-        logger.warning("QR-facture ignorée : créancier incomplet")
-        return None
+        raise QRBillValidationError("Créancier QR incomplet.")
 
     debtor = _qrbill_party(spec.get("debtor"))
     try:
@@ -85,6 +91,6 @@ def qr_bill_svg(spec: dict) -> str | None:
         out = StringIO()
         bill.as_svg(out)
         return out.getvalue()
-    except Exception:  # noqa: BLE001 — le rendu du document prime sur le QR
-        logger.exception("QR-facture ignorée : spec invalide")
-        return None
+    except Exception as exc:  # noqa: BLE001 — adaptation d'une bibliothèque tierce
+        logger.exception("QR-facture invalide : rendu refusé")
+        raise QRBillValidationError(f"QR-facture invalide: {exc}") from exc

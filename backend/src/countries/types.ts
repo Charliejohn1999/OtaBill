@@ -59,14 +59,26 @@ export type IssueValidationInput = {
     city?: string | null;
     vatNumber?: string | null;
     vatRegime?: string | null;
+    iban?: string | null;
+    qrIban?: string | null;
+    defaultCurrency?: string | null;
+    country?: string | null;
   };
   client?: {
     name?: string | null;
     address?: string | null;
     addressLine1?: string | null;
+    postalCode?: string | null;
     city?: string | null;
+    country?: string | null;
   } | null;
   lines: Array<{ label?: string | null; vatRatePpm?: number | null }>;
+  document?: {
+    number: string;
+    kind?: string | null;
+    amountCts: number;
+    currency: string;
+  };
 };
 
 export type PaymentSectionInput = {
@@ -91,6 +103,7 @@ export type PaymentSectionInput = {
   document: {
     number: string;
     amountCts: number;
+    currency: string;
   };
 };
 

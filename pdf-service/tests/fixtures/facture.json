@@ -1,5 +1,7 @@
 {
+  "contractVersion": 2,
   "docType": "facture",
+  "currency": "EUR",
   "document": {
     "number": "F-2026-0001",
     "date": "2026-06-10",

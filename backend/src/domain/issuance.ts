@@ -46,6 +46,7 @@ function buildSnapshot(facture: any, user: any, settings: any, issuedAt: Date) {
     kind: facture.kind,
     statusAtIssue: facture.status,
     amountCts: facture.amountCts,
+    currency: facture.currency,
     date: facture.date,
     issueDate: facture.issueDate ? new Date(facture.issueDate).toISOString() : null,
     due: facture.due,
@@ -180,6 +181,12 @@ export async function issueFactureIfNeeded(
         emitter: { ...user, vatRegime: user.vatRegime },
         client: facture.client,
         lines: facture.lines,
+        document: {
+          number: facture.number,
+          kind: facture.kind,
+          amountCts: facture.amountCts,
+          currency: facture.currency,
+        },
       });
       if (issues.length > 0) throw new IssueValidationError(issues);
     }

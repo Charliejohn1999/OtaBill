@@ -1,5 +1,7 @@
 {
+  "contractVersion": 2,
   "docType": "devis",
+  "currency": "EUR",
   "document": {
     "number": "D-2026-0013",
     "date": "2026-06-09",

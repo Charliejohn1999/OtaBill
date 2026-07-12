@@ -47,7 +47,7 @@ function formatDate(value: Date | null | undefined): string {
 }
 
 export type ExecuteReminderParams = {
-  facture: { id: string; userId: string; number: string; amountCts: number; dueDate: Date | null; client?: { name?: string | null; email?: string | null } | null };
+  facture: { id: string; userId: string; number: string; amountCts: number; currency?: string | null; dueDate: Date | null; client?: { name?: string | null; email?: string | null } | null };
   user: any;
   stage: number;
   tone: ReminderTone;
@@ -105,7 +105,7 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
     senderName: identity.senderName,
     clientName: facture.client?.name || "",
     number: facture.number,
-    amountLabel: formatMoney(facture.amountCts, user?.defaultCurrency),
+    amountLabel: formatMoney(facture.amountCts, facture.currency || user?.defaultCurrency),
     dueDateLabel: formatDate(facture.dueDate),
     daysOverdue,
     publicUrl,

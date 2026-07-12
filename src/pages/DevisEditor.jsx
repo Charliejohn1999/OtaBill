@@ -275,6 +275,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   const previewParams = {
     docId: existing?.number || "APERÇU", date: issueDateInput,
+    currency: existing?.currency || null,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
     subtitle, showSubtitle, validityMode, validityDate,
