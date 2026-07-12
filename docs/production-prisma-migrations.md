@@ -123,3 +123,45 @@ Pour un rollback applicatif, préférer un roll-forward. Si l'ancien binaire doi
 absolument être restauré, restaurer le backup dans une base séparée. À défaut,
 les colonnes legacy peuvent être recréées depuis les clés de `legacySettings`,
 mais cette opération doit être testée hors production avant bascule.
+
+## Remédiations 20260712160000 / 20260712163000 — outbox et liens versionnés
+
+Cette migration est additive : elle complète `EmailMessage`, crée
+`PublicDocumentAccess`, migre les liens déjà distribués et pose les unicités
+`(userId, idempotencyKey)` et `(provider, providerId)`. Les messages historiques
+reçoivent des valeurs `legacy:<id>` uniques ; leur destinataire, sujet, corps,
+statut et identifiant provider restent inchangés.
+
+La migration suivante `20260712163000_public_access_pdf_versions` ajoute à
+chaque accès le PDF exact, son hash et sa taille. Elle backfill les accès legacy
+depuis les artefacts existants et vérifie en base la cohérence
+octets/hash/métadonnées. Un lien distribué ne peut donc pas se mettre à servir
+une version ultérieure du devis.
+
+Avant déploiement, sauvegarder puis rechercher les doublons historiques de
+`providerId` et compter les anciens liens. La migration accepte ces doublons en
+attribuant un provider legacy distinct à chaque ligne :
+
+```bash
+psql "$DATABASE_URL" -c 'SELECT "providerId", count(*) FROM "EmailMessage" WHERE "providerId" IS NOT NULL GROUP BY 1 HAVING count(*) > 1;'
+psql "$DATABASE_URL" -c 'SELECT (SELECT count(*) FROM "Devis" WHERE "publicTokenHash" IS NOT NULL) AS devis_links, (SELECT count(*) FROM "Facture" WHERE "publicTokenHash" IS NOT NULL) AS facture_links;'
+cd backend
+npx prisma migrate deploy
+npm run prisma:drift
+```
+
+Contrôles post-migration :
+
+```bash
+psql "$DATABASE_URL" -c 'SELECT status, count(*) FROM "EmailMessage" GROUP BY 1;'
+psql "$DATABASE_URL" -c 'SELECT "docType", count(*) FROM "PublicDocumentAccess" GROUP BY 1;'
+psql "$DATABASE_URL" -c 'SELECT count(*) FROM "EmailMessage" WHERE provider IS NULL OR "idempotencyKey" IS NULL OR "payloadHash" IS NULL;'
+```
+
+Déployer ensuite le backend et le frontend ensemble : l'API exige désormais le
+header `Idempotency-Key` sur les envois documentaires. Conserver
+`PUBLIC_LINK_SECRET` durablement ; le remplacer invaliderait la capacité à
+reproduire les tokens des retries en cours. Le rollback est roll-forward : ne
+pas supprimer la table d'accès ni les colonnes outbox. Un ancien backend peut
+lire les anciennes colonnes mais ferait à nouveau tourner les liens ; il ne doit
+donc pas être remis en service après activation des nouveaux envois.

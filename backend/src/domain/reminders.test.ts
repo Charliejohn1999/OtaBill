@@ -21,8 +21,9 @@ function makeCtx(over: Partial<any> = {}) {
     seq: 0,
     events: [] as any[],
     emails: [] as any[],
+    publicAccesses: [] as any[],
     facture: {
-      id: "f1", userId: "u1", number: "F-2026-0001", amountCts: 50000,
+      id: "f1", userId: "u1", number: "F-2026-0001", amountCts: 50000, currency: "CHF",
       dueDate: new Date("2026-07-01T00:00:00Z"), status: "SENT",
       client: { name: "Client A", email: "client@x.ch" },
       ...over,
@@ -56,7 +57,52 @@ function makeCtx(over: Partial<any> = {}) {
       update: async () => ({}),
       findMany: async () => [{ ...state.facture, user: { id: "u1", company: "Studio", email: "u@studio.ch", defaultCurrency: "CHF" }, reminders: [...state.reminders.values()].map((r) => ({ stage: r.stage, status: r.status })) }],
     },
-    emailMessage: { create: async ({ data }: any) => { const e = { id: "e" + ++state.seq, ...data }; state.emails.push(e); return e; } },
+    publicDocumentAccess: {
+      upsert: async ({ where, create }: any) => {
+        const existing = state.publicAccesses.find((row: any) => row.tokenHash === where.tokenHash);
+        if (existing) return existing;
+        const row = { id: "pa" + ++state.seq, ...create };
+        state.publicAccesses.push(row);
+        return row;
+      },
+    },
+    emailMessage: {
+      create: async ({ data }: any) => {
+        if (state.emails.some((row: any) => row.userId === data.userId && row.idempotencyKey === data.idempotencyKey)) {
+          const error: any = new Error("duplicate intent");
+          error.code = "P2002";
+          throw error;
+        }
+        const now = new Date();
+        const row = { id: "e" + ++state.seq, attempts: 0, providerId: null, error: null, createdAt: now, updatedAt: now, ...data };
+        state.emails.push(row);
+        return { ...row };
+      },
+      findUnique: async ({ where }: any) => {
+        if (where.id) return state.emails.find((row: any) => row.id === where.id) ?? null;
+        if (where.userId_idempotencyKey) {
+          return state.emails.find((row: any) =>
+            row.userId === where.userId_idempotencyKey.userId
+            && row.idempotencyKey === where.userId_idempotencyKey.idempotencyKey) ?? null;
+        }
+        return null;
+      },
+      updateMany: async ({ where, data }: any) => {
+        const row = state.emails.find((item: any) => item.id === where.id);
+        if (!row || (where.status?.in && !where.status.in.includes(row.status))) return { count: 0 };
+        Object.assign(row, data, {
+          attempts: data.attempts?.increment ? row.attempts + data.attempts.increment : row.attempts,
+          updatedAt: new Date(),
+        });
+        return { count: 1 };
+      },
+      update: async ({ where, data }: any) => {
+        const row = state.emails.find((item: any) => item.id === where.id);
+        if (!row) throw new Error("email not found");
+        Object.assign(row, data, { updatedAt: new Date() });
+        return { ...row };
+      },
+    },
     documentEvent: {
       create: async ({ data }: any) => {
         if (data.dedupeKey && state.events.some((x: any) => x.dedupeKey === data.dedupeKey)) { const e: any = new Error("d"); e.code = "P2002"; throw e; }
@@ -65,6 +111,7 @@ function makeCtx(over: Partial<any> = {}) {
       },
     },
   };
+  prisma.$transaction = async (input: any) => typeof input === "function" ? input(prisma) : Promise.all(input);
   return { prisma, state };
 }
 
@@ -84,7 +131,7 @@ test("a successful reminder is sent, recorded, and emits exactly one REMINDER_SE
   assert.equal(state.reminders.get("f1:2").status, "sent");
   assert.equal(state.emails.filter((e: any) => e.status === "sent").length, 1);
   assert.equal(state.events.filter((e: any) => e.type === "REMINDER_SENT").length, 1);
-  assert.equal(state.events[0].metadata.stageLabel, "Deuxième relance");
+  assert.equal(state.events.find((e: any) => e.type === "REMINDER_SENT").metadata.stageLabel, "Deuxième relance");
 });
 
 test("re-running the same stage is idempotent (already sent -> skipped)", async () => {

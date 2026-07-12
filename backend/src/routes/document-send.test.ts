@@ -45,9 +45,85 @@ async function withApp(app: FastifyInstance, run: () => Promise<void>) {
 }
 
 const FAKE_PDF = Buffer.from("%PDF-fake-content");
+const SEND_HEADERS = { "idempotency-key": "intent-document-send-0001" };
 
 function emailRecordMock() {
   return mockFn(async (args: any) => ({ id: "email-1", createdAt: new Date("2026-07-09T12:00:00Z"), ...args.data }));
+}
+
+function withOutboxDefaults(prisma: any) {
+  const records = new Map<string, any>();
+  const accesses = new Map<string, any>();
+  const originalEmail = prisma.emailMessage ?? {};
+  const originalAccess = prisma.publicDocumentAccess ?? {};
+  let emailSeq = 0;
+  let accessSeq = 0;
+
+  const emailMessage = {
+    ...originalEmail,
+    create: async (args: any) => {
+      const composite = `${args.data.userId}:${args.data.idempotencyKey}`;
+      if ([...records.values()].some((row) => `${row.userId}:${row.idempotencyKey}` === composite)) {
+        const error: any = new Error("duplicate email intent");
+        error.code = "P2002";
+        throw error;
+      }
+      const created = originalEmail.create
+        ? await originalEmail.create(args)
+        : { id: `email-${++emailSeq}`, createdAt: new Date("2026-07-09T12:00:00Z"), ...args.data };
+      const row = { attempts: 0, providerId: null, error: null, updatedAt: created.createdAt, ...created };
+      records.set(row.id, row);
+      return { ...row };
+    },
+    findUnique: async ({ where }: any) => {
+      let row: any = null;
+      if (where.id) row = records.get(where.id) ?? null;
+      if (where.userId_idempotencyKey) {
+        row = [...records.values()].find((item) =>
+          item.userId === where.userId_idempotencyKey.userId
+          && item.idempotencyKey === where.userId_idempotencyKey.idempotencyKey) ?? null;
+      }
+      if (row) return { ...row };
+      return originalEmail.findUnique ? originalEmail.findUnique({ where }) : null;
+    },
+    updateMany: async ({ where, data }: any) => {
+      const row = records.get(where.id);
+      if (!row || (where.status?.in && !where.status.in.includes(row.status))) return { count: 0 };
+      Object.assign(row, data, {
+        attempts: data.attempts?.increment ? row.attempts + data.attempts.increment : (data.attempts ?? row.attempts),
+        updatedAt: new Date(),
+      });
+      records.set(row.id, row);
+      return { count: 1 };
+    },
+    update: async ({ where, data }: any) => {
+      const row = records.get(where.id);
+      if (!row) throw new Error(`unknown email ${where.id}`);
+      Object.assign(row, data, { updatedAt: new Date() });
+      records.set(row.id, row);
+      return { ...row };
+    },
+  };
+
+  const publicDocumentAccess = {
+    ...originalAccess,
+    upsert: async ({ where, create }: any) => {
+      if (accesses.has(where.tokenHash)) return { ...accesses.get(where.tokenHash) };
+      const row = originalAccess.upsert
+        ? await originalAccess.upsert({ where, create, update: {} })
+        : { id: `access-${++accessSeq}`, ...create };
+      accesses.set(where.tokenHash, row);
+      return { ...row };
+    },
+  };
+
+  const wrapped: any = { ...prisma, emailMessage, publicDocumentAccess };
+  wrapped.$transaction = async (input: any) => {
+    if (typeof input === "function") return input(wrapped);
+    if (prisma.$transaction) return prisma.$transaction(input);
+    return Promise.all(input);
+  };
+  return wrapped;
 }
 
 const EMITTER = { id: "user-a", name: "Alex", company: "Studio", email: "alex@studio.test", defaultCurrency: "CHF" };
@@ -56,12 +132,11 @@ const EMITTER = { id: "user-a", name: "Alex", company: "Studio", email: "alex@st
 
 async function buildDevisApp(prisma: any, mailer: Mailer) {
   // Défauts pour le flux de partage public (token/artefact) ; surchargeables.
-  const withDefaults = {
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+  const withDefaults = withOutboxDefaults({
     devisArtifact: { upsert: async () => ({}) },
     devisAcceptance: { findUnique: async () => null },
     ...prisma,
-  };
+  });
   const app = Fastify({ logger: false });
   app.decorate("prisma", withDefaults);
   app.addHook("onRequest", async (request) => {
@@ -95,17 +170,19 @@ function draftDevis(overrides: Record<string, unknown> = {}) {
 test("sending a draft devis emails the client with the PDF, records it and moves to SENT", async () => {
   const mailer = fakeMailer(() => ({ id: "provider-123" }));
   const emailCreate = emailRecordMock();
+  const artifactUpsert = mockFn(async () => ({}));
   const devisUpdate = mockFn(async (args: any) => draftDevis({ status: args.data.status }));
   const prisma = {
     devis: { findFirst: mockFn(async () => draftDevis()), update: devisUpdate },
     user: { findUnique: mockFn(async () => EMITTER) },
+    devisArtifact: { upsert: artifactUpsert },
     emailMessage: { create: emailCreate },
     documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS, payload: {} });
 
     assert.equal(response.statusCode, 200);
     const body = JSON.parse(response.body);
@@ -124,12 +201,13 @@ test("sending a draft devis emails the client with the PDF, records it and moves
     assert.equal(mailer.sent[0].attachments?.[0].filename, "D-2026-0001.pdf");
     assert.equal(mailer.sent[0].attachments?.[0].content.toString(), FAKE_PDF.toString());
 
-    // Historique enregistré en « sent », statut passé à SENT.
-    assert.equal(emailCreate.calls[0][0].data.status, "sent");
+    // L'intention est d'abord persistée dans l'outbox avant tout appel réseau.
+    assert.equal(emailCreate.calls[0][0].data.status, "queued");
     assert.ok(devisUpdate.calls.some((c) => c[0].data.status === "SENT"));
     // Traçabilité : le From/Reply-To exact envoyé est persisté sur le record.
     assert.equal(emailCreate.calls[0][0].data.fromHeader, `Studio <${COMMERCIAL_ADDR}>`);
     assert.equal(emailCreate.calls[0][0].data.replyTo, "alex@studio.test");
+    assert.equal(artifactUpsert.calls.length, 1);
   });
 });
 
@@ -148,6 +226,7 @@ test("a custom recipient, subject, message and cc-self are honored", async () =>
     const response = await app.inject({
       method: "POST",
       url: "/api/devis/dev-1/send",
+      headers: SEND_HEADERS,
       payload: { to: "autre@client.test", subject: "Votre devis", message: "Bonjour,\n\nCi-joint.", ccSelf: true },
     });
 
@@ -172,7 +251,7 @@ test("a custom sender name and reply-to are used in the commercial identity", as
   const app = await buildDevisApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS, payload: {} });
 
     assert.equal(response.statusCode, 200);
     assert.equal(mailer.sent[0].from, `Atelier Dupont <${COMMERCIAL_ADDR}>`);
@@ -192,7 +271,7 @@ test("a devis without a client email and no recipient is rejected before sending
   const app = await buildDevisApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS, payload: {} });
 
     assert.equal(response.statusCode, 400);
     assert.match(JSON.parse(response.body).error, /adresse email/i);
@@ -206,17 +285,19 @@ test("a provider failure is recorded as failed, returned as 200 with a failed em
     throw new MailerError("Resend a répondu 403 : domaine non vérifié");
   });
   const emailCreate = emailRecordMock();
+  const artifactUpsert = mockFn(async () => ({}));
   const devisUpdate = mockFn(async () => ({}));
   const prisma = {
     devis: { findFirst: mockFn(async () => draftDevis()), update: devisUpdate },
     user: { findUnique: mockFn(async () => EMITTER) },
+    devisArtifact: { upsert: artifactUpsert },
     emailMessage: { create: emailCreate },
     documentEvent: { create: async () => ({}) },
   };
   const app = await buildDevisApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS, payload: {} });
 
     // La requête aboutit (200) mais l'email porte le statut « failed » et le
     // motif : un proxy avalant les corps 5xx ne peut plus masquer l'erreur.
@@ -224,10 +305,11 @@ test("a provider failure is recorded as failed, returned as 200 with a failed em
     const body = JSON.parse(response.body);
     assert.equal(body.email.status, "failed");
     assert.match(body.email.error, /domaine non vérifié/);
-    // Tentative tracée en « failed », statut du devis inchangé (la rotation du
-    // token public ne touche pas au statut).
-    assert.equal(emailCreate.calls[0][0].data.status, "failed");
+    // L'intention a été mise en file avant de devenir « failed » ; le statut
+    // métier du devis reste inchangé.
+    assert.equal(emailCreate.calls[0][0].data.status, "queued");
     assert.ok(!devisUpdate.calls.some((c) => c[0].data.status));
+    assert.equal(artifactUpsert.calls.length, 0);
   });
 });
 
@@ -243,7 +325,7 @@ test("an already accepted devis is emailed without downgrading its status", asyn
   const app = await buildDevisApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS, payload: {} });
 
     assert.equal(response.statusCode, 200);
     assert.equal(JSON.parse(response.body).devis.status, "accepté");
@@ -279,7 +361,7 @@ test("email history lists past sends, most recent first", async () => {
 
 async function buildFactureApp(prisma: any, mailer: Mailer) {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", withOutboxDefaults(prisma));
   app.addHook("onRequest", async (request) => {
     (request as any).user = { userId: "user-a" };
   });
@@ -298,6 +380,7 @@ function facture(overrides: Record<string, unknown> = {}) {
     kind: "INVOICE",
     status: "DRAFT",
     amountCts: 35000,
+    currency: "CHF",
     issuedAt: null,
     snapshot: null,
     relatedFactureId: null,
@@ -357,11 +440,11 @@ test("sending an already issued paid facture reuses the frozen PDF and keeps the
   const app = await buildFactureApp(prisma, mailer);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/send", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/send", headers: SEND_HEADERS, payload: {} });
 
     assert.equal(response.statusCode, 200);
-    // Déjà émise : aucun nouvel artifact, statut « payée » préservé (la rotation
-    // du token public ne touche pas au statut).
+    // Déjà émise : aucun nouvel artifact, statut « payée » préservé (l'ajout
+    // d'un accès public versionné ne touche pas au statut).
     assert.equal(artifactCreate.calls.length, 0);
     assert.equal(JSON.parse(response.body).facture.status, "payée");
     assert.ok(!factureUpdate.calls.some((c) => c[0].data.status));

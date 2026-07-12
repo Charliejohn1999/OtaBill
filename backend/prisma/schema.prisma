@@ -96,6 +96,7 @@ model User {
   sessions         Session[]
   emailVerifications EmailVerificationToken[]
   emailMessages    EmailMessage[]
+  publicDocumentAccesses PublicDocumentAccess[]
   documentEvents   DocumentEvent[]
   documentCounters DocumentCounter[]
 
@@ -333,14 +334,15 @@ model Devis {
   aiDrafts  AiDraft[]
   attachments DevisAttachment[]
   emailMessages EmailMessage[]
+  publicAccesses PublicDocumentAccess[]
   events        DocumentEvent[]
   // Date métier (date d'émission du document) : source de vérité des calculs de
   // validité. Distincte de createdAt (date technique de persistance). NULL sur
   // les anciennes lignes -> repli createdAt documenté.
   issueDate DateTime?
-  // Accès public : on stocke le HASH SHA-256 du token, jamais le token en clair
-  // (une fuite de base ne permet pas d'ouvrir les documents). Régénéré à chaque
-  // envoi (rotation) -> une seule vérité publique valide à la fois.
+  // Compatibilité des anciens accès publics : hash SHA-256 du dernier token
+  // créé avant l'introduction de PublicDocumentAccess. Les nouveaux envois ne
+  // modifient plus ce champ et conservent tous les liens précédents.
   publicTokenHash String? @unique
   acceptance  DevisAcceptance?
   // Artefact PDF public figé, créé/rafraîchi à l'envoi. Le lien public et
@@ -392,16 +394,54 @@ model EmailMessage {
   // permet de confirmer l'identité d'expédition d'un envoi passé.
   fromHeader String?
   replyTo    String?
+  provider   String
+  idempotencyKey String
+  payloadHash String
   subject    String
   bodyText   String   @db.Text
-  status     String   @default("queued") // queued | sent | failed
+  status     String   @default("queued") // queued | sending | sent | failed | unknown
   providerId String?
   error      String?
+  attempts   Int      @default(0)
+  lastAttemptAt DateTime?
+  publicAccessId String? @unique
+  publicAccess PublicDocumentAccess? @relation(fields: [publicAccessId], references: [id], onDelete: SetNull)
   createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
+  @@unique([userId, idempotencyKey])
+  @@unique([provider, providerId])
   @@index([userId, createdAt])
   @@index([devisId])
   @@index([factureId])
+}
+
+// Un lien public par intention de partage. Les anciens liens restent valides :
+// un nouvel email ajoute une ligne au lieu d'écraser un hash sur le document.
+model PublicDocumentAccess {
+  id          String   @id @default(cuid())
+  tokenHash   String   @unique
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType     String
+  devisId     String?
+  devis       Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  factureId   String?
+  facture     Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  emailMessage EmailMessage?
+  // PDF exact joint à cette intention d'envoi. Une nouvelle version du devis
+  // ne change jamais le contenu servi par un lien déjà distribué.
+  pdf         Bytes?
+  pdfSha256   String?
+  pdfSizeBytes Int?
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([devisId])
+  @@index([factureId])
+  @@index([userId, createdAt])
 }
 
 // Cycle de vie observable d'un document (devis/facture). Journal append-only :
@@ -542,12 +582,15 @@ model Facture {
   user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   lines         FactureLine[]
   emailMessages EmailMessage[]
+  publicAccesses PublicDocumentAccess[]
   events        DocumentEvent[]
   reminders     Reminder[]
   // Date métier (date de facture). Source de vérité des calculs d'échéance,
   // distincte de createdAt. NULL sur anciennes lignes -> repli createdAt.
   issueDate     DateTime?
-  // Hash SHA-256 du token public (jamais en clair), régénéré à chaque envoi.
+  // Compatibilité des anciens accès publics (hash SHA-256, jamais en clair).
+  // Les nouveaux liens vivent dans
+  // PublicDocumentAccess et ne remplacent plus cette valeur.
   publicTokenHash String?     @unique
   // Métriques de consultation (hors journal métier).
   firstViewedAt DateTime?
@@ -580,11 +623,10 @@ model FactureArtifact {
   createdAt DateTime @default(now())
 }
 
-// Artefact PDF public d'un devis : le rendu officiel figé au moment de l'envoi.
-// Sert la page publique et le téléchargement, et constitue la version exacte que
-// le client accepte. Mêmes conventions que FactureArtifact (bytes + hash) — pas
-// de duplication ailleurs. Relation 1:1 (rafraîchi à chaque envoi tant que le
-// devis n'est pas accepté).
+// Dernier artefact PDF officiellement partagé d'un devis. Il sert les liens
+// legacy ; chaque nouveau PublicDocumentAccess conserve en plus sa propre
+// version exacte. Relation 1:1 rafraîchie après un envoi confirmé tant que le
+// devis n'est pas accepté.
 model DevisArtifact {
   devisId   String   @id
   devis     Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
@@ -595,10 +637,9 @@ model DevisArtifact {
   updatedAt DateTime @updatedAt
 }
 
-// Acceptation d'un devis par le client. Ne duplique PAS les bytes : elle
-// RÉFÉRENCE l'artefact accepté par son hash (sha256 = celui du DevisArtifact au
-// moment de l'accord). Après acceptation, le devis est verrouillé (plus
-// d'édition ni de renvoi) : l'artefact référencé ne peut donc plus changer.
+// Acceptation d'un devis par le client. Elle ne duplique pas les bytes : elle
+// référence le hash du PDF exact porté par PublicDocumentAccess (ou de
+// DevisArtifact pour un lien legacy). Après acceptation, le devis est verrouillé.
 model DevisAcceptance {
   devisId    String   @id
   devis      Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)

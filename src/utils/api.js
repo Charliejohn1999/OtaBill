@@ -71,6 +71,18 @@ async function request(path, options = {}) {
   return data;
 }
 
+function sendDocument(path, payload = {}) {
+  const { idempotencyKey, ...body } = payload;
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16) {
+    return Promise.reject(new Error("Clé d'idempotence d'envoi manquante."));
+  }
+  return request(path, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(body),
+  });
+}
+
 function mapClient(c) {
   return {
     id: c.id,
@@ -274,7 +286,7 @@ export const api = {
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
     bulkDelete: (ids) => request("/devis/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
-    send: (id, payload = {}) => request(`/devis/${id}/send`, { method: "POST", body: JSON.stringify(payload) })
+    send: (id, payload = {}) => sendDocument(`/devis/${id}/send`, payload)
       .then((data) => ({ email: data.email, devis: mapDevis(data.devis) })),
     emails: (id) => request(`/devis/${id}/emails`),
     timeline: (id) => request(`/devis/${id}/timeline`),
@@ -297,7 +309,7 @@ export const api = {
     createAvoir: (id, payload = {}) => request(`/factures/${id}/avoir`, { method: "POST", body: JSON.stringify(payload) })
       .then((data) => ({ avoir: mapFacture(data.avoir), originalId: data.originalId, originalStatus: data.originalStatus })),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
-    send: (id, payload = {}) => request(`/factures/${id}/send`, { method: "POST", body: JSON.stringify(payload) })
+    send: (id, payload = {}) => sendDocument(`/factures/${id}/send`, payload)
       .then((data) => ({ email: data.email, facture: mapFacture(data.facture) })),
     emails: (id) => request(`/factures/${id}/emails`),
     timeline: (id) => request(`/factures/${id}/timeline`),

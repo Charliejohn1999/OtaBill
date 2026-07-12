@@ -12,8 +12,8 @@
 | TECH-003 | Corrigé | Devise stockée par document, recopiée conversion/avoir, snapshot et contrat PDF v2 | Prisma, routes, PDF TS/Python, public/email/relances | `20260712130000_document_currency_pdf_contract` | CHF/EUR et contrat | PDF Docker 33/33 ; backend vert ; backfill EUR prouvé | Documents historiques prennent la devise du profil au jour de migration | artefacts émis non régénérés |
 | TECH-004 | Corrigé | Validation IBAN/QR-IBAN, QRR, devise, montant/adresses ; erreur QR bloquante | Country Pack CH, issuance, qr_section | lot 2 | QR-IBAN, IBAN, erreurs, rendu complet | PDF Docker 33/33 ; backend QR vert | SCOR non applicable sans champ référence créancier ; scan e-banking manuel reste requis | ne jamais fabriquer une SCOR |
 | TECH-005 | Corrigé | Logos data URI contrôlés ; URL/fichier/SVG bloqués ; fetcher WeasyPrint fermé | settings, pdfAssets, pdfService, render.py | — | magic bytes, réseau/file | backend et PDF Docker verts | Egress Docker à durcir au lot 9 | défense API + renderer |
-| TECH-006 | Reporté avec justification | Audit lu, lot 3 non commencé | — | prévue lot 3 | prévus mailer | — | fallback production toujours ouvert | ordre obligatoire : lot 3 |
-| TECH-007 | Reporté avec justification | Audit lu, lot 3 non commencé | — | prévue lot 3 | prévus idempotence | — | doublons/liens rotatifs | ordre obligatoire : lot 3 |
+| TECH-006 | Corrigé | Provider obligatoire en production ; logs sans PII/corps/token ; timeout et retries bornés | config, mailer, readiness, Compose, doc email | lot 3 | config, timeout, réseau, retry, header provider | backend 282/282 ; config production testée | Délivrabilité/DNS réels à valider chez le provider | ConsoleMailer strictement développement |
+| TECH-007 | Corrigé | Outbox PostgreSQL transactionnelle ; clé/payload idempotents ; états explicites ; liens et PDF partagés versionnés | sendDocument, routes, modal/API, reminders, public | `20260712160000_email_outbox_public_access`, `20260712163000_public_access_pdf_versions` | double requête, payload divergent, panne locale post-provider, unknown, anciens liens/PDF | PostgreSQL 16 intégration lot 3 verte | Réconciliation manuelle requise pour `unknown`/`sending` | outbox synchrone retenue ; pas de second worker interactif inutile |
 | TECH-008 | Reporté avec justification | Audit lu, lot 4 non commencé | — | prévue lot 4 | prévus avoirs réels | — | sur-crédit possible | ordre obligatoire : lot 4 |
 | TECH-009 | Reporté avec justification | Audit lu, lot 4 non commencé | — | possible lot 4 | matrice transitions prévue | — | statuts incohérents | ordre obligatoire : lot 4 |
 | TECH-010 | Reporté avec justification | Audit lu, lot 5 non commencé | — | possible lot 5 | auth/tenant prévus | — | inscription contournable | ordre obligatoire : lot 5 |
@@ -25,16 +25,16 @@
 | TECH-016 | Reporté avec justification | Audit lu, lot 7 non commencé | — | — | pagination prévue | — | listes complètes | ordre obligatoire : lot 7 |
 | TECH-017 | Reporté avec justification | Audit lu ; invariant d'émission corrigé seulement | FactureEditor (partie émission) | — | rendu brouillon/émission | frontend 38/38 OK | autosave encore non séquencé | traitement complet lot 7 |
 | TECH-018 | Reporté avec justification | Audit lu, lot 8 non commencé | — | — | IA prévus | — | tools legacy actifs | ordre obligatoire : lot 8 |
-| TECH-019 | Reporté avec justification | Audit lu, lots 3/9 non commencés | — | — | config prévue | — | variables non injectées | lots 3 et 9 |
+| TECH-019 | Partiellement corrigé | Toutes les variables email/session/reminders/PDF actuelles injectées ; Compose valide | Compose, env example, config | — | config production | `docker compose config --quiet` OK (warning mot de passe absent hors fixture) | Durcissement réseaux/ressources/logs reste lot 9 | partie email/config lot 3 terminée |
 | TECH-020 | Reporté avec justification | Audit lu, lot 9 non commencé | — | — | Docker prévus | — | containers non durcis | ordre obligatoire : lot 9 |
 | TECH-021 | Reporté avec justification | Audit lu, lot 6 non commencé | — | — | restore prévu | — | backups même VPS | nécessite aussi action opérateur |
 | TECH-022 | Reporté avec justification | Audit lu, lots 5/9 non commencés | — | — | headers prévus | — | cache/CSP/HSTS | lots 5 et 9 |
 | TECH-023 | Reporté avec justification | Audit lu, décision V1 préparée | plan de remédiation | — | — | — | limite mono-utilisateur | conserver userId=tenant, documenter lot 10 |
 | TECH-024 | Reporté avec justification | Audit lu, lot 6 non commencé | — | prévue lot 6 | storage prévus | — | blobs PostgreSQL | abstraction d'abord si R2 non vérifiable |
-| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence et PDF/QR Docker ajoutés | tests, package, CI, fixtures | lots 1/2 | intégration DB + PDF/QR | DB 4/4 ; PDF 33/33 ; backend 264/264 ; frontend 38/38 | Playwright et matrice des lots suivants | étendre à chaque lot, aucun faux succès |
+| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook réels | tests, package, CI, fixtures | lots 1/2/3 | intégration DB + PDF/QR + outbox/liens/webhooks | DB 5/5 ; PDF 33/33 ; backend 282/282 ; frontend 38/38 | Playwright et matrice des lots suivants | étendre à chaque lot, aucun faux succès |
 | TECH-026 | Reporté avec justification | Audit lu, lots 5/9/10 non commencés | — | — | supply chain prévue | — | JWT legacy/scans | traitement progressif sans upload privé |
-| TECH-027 | Reporté avec justification | Audit lu, lots 3/9 non commencés | — | — | health/métriques prévus | — | observabilité faible | lots 3 et 9 |
-| TECH-028 | Reporté avec justification | Audit lu, lot 3 non commencé | — | prévue lot 3 | webhook prévus | — | secret query/corrélation | ordre obligatoire : lot 3 |
+| TECH-027 | Partiellement corrigé | Readiness DB/PDF/provider ; statuts/tentatives email inspectables | app, EmailMessage, docs email | lot 3 | config et intégration email | `/ready` implémenté ; backend vert | métriques/alertes/dashboard opérateur restent lot 9 | ne pas annoncer observabilité complète |
+| TECH-028 | Corrigé | Secret Postmark header-only ; signature Resend ; corrélation unique provider/id ; événements rejoués dédupliqués | webhooks, schéma, docs | lot 3 | signature, query rejetée, replay mock + PostgreSQL | webhooks unitaires verts ; intégration réelle verte | Configuration du webhook dans dashboards externes non vérifiable localement | legacy corrélé séparément sans ambiguïté |
 | TECH-029 | Reporté avec justification | Audit lu, lot 5 non commencé | — | — | stockage local prévu | — | PII localStorage | ordre obligatoire : lot 5 |
 | TECH-030 | Reporté avec justification | Imports identifiés, suppression interdite avant lot 10 | — | — | builds prévus | — | bloat/legacy | nettoyage en dernier uniquement |
 
@@ -64,8 +64,28 @@
 | `npm test && npm run build` frontend | 38/38 et build OK |
 | `pytest -q` dans l'image PDF Python 3.12 | 33/33, rendu WeasyPrint + QR complet |
 
+## Journal des commandes — lot 3
+
+| Commande | Résultat réel |
+|---|---|
+| `npx prisma generate && npm run build && npm test` (backend) | client généré ; TypeScript strict OK ; 282/282 |
+| `npm test && npm run build` (frontend) | 38/38 ; build Vite OK (warning chunks connu) |
+| `prisma migrate deploy` sur base PostgreSQL 16 déjà au lot 2 | migration lot 3 appliquée ; drift nul |
+| `prisma migrate deploy` sur base neuve dédiée | 40/40 migrations appliquées ; drift nul |
+| fixtures d'upgrade pré-lot 3 + SQL | email conservé/backfillé ; 2/2 liens historiques migrés ; PDF/hash/taille exacts backfillés |
+| `RUN_DB_INTEGRATION=1 npm run test:integration` | 5/5, dont outbox idempotente, deux liens valides et webhook rejoué |
+| `docker compose config --quiet` | OK ; warning attendu car `POSTGRES_PASSWORD` non fourni dans ce shell de validation |
+| `docker compose build backend frontend pdf-service` | 3/3 images construites ; incompatibilité moteur pg-boss/Node 20 et audit frontend consignés pour lots 9/10 |
+| `pytest -q` dans l'image PDF reconstruite | 33/33 ; aucune régression PDF/QR |
+
+Le choix d'architecture est une outbox PostgreSQL synchrone pour l'envoi initié
+par l'utilisateur. Ajouter un second worker pg-boss n'apporterait pas de sûreté
+supplémentaire au résultat ambigu : `sending` et `unknown` doivent au contraire
+être réconciliés avant reprise. Les relances planifiées conservent le worker
+pg-boss existant et réutilisent la même outbox.
+
 ## Conclusion intermédiaire
 
-Les lots 1 et 2 sont implémentés. Le parcours navigateur de bout en bout reste
-un gate final et les tickets des lots 3 à 10 restent ouverts ; aucune conclusion
+Les lots 1 à 3 sont implémentés. Le parcours navigateur de bout en bout reste
+un gate final et les tickets des lots 4 à 10 restent ouverts ; aucune conclusion
 de mise en production n'est encore formulée.

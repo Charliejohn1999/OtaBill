@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
-import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
+import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
@@ -13,7 +13,7 @@ import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded } from
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
-import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
@@ -736,7 +736,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
   app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
-
     const facture = await app.prisma.facture.findFirst({
       where: { id: request.params.id, userId },
       include: includeRelations,
@@ -746,6 +745,14 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       return reply.code(409).send({
         error: "Cette facture doit être émise explicitement avant l'envoi de l'email.",
       });
+    }
+
+    let idempotencyKey: string;
+    try {
+      idempotencyKey = parseEmailIdempotencyKey(request.headers["idempotency-key"]);
+    } catch (error) {
+      if (error instanceof SendDocumentError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
     }
 
     let pdf: Buffer;
@@ -765,18 +772,18 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
     const user = await app.prisma.user.findUnique({ where: { id: userId } });
 
-    // Token public régénéré à chaque envoi (rotation) : seul le hash est stocké.
-    const publicToken = generatePublicToken();
-    await app.prisma.facture.update({ where: { id: facture.id }, data: { publicTokenHash: hashPublicToken(publicToken) } });
+    const publicToken = derivePublicToken(config.publicLinkSecret, { userId, docType: "facture", docId: facture.id, idempotencyKey });
 
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
         docType: "facture",
-        doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, payment: facture.payment },
+        doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, currency: facture.currency, payment: facture.payment },
         emitter: user ?? {},
         client: facture.client ?? {},
         pdf,
         publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
+        publicAccess: { tokenHash: hashPublicToken(publicToken) },
+        idempotencyKey,
         body: request.body as SendBody,
       });
 

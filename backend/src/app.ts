@@ -116,5 +116,34 @@ export function buildApp() {
 
   app.get("/health", async () => ({ status: "ok" }));
 
+  app.get("/ready", async (_request, reply) => {
+    const checks: Record<string, string> = {
+      database: "error",
+      pdf: "error",
+      email: config.emailProviderConfigured ? "configured" : "development-console",
+    };
+    try {
+      await (app as any).prisma.$queryRawUnsafe("SELECT 1");
+      checks.database = "ok";
+    } catch {
+      checks.database = "error";
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(config.pdfServiceTimeoutMs, 3000));
+    try {
+      const response = await fetch(`${config.pdfServiceUrl}/health`, { signal: controller.signal });
+      checks.pdf = response.ok ? "ok" : `http-${response.status}`;
+    } catch {
+      checks.pdf = "error";
+    } finally {
+      clearTimeout(timer);
+    }
+
+    const ready = checks.database === "ok" && checks.pdf === "ok"
+      && (config.nodeEnv !== "production" || checks.email === "configured");
+    return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not-ready", checks });
+  });
+
   return app;
 }

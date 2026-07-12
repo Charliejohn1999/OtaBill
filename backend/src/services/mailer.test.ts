@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ResendMailer, PostmarkMailer, type Mail } from "./mailer.js";
+import { ResendMailer, PostmarkMailer, MailerError, createMailer, type Mail } from "./mailer.js";
 import { resolveCommercialEmailIdentity } from "../domain/emailIdentity.js";
+import { config } from "../config.js";
 
 const SYSTEM_FROM = "OtaBill <no-reply@mail.otabill.com>";
 
@@ -73,4 +74,129 @@ test("Postmark maps per-message from and ReplyTo, defaulting from to the system 
   const system = await captureBody(() => mailer.send(baseMail));
   assert.equal(system.From, SYSTEM_FROM);
   assert.equal(system.ReplyTo, undefined);
+});
+
+test("Resend forwards the send intent as the provider idempotency header", async () => {
+  const original = globalThis.fetch;
+  let headers: Record<string, string> = {};
+  globalThis.fetch = (async (_url: any, init: any) => {
+    headers = init.headers;
+    return { ok: true, status: 200, json: async () => ({ id: "x" }), text: async () => "" } as any;
+  }) as typeof fetch;
+  try {
+    await new ResendMailer("re_key", SYSTEM_FROM).send({ ...baseMail, idempotencyKey: "intent-provider-idempotency-1" });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(headers["Idempotency-Key"], "intent-provider-idempotency-1");
+});
+
+test("an ambiguous network error is UNKNOWN and is never retried", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    throw new TypeError("network reset");
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      () => new ResendMailer("re_key", SYSTEM_FROM).send(baseMail),
+      (error: any) => error instanceof MailerError && error.outcome === "unknown",
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 1);
+});
+
+test("a provider timeout is UNKNOWN and aborts the request", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalTimeout = config.emailProviderTimeoutMs;
+  let calls = 0;
+  (config as any).emailProviderTimeoutMs = 10;
+  globalThis.fetch = (async (_url: any, init: any) => {
+    calls += 1;
+    return new Promise((_resolve, reject) => {
+      init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+    });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      () => new ResendMailer("re_key", SYSTEM_FROM).send(baseMail),
+      (error: any) => error instanceof MailerError && error.outcome === "unknown" && /Délai/.test(error.message),
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    (config as any).emailProviderTimeoutMs = originalTimeout;
+  }
+  assert.equal(calls, 1);
+});
+
+test("explicit provider 5xx responses are retried with a provider idempotency key", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  let cancelled = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    if (calls === 1) {
+      return {
+        ok: false,
+        status: 503,
+        body: { cancel: async () => { cancelled += 1; } },
+        text: async () => "unavailable",
+      } as any;
+    }
+    return { ok: true, status: 200, json: async () => ({ id: "accepted" }), text: async () => "" } as any;
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(await new ResendMailer("re_key", SYSTEM_FROM).send({
+      ...baseMail,
+      idempotencyKey: "intent-safe-provider-retry-1",
+    }), { id: "accepted" });
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 2);
+  assert.equal(cancelled, 1);
+});
+
+test("Postmark does not retry a 5xx because it has no idempotency contract", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return { ok: false, status: 503, text: async () => "unavailable" } as any;
+  }) as typeof fetch;
+  try {
+    await assert.rejects(() => new PostmarkMailer("tok", SYSTEM_FROM).send(baseMail), /Postmark a répondu 503/);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(calls, 1);
+});
+
+test("the development console mailer never logs recipient, subject, body, or token", async () => {
+  const originalInfo = console.info;
+  const originalConfig = {
+    nodeEnv: config.nodeEnv,
+    resendApiKey: config.resendApiKey,
+    postmarkServerToken: config.postmarkServerToken,
+  };
+  const entries: unknown[] = [];
+  console.info = (...args: unknown[]) => { entries.push(args); };
+  Object.assign(config, { nodeEnv: "development", resendApiKey: "", postmarkServerToken: "" });
+  try {
+    await createMailer().send({
+      to: "secret-recipient@example.ch",
+      subject: "secret-subject",
+      text: "secret-body https://example.test/p/secret-token",
+      html: "<p>secret-html</p>",
+    });
+  } finally {
+    console.info = originalInfo;
+    Object.assign(config, originalConfig);
+  }
+  const serialized = JSON.stringify(entries);
+  assert.doesNotMatch(serialized, /secret-recipient|secret-subject|secret-body|secret-token|secret-html/);
+  assert.match(serialized, /attachmentCount/);
 });

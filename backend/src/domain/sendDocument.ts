@@ -3,10 +3,11 @@ import { MailerError } from "../services/mailer.js";
 import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEmail.js";
 import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
 import { recordDocumentEvent } from "./documentEvents.js";
+import { createHash } from "node:crypto";
 
-// Envoi d'un document par email : sujet/message par défaut ou fournis, PDF en
-// pièce jointe, enregistrement d'un EmailMessage (sent/failed), et le message
-// serveur reste clair en cas d'échec (délivrabilité, domaine non vérifié…).
+// Envoi d'un document par email : réservation outbox avant réseau, PDF/lien
+// versionnés, puis état queued/sending/sent/failed/unknown. Le message serveur
+// reste clair en cas d'échec (délivrabilité, domaine non vérifié…).
 
 export class SendDocumentError extends Error {
   constructor(message: string, public readonly statusCode = 400) {
@@ -20,13 +21,28 @@ type SendInput = {
   doc: { id: string; number: string; amountCts: number; currency?: string | null; payment?: string | null };
   emitter: EmailIdentitySource & { defaultCurrency?: string | null };
   client: { name?: string | null; contact?: string | null; email?: string | null };
-  pdf: Buffer;
+  pdf?: Buffer;
   body?: { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+  idempotencyKey: string;
   // Lien vers la page publique du document, ajouté au corps de l'email.
   publicUrl?: string | null;
+  publicAccess?: { tokenHash: string } | null;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const IDEMPOTENCY_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{15,127}$/;
+
+export function parseEmailIdempotencyKey(value: unknown): string {
+  const key = typeof value === "string" ? value.trim() : "";
+  if (!IDEMPOTENCY_RE.test(key)) {
+    throw new SendDocumentError("L'envoi exige une clé Idempotency-Key valide (16 à 128 caractères).", 400);
+  }
+  return key;
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002";
+}
 
 export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mailer, input: SendInput) {
   const { docType, doc, emitter, client, pdf } = input;
@@ -52,6 +68,12 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
   // Identité commerciale : From = « Nom entreprise <documents@domaine> »,
   // Reply-To = adresse professionnelle configurée (repli sur l'email du compte).
   const identity = resolveCommercialEmailIdentity(emitter);
+  const provider = mailer.provider ?? "test";
+  const payloadHash = createHash("sha256").update(JSON.stringify({
+    docType, docId: doc.id, to, cc, subject, text,
+    from: identity.from, replyTo: identity.replyTo,
+    pdf: pdf ? createHash("sha256").update(pdf).digest("hex") : null,
+  })).digest("hex");
 
   const baseRecord = {
     userId,
@@ -63,12 +85,74 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     // Traçabilité : l'en-tête From/Reply-To exact transmis au provider.
     fromHeader: identity.from,
     replyTo: identity.replyTo,
+    provider,
+    idempotencyKey: input.idempotencyKey,
+    payloadHash,
     subject,
     bodyText: text,
   };
 
+  let record: any;
   try {
-    const result = await mailer.send({
+    record = await prisma.$transaction(async (tx: any) => {
+      let publicAccessId: string | null = null;
+      if (input.publicAccess) {
+        const access = await tx.publicDocumentAccess.upsert({
+          where: { tokenHash: input.publicAccess.tokenHash },
+          create: {
+            tokenHash: input.publicAccess.tokenHash,
+            userId,
+            docType,
+            devisId: docType === "devis" ? doc.id : null,
+            factureId: docType === "facture" ? doc.id : null,
+            pdf: pdf ? new Uint8Array(pdf) : null,
+            pdfSha256: pdf ? createHash("sha256").update(pdf).digest("hex") : null,
+            pdfSizeBytes: pdf?.length ?? null,
+          },
+          update: {},
+        });
+        publicAccessId = access.id;
+      }
+      return tx.emailMessage.create({
+        data: { ...baseRecord, publicAccessId, status: "queued" },
+      });
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    record = await prisma.emailMessage.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
+    });
+    if (!record) throw error;
+    if (record.payloadHash !== payloadHash) {
+      throw new SendDocumentError("Cette clé d'idempotence correspond à un autre contenu d'email.", 409);
+    }
+    if (record.status === "sent") {
+      await recordDocumentEvent(prisma, {
+        userId, docType, docId: doc.id, type: "SENT", source: "system",
+        providerEventId: record.providerId ?? null,
+        dedupeKey: `SENT:${record.id}`,
+        metadata: { emailMessageId: record.id },
+      });
+      return { record, sent: true, replayed: true };
+    }
+    if (record.status === "sending" || record.status === "unknown") {
+      return { record, sent: false, replayed: true };
+    }
+  }
+
+  const claim = await prisma.emailMessage.updateMany({
+    where: { id: record.id, status: { in: ["queued", "failed"] } },
+    data: { status: "sending", attempts: { increment: 1 }, lastAttemptAt: new Date(), error: null },
+  });
+  if (claim.count !== 1) {
+    const current = await prisma.emailMessage.findUnique({ where: { id: record.id } });
+    return { record: current ?? record, sent: current?.status === "sent", replayed: true };
+  }
+  record = await prisma.emailMessage.findUnique({ where: { id: record.id } }) ?? record;
+
+  let result;
+  try {
+    result = await mailer.send({
       to,
       cc,
       from: identity.from,
@@ -76,32 +160,20 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
       subject,
       text,
       html: textToHtml(text, { footer: true }),
-      attachments: [{ filename, content: pdf, contentType: "application/pdf" }],
+      attachments: pdf ? [{ filename, content: pdf, contentType: "application/pdf" }] : undefined,
+      idempotencyKey: input.idempotencyKey,
     });
-
-    const record = await prisma.emailMessage.create({
-      data: { ...baseRecord, status: "sent", providerId: result.id },
-    });
-    // SENT = l'envoi a été accepté par le provider (pas un simple clic UI).
-    await recordDocumentEvent(prisma, {
-      userId,
-      docType,
-      docId: doc.id,
-      type: "SENT",
-      source: "system",
-      providerEventId: result.id ?? null,
-      metadata: { toEmail: to },
-    });
-    return { record, sent: true };
   } catch (error) {
     // L'échec de livraison est tracé (statut failed) et renvoyé comme une
     // réponse normale, pas une erreur serveur : la requête a bien abouti, seule
     // la remise a échoué. On évite ainsi qu'un proxy/LB en amont remplace le
     // corps d'une réponse 5xx par une page d'erreur générique et masque le vrai
     // motif (domaine non vérifié, délivrabilité…). L'appelant lit record.status.
-    const message = error instanceof MailerError ? error.message : "Envoi de l'email impossible.";
-    const record = await prisma.emailMessage.create({
-      data: { ...baseRecord, status: "failed", error: `L'email n'a pas pu être envoyé : ${message}` },
+    const outcome = error instanceof MailerError ? error.outcome : "unknown";
+    const message = error instanceof MailerError ? error.message : "Résultat du provider email inconnu.";
+    record = await prisma.emailMessage.update({
+      where: { id: record.id },
+      data: { status: outcome, error: `L'email n'a pas pu être confirmé : ${message}` },
     });
     await recordDocumentEvent(prisma, {
       userId,
@@ -109,8 +181,28 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
       docId: doc.id,
       type: "FAILED",
       source: "system",
-      metadata: { toEmail: to },
+      dedupeKey: `FAILED:${record.id}:${record.attempts}`,
+      metadata: { emailMessageId: record.id, outcome },
     });
-    return { record, sent: false };
+    return { record, sent: false, replayed: false };
   }
+
+  // À partir d'ici le provider a explicitement accepté. Si la mise à jour DB
+  // échoue, on laisse l'outbox en `sending` et on remonte l'erreur : un replay
+  // avec la même clé ne rappellera pas le provider.
+  record = await prisma.emailMessage.update({
+    where: { id: record.id },
+    data: { status: "sent", providerId: result.id, error: null },
+  });
+  await recordDocumentEvent(prisma, {
+    userId,
+    docType,
+    docId: doc.id,
+    type: "SENT",
+    source: "system",
+    providerEventId: result.id ?? null,
+    dedupeKey: `SENT:${record.id}`,
+    metadata: { emailMessageId: record.id },
+  });
+  return { record, sent: true, replayed: false };
 }

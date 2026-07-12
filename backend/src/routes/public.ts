@@ -55,19 +55,50 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     keyGenerator: (request) => request.ip,
   });
 
-  // Recherche par HASH du token (le clair n'est jamais en base).
-  async function resolveDevis(token: string): Promise<DevisRecord | null> {
-    return app.prisma.devis.findFirst({ where: { publicTokenHash: hashPublicToken(token) }, include: devisInclude });
-  }
-  async function resolveFacture(token: string): Promise<FactureRecord | null> {
-    return app.prisma.facture.findFirst({ where: { publicTokenHash: hashPublicToken(token) }, include: factureInclude });
+  // Recherche par HASH du token (le clair n'est jamais en base). Une seule
+  // lecture d'accès suffit, y compris pour les PDF potentiellement volumineux.
+  async function resolveDocument(token: string, includePdf = false): Promise<{
+    devis: DevisRecord | null;
+    facture: FactureRecord | null;
+  }> {
+    const tokenHash = hashPublicToken(token);
+    const access = await app.prisma.publicDocumentAccess.findUnique({
+      where: { tokenHash },
+      select: {
+        id: true, userId: true, docType: true, devisId: true, factureId: true,
+        expiresAt: true, revokedAt: true,
+        ...(includePdf ? { pdf: true, pdfSha256: true, pdfSizeBytes: true } : {}),
+      },
+    });
+    const now = new Date();
+    if (access) {
+      if (access.revokedAt || (access.expiresAt && access.expiresAt <= now)) {
+        return { devis: null, facture: null };
+      }
+      await app.prisma.publicDocumentAccess.update({ where: { id: access.id }, data: { lastUsedAt: now } });
+      if (access.docType === "devis" && access.devisId && !access.factureId) {
+        const doc = await app.prisma.devis.findFirst({ where: { id: access.devisId, userId: access.userId }, include: devisInclude });
+        return { devis: doc ? { ...doc, _publicAccess: access } : null, facture: null };
+      }
+      if (access.docType === "facture" && access.factureId && !access.devisId) {
+        const doc = await app.prisma.facture.findFirst({ where: { id: access.factureId, userId: access.userId }, include: factureInclude });
+        return { devis: null, facture: doc ? { ...doc, _publicAccess: access } : null };
+      }
+      // Défense en profondeur contre une ligne incohérente créée hors Prisma.
+      return { devis: null, facture: null };
+    }
+
+    // Compatibilité des liens créés avant la table versionnée.
+    const devis = await app.prisma.devis.findFirst({ where: { publicTokenHash: tokenHash }, include: devisInclude });
+    if (devis) return { devis, facture: null };
+    const facture = await app.prisma.facture.findFirst({ where: { publicTokenHash: tokenHash }, include: factureInclude });
+    return { devis: null, facture };
   }
 
   // --- Consultation ---
   app.get<{ Params: { token: string } }>("/documents/:token", async (request, reply) => {
     const { token } = request.params;
-    const devis = await resolveDevis(token);
-    const facture = devis ? null : await resolveFacture(token);
+    const { devis, facture } = await resolveDocument(token);
     if (!devis && !facture) return reply.code(404).send({ error: "Document introuvable." });
 
     const docType = devis ? "devis" : "facture";
@@ -121,8 +152,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
   // --- PDF officiel (une seule source de vérité : artefact figé si disponible) ---
   app.get<{ Params: { token: string } }>("/documents/:token/pdf", async (request, reply) => {
     const { token } = request.params;
-    const devis = await resolveDevis(token);
-    const facture = devis ? null : await resolveFacture(token);
+    const { devis, facture } = await resolveDocument(token, true);
     if (!devis && !facture) return reply.code(404).send({ error: "Document introuvable." });
 
     const doc = devis ?? facture;
@@ -130,6 +160,12 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
 
     // Une seule source de vérité : l'artefact figé au partage (devis) ou à
     // l'émission (facture). On ne re-rend jamais si l'artefact existe.
+    if (devis?._publicAccess?.pdf) {
+      return reply.header("Content-Type", "application/pdf").send(Buffer.from(devis._publicAccess.pdf));
+    }
+    if (facture?._publicAccess?.pdf) {
+      return reply.header("Content-Type", "application/pdf").send(Buffer.from(facture._publicAccess.pdf));
+    }
     if (devis?.artifact) {
       return reply.header("Content-Type", "application/pdf").send(Buffer.from(devis.artifact.pdf));
     }
@@ -156,7 +192,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     { schema: { body: ACCEPT_BODY_SCHEMA }, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const { token } = request.params;
-      const devis = await resolveDevis(token);
+      const { devis } = await resolveDocument(token, true);
       if (!devis) return reply.code(404).send({ error: "Devis introuvable." });
 
       // Idempotence : déjà accepté -> on renvoie l'acceptation existante.
@@ -174,7 +210,13 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
       // La version acceptée = l'artefact public figé au partage (ce que le client
       // a réellement vu). S'il manque (devis jamais partagé publiquement), on le
       // fige maintenant. L'acceptation référence son hash — pas de duplication.
-      let artifact = devis.artifact;
+      let artifact = devis._publicAccess?.pdf && devis._publicAccess?.pdfSha256
+        ? {
+            pdf: devis._publicAccess.pdf,
+            sha256: devis._publicAccess.pdfSha256,
+            sizeBytes: devis._publicAccess.pdfSizeBytes ?? Buffer.from(devis._publicAccess.pdf).length,
+          }
+        : devis.artifact;
       if (!artifact) {
         try {
           const rendered = await renderPdf(app.prisma, { userId: devis.userId, docType: "devis", docId: devis.id });

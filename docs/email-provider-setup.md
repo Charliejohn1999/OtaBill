@@ -8,8 +8,58 @@ Sélection du provider au démarrage (`createMailer`) :
 
 1. `RESEND_API_KEY` défini → Resend
 2. sinon `POSTMARK_SERVER_TOKEN` défini → Postmark
-3. sinon → `ConsoleMailer` : les emails sont **journalisés**, pas envoyés
-   (utile en dev ; en production un avertissement est loggé).
+3. sinon, uniquement hors production → `ConsoleMailer`, qui intercepte l'envoi
+   sans journaliser le destinataire, le sujet, le corps ou les tokens.
+
+En `NODE_ENV=production`, l'absence de provider fait échouer le démarrage. Le
+backend exige aussi `PUBLIC_LINK_SECRET` (secret aléatoire d'au moins 32
+caractères). Il n'existe plus de fallback silencieux capable de faire croire
+qu'un email a été envoyé.
+
+## Outbox, idempotence et états
+
+L'envoi d'un devis, d'une facture ou d'une relance passe par
+`backend/src/domain/sendDocument.ts` :
+
+1. le client envoie un header `Idempotency-Key` (16–128 caractères) ;
+2. Fastify persiste d'abord une ligne `EmailMessage` en `queued`, dans la même
+   transaction que son `PublicDocumentAccess` ;
+3. une réservation atomique passe la ligne en `sending` avant l'appel réseau ;
+4. le résultat devient `sent`, `failed` (refus explicite) ou `unknown`
+   (timeout/incident réseau ambigu).
+
+Un rejeu avec la même clé et le même contenu ne rappelle jamais le provider si
+la ligne est déjà `sent`, `sending` ou `unknown`. Une même clé avec un contenu
+différent renvoie HTTP 409. Resend reçoit aussi la clé dans son header natif
+`Idempotency-Key`.
+
+Les retries automatiques sont bornés par `EMAIL_PROVIDER_MAX_ATTEMPTS` (maximum
+3) et ne concernent que les réponses HTTP explicites 429/5xx de Resend lorsque
+sa clé d'idempotence est présente. Postmark, qui ne fournit pas ce contrat, et
+les emails système sans clé restent à une tentative. Un timeout
+(`EMAIL_PROVIDER_TIMEOUT_MS`) ou une coupure réseau produit `unknown` sans retry
+automatique : le provider peut avoir accepté le message. Une ligne restée
+`sending`/`unknown` doit être réconciliée avec le dashboard provider ; ne jamais
+la remettre manuellement en `queued` sans cette vérification.
+
+Les statuts sont :
+
+| Statut | Signification | Action opérateur |
+|---|---|---|
+| `queued` | intention persistée, pas encore réservée | retry sûr avec la même clé |
+| `sending` | appel provider commencé, résultat local non final | vérifier le provider avant toute reprise |
+| `sent` | provider a accepté | aucune reprise |
+| `failed` | provider a explicitement refusé | corriger la cause puis rejouer la même clé |
+| `unknown` | résultat ambigu après timeout/réseau | réconcilier, ne pas renvoyer aveuglément |
+
+## Liens publics versionnés
+
+Chaque intention d'envoi crée un lien HMAC déterministe et stocke uniquement
+son hash SHA-256 dans `PublicDocumentAccess`. Un nouvel envoi ajoute un accès au
+lieu d'écraser l'ancien : les liens déjà distribués restent valides, sauf
+révocation ou expiration explicite. Les anciennes valeurs
+`Devis.publicTokenHash` / `Facture.publicTokenHash` restent supportées pendant
+la migration.
 
 ## Identité d'envoi : emails commerciaux vs système
 
@@ -132,8 +182,34 @@ docker compose exec backend printenv | grep -E "RESEND|POSTMARK|EMAIL_FROM"
 
 - `EMAIL_FROM` sur `onboarding@resend.dev` + `RESEND_API_KEY` défini → domaine
   probablement non vérifié : les envois externes échoueront.
-- Ni `RESEND_API_KEY` ni `POSTMARK_SERVER_TOKEN` → `ConsoleMailer` : rien n'est
-  réellement envoyé, l'email est seulement écrit dans les logs backend.
+- Ni `RESEND_API_KEY` ni `POSTMARK_SERVER_TOKEN` : démarrage refusé en
+  production ; hors production, `ConsoleMailer` intercepte sans exposer le
+  contenu dans les logs.
 
 Le motif exact du dernier échec est stocké sur la table `EmailMessage`
 (colonne `error`) et affiché dans l'historique d'envoi du devis/facture.
+
+La readiness `GET /ready` contrôle la base, le service PDF et la présence du
+provider en production. Une réponse 503 interdit de remettre le backend dans le
+pool Nginx.
+
+## Webhooks
+
+- Resend : `POST /api/webhooks/email/resend`, signature Svix vérifiée avec
+  `RESEND_WEBHOOK_SECRET` sur le corps brut.
+- Postmark : `POST /api/webhooks/email/postmark`, secret exclusivement dans
+  `Authorization: Bearer <POSTMARK_WEBHOOK_TOKEN>`. Les query strings sont
+  refusées afin d'éviter les secrets dans les access logs.
+
+La corrélation utilise la contrainte unique `(provider, providerId)` et chaque
+événement `DELIVERED`, `OPENED` ou `BOUNCED` est dédupliqué. Les rejeux provider
+sont donc sans effet secondaire.
+
+## Variables injectées par Docker Compose
+
+`EMAIL_FROM`, `COMMERCIAL_EMAIL_ADDRESS`, `RESEND_API_KEY`,
+`POSTMARK_SERVER_TOKEN`, `RESEND_WEBHOOK_SECRET`, `POSTMARK_WEBHOOK_TOKEN`,
+`PUBLIC_LINK_SECRET`, `EMAIL_PROVIDER_TIMEOUT_MS` et
+`EMAIL_PROVIDER_MAX_ATTEMPTS` sont toutes propagées au backend. Les secrets
+doivent vivre dans le `.env` du VPS ou son gestionnaire de secrets, jamais dans
+Git.

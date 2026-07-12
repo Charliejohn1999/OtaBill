@@ -1,11 +1,11 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
-import { sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
+import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
-import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { createHash } from "node:crypto";
 import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
@@ -693,6 +693,13 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
 
   app.post<{ Params: IdParams; Body: any }>("/:id/send", { schema: { body: sendBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
+    let idempotencyKey: string;
+    try {
+      idempotencyKey = parseEmailIdempotencyKey(request.headers["idempotency-key"]);
+    } catch (error) {
+      if (error instanceof SendDocumentError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
     const devis = await app.prisma.devis.findFirst({
       where: { id: request.params.id, userId },
       include: includeRelations,
@@ -711,37 +718,36 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       return prismaError(reply, error);
     }
 
-    // Token public régénéré à chaque envoi (rotation) : seul le hash est stocké,
-    // le clair ne pouvant pas être reconstruit. L'ancien lien devient caduc →
-    // une seule vérité publique valide à la fois.
-    const publicToken = generatePublicToken();
-    const artifactSha = createHash("sha256").update(pdf).digest("hex");
+    // Token déterministe par intention d'envoi : un retry conserve le même
+    // lien, un nouvel envoi ajoute un accès sans invalider les précédents.
+    const publicToken = derivePublicToken(config.publicLinkSecret, { userId, docType: "devis", docId: devis.id, idempotencyKey });
     const accepted = await app.prisma.devisAcceptance.findUnique({ where: { devisId: devis.id }, select: { devisId: true } });
-    await app.prisma.$transaction([
-      app.prisma.devis.update({ where: { id: devis.id }, data: { publicTokenHash: hashPublicToken(publicToken) } }),
-      // Fige l'artefact public officiel (la version partagée/acceptable). Si le
-      // devis est déjà accepté, on conserve l'artefact accepté tel quel.
-      ...(accepted
-        ? []
-        : [
-            app.prisma.devisArtifact.upsert({
-              where: { devisId: devis.id },
-              create: { devisId: devis.id, pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
-              update: { pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
-            }),
-          ]),
-    ]);
 
     try {
       const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
         docType: "devis",
-        doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, payment: devis.payment },
+        doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, currency: devis.currency, payment: devis.payment },
         emitter: user ?? {},
         client: devis.client ?? {},
         pdf,
         publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
+        publicAccess: { tokenHash: hashPublicToken(publicToken) },
+        idempotencyKey,
         body: request.body as SendBody,
       });
+
+      // Le lien versionné possède déjà son PDF exact. L'artefact global reste
+      // la dernière version partagée pour les anciens liens ; on ne le met à
+      // jour qu'après un succès/replay confirmé et jamais après un conflit de
+      // clé. Une version acceptée demeure strictement inchangée.
+      if (sent && !accepted) {
+        const artifactSha = createHash("sha256").update(pdf).digest("hex");
+        await app.prisma.devisArtifact.upsert({
+          where: { devisId: devis.id },
+          create: { devisId: devis.id, pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
+          update: { pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
+        });
+      }
 
       // Livraison échouée : on ne fait pas avancer le statut. La réponse reste
       // un 200 (record.status = "failed", record.error décrit le motif).

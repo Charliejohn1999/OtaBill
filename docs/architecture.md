@@ -69,6 +69,8 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 | **LineSuggestion** | Memoire de prestations | label, description, unit, prix, historique JSON |
 | **DocumentSettings** | Config PDF globale par user | Theme actif, couleur, logo, footer, RIB, mentions, toggles d'affichage |
 | **AiDraft** | Brouillon IA | intent, prompt, result JSON. Staging avant conversion en Devis |
+| **EmailMessage** | Outbox et historique d'envoi | tenant, clé idempotence, hash payload, provider/id, état et tentatives |
+| **PublicDocumentAccess** | Accès public versionné | hash token, tenant, document, PDF exact/hash/taille, expiration/révocation |
 
 ### Contraintes notables
 
@@ -102,6 +104,21 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 3. `backend/src/services/pdfService.ts` charge les settings, applique les overrides document, construit TVA, bank/footer/logo/style/mentions et `paymentSection` CH si applicable.
 4. `pdf-service/app.py` valide `RenderRequest`, `context.py` mappe et formate, `render.py` rend `templates/devis.html.j2` avec WeasyPrint.
 5. Le frontend affiche le Blob via `PdfCanvasPreview` ou `PdfPreviewModal`.
+
+### Envoi email et accès public
+
+1. La modale frontend crée une clé par intention et appelle
+   `POST /api/{devis|factures}/:id/send` avec `Idempotency-Key`.
+2. Le backend crée transactionnellement l'accès public versionné et la ligne
+   d'outbox `EmailMessage(queued)`.
+3. La ligne est réservée en `sending`, puis le mailer HTTP appelle Resend ou
+   Postmark avec timeout borné.
+4. L'outbox devient `sent`, `failed` ou `unknown`; un replay ne peut pas doubler
+   un envoi accepté ou ambigu.
+5. Le destinataire ouvre `/p/:token`; Fastify résout le hash dans
+   `PublicDocumentAccess` en contrôlant tenant, expiration et révocation.
+6. Les webhooks provider, authentifiés et dédupliqués, alimentent la timeline
+   `DELIVERED` / `OPENED` / `BOUNCED`.
 
 ### AI — draft de devis
 1. POST `/api/ai/draft-devis` avec un prompt en langage naturel.

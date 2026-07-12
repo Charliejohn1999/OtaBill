@@ -27,6 +27,24 @@ export function resolveCorsOrigin(env: NodeJS.ProcessEnv = process.env, environm
 
 requireProductionEnv("DATABASE_URL");
 
+export function validateEmailConfiguration(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const providerConfigured = Boolean(env.RESEND_API_KEY?.trim() || env.POSTMARK_SERVER_TOKEN?.trim());
+  if (environment === "production" && !providerConfigured) {
+    throw new Error("RESEND_API_KEY or POSTMARK_SERVER_TOKEN is required in production");
+  }
+  const publicLinkSecret = env.PUBLIC_LINK_SECRET?.trim();
+  if (environment === "production" && (
+    !publicLinkSecret
+    || publicLinkSecret.length < 32
+    || /^CHANGE_ME/i.test(publicLinkSecret)
+  )) {
+    throw new Error("PUBLIC_LINK_SECRET must be a non-placeholder random secret of at least 32 characters in production");
+  }
+  return { providerConfigured, publicLinkSecret: publicLinkSecret || "development-only-public-link-secret" };
+}
+
+const emailConfiguration = validateEmailConfiguration();
+
 const sessionTtlDays = (() => {
   const value = Number(process.env.SESSION_TTL_DAYS);
   return Number.isFinite(value) && value > 0 ? value : 30;
@@ -81,6 +99,10 @@ export const config = {
     `documents@${emailDomain(process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>")}`,
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
+  emailProviderConfigured: emailConfiguration.providerConfigured,
+  emailProviderTimeoutMs: positiveEnvNumber("EMAIL_PROVIDER_TIMEOUT_MS", 10000),
+  emailProviderMaxAttempts: Math.min(3, positiveEnvNumber("EMAIL_PROVIDER_MAX_ATTEMPTS", 2)),
+  publicLinkSecret: emailConfiguration.publicLinkSecret,
   // Secrets de vérification des webhooks email (événements delivered/opened/
   // bounced). Sans secret, l'endpoint correspondant refuse les requêtes.
   resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",

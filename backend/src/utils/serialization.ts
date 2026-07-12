@@ -66,9 +66,12 @@ type RawEmail = {
   replyTo?: string | null;
   subject: string;
   status: string;
+  provider?: string | null;
   providerId?: string | null;
+  attempts?: number;
   error?: string | null;
   createdAt: Date;
+  updatedAt?: Date;
 };
 
 // Historique d'envoi exposé à l'API : jamais le corps complet du message (déjà
@@ -83,9 +86,12 @@ export function serializeEmail<T extends RawEmail>(email: T) {
     replyTo: email.replyTo ?? null,
     subject: email.subject,
     status: email.status,
+    provider: email.provider ?? null,
     providerId: email.providerId ?? null,
+    attempts: email.attempts ?? 0,
     error: email.error ?? null,
     createdAt: email.createdAt,
+    updatedAt: email.updatedAt ?? email.createdAt,
   };
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveCorsOrigin } from "./config.js";
+import { resolveCorsOrigin, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -27,4 +27,40 @@ test("CORS origin cannot be wildcard in production", () => {
 
 test("CORS origin trims explicit configured values", () => {
   assert.equal(resolveCorsOrigin({ CORS_ORIGIN: " https://otabill.com " }, "production"), "https://otabill.com");
+});
+
+test("production requires a real email provider", () => {
+  assert.throws(
+    () => validateEmailConfiguration({ PUBLIC_LINK_SECRET: "x".repeat(32) }, "production"),
+    /RESEND_API_KEY or POSTMARK_SERVER_TOKEN/,
+  );
+});
+
+test("production requires a strong public-link secret", () => {
+  assert.throws(
+    () => validateEmailConfiguration({ RESEND_API_KEY: "re_key" }, "production"),
+    /PUBLIC_LINK_SECRET/,
+  );
+  assert.throws(
+    () => validateEmailConfiguration({ RESEND_API_KEY: "re_key", PUBLIC_LINK_SECRET: "too-short" }, "production"),
+    /PUBLIC_LINK_SECRET/,
+  );
+  assert.throws(
+    () => validateEmailConfiguration({ RESEND_API_KEY: "re_key", PUBLIC_LINK_SECRET: "CHANGE_ME_32_RANDOM_CHARACTERS_MINIMUM" }, "production"),
+    /PUBLIC_LINK_SECRET/,
+  );
+});
+
+test("a valid production email configuration is accepted", () => {
+  assert.deepEqual(
+    validateEmailConfiguration({ POSTMARK_SERVER_TOKEN: "pm-token", PUBLIC_LINK_SECRET: "s".repeat(32) }, "production"),
+    { providerConfigured: true, publicLinkSecret: "s".repeat(32) },
+  );
+});
+
+test("development can use the non-delivering mailer and fallback link secret", () => {
+  assert.deepEqual(validateEmailConfiguration({}, "development"), {
+    providerConfigured: false,
+    publicLinkSecret: "development-only-public-link-secret",
+  });
 });
