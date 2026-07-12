@@ -14,10 +14,10 @@
 | TECH-005 | Corrigé | Logos data URI contrôlés ; URL/fichier/SVG bloqués ; fetcher WeasyPrint fermé | settings, pdfAssets, pdfService, render.py | — | magic bytes, réseau/file | backend et PDF Docker verts | Egress Docker à durcir au lot 9 | défense API + renderer |
 | TECH-006 | Corrigé | Provider obligatoire en production ; logs sans PII/corps/token ; timeout et retries bornés | config, mailer, readiness, Compose, doc email | lot 3 | config, timeout, réseau, retry, header provider | backend 282/282 ; config production testée | Délivrabilité/DNS réels à valider chez le provider | ConsoleMailer strictement développement |
 | TECH-007 | Corrigé | Outbox PostgreSQL transactionnelle ; clé/payload idempotents ; états explicites ; liens et PDF partagés versionnés | sendDocument, routes, modal/API, reminders, public | `20260712160000_email_outbox_public_access`, `20260712163000_public_access_pdf_versions` | double requête, payload divergent, panne locale post-provider, unknown, anciens liens/PDF | PostgreSQL 16 intégration lot 3 verte | Réconciliation manuelle requise pour `unknown`/`sending` | outbox synchrone retenue ; pas de second worker interactif inutile |
-| TECH-008 | Reporté avec justification | Audit lu, lot 4 non commencé | — | prévue lot 4 | prévus avoirs réels | — | sur-crédit possible | ordre obligatoire : lot 4 |
-| TECH-009 | Reporté avec justification | Audit lu, lot 4 non commencé | — | possible lot 4 | matrice transitions prévue | — | statuts incohérents | ordre obligatoire : lot 4 |
+| TECH-008 | Corrigé | Verrou original + transaction sérialisable ; cumul de toutes les réservations ; deux avoirs 70 % concurrents n'en laissent passer qu'un ; retry réutilise le même avoir | `credits.ts`, route avoir, UI/API | `20260712185000_add_issued_status`, `20260712190000_document_state_financial_commands` | intégration PostgreSQL concurrence/cumul/replay ; routes avoir | backend 283/283 ; DB réelle 7/7 ; cumul final exactement 100 % | Un brouillon d'avoir compte dans le reliquat jusqu'à suppression ou retry, volontairement pour éviter un doublon après panne PDF | réservation brouillon idempotente, émission commune, annulation originale après cumul émis |
+| TECH-009 | Corrigé | Machines distinctes devis/facture/avoir ; commandes atomiques et versionnées ; paiement intégral dédié ; états financiers retirés des routes génériques | `status.ts`, `statusCommands.ts`, `payments.ts`, routes, composants paiement/statut | lot 4 | matrice unitaire ; paiement réel idempotent ; avoir non payable ; concurrence/version | backend 283/283 ; frontend 40/40 ; DB réelle 7/7 | Acompte, partiel, remboursement et rapprochement explicitement hors V1 | Pas de modèle `Payment` artificiel : l'UI et la documentation promettent uniquement un règlement total |
 | TECH-010 | Reporté avec justification | Audit lu, lot 5 non commencé | — | possible lot 5 | auth/tenant prévus | — | inscription contournable | ordre obligatoire : lot 5 |
-| TECH-011 | Corrigé | Réservation récupérable, rendu unique, snapshot v2 complet, triggers vérifiés | issuance, schéma, route, sérialisation, docs | lot 1/2 devise | mock + intégration concurrence | PostgreSQL 16 : double émission/artefact/immutabilité verts | Timeout worker extrême couvert par TTL, à monitorer lot 9 | conflit contrôlé puis idempotence |
+| TECH-011 | Corrigé | Réservation récupérable, rendu unique, snapshot v2 complet ; `ISSUED`, version et événement finalisés atomiquement ; trigger étendu aux clés d'avoir | issuance, schéma, route, sérialisation, docs | lots 1/2/4 | mock + intégration concurrence et état | PostgreSQL 16 : double émission/artefact/immutabilité/événement verts | Timeout worker extrême couvert par TTL, à monitorer lot 9 | conflit contrôlé puis idempotence |
 | TECH-012 | Corrigé | Compteur transactionnel par tenant/type/année ; cast PostgreSQL 16 corrigé | documentNumbers, routes, schéma, docs | lot 1 | 12 créations concurrentes réelles | PostgreSQL 16 vert | trous de séquence assumés | compteur amorcé depuis historique |
 | TECH-013 | Corrigé | DTO v2 unique ; options mortes archivées sans perte puis retirées ; composant mort supprimé | Prisma, migration, settings, PDF, frontend | lot 2 | contrat v2 / personnalisation | drift nul ; fixture legacy archivée (`serif`, note, colonne) | `legacySettings` reste volontairement pour audit/rollback | aucune option visible sans rendu |
 | TECH-014 | Reporté avec justification | Audit lu, lot 6 non commencé | — | prévue lot 6 | uploads prévus | — | quota/type réel absents | ordre obligatoire : lot 6 |
@@ -31,7 +31,7 @@
 | TECH-022 | Reporté avec justification | Audit lu, lots 5/9 non commencés | — | — | headers prévus | — | cache/CSP/HSTS | lots 5 et 9 |
 | TECH-023 | Reporté avec justification | Audit lu, décision V1 préparée | plan de remédiation | — | — | — | limite mono-utilisateur | conserver userId=tenant, documenter lot 10 |
 | TECH-024 | Reporté avec justification | Audit lu, lot 6 non commencé | — | prévue lot 6 | storage prévus | — | blobs PostgreSQL | abstraction d'abord si R2 non vérifiable |
-| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook réels | tests, package, CI, fixtures | lots 1/2/3 | intégration DB + PDF/QR + outbox/liens/webhooks | DB 5/5 ; PDF 33/33 ; backend 282/282 ; frontend 38/38 | Playwright et matrice des lots suivants | étendre à chaque lot, aucun faux succès |
+| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, paiement et avoirs cumulés réels | tests, package, CI, fixtures | lots 1/2/3/4 | intégration DB + PDF/QR + outbox/liens/webhooks + finance | DB 7/7 ; PDF 33/33 ; backend 283/283 ; frontend 40/40 | Playwright, tenant réel et matrice des lots suivants | étendre à chaque lot, aucun faux succès |
 | TECH-026 | Reporté avec justification | Audit lu, lots 5/9/10 non commencés | — | — | supply chain prévue | — | JWT legacy/scans | traitement progressif sans upload privé |
 | TECH-027 | Partiellement corrigé | Readiness DB/PDF/provider ; statuts/tentatives email inspectables | app, EmailMessage, docs email | lot 3 | config et intégration email | `/ready` implémenté ; backend vert | métriques/alertes/dashboard opérateur restent lot 9 | ne pas annoncer observabilité complète |
 | TECH-028 | Corrigé | Secret Postmark header-only ; signature Resend ; corrélation unique provider/id ; événements rejoués dédupliqués | webhooks, schéma, docs | lot 3 | signature, query rejetée, replay mock + PostgreSQL | webhooks unitaires verts ; intégration réelle verte | Configuration du webhook dans dashboards externes non vérifiable localement | legacy corrélé séparément sans ambiguïté |
@@ -84,8 +84,31 @@ supplémentaire au résultat ambigu : `sending` et `unknown` doivent au contrair
 être réconciliés avant reprise. Les relances planifiées conservent le worker
 pg-boss existant et réutilisent la même outbox.
 
+## Journal des commandes — lot 4
+
+| Commande | Résultat réel |
+|---|---|
+| `npm test` backend | 283/283 |
+| `npm run build` backend | TypeScript strict OK |
+| `npm test` frontend | 40/40, dont contrat de commande financière |
+| `npm run build` frontend | build Vite OK ; warning chunks connu |
+| `prisma migrate deploy` sur base PostgreSQL 16 neuve | 42/42 migrations appliquées |
+| `npm run prisma:drift` sur base neuve et fixture mise à niveau | aucune différence sur les deux bases |
+| fixture pré-lot-4 de cinq factures incohérentes + migration | 1 user, 1 client, 5 factures conservés ; états, paiements et avoir normalisés ; 5 événements de migration |
+| tests négatifs SQL | statut émis sans `issuedAt` refusé ; identité d'un avoir émis immuable |
+| `RUN_DB_INTEGRATION=1 npm run test:integration` | 7/7 : émission, paiement/replay, matrice d'avoir, deux avoirs concurrents et cumul exact |
+| `docker compose config --quiet` | OK ; warning attendu pour `PUBLIC_LINK_SECRET` absent du shell de validation |
+| `docker compose build backend frontend pdf-service` | 3/3 images reconstruites |
+| `pytest -q` dans l'image PDF avec tests montés en lecture seule | 33/33 ; aucune régression PDF/QR |
+
+Le périmètre produit constaté ne comporte ni montant encaissé par opération, ni
+acompte, ni remboursement, ni rapprochement. Le lot n'ajoute donc pas de faux
+grand livre `Payment` : il ferme explicitement la V1 au règlement intégral et
+rend cette commande atomique, versionnée, idempotente et auditée. Les avoirs ont
+une politique d'état séparée et ne peuvent être marqués payés ou impayés.
+
 ## Conclusion intermédiaire
 
-Les lots 1 à 3 sont implémentés. Le parcours navigateur de bout en bout reste
-un gate final et les tickets des lots 4 à 10 restent ouverts ; aucune conclusion
+Les lots 1 à 4 sont implémentés. Le parcours navigateur de bout en bout reste
+un gate final et les tickets des lots 5 à 10 restent ouverts ; aucune conclusion
 de mise en production n'est encore formulée.

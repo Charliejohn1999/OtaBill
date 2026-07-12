@@ -104,8 +104,20 @@ export function serializeFacture<T extends { amountCts: number; status: string; 
     snapshot: _snapshot,
     issuanceToken: _issuanceToken,
     issuanceStartedAt: _issuanceStartedAt,
+    paymentIdempotencyKey: _paymentIdempotencyKey,
+    paymentPayloadHash: _paymentPayloadHash,
+    creditRequestKey: _creditRequestKey,
+    creditPayloadHash: _creditPayloadHash,
     ...rest
-  } = facture as T & { snapshot?: unknown; issuanceToken?: unknown; issuanceStartedAt?: unknown };
+  } = facture as T & {
+    snapshot?: unknown;
+    issuanceToken?: unknown;
+    issuanceStartedAt?: unknown;
+    paymentIdempotencyKey?: unknown;
+    paymentPayloadHash?: unknown;
+    creditRequestKey?: unknown;
+    creditPayloadHash?: unknown;
+  };
   return {
     ...rest,
     status: statusLabel("facture", facture.status),

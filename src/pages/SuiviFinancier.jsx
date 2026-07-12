@@ -233,9 +233,11 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
     const sentQuotes = devis.filter((d) => SENT_SET.has(norm(d.status)));
     const acceptedQuotes = devis.filter((d) => ACCEPTED_SET.has(norm(d.status)));
     const unpaidInvoices = factures
+      .filter((f) => f.kind !== "CREDIT_NOTE")
       .filter((f) => !isInvoicePaid(f) && !isInvoiceDraft(f))
       .sort((a, b) => new Date(a.dueDate || 0) - new Date(b.dueDate || 0));
     const paidInvoices = factures
+      .filter((f) => f.kind !== "CREDIT_NOTE")
       .filter((f) => isInvoicePaid(f))
       .sort((a, b) => new Date(b.paidAt || b.date || 0) - new Date(a.paidAt || a.date || 0));
     return { sentQuotes, acceptedQuotes, unpaidInvoices, paidInvoices };
@@ -292,7 +294,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
           toast("Facture créée");
         }
       } else if (action === "unpay") {
-        await onUpdateFactureStatus(dragged.id, { status: "envoyée", paidAt: null, paymentMethod: null });
+        await onUpdateFactureStatus(dragged.id, { status: "envoyée" });
         toast("Paiement annulé");
       }
     } catch (err) {
@@ -302,15 +304,15 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
     }
   };
 
-  const handlePaymentConfirm = async ({ paidAt, paymentMethod }) => {
+  const handlePaymentConfirm = async (payment) => {
     if (!payingInvoice) return;
     try {
-      await onUpdateFactureStatus(payingInvoice.id, { status: "payée", paidAt, paymentMethod });
+      await onUpdateFactureStatus(payingInvoice.id, { status: "payée", ...payment });
       toast("Paiement enregistré");
+      setPayingInvoice(null);
     } catch (err) {
       toast("Erreur : " + (err?.message || "mise à jour impossible"));
     }
-    setPayingInvoice(null);
   };
 
   if (typeof document !== "undefined" && !document.getElementById("kb-css")) {

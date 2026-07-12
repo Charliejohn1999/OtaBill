@@ -5,6 +5,7 @@ import { Badge } from "./primitives";
 
 const STATUS_DOTS = {
   brouillon: "--text-muted",
+  "émise": "--accent-fg",
   "envoyé": "--accent-fg",
   "envoyée": "--accent-fg",
   "accepté": "--green",
@@ -16,8 +17,27 @@ const STATUS_DOTS = {
   "en retard": "--red",
 };
 
-const DEVIS_STATUSES = ["brouillon", "envoyé", "accepté", "refusé"];
-const FACTURE_STATUSES = ["brouillon", "envoyée", "payée"];
+const DEVIS_TRANSITIONS = {
+  brouillon: ["brouillon", "envoyé", "accepté", "refusé"],
+  "envoyé": ["envoyé", "accepté", "refusé"],
+  "accepté": ["accepté"],
+  "refusé": ["refusé"],
+  "annulé": ["annulé"],
+};
+const FACTURE_TRANSITIONS = {
+  brouillon: ["brouillon"],
+  "émise": ["émise", "envoyée", "payée"],
+  "envoyée": ["envoyée", "payée"],
+  "en retard": ["en retard", "payée"],
+  "payée": ["payée"],
+  "annulée": ["annulée"],
+};
+const AVOIR_TRANSITIONS = {
+  brouillon: ["brouillon"],
+  "émise": ["émise", "envoyée"],
+  "envoyée": ["envoyée"],
+  "annulée": ["annulée"],
+};
 
 export function StatusDropdown({ status, kind, onChangeStatus }) {
   const [open, setOpen] = useState(false);
@@ -25,7 +45,8 @@ export function StatusDropdown({ status, kind, onChangeStatus }) {
   const menuRef = useRef(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const label = status || "brouillon";
-  const options = kind === "devis" ? DEVIS_STATUSES : FACTURE_STATUSES;
+  const transitions = kind === "devis" ? DEVIS_TRANSITIONS : kind === "avoir" ? AVOIR_TRANSITIONS : FACTURE_TRANSITIONS;
+  const options = transitions[label] || [label];
 
   const updatePos = useCallback(() => {
     if (!btnRef.current) return;

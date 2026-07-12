@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { packFor } from "../countries/index.js";
+import { assertStatusTransition, type DocStatusValue } from "./status.js";
 
 // Émission d'une facture : le moment où elle devient un document légal.
 // Création/autosave et émission sont deux commandes distinctes. Une réservation
@@ -128,6 +129,7 @@ export async function issueFactureIfNeeded(
   userId: string,
   factureId: string,
   renderPdf: RenderPdf,
+  source: "user" | "system" = "user",
 ) {
   const existing = await prisma.facture.findFirst({
     where: { id: factureId, userId },
@@ -169,6 +171,11 @@ export async function issueFactureIfNeeded(
       include: factureInclude,
     });
     if (!facture) throw new IssueInProgressError();
+    assertStatusTransition(
+      facture.kind === "CREDIT_NOTE" ? "avoir" : "facture",
+      facture.status as DocStatusValue,
+      "ISSUED",
+    );
 
     const [user, settings] = await Promise.all([
       prisma.user.findUnique({ where: { id: userId } }),
@@ -218,9 +225,11 @@ export async function issueFactureIfNeeded(
           sizeBytes: pdf.length,
         },
       });
-      return tx.facture.update({
+      const updated = await tx.facture.update({
         where: { id: facture.id },
         data: {
+          status: "ISSUED",
+          version: { increment: 1 },
           issuedAt,
           snapshot,
           issuanceToken: null,
@@ -228,6 +237,18 @@ export async function issueFactureIfNeeded(
         },
         include: factureInclude,
       });
+      await tx.documentEvent.create({
+        data: {
+          userId,
+          docType: "facture",
+          factureId: facture.id,
+          type: "ISSUED",
+          source,
+          dedupeKey: `ISSUED:${facture.id}`,
+          occurredAt: issuedAt,
+        },
+      });
+      return updated;
     });
   } catch (error) {
     try {

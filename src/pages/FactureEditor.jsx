@@ -190,11 +190,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [creatingAvoir, setCreatingAvoir] = useState(false);
+  const creditIntentRef = useRef(globalThis.crypto?.randomUUID?.() || `credit-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const handleCreateAvoir = async () => {
     if (!existing?.id || !onCreateAvoir) return;
     setCreatingAvoir(true);
     try {
-      const result = await onCreateAvoir(existing.id);
+      const result = await onCreateAvoir(existing.id, { idempotencyKey: creditIntentRef.current });
       toast(`Avoir ${result.avoir.number} créé${result.originalStatus ? " — facture annulée" : ""}`);
       go("factures");
     } catch (err) {

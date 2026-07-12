@@ -31,6 +31,7 @@ enum DocKind {
 // src/domain/status.ts ; la base ne stocke que l'enum.
 enum DocStatus {
   DRAFT
+  ISSUED
   SENT
   ACCEPTED
   REFUSED
@@ -312,6 +313,7 @@ model Devis {
   id        String      @id @default(cuid())
   number    String
   status    DocStatus   @default(DRAFT)
+  version   Int         @default(0)
   amountCts Int
   // Devise contractuelle du document, figée dès sa création. Elle ne dépend
   // plus du profil courant lors d'un rendu ou d'un envoi ultérieur.
@@ -449,8 +451,8 @@ model PublicDocumentAccess {
 // enregistrement. C'est la source de la timeline ; distinct du STATUT du
 // document (Devis.status / Facture.status), qui reste l'état courant.
 //
-// Types : CREATED, ISSUED, SENT, DELIVERED, OPENED, VIEWED, ACCEPTED, FAILED, BOUNCED,
-// PAID (préparé), REMINDER_SENT (relances).
+// Types : CREATED, ISSUED, STATUS_CHANGED, SENT, DELIVERED, OPENED, VIEWED,
+// ACCEPTED, FAILED, BOUNCED, PAID, REMINDER_SENT (relances).
 // Sources : "system" (interne), "provider" (webhook email), "public" (page
 // client), "user" (action authentifiée).
 model DocumentEvent {
@@ -546,6 +548,7 @@ model Facture {
   number        String
   kind          DocKind       @default(INVOICE)
   status        DocStatus     @default(DRAFT)
+  version       Int           @default(0)
   amountCts     Int
   // Devise contractuelle du document. Une conversion ou un avoir la recopie
   // depuis le document source ; l'émission la fige avec le reste du contenu.
@@ -560,6 +563,8 @@ model Facture {
   issuanceToken     String?
   issuanceStartedAt DateTime?
   relatedFactureId String?
+  creditRequestKey String?
+  creditPayloadHash String?
   relatedFacture   Facture?   @relation("FactureAvoir", fields: [relatedFactureId], references: [id], onDelete: SetNull)
   avoirs           Facture[]  @relation("FactureAvoir")
   artifact         FactureArtifact?
@@ -572,6 +577,10 @@ model Facture {
   dueDays       Int?
   paidAt        DateTime?
   paymentMethod String?
+  // V1 : règlement intégral uniquement. Ces champs rendent la commande
+  // idempotente sans prétendre supporter les paiements partiels.
+  paymentIdempotencyKey String?
+  paymentPayloadHash String?
   payment       String?
   legal         String?
   clientId      String
@@ -608,6 +617,8 @@ model Facture {
   @@index([relatedFactureId])
   @@index([issuanceStartedAt])
   @@unique([userId, number])
+  @@unique([userId, paymentIdempotencyKey])
+  @@unique([userId, creditRequestKey])
 }
 
 // PDF émis, figé à l'émission : servi tel quel, jamais re-rendu (un changement

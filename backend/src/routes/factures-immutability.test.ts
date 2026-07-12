@@ -26,8 +26,11 @@ async function withApp(app: FastifyInstance, run: () => Promise<void>) {
 }
 
 const FAKE_PDF = Buffer.from("%PDF-fake");
+const COMMAND_HEADERS = { "idempotency-key": "financial-command-test-0001" };
 
 async function buildApp(prisma: any) {
+  prisma.documentEvent ??= { create: mockFn(async ({ data }: any) => data) };
+  prisma.$transaction ??= async (operation: any) => typeof operation === "function" ? operation(prisma) : Promise.all(operation);
   const app = Fastify({ logger: false });
   app.decorate("prisma", prisma);
   app.addHook("onRequest", async (request) => {
@@ -49,6 +52,7 @@ function issuedFacture(overrides: Record<string, unknown> = {}) {
     number: "F-2026-0001",
     kind: "INVOICE",
     status: "SENT",
+    version: 0,
     amountCts: 35000,
     currency: "CHF",
     issuedAt: new Date("2026-07-01T10:00:00Z"),
@@ -174,6 +178,7 @@ test("the explicit issue command freezes one PDF with a versioned snapshot", asy
     });
 
     assert.equal(response.statusCode, 200);
+    assert.equal(JSON.parse(response.body).status, "émise");
     // Artifact : le PDF rendu est stocké avec son hash SHA-256.
     assert.equal(artifactCreate.calls.length, 1);
     const artifact = artifactCreate.calls[0][0].data;
@@ -185,6 +190,7 @@ test("the explicit issue command freezes one PDF with a versioned snapshot", asy
     assert.equal(issuanceUpdate![0].data.snapshot.number, "F-2026-0001");
     assert.equal(issuanceUpdate![0].data.snapshot.version, 2);
     assert.equal(issuanceUpdate![0].data.snapshot.emitter.countryCode, "CH");
+    assert.equal(prisma.documentEvent.create.calls.filter((call: any[]) => call[0].data.type === "ISSUED").length, 1);
   });
 });
 
@@ -203,7 +209,7 @@ test("changing a draft status cannot implicitly issue it", async () => {
       payload: { status: "envoyée" },
     });
     assert.equal(response.statusCode, 409);
-    assert.match(JSON.parse(response.body).error, /explicitement/);
+    assert.match(JSON.parse(response.body).error, /interdite/);
     assert.equal(update.calls.length, 0);
     assert.equal(artifactCreate.calls.length, 0);
   });
@@ -227,25 +233,47 @@ test("an issued invoice can never go back to draft", async () => {
   });
 });
 
-test("payment tracking stays possible on an issued invoice without re-rendering", async () => {
+test("the explicit full-payment command is atomic and does not re-render", async () => {
   const artifactCreate = mockFn(async () => ({}));
-  const update = mockFn(async (args: any) => ({ ...issuedFacture(), ...args.data }));
-  const app = await buildApp({
-    facture: { findFirst: mockFn(async () => issuedFacture()), update },
+  let state: any = issuedFacture({ version: 0 });
+  const prisma: any = {
+    facture: {
+      findFirst: mockFn(async ({ where }: any) => {
+        if (where.paymentIdempotencyKey) return state.paymentIdempotencyKey === where.paymentIdempotencyKey ? state : null;
+        return where.id === state.id ? state : null;
+      }),
+      updateMany: mockFn(async ({ where, data }: any) => {
+        if (where.id !== state.id || where.version !== state.version || where.status !== state.status) return { count: 0 };
+        state = { ...state, ...data, version: state.version + (data.version?.increment ?? 0) };
+        return { count: 1 };
+      }),
+    },
     factureArtifact: { create: artifactCreate },
-  });
+  };
+  const app = await buildApp(prisma);
 
   await withApp(app, async () => {
     const response = await app.inject({
-      method: "PATCH",
-      url: "/api/factures/fact-1/status",
-      payload: { status: "payée", paidAt: "2026-07-08", paymentMethod: "Virement" },
+      method: "POST",
+      url: "/api/factures/fact-1/pay",
+      headers: COMMAND_HEADERS,
+      payload: { paidAt: "2026-07-08", paymentMethod: "Virement", expectedVersion: 0 },
     });
 
     assert.equal(response.statusCode, 200);
-    assert.equal(JSON.parse(response.body).status, "payée");
+    const body = JSON.parse(response.body);
+    assert.equal(body.facture.status, "payée");
+    assert.equal(body.facture.paymentIdempotencyKey, undefined);
+    assert.equal(body.facture.paymentPayloadHash, undefined);
     // Déjà émise : aucun nouveau rendu, aucun nouvel artifact.
     assert.equal(artifactCreate.calls.length, 0);
+    const replay = await app.inject({
+      method: "POST", url: "/api/factures/fact-1/pay", headers: COMMAND_HEADERS,
+      payload: { paidAt: "2026-07-08", paymentMethod: "Virement", expectedVersion: 0 },
+    });
+    assert.equal(replay.statusCode, 200);
+    assert.equal(JSON.parse(replay.body).replayed, true);
+    assert.equal(prisma.documentEvent.create.calls.filter((call: any[]) => call[0].data.type === "PAID").length, 1);
   });
 });
 
@@ -267,6 +295,7 @@ test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
 });
 
 function avoirPrisma(original: any) {
+  let currentOriginal = { version: 0, ...original };
   let createdAvoir: any = null;
   let issuanceToken: string | null = null;
   const factureUpdate = mockFn(async (args: any) => {
@@ -274,12 +303,16 @@ function avoirPrisma(original: any) {
       createdAvoir = { ...createdAvoir, ...args.data };
       return createdAvoir;
     }
-    return { ...original, ...args.data };
+    currentOriginal = { ...currentOriginal, ...args.data };
+    return currentOriginal;
   });
   const prisma: any = {
     facture: {
       findFirst: mockFn(async (args: any) => {
-        if (args?.where?.id === original.id) return original;
+        if (args?.where?.creditRequestKey) {
+          return createdAvoir?.creditRequestKey === args.where.creditRequestKey ? createdAvoir : null;
+        }
+        if (args?.where?.id === currentOriginal.id) return currentOriginal;
         if (createdAvoir && args?.where?.id === createdAvoir.id) {
           if (args.where.issuanceToken && args.where.issuanceToken !== issuanceToken) return null;
           if (args.select) return { id: createdAvoir.id };
@@ -291,6 +324,7 @@ function avoirPrisma(original: any) {
         createdAvoir = {
           id: "avoir-1",
           ...args.data,
+          version: 0,
           issuedAt: null,
           snapshot: null,
           lines: args.data.lines.create.map((l: any, i: number) => ({ id: `al${i}`, ...l })),
@@ -300,12 +334,34 @@ function avoirPrisma(original: any) {
         return createdAvoir;
       }),
       updateMany: mockFn(async (args: any) => {
-        if (!createdAvoir || args.where.id !== createdAvoir.id) return { count: 0 };
-        issuanceToken = args.data.issuanceToken ?? null;
-        createdAvoir = { ...createdAvoir, ...args.data };
-        return { count: 1 };
+        if (createdAvoir && args.where.id === createdAvoir.id) {
+          issuanceToken = args.data.issuanceToken ?? issuanceToken;
+          createdAvoir = {
+            ...createdAvoir,
+            ...args.data,
+            version: createdAvoir.version + (args.data.version?.increment ?? 0),
+          };
+          return { count: 1 };
+        }
+        if (args.where.id === currentOriginal.id) {
+          currentOriginal = {
+            ...currentOriginal,
+            ...args.data,
+            version: currentOriginal.version + (args.data.version?.increment ?? 0),
+          };
+          return { count: 1 };
+        }
+        return { count: 0 };
       }),
       update: factureUpdate,
+      aggregate: mockFn(async (args: any) => ({
+        _sum: {
+          amountCts: createdAvoir
+            && (!args.where.issuedAt || createdAvoir.issuedAt)
+            ? createdAvoir.amountCts
+            : null,
+        },
+      })),
     },
     factureArtifact: { create: mockFn(async (args: any) => args.data) },
     user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", company: "Studio", address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE" })) },
@@ -313,14 +369,16 @@ function avoirPrisma(original: any) {
     vatRateSchedule: { findMany: mockFn(async () => []) },
     documentSettings: { findUnique: mockFn(async () => null) },
   };
-  let rawQuery = 0;
   prisma.$transaction = async (operation: any) => {
     if (Array.isArray(operation)) return Promise.all(operation);
     const tx = {
       ...prisma,
-      $queryRaw: async () => {
-        rawQuery += 1;
-        return [{ lastValue: rawQuery % 2 === 1 ? 0 : 1 }];
+      $queryRaw: async (query: any) => {
+        const sql = query?.strings?.join(" ") ?? "";
+        if (sql.includes("FOR UPDATE")) return [{ id: currentOriginal.id }];
+        if (sql.includes("MAX(SUBSTRING")) return [{ lastValue: 0 }];
+        if (sql.includes("INSERT INTO \"DocumentCounter\"")) return [{ lastValue: 1 }];
+        return [];
       },
     };
     return operation(tx);
@@ -334,7 +392,7 @@ test("a full credit note negates every line, gets an A- number and cancels the o
   const app = await buildApp(prisma);
 
   await withApp(app, async () => {
-    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", payload: {} });
+    const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", headers: COMMAND_HEADERS, payload: {} });
 
     assert.equal(response.statusCode, 201);
     const body = JSON.parse(response.body);
@@ -345,10 +403,12 @@ test("a full credit note negates every line, gets an A- number and cancels the o
     assert.equal(body.avoir.relatedFactureId, "fact-1");
     // Avoir total → l'original passe annulée.
     assert.equal(body.originalStatus, "annulée");
-    const cancelUpdate = factureUpdate.calls.find((c) => c[0].where.id === "fact-1");
-    assert.equal(cancelUpdate![0].data.status, "CANCELLED");
     // L'avoir est émis immédiatement (artifact + issuedAt).
     assert.equal(prisma.factureArtifact.create.calls.length, 1);
+    const replay = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", headers: COMMAND_HEADERS, payload: {} });
+    assert.equal(replay.statusCode, 201);
+    assert.equal(JSON.parse(replay.body).avoir.id, body.avoir.id);
+    assert.equal(prisma.facture.create.calls.length, 1);
   });
 });
 
@@ -361,6 +421,7 @@ test("a partial credit note leaves the original status untouched", async () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/factures/fact-1/avoir",
+      headers: COMMAND_HEADERS,
       payload: { lines: [{ label: "Geste commercial", quantity: 1, unitPrice: 100 }], reason: "Retard de livraison" },
     });
 
@@ -369,8 +430,6 @@ test("a partial credit note leaves the original status untouched", async () => {
     assert.equal(body.avoir.amount, -100);
     assert.equal(body.originalStatus, null);
     assert.match(body.avoir.legal, /Motif de l'avoir : Retard de livraison/);
-    const cancelUpdate = factureUpdate.calls.find((c) => c[0].where.id === "fact-1");
-    assert.equal(cancelUpdate, undefined);
   });
 });
 
@@ -385,7 +444,7 @@ test("credit notes are rejected on drafts, on credit notes, and beyond the origi
     const { prisma } = avoirPrisma(c.facture);
     const app = await buildApp(prisma);
     await withApp(app, async () => {
-      const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", payload: c.payload });
+      const response = await app.inject({ method: "POST", url: "/api/factures/fact-1/avoir", headers: COMMAND_HEADERS, payload: c.payload });
       assert.equal(response.statusCode, 400);
       assert.match(JSON.parse(response.body).error, c.match);
       assert.equal(prisma.facture.create.calls.length, 0);

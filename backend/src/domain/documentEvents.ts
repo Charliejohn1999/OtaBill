@@ -14,6 +14,7 @@ export const DOCUMENT_EVENT_TYPES = [
   "BOUNCED",
   "PAID",
   "REMINDER_SENT",
+  "STATUS_CHANGED",
 ] as const;
 
 export type DocumentEventType = (typeof DOCUMENT_EVENT_TYPES)[number];
@@ -116,6 +117,8 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
       const stage = readString(metadata, "stageLabel");
       return stage ? `${stage} envoyée` : "Relance envoyée";
     }
+    case "STATUS_CHANGED":
+      return `${noun} : statut mis à jour`;
     default:
       return "Événement";
   }

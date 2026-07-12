@@ -92,7 +92,7 @@ test("devis creation rejects a client that does not belong to the user", async (
       method: "POST",
       url: "/api/devis",
       payload: {
-        status: "brouillon",
+        status: "accepté",
         amount: 9999,
         clientId: "client-other",
         lines: [quoteLine],
@@ -148,6 +148,7 @@ test("devis creation recomputes amount from server-side lines", async () => {
     assert.equal(response.statusCode, 201);
     // Le domaine calcule en centimes entiers ; l'API ressort des unités.
     assert.equal(create.calls[0][0].data.amountCts, 35000);
+    assert.equal(create.calls[0][0].data.status, "DRAFT");
     assert.equal(JSON.parse(response.body).amount, 350);
   });
 });

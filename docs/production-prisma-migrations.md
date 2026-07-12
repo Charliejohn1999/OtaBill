@@ -165,3 +165,45 @@ reproduire les tokens des retries en cours. Le rollback est roll-forward : ne
 pas supprimer la table d'accès ni les colonnes outbox. Un ancien backend peut
 lire les anciennes colonnes mais ferait à nouveau tourner les liens ; il ne doit
 donc pas être remis en service après activation des nouveaux envois.
+
+## Remédiations 20260712185000 / 20260712190000 — états et commandes financières
+
+La valeur PostgreSQL `ISSUED` est ajoutée dans une migration séparée : PostgreSQL
+exige que la transaction créant une valeur d'enum soit validée avant son
+utilisation. La migration suivante ajoute les versions optimistes et les clés
+d'idempotence de paiement/avoir, puis normalise les lignes historiques sans les
+supprimer :
+
+- facture non émise avec un ancien statut de suivi → `DRAFT` ;
+- facture émise restée `DRAFT` → `ISSUED` ;
+- facture émise avec `paidAt` mais encore `SENT`/`OVERDUE` → `PAID` ;
+- paiement et avoir historiques → clés `legacy:*` uniques et hash de reprise ;
+- chaque normalisation d'état ou de paiement reçoit un `DocumentEvent` système.
+
+Avant le déploiement, sauvegarder et conserver ces comptages :
+
+```bash
+psql "$DATABASE_URL" -c 'SELECT status, ("issuedAt" IS NOT NULL) AS issued, count(*) FROM "Facture" GROUP BY 1,2 ORDER BY 1,2;'
+psql "$DATABASE_URL" -c "SELECT count(*) FROM \"Facture\" WHERE \"paidAt\" IS NOT NULL AND status <> 'PAID';"
+psql "$DATABASE_URL" -c "SELECT count(*) FROM \"Facture\" WHERE kind = 'CREDIT_NOTE';"
+cd backend
+npx prisma migrate status
+npx prisma migrate deploy
+npm run prisma:drift
+```
+
+Contrôles post-migration :
+
+```bash
+psql "$DATABASE_URL" -c "SELECT count(*) FROM \"Facture\" WHERE (\"issuedAt\" IS NULL AND status <> 'DRAFT') OR (\"issuedAt\" IS NOT NULL AND status = 'DRAFT');"
+psql "$DATABASE_URL" -c "SELECT count(*) FROM \"Facture\" WHERE status = 'PAID' AND (\"paidAt\" IS NULL OR NULLIF(BTRIM(\"paymentMethod\"), '') IS NULL OR \"paymentIdempotencyKey\" IS NULL OR \"paymentPayloadHash\" IS NULL);"
+psql "$DATABASE_URL" -c "SELECT count(*) FROM \"Facture\" WHERE kind = 'CREDIT_NOTE' AND (\"creditRequestKey\" IS NULL OR \"creditPayloadHash\" IS NULL);"
+psql "$DATABASE_URL" -c "SELECT type, count(*) FROM \"DocumentEvent\" WHERE \"dedupeKey\" LIKE 'MIGRATION_%' GROUP BY 1;"
+```
+
+Les trois premières requêtes doivent retourner `0`. Déployer backend et
+frontend ensemble : l'UI utilise désormais `version` et les endpoints financiers
+exigent `Idempotency-Key`. Le rollback est **roll-forward**. Ne pas retirer les
+contraintes ni remettre un backend autorisant `PAID` via la route générique ; en
+cas d'échec, restaurer le dump préalable dans une base séparée, valider les
+comptages et basculer explicitement.

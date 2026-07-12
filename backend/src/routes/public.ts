@@ -5,6 +5,8 @@ import { buildPublicDocument, isDevisExpired } from "../domain/publicDocument.js
 import { recordDocumentEvent } from "../domain/documentEvents.js";
 import { hashPublicToken } from "../domain/publicToken.js";
 import { generateDocumentPdf, PdfServiceError } from "../services/pdfService.js";
+import { assertStatusTransition, type DocStatusValue } from "../domain/status.js";
+import { ConcurrentDocumentUpdateError } from "../domain/statusCommands.js";
 
 // Routes publiques d'un document (page client sans compte). Autorisation :
 // UNIQUEMENT le token public (aléatoire, non énumérable). Jamais l'auth de
@@ -236,8 +238,9 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
       const acceptedAt = new Date();
 
       try {
-        await app.prisma.$transaction([
-          app.prisma.devisAcceptance.create({
+        assertStatusTransition("devis", devis.status as DocStatusValue, "ACCEPTED");
+        await app.prisma.$transaction(async (tx: any) => {
+          await tx.devisAcceptance.create({
             data: {
               devisId: devis.id,
               signerName,
@@ -246,28 +249,36 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
               userAgent: typeof request.headers["user-agent"] === "string" ? request.headers["user-agent"].slice(0, 400) : null,
               sha256: artifact.sha256,
             },
-          }),
-          app.prisma.devis.update({ where: { id: devis.id }, data: { status: "ACCEPTED" } }),
-        ]);
+          });
+          const changed = await tx.devis.updateMany({
+            where: { id: devis.id, userId: devis.userId, status: devis.status, version: devis.version },
+            data: { status: "ACCEPTED", version: { increment: 1 } },
+          });
+          if (changed.count !== 1) throw new ConcurrentDocumentUpdateError();
+          await tx.documentEvent.create({
+            data: {
+              userId: devis.userId,
+              docType: "devis",
+              devisId: devis.id,
+              type: "ACCEPTED",
+              source: "public",
+              dedupeKey: `ACCEPTED:${devis.id}`,
+              metadata: { signerName },
+              occurredAt: acceptedAt,
+            },
+          });
+        });
       } catch (error) {
         // Course concurrente : une acceptation a été créée entre-temps.
         if ((error as { code?: string })?.code === "P2002") {
           const existing = await app.prisma.devisAcceptance.findUnique({ where: { devisId: devis.id } });
           return reply.code(200).send({ accepted: true, at: existing?.acceptedAt.toISOString(), signerName: existing?.signerName, alreadyAccepted: true });
         }
+        if (error instanceof ConcurrentDocumentUpdateError) {
+          return reply.code(409).send({ error: error.message });
+        }
         throw error;
       }
-
-      await recordDocumentEvent(app.prisma, {
-        userId: devis.userId,
-        docType: "devis",
-        docId: devis.id,
-        type: "ACCEPTED",
-        source: "public",
-        dedupeKey: `ACCEPTED:${devis.id}`,
-        metadata: { signerName },
-        occurredAt: acceptedAt,
-      });
 
       return reply.code(200).send({ accepted: true, at: acceptedAt.toISOString(), signerName });
     },

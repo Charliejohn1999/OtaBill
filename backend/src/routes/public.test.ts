@@ -12,6 +12,7 @@ function baseDevis(over: Record<string, unknown> = {}) {
     id: "dev-1",
     number: "D-2026-0007",
     status: "SENT",
+    version: 0,
     userId: "u1",
     date: "10 juil. 2026",
     issueDate: new Date(),
@@ -45,6 +46,12 @@ function buildApp(devis: any, accesses: any[] = []) {
         if (data.viewCount) { state.viewCount += 1; state.devis.firstViewedAt = state.devis.firstViewedAt ?? data.firstViewedAt; }
         return state.devis;
       },
+      updateMany: async ({ where, data }: any) => {
+        if (where.id !== state.devis.id || where.status !== state.devis.status || where.version !== state.devis.version) return { count: 0 };
+        state.devis.status = data.status ?? state.devis.status;
+        state.devis.version += data.version?.increment ?? 0;
+        return { count: 1 };
+      },
     },
     facture: { findFirst: async () => null, update: async () => ({}) },
     publicDocumentAccess: {
@@ -76,7 +83,7 @@ function buildApp(devis: any, accesses: any[] = []) {
       },
       findUnique: async () => state.acceptance,
     },
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+    $transaction: async (operation: any) => typeof operation === "function" ? operation(prisma) : Promise.all(operation),
   };
   const app = Fastify({ logger: false });
   app.decorate("prisma", prisma as any);

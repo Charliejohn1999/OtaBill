@@ -13,6 +13,7 @@ import {
 export function InvoiceQuickActions({ invoice, clients, onUpdateStatus, toast, compact = false }) {
   const [paying, setPaying] = useState(false);
   const client = getClient(clients, invoice.clientId);
+  const isCredit = invoice.kind === "CREDIT_NOTE";
   const paid = isInvoicePaid(invoice);
   const status = getInvoiceDisplayStatus(invoice);
   const btnSize = compact ? "sm" : "md";
@@ -21,16 +22,18 @@ export function InvoiceQuickActions({ invoice, clients, onUpdateStatus, toast, c
     try {
       await onUpdateStatus(invoice.id, payload);
       toast(successMessage);
+      return true;
     } catch (err) {
       toast("Erreur : " + (err.message || "mise à jour impossible"));
+      return false;
     }
   };
 
-  const markSent = () => updateStatus({ status: "envoyée", paidAt: null, paymentMethod: null }, "Facture marquée comme envoyée");
+  const markSent = () => updateStatus({ status: "envoyée" }, "Facture marquée comme envoyée");
 
-  const markPaid = ({ paidAt, paymentMethod }) => {
-    setPaying(false);
-    return updateStatus({ status: "payée", paidAt, paymentMethod }, "Paiement enregistré");
+  const markPaid = async (payment) => {
+    const saved = await updateStatus({ status: "payée", ...payment }, "Paiement enregistré");
+    if (saved) setPaying(false);
   };
 
   const downloadPdf = async () => {
@@ -53,10 +56,10 @@ export function InvoiceQuickActions({ invoice, clients, onUpdateStatus, toast, c
 
   return (
     <div className={`flex flex-wrap gap-2 ${compact ? "justify-end" : ""}`} onClick={e => e.stopPropagation()}>
-      {!paid && <Btn size={btnSize} variant="soft" icon={CheckCircle2} onClick={() => setPaying(true)}>Marquer payée</Btn>}
+      {!isCredit && !paid && <Btn size={btnSize} variant="soft" icon={CheckCircle2} onClick={() => setPaying(true)}>Marquer payée</Btn>}
       {!paid && status !== "envoyée" && <Btn size={btnSize} variant="ghost" icon={Send} onClick={markSent}>Marquer envoyée</Btn>}
       <Btn size={btnSize} variant="ghost" icon={Download} onClick={downloadPdf}>Télécharger PDF</Btn>
-      {!paid && <Btn size={btnSize} variant="ghost" icon={Mail} onClick={remind}>Relancer</Btn>}
+      {!isCredit && !paid && <Btn size={btnSize} variant="ghost" icon={Mail} onClick={remind}>Relancer</Btn>}
       {paying && <PaymentModal invoice={invoice} onSave={markPaid} onCancel={() => setPaying(false)} />}
     </div>
   );

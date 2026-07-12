@@ -62,20 +62,26 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 |---|---|---|
 | **User** | Emetteur / compte. Infos societe, bancaires, TVA, pays, devise | Possede tout |
 | **Client** | Destinataire | Lie a User. Adresse, contact, SIRET, TVA |
-| **Devis** | Devis / estimation | Client, User, DevisLine[], Facture?, pdfSettings JSON |
+| **Devis** | Devis / estimation versionné | Client, User, DevisLine[], Facture?, pdfSettings JSON |
 | **DevisLine** | Ligne de devis | label, description, quantityMilli, unitPriceCts, unit, vatRateCode |
-| **Facture** | Facture ou avoir | Client, User, FactureLine[], Devis? source, dueDate, status, kind, pdfSettings JSON |
+| **Facture** | Facture ou avoir, état et commandes financières versionnés | Client, User, FactureLine[], Devis? source, dueDate, status, kind, pdfSettings JSON |
 | **FactureLine** | Ligne de facture | label, description, quantityMilli, unitPriceCts, unit, vatRateCode |
 | **LineSuggestion** | Memoire de prestations | label, description, unit, prix, historique JSON |
 | **DocumentSettings** | Config PDF globale par user | Theme actif, couleur, logo, footer, RIB, mentions, toggles d'affichage |
 | **AiDraft** | Brouillon IA | intent, prompt, result JSON. Staging avant conversion en Devis |
 | **EmailMessage** | Outbox et historique d'envoi | tenant, clé idempotence, hash payload, provider/id, état et tentatives |
 | **PublicDocumentAccess** | Accès public versionné | hash token, tenant, document, PDF exact/hash/taille, expiration/révocation |
+| **DocumentEvent** | Journal métier append-only | tenant, document, type, source, clé de déduplication, métadonnées |
 
 ### Contraintes notables
 
 - `(userId, number)` unique sur Devis et Facture.
 - `devisId` unique sur Facture : un devis ne produit qu'une facture source.
+- `version` sur devis et facture protège les commandes concurrentes.
+- `(userId, paymentIdempotencyKey)` et `(userId, creditRequestKey)` rendent les
+  commandes financières rejouables sans doublon.
+- Un `CHECK` PostgreSQL impose `DRAFT` tant que `issuedAt` est nul et interdit
+  `PAID` sans date, moyen de paiement et identité de commande.
 - Cascade delete sur les lignes ; Restrict sur Client.
 - Les factures emises gardent leurs invariants d'immutabilite metier ; les avoirs reutilisent le rendu facture mais ne portent pas de section paiement QR.
 
@@ -97,6 +103,22 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 1. Le devis doit etre accepte.
 2. POST `/api/devis/bulk/convert` cree une facture brouillon, copie les lignes/unites/TVA et lie `devisId`.
 3. La facture suit ensuite les regles de facturation, paiement et PDF.
+
+### États et commandes financières
+
+1. `backend/src/domain/status.ts` est la politique centrale des transitions.
+2. `statusCommands.ts` applique une transition avec compare-and-swap sur
+   `version` et écrit `STATUS_CHANGED` dans la même transaction.
+3. L'émission est la seule commande `DRAFT → ISSUED`; l'envoi email effectue
+   ensuite `ISSUED → SENT` sans modifier le document figé.
+4. `payments.ts` implémente uniquement le règlement intégral idempotent via
+   `POST /api/factures/:id/pay`.
+5. `credits.ts` verrouille l'original, réserve cumulativement l'avoir, utilise
+   le même pipeline d'émission, puis annule l'original seulement lorsque les
+   avoirs émis couvrent son total.
+
+Les routes génériques ne contournent pas ces cas d'usage : émission, paiement
+et annulation financière exigent leur commande dédiée.
 
 ### Generation PDF
 1. PDF final : `GET /api/devis/:id/pdf` ou `GET /api/factures/:id/pdf`.
@@ -140,8 +162,10 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 | `/api/factures` | GET, POST, GET/:id, PUT/:id, DELETE/:id | CRUD factures |
 | `/api/factures/:id/pdf` | GET | PDF final facture/avoir |
 | `/api/factures/preview-pdf` | POST | Preview PDF facture non enregistree |
-| `/api/factures/:id/status` | PATCH | Maj statut + paiement |
-| `/api/factures/bulk/status` | PATCH | Maj statut en masse |
+| `/api/factures/:id/status` | PATCH | Transition non financière autorisée + version optimiste |
+| `/api/factures/:id/pay` | POST | Règlement intégral idempotent |
+| `/api/factures/:id/avoir` | POST | Réservation et émission d'un avoir idempotent |
+| `/api/factures/bulk/status` | PATCH | Transitions non financières atomiques en masse |
 | `/api/services` | GET, GET/:id, DELETE/:id | Suggestions de lignes |
 | `/api/services/:id/favorite` | PATCH | Toggle favori |
 | `/api/services/:id/hide` | PATCH | Toggle masque |

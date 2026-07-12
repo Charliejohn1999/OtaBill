@@ -8,7 +8,8 @@ import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { createHash } from "node:crypto";
-import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
+import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
+import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
@@ -248,7 +249,10 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
         create: (tx, number) => tx.devis.create({
           data: {
             number,
-            status: parseStatus("devis", body.status) ?? "DRAFT",
+            // Comme une facture, un devis naît toujours brouillon. Une
+            // acceptation/refus envoyé dans le payload ne contourne pas la
+            // machine d'état ni son journal.
+            status: "DRAFT",
             amountCts,
             currency,
             date: body.date,
@@ -368,8 +372,8 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       if (!existing) return notFound(reply, "Devis");
       // Verrou d'immutabilité : un devis accepté ne peut plus être modifié
       // (le contenu accepté, figé via l'artefact, reste probant).
-      if (existing.acceptance) {
-        return reply.code(409).send({ error: "Ce devis a été accepté par le client et ne peut plus être modifié." });
+      if (existing.acceptance || ["ACCEPTED", "REFUSED", "CANCELLED"].includes(existing.status)) {
+        return reply.code(409).send({ error: "Ce devis est dans un état définitif et ne peut plus être modifié." });
       }
 
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
@@ -381,7 +385,8 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
         return tx.devis.update({
           where: { id: existing.id },
           data: {
-            status: parseStatus("devis", body.status) ?? "DRAFT",
+            // Le statut passe uniquement par les commandes de transition.
+            version: { increment: 1 },
             amountCts,
             date: body.date,
             payment: body.payment,
@@ -421,9 +426,8 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
     const { ids, status } = request.body as { ids: string[]; status: string };
 
     try {
-      const result = await app.prisma.devis.updateMany({
-        where: { id: { in: ids }, userId },
-        data: { status: parseStatus("devis", status) ?? "DRAFT" },
+      const changed = await transitionManyDocumentStatuses(app.prisma, {
+        userId, kind: "devis", ids, to: parseStatus("devis", status) ?? "DRAFT",
       });
 
       const updated = await app.prisma.devis.findMany({
@@ -432,8 +436,11 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
         orderBy: { createdAt: "desc" },
       });
 
-      return { updated: updated.map(serializeDevis), count: result.count };
+      return { updated: updated.map(serializeDevis), count: changed.length };
     } catch (error) {
+      if (error instanceof InvalidStatusTransitionError || error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message });
+      }
       return prismaError(reply, error);
     }
   });
@@ -753,11 +760,8 @@ export function makeDevisRoutes(mailer: Mailer = createMailer(), renderPdfFor?: 
       // un 200 (record.status = "failed", record.error décrit le motif).
       let updated = devis;
       if (sent && devis.status === "DRAFT") {
-        updated = await app.prisma.devis.update({
-          where: { id: devis.id },
-          data: { status: "SENT" },
-          include: includeRelations,
-        });
+        await transitionDocumentStatus(app.prisma, { userId, kind: "devis", id: devis.id, to: "SENT", source: "system" });
+        updated = await app.prisma.devis.findFirst({ where: { id: devis.id, userId }, include: includeRelations }) ?? devis;
       }
       return { email: serializeEmail(record), devis: serializeDevis(updated) };
     } catch (error) {

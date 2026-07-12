@@ -291,7 +291,10 @@ export default function App() {
   };
   const updateFactureStatus = async (id, data) => {
     try {
-      const updated = await api.factures.updateStatus(id, data);
+      const current = factures.find(f => f.id === id);
+      const updated = data.status === "payée"
+        ? (await api.factures.pay(id, { ...data, expectedVersion: current?.version })).facture
+        : await api.factures.updateStatus(id, { ...data, expectedVersion: current?.version });
       setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
       return updated;
     } catch (err) {
@@ -313,11 +316,11 @@ export default function App() {
     if (!draftId) return null;
     return api.ai.markDraftUsed(draftId, devisId);
   };
-  const createAvoir = async (factureId) => {
-    const result = await api.factures.createAvoir(factureId);
+  const createAvoir = async (factureId, payload) => {
+    const result = await api.factures.createAvoir(factureId, payload);
     setFactures(prev => {
       const next = result.originalStatus
-        ? prev.map(f => f.id === result.originalId ? { ...f, status: result.originalStatus } : f)
+        ? prev.map(f => f.id === result.originalId ? { ...f, status: result.originalStatus, version: result.originalVersion } : f)
         : prev;
       return [result.avoir, ...next];
     });

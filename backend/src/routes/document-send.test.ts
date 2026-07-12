@@ -132,10 +132,27 @@ const EMITTER = { id: "user-a", name: "Alex", company: "Studio", email: "alex@st
 
 async function buildDevisApp(prisma: any, mailer: Mailer) {
   // Défauts pour le flux de partage public (token/artefact) ; surchargeables.
+  let statusOverride: string | null = null;
+  let versionOverride: number | null = null;
+  const originalDevis = prisma.devis ?? {};
   const withDefaults = withOutboxDefaults({
     devisArtifact: { upsert: async () => ({}) },
     devisAcceptance: { findUnique: async () => null },
     ...prisma,
+    devis: {
+      ...originalDevis,
+      findFirst: async (args: any) => {
+        const row = await originalDevis.findFirst(args);
+        return row && statusOverride ? { ...row, status: statusOverride, version: versionOverride ?? row.version } : row;
+      },
+      updateMany: async ({ where, data }: any) => {
+        const row = await originalDevis.findFirst({ where });
+        if (!row || (where.status && row.status !== where.status)) return { count: 0 };
+        statusOverride = data.status ?? row.status;
+        versionOverride = (row.version ?? 0) + (data.version?.increment ?? 0);
+        return { count: 1 };
+      },
+    },
   });
   const app = Fastify({ logger: false });
   app.decorate("prisma", withDefaults);
@@ -151,6 +168,7 @@ function draftDevis(overrides: Record<string, unknown> = {}) {
     id: "dev-1",
     number: "D-2026-0001",
     status: "DRAFT",
+    version: 0,
     amountCts: 35000,
     date: "01.07.2026",
     payment: "À réception",
@@ -203,7 +221,7 @@ test("sending a draft devis emails the client with the PDF, records it and moves
 
     // L'intention est d'abord persistée dans l'outbox avant tout appel réseau.
     assert.equal(emailCreate.calls[0][0].data.status, "queued");
-    assert.ok(devisUpdate.calls.some((c) => c[0].data.status === "SENT"));
+    assert.equal(body.devis.status, "envoyé");
     // Traçabilité : le From/Reply-To exact envoyé est persisté sur le record.
     assert.equal(emailCreate.calls[0][0].data.fromHeader, `Studio <${COMMERCIAL_ADDR}>`);
     assert.equal(emailCreate.calls[0][0].data.replyTo, "alex@studio.test");

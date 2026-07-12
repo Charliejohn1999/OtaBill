@@ -78,6 +78,17 @@ async function reserveNumber(tx: TransactionClient, userId: string, prefix: Docu
   return value;
 }
 
+export async function reserveDocumentNumber(
+  tx: TransactionClient,
+  userId: string,
+  prefix: DocumentNumberPrefix,
+  now = new Date(),
+) {
+  const year = now.getUTCFullYear();
+  const value = await reserveNumber(tx, userId, prefix, year);
+  return formatDocumentNumber(prefix, year, value);
+}
+
 // Le compteur et la création partagent une transaction. Deux créations
 // concurrentes du même tenant attendent la même ligne DocumentCounter et
 // reçoivent nécessairement deux valeurs distinctes.
@@ -94,8 +105,8 @@ export async function createWithDocumentNumber<T>({
   for (let attempt = 1; attempt <= MAX_NUMBER_RETRIES; attempt += 1) {
     try {
       return await prisma.$transaction(async (tx) => {
-        const value = await reserveNumber(tx, userId, prefix, year);
-        return create(tx, formatDocumentNumber(prefix, year, value));
+        const number = await reserveDocumentNumber(tx, userId, prefix, now);
+        return create(tx, number);
       });
     } catch (error) {
       if (isNumberUniqueConstraint(error) && attempt < MAX_NUMBER_RETRIES) {

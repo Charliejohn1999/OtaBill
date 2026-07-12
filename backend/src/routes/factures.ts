@@ -4,7 +4,8 @@ import { createMailer, type Mailer } from "../services/mailer.js";
 import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
-import { acceptedStatusInputs, parseStatus, statusLabel } from "../domain/status.js";
+import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
+import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
@@ -17,6 +18,8 @@ import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { FinancialCommandError, parseFinancialCommandKey, recordFullPayment } from "../domain/payments.js";
+import { finalizeCreditedInvoice, reserveCreditNote } from "../domain/credits.js";
 
 type IdParams = { id: string };
 
@@ -51,9 +54,7 @@ type FactureBody = {
 
 type FactureStatusBody = {
   status: string;
-  paidAt?: string | null;
-  paymentMethod?: string | null;
-  dueDate?: string | null;
+  expectedVersion?: number;
 };
 
 const VALID_FACTURE_STATUSES = acceptedStatusInputs("facture");
@@ -114,9 +115,18 @@ const factureStatusBodySchema = {
   additionalProperties: false,
   properties: {
     status: { type: "string", enum: VALID_FACTURE_STATUSES },
-    paidAt: { type: ["string", "null"] },
-    paymentMethod: { type: ["string", "null"] },
-    dueDate: { type: ["string", "null"] },
+    expectedVersion: { type: "integer", minimum: 0 },
+  },
+};
+
+const paymentBodySchema = {
+  type: "object",
+  required: ["paidAt", "paymentMethod"],
+  additionalProperties: false,
+  properties: {
+    paidAt: { type: "string", minLength: 8, maxLength: 40 },
+    paymentMethod: { type: "string", minLength: 1, maxLength: 100 },
+    expectedVersion: { type: "integer", minimum: 0 },
   },
 };
 
@@ -222,8 +232,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId })).buffer);
 
   return async (app) => {
-  const issue = (userId: string, factureId: string) =>
-    issueFactureIfNeeded(app.prisma, userId, factureId, () => renderFor(app, userId, factureId));
+  const issue = (userId: string, factureId: string, source: "user" | "system" = "user") =>
+    issueFactureIfNeeded(app.prisma, userId, factureId, () => renderFor(app, userId, factureId), source);
 
   app.get("/", async (request) => {
     const { userId } = request.user;
@@ -333,15 +343,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     try {
       const facture = await issue(userId, request.params.id);
       if (!facture) return notFound(reply, "Facture");
-      await recordDocumentEvent(app.prisma, {
-        userId,
-        docType: "facture",
-        docId: facture.id,
-        type: "ISSUED",
-        source: "user",
-        dedupeKey: `ISSUED:${facture.id}`,
-        occurredAt: facture.issuedAt ?? new Date(),
-      });
       return serializeFactureWithRelations(facture);
     } catch (error) {
       if (error instanceof IssueInProgressError) {
@@ -419,36 +420,55 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const body = request.body as FactureStatusBody;
 
     try {
-      const existing = await app.prisma.facture.findFirst({
-        where: { id: request.params.id, userId },
-      });
-      if (!existing) return notFound(reply, "Facture");
-
       const targetStatus = parseStatus("facture", body.status) ?? "DRAFT";
-
-      if (existing.issuedAt && targetStatus === "DRAFT") {
-        return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
-      }
-
-      if (!existing.issuedAt && targetStatus !== "DRAFT") {
+      if (["DRAFT", "ISSUED", "PAID", "CANCELLED"].includes(targetStatus)) {
         return reply.code(409).send({
-          error: "Cette facture est encore un brouillon. Émettez-la explicitement avant de modifier son statut.",
+          error: targetStatus === "PAID"
+            ? "Utilisez la commande de règlement intégral pour marquer cette facture payée."
+            : "Ce statut ne peut être appliqué que par sa commande métier dédiée.",
         });
       }
-
-      const facture = await app.prisma.facture.update({
-        where: { id: existing.id },
-        data: {
-          status: targetStatus,
-          ...("paidAt" in body ? { paidAt: parseNullableDate(body.paidAt) } : {}),
-          ...("paymentMethod" in body ? { paymentMethod: body.paymentMethod } : {}),
-          ...("dueDate" in body ? { dueDate: parseNullableDate(body.dueDate) } : {}),
-        },
-        include: includeRelations,
+      const changed = await transitionDocumentStatus(app.prisma, {
+        userId, kind: "facture", id: request.params.id, to: targetStatus,
+        expectedVersion: body.expectedVersion,
       });
-
+      if (!changed) return notFound(reply, "Facture");
+      const facture = await app.prisma.facture.findFirst({ where: { id: changed.id, userId }, include: includeRelations });
+      if (!facture) return notFound(reply, "Facture");
       return serializeFactureWithRelations(facture);
     } catch (error) {
+      if (error instanceof InvalidStatusTransitionError || error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message });
+      }
+      return prismaError(reply, error);
+    }
+  });
+
+  app.post<{ Params: IdParams }>("/:id/pay", { schema: { body: paymentBodySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    try {
+      const idempotencyKey = parseFinancialCommandKey(request.headers["idempotency-key"]);
+      const body = request.body as { paidAt: string; paymentMethod: string; expectedVersion?: number };
+      const result = await recordFullPayment(app.prisma, {
+        userId,
+        factureId: request.params.id,
+        idempotencyKey,
+        paidAt: new Date(body.paidAt),
+        paymentMethod: body.paymentMethod,
+        expectedVersion: body.expectedVersion,
+      });
+      if (!result) return notFound(reply, "Facture");
+      const facture = await app.prisma.facture.findFirst({
+        where: { id: result.facture.id, userId },
+        include: includeRelations,
+      });
+      if (!facture) return notFound(reply, "Facture");
+      return { facture: serializeFactureWithRelations(facture), replayed: result.replayed };
+    } catch (error) {
+      if (error instanceof FinancialCommandError) return reply.code(error.statusCode).send({ error: error.message });
+      if (error instanceof InvalidStatusTransitionError || error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message });
+      }
       return prismaError(reply, error);
     }
   });
@@ -462,42 +482,24 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         properties: {
           ids: { type: "array", items: { type: "string", minLength: 1 }, minItems: 1 },
           status: { type: "string", enum: VALID_FACTURE_STATUSES },
-          paidAt: { type: ["string", "null"] },
-          paymentMethod: { type: ["string", "null"] },
         },
       },
     },
   }, async (request, reply) => {
     const { userId } = request.user;
-    const body = request.body as { ids: string[]; status: string; paidAt?: string | null; paymentMethod?: string | null };
+    const body = request.body as { ids: string[]; status: string };
 
     try {
       const targetStatus = parseStatus("facture", body.status) ?? "DRAFT";
-      const data: any = { status: targetStatus };
-      if ("paidAt" in body) data.paidAt = parseNullableDate(body.paidAt);
-      if ("paymentMethod" in body) data.paymentMethod = body.paymentMethod;
-
-      const candidates = await app.prisma.facture.findMany({
-        where: { id: { in: body.ids }, userId },
-        select: { id: true, issuedAt: true },
-      });
-
-      let eligibleIds = candidates.map((f) => f.id);
-      if (targetStatus === "DRAFT") {
-        eligibleIds = candidates.filter((f) => !f.issuedAt).map((f) => f.id);
-      } else {
-        const drafts = candidates.filter((f) => !f.issuedAt).map((f) => f.id);
-        if (drafts.length > 0) {
-          return reply.code(409).send({
-            error: "Une ou plusieurs factures sont encore des brouillons. Émettez-les explicitement avant de modifier leur statut.",
-            draftIds: drafts,
-          });
-        }
+      if (["DRAFT", "ISSUED", "PAID", "CANCELLED"].includes(targetStatus)) {
+        return reply.code(409).send({
+          error: targetStatus === "PAID"
+            ? "Utilisez la commande de règlement intégral en lot."
+            : "Ce statut requiert une commande métier dédiée.",
+        });
       }
-
-      const result = await app.prisma.facture.updateMany({
-        where: { id: { in: eligibleIds }, userId },
-        data,
+      const changed = await transitionManyDocumentStatuses(app.prisma, {
+        userId, kind: "facture", ids: body.ids, to: targetStatus,
       });
 
       const updated = await app.prisma.facture.findMany({
@@ -506,8 +508,11 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         orderBy: { createdAt: "desc" },
       });
 
-      return { updated: updated.map(serializeFactureWithRelations), count: result.count };
+      return { updated: updated.map(serializeFactureWithRelations), count: changed.length };
     } catch (error) {
+      if (error instanceof InvalidStatusTransitionError || error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message });
+      }
       return prismaError(reply, error);
     }
   });
@@ -557,6 +562,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             // Une mise à jour de contenu ne peut jamais être un raccourci vers
             // l'émission ou le paiement.
             status: "DRAFT",
+            version: { increment: 1 },
             amountCts,
             date: body.date,
             // Ancrage stable sur la date métier (repli createdAt pour l'historique).
@@ -640,6 +646,13 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
   app.post<{ Params: IdParams }>("/:id/avoir", { schema: { body: avoirBodySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const body = request.body as { lines?: LineInput[]; reason?: string | null };
+    let idempotencyKey: string;
+    try {
+      idempotencyKey = parseFinancialCommandKey(request.headers["idempotency-key"]);
+    } catch (error) {
+      if (error instanceof FinancialCommandError) return reply.code(error.statusCode).send({ error: error.message });
+      throw error;
+    }
 
     const original = await app.prisma.facture.findFirst({
       where: { id: request.params.id, userId },
@@ -674,50 +687,25 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     }
 
     try {
-      const avoir = await createWithDocumentNumber({
-        prisma: app.prisma,
+      const reservation = await reserveCreditNote(app.prisma, {
         userId,
-        prefix: "A",
-        log: request.log,
-        create: (tx, number) => tx.facture.create({
-          data: {
-            number,
-            kind: "CREDIT_NOTE",
-            status: "SENT",
-            amountCts,
-            currency: original.currency,
-            date: new Date().toLocaleDateString("fr-CH"),
-            payment: original.payment,
-            legal: body.reason
-              ? `${original.legal ? original.legal + "\n" : ""}Motif de l'avoir : ${body.reason}`
-              : original.legal,
-            subtitle: `Avoir sur la facture ${original.number}`,
-            showSubtitle: true,
-            clientId: original.clientId,
-            relatedFactureId: original.id,
-            userId,
-            pdfSettings: original.pdfSettings ?? undefined,
-            lines: { create: creditedLines },
-          },
-          include: includeRelations,
-        }),
+        originalId: original.id,
+        idempotencyKey,
+        amountCts,
+        lines: creditedLines,
+        reason: body.reason,
       });
+      if (!reservation) return notFound(reply, "Facture");
 
-      const issued = await issue(userId, avoir.id) ?? avoir;
-
-      let originalStatus: string | null = null;
-      if (Math.abs(amountCts) === original.amountCts) {
-        const updated = await app.prisma.facture.update({
-          where: { id: original.id },
-          data: { status: "CANCELLED" },
-        });
-        originalStatus = statusLabel("facture", updated.status);
-      }
+      const issued = await issue(userId, reservation.credit.id, "system") ?? reservation.credit;
+      const finalizedOriginal = await finalizeCreditedInvoice(app.prisma, userId, original.id);
+      const originalStatus = finalizedOriginal?.status === "CANCELLED" ? statusLabel("facture", finalizedOriginal.status) : null;
 
       return created(reply, {
         avoir: serializeFactureWithRelations(issued),
         originalId: original.id,
         originalStatus,
+        originalVersion: finalizedOriginal?.version ?? original.version,
       });
     } catch (error) {
       if (error instanceof IssueValidationError) {
@@ -729,6 +717,10 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Avoir : rendu PDF en échec");
         return reply.code(502).send({ error: "Création de l'avoir impossible : le service PDF ne répond pas. Réessaie." });
+      }
+      if (error instanceof FinancialCommandError) return reply.code(error.statusCode).send({ error: error.message });
+      if (error instanceof InvalidStatusTransitionError || error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message });
       }
       return prismaError(reply, error);
     }
@@ -790,12 +782,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       // Livraison échouée : la facture est déjà émise (artifact figé) mais on ne
       // la fait pas passer à SENT. Réponse 200, record.status = "failed".
       let updated = facture;
-      if (sent && facture.status === "DRAFT") {
-        updated = await app.prisma.facture.update({
-          where: { id: facture.id },
-          data: { status: "SENT" },
-          include: includeRelations,
-        });
+      if (sent && facture.status === "ISSUED") {
+        await transitionDocumentStatus(app.prisma, { userId, kind: "facture", id: facture.id, to: "SENT", source: "system" });
+        updated = await app.prisma.facture.findFirst({ where: { id: facture.id, userId }, include: includeRelations }) ?? facture;
       }
       return { email: serializeEmail(record), facture: serializeFactureWithRelations(updated) };
     } catch (error) {

@@ -22,18 +22,27 @@
 ### Devis
 
 ```
-brouillon → envoye → accepte
-                   → refuse (implicite, pas de statut explicite dans le code)
+brouillon → envoyé → accepté
+                     → refusé
+                     → annulé
 ```
 
-- Seul un devis en statut **`accepte`** peut etre converti en facture
-- Un devis ne peut produire qu'**une seule** facture (contrainte `devisId` unique sur Facture)
+- Seul un devis en statut **`ACCEPTED`** peut être converti en facture.
+- `ACCEPTED`, `REFUSED` et `CANCELLED` sont terminaux : aucune route normale ne
+  peut les ramener à un état antérieur.
+- Un devis ne peut produire qu'**une seule** facture (contrainte `devisId`
+  unique sur `Facture`).
+- Toute transition passe par `backend/src/domain/status.ts` et
+  `statusCommands.ts`, avec incrément de `version` et `DocumentEvent` dans la
+  même transaction.
 
 ### Facture : brouillon, émission et suivi
 
 ```
 brouillon --[POST /api/factures/:id/issue]--> émise
-émise --[envoi email distinct]--> envoyée → payée / en retard / annulée
+émise --[envoi email distinct]--> envoyée → impayée → payée
+  └──[règlement intégral]──────────────────────→ payée
+émise / envoyée / impayée / payée --[avoir total]--> annulée
 ```
 
 - Une création, une conversion ou un autosave produit **toujours `DRAFT`**.
@@ -43,10 +52,45 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 - Deux émissions concurrentes ne rendent pas deux PDF : la seconde reçoit un
   conflit temporaire contrôlé ; tout appel après succès réutilise l'artefact.
 - Une facture émise n'est plus modifiable par la route de contenu. Les champs de
-  suivi de règlement restent gérés par la route de statut en attendant la
-  machine d'état complète du lot 4.
+  suivi ne peuvent être modifiés que par leurs commandes métier dédiées.
 - L'envoi email refuse un brouillon et réutilise exclusivement le PDF figé.
-- Mise a jour en masse possible via `/api/factures/bulk/status`
+- La route générique de statut ne peut ni émettre, ni marquer payé, ni annuler.
+- Les commandes comparent la `version` attendue et refusent un dernier-écrivain
+  silencieux en cas de concurrence.
+- La mise à jour en masse ne couvre que les transitions de suivi autorisées ;
+  les règlements restent une commande atomique par facture.
+
+### Règlement intégral — périmètre V1
+
+- OtaBill V1 ne prétend pas gérer acomptes, paiements partiels,
+  remboursements ou rapprochement bancaire. L'interface annonce explicitement
+  **« règlement intégral reçu »**.
+- `POST /api/factures/:id/pay` exige un `Idempotency-Key`, une date, un moyen de
+  paiement et accepte une `expectedVersion`.
+- Le backend accepte uniquement une facture émise dans un état compatible,
+  écrit `PAID`, les métadonnées de règlement et l'événement `PAID` dans une
+  transaction sérialisable.
+- Rejouer exactement la même commande retourne le même résultat sans second
+  événement ; réutiliser la clé pour un autre payload ou tenter un deuxième
+  règlement est rejeté avec un conflit.
+- Les champs techniques d'idempotence ne sont jamais exposés par l'API.
+
+### Avoirs
+
+- `POST /api/factures/:id/avoir` exige un `Idempotency-Key` stable par
+  intention.
+- Un avoir ne peut viser qu'une facture émise et porte un montant négatif dans
+  la même devise. Il est d'abord réservé en brouillon puis émis par le pipeline
+  légal commun.
+- La réservation verrouille la facture originale et somme **tous** les avoirs
+  déjà réservés dans une transaction sérialisable. Deux commandes concurrentes
+  ne peuvent donc jamais dépasser le montant original.
+- Le retry de la même intention réutilise le même avoir. Un avoir brouillon
+  compte volontairement dans le reliquat : en cas de rendu momentanément en
+  panne, le retry reprend cette réservation au lieu de créer un doublon.
+- Quand le cumul des avoirs émis atteint exactement le total, la facture
+  originale devient `CANCELLED` et un `STATUS_CHANGED` est écrit atomiquement.
+  Un éventuel historique de règlement reste conservé.
 
 ### Conversion devis → facture
 

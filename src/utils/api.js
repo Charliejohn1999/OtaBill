@@ -83,6 +83,14 @@ function sendDocument(path, payload = {}) {
   });
 }
 
+function financialCommand(path, payload = {}) {
+  const { idempotencyKey, ...body } = payload;
+  if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16) {
+    return Promise.reject(new Error("Clé d'idempotence de commande manquante."));
+  }
+  return request(path, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body) });
+}
+
 function mapClient(c) {
   return {
     id: c.id,
@@ -150,6 +158,7 @@ function mapLine(l) {
 function mapDevis(d) {
   return {
     id: d.id,
+    version: d.version ?? 0,
     number: d.number,
     clientId: d.clientId,
     amount: d.amount,
@@ -194,6 +203,7 @@ function toApiDevis(d) {
 function mapFacture(f) {
   return {
     id: f.id,
+    version: f.version ?? 0,
     number: f.number,
     kind: f.kind || "INVOICE",
     issuedAt: f.issuedAt || null,
@@ -306,8 +316,10 @@ export const api = {
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     issue: (id) => request(`/factures/${id}/issue`, { method: "POST" }).then(mapFacture),
     updateStatus: (id, data) => request(`/factures/${id}/status`, { method: "PATCH", body: JSON.stringify(data) }).then(mapFacture),
-    createAvoir: (id, payload = {}) => request(`/factures/${id}/avoir`, { method: "POST", body: JSON.stringify(payload) })
-      .then((data) => ({ avoir: mapFacture(data.avoir), originalId: data.originalId, originalStatus: data.originalStatus })),
+    pay: (id, payload) => financialCommand(`/factures/${id}/pay`, payload)
+      .then((data) => ({ ...data, facture: mapFacture(data.facture) })),
+    createAvoir: (id, payload = {}) => financialCommand(`/factures/${id}/avoir`, payload)
+      .then((data) => ({ avoir: mapFacture(data.avoir), originalId: data.originalId, originalStatus: data.originalStatus, originalVersion: data.originalVersion })),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
     send: (id, payload = {}) => sendDocument(`/factures/${id}/send`, payload)
       .then((data) => ({ email: data.email, facture: mapFacture(data.facture) })),
