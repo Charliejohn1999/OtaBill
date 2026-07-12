@@ -42,6 +42,8 @@ const TITLES = {
   admin: ["Administration", "Espace"],
 };
 
+const INITIAL_PAGE_SIZE = 50;
+
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -65,6 +67,10 @@ export default function App() {
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
   const [factures, setFactures] = useState([]);
+  const [dashboardSummary, setDashboardSummary] = useState(null);
+  const [pageCursors, setPageCursors] = useState({ clients: null, devis: null, factures: null });
+  const [loadingMore, setLoadingMore] = useState(null);
+  const [routeResourceLoading, setRouteResourceLoading] = useState(false);
   const [documentSettings, setDocumentSettings] = useState(() => normalizeDocumentSettings());
 
   useEffect(() => {
@@ -103,15 +109,18 @@ export default function App() {
   const loadAll = useCallback(async () => {
     setLoadError(false);
     try {
-      const [c, d, f, ds] = await Promise.all([
-        api.clients.list(),
-        api.devis.list(),
-        api.factures.list(),
+      const [c, d, f, ds, summary] = await Promise.all([
+        api.clients.listPage({ limit: INITIAL_PAGE_SIZE }),
+        api.devis.listPage({ limit: INITIAL_PAGE_SIZE }),
+        api.factures.listPage({ limit: INITIAL_PAGE_SIZE }),
         api.settings.documents.get(),
+        api.dashboard.summary(),
       ]);
-      setClients(c);
-      setDevis(d);
-      setFactures(f);
+      setClients(c.items);
+      setDevis(d.items);
+      setFactures(f.items);
+      setPageCursors({ clients: c.nextCursor, devis: d.nextCursor, factures: f.nextCursor });
+      setDashboardSummary(summary);
       setDocumentSettings(normalizeDocumentSettings(ds));
     } catch (err) {
       // Sans cet état, un backend indisponible affiche une app vide et
@@ -122,6 +131,33 @@ export default function App() {
       setLoading(false);
     }
   }, []);
+
+  const refreshDashboard = useCallback(async () => {
+    try {
+      setDashboardSummary(await api.dashboard.summary());
+    } catch (error) {
+      console.error("Dashboard summary refresh failed:", error);
+    }
+  }, []);
+
+  const loadMoreResource = useCallback(async (resource) => {
+    const cursor = pageCursors[resource];
+    if (!cursor || loadingMore) return;
+    setLoadingMore(resource);
+    try {
+      const page = await api[resource].listPage({ limit: INITIAL_PAGE_SIZE, cursor });
+      const setter = resource === "clients" ? setClients : resource === "devis" ? setDevis : setFactures;
+      setter((current) => {
+        const known = new Set(current.map((item) => item.id));
+        return [...current, ...page.items.filter((item) => !known.has(item.id))];
+      });
+      setPageCursors((current) => ({ ...current, [resource]: page.nextCursor }));
+    } catch (error) {
+      setToastMsg("Erreur : " + (error.message || "chargement de la page suivante impossible"));
+    } finally {
+      setLoadingMore(null);
+    }
+  }, [loadingMore, pageCursors]);
 
   useEffect(() => {
     api.auth.me().then((u) => {
@@ -163,6 +199,47 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  // A cursor page deliberately contains only the most recent records. Resolve
+  // deep links by id so bookmarked/emailed URLs keep working for older data.
+  useEffect(() => {
+    const target = route.view === "client"
+      ? { resource: "clients", items: clients, setter: setClients, fallback: "clients" }
+      : route.view === "devis-edit"
+        ? { resource: "devis", items: devis, setter: setDevis, fallback: "devis" }
+        : route.view === "facture-edit"
+          ? { resource: "factures", items: factures, setter: setFactures, fallback: "factures" }
+          : null;
+
+    if (!user || !route.id || !target || target.items.some((item) => item.id === route.id)) {
+      setRouteResourceLoading(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setRouteResourceLoading(true);
+    void api[target.resource].get(route.id).then(async (item) => {
+      let relatedClient = null;
+      if (item.clientId && !clients.some((client) => client.id === item.clientId)) {
+        relatedClient = await api.clients.get(item.clientId);
+      }
+      if (cancelled) return;
+      target.setter((current) => current.some((entry) => entry.id === item.id) ? current : [item, ...current]);
+      if (relatedClient) setClients((current) => current.some((entry) => entry.id === relatedClient.id) ? current : [relatedClient, ...current]);
+    }).catch((error) => {
+      if (!cancelled) {
+        setToastMsg(`Erreur : ${error.message || "ressource introuvable"}`);
+        navigate(pathForView(target.fallback), { replace: true });
+      }
+    }).finally(() => {
+      if (!cancelled) setRouteResourceLoading(false);
+    });
+
+    return () => { cancelled = true; };
+    // Lists are intentionally snapshots here: rerunning when the fetched item
+    // is inserted would cancel the related-client request mid-flight.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigate, route.id, route.view, user]);
+
   if (!user) {
     // Les liens de réinitialisation/vérification d'email atterrissent sur
     // l'écran de connexion, quel que soit le chemin d'origine.
@@ -198,17 +275,20 @@ export default function App() {
     try {
       const created = await api.clients.create(c);
       setClients(prev => [created, ...prev]);
+      void refreshDashboard();
       return created;
-    } catch (err) { toast("Erreur : " + err.message); return c; }
+    } catch (err) { toast("Erreur : " + err.message); throw err; }
   };
   const createClientFromAssistant = async (c) => {
     const created = await api.clients.create(c);
     setClients(prev => [created, ...prev]);
+    void refreshDashboard();
     return created;
   };
   const createClientFromEditor = async (c) => {
     const created = await api.clients.create(c);
     setClients(prev => [created, ...prev]);
+    void refreshDashboard();
     return created;
   };
   const updateClient = async (c) => {
@@ -216,13 +296,14 @@ export default function App() {
       const updated = await api.clients.update(c);
       setClients(prev => prev.map(x => x.id === updated.id ? updated : x));
       return updated;
-    } catch (err) { toast("Erreur : " + err.message); return c; }
+    } catch (err) { toast("Erreur : " + err.message); throw err; }
   };
   const deleteClient = async (id) => {
     try {
       await api.clients.remove(id);
       setClients(prev => prev.filter(x => x.id !== id));
-    } catch (err) { toast("Erreur : " + err.message); }
+      void refreshDashboard();
+    } catch (err) { toast("Erreur : " + err.message); throw err; }
   };
 
   const saveDevis = async (d) => {
@@ -230,10 +311,12 @@ export default function App() {
       if (d.id) {
         const updated = await api.devis.update(d);
         setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
+        void refreshDashboard();
         return updated;
       }
       const created = await api.devis.create(d);
       setDevis(prev => [created, ...prev]);
+      void refreshDashboard();
       return created;
     } catch (err) { throw err; }
   };
@@ -241,17 +324,20 @@ export default function App() {
     try {
       await api.devis.remove(id);
       setDevis(prev => prev.filter(x => x.id !== id));
+      void refreshDashboard();
     } catch (err) { throw err; }
   };
   const sendDevis = async (id, payload) => {
     const result = await api.devis.send(id, payload);
     setDevis(prev => prev.map(x => x.id === result.devis.id ? result.devis : x));
+    void refreshDashboard();
     return result;
   };
   const updateDevisStatus = async (id, newStatus) => {
     const result = await api.devis.bulkStatus([id], newStatus);
     if (result.updated?.length) {
       setDevis(prev => prev.map(x => x.id === result.updated[0].id ? result.updated[0] : x));
+      void refreshDashboard();
     }
     return result;
   };
@@ -278,10 +364,12 @@ export default function App() {
     if (f.id) {
       const updated = await api.factures.update(f);
       setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      void refreshDashboard();
       return updated;
     }
     const created = await api.factures.create(f);
     setFactures(prev => [created, ...prev]);
+    void refreshDashboard();
     return created;
   };
   const updateFactureStatus = async (id, data) => {
@@ -291,6 +379,7 @@ export default function App() {
         ? (await api.factures.pay(id, { ...data, expectedVersion: current?.version })).facture
         : await api.factures.updateStatus(id, { ...data, expectedVersion: current?.version });
       setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      void refreshDashboard();
       return updated;
     } catch (err) {
       toast("Erreur : " + (err.message || "Mise a jour du statut impossible"));
@@ -300,6 +389,7 @@ export default function App() {
   const issueFacture = async (id) => {
     const issued = await api.factures.issue(id);
     setFactures(prev => prev.map(x => x.id === issued.id ? issued : x));
+    void refreshDashboard();
     return issued;
   };
   const updateDocumentSettings = async (data) => {
@@ -319,18 +409,21 @@ export default function App() {
         : prev;
       return [result.avoir, ...next];
     });
+    void refreshDashboard();
     return result;
   };
   const deleteFacture = async (id) => {
     try {
       await api.factures.remove(id);
       setFactures(prev => prev.filter(x => x.id !== id));
+      void refreshDashboard();
     } catch (err) { throw err; }
   };
   const sendFacture = async (id, payload) => {
     // L'envoi est distinct de l'émission : le backend refuse un brouillon.
     const result = await api.factures.send(id, payload);
     setFactures(prev => prev.map(x => x.id === result.facture.id ? result.facture : x));
+    void refreshDashboard();
     return result;
   };
 
@@ -414,15 +507,16 @@ export default function App() {
   }
 
   const page = () => {
+    if (routeResourceLoading) return <AppLoader />;
     switch (route.view) {
-      case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} toast={toast} />;
-      case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
+      case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} hasMoreDevis={Boolean(pageCursors.devis)} hasMoreFactures={Boolean(pageCursors.factures)} onLoadMoreDevis={() => loadMoreResource("devis")} onLoadMoreFactures={() => loadMoreResource("factures")} loadingMore={loadingMore} toast={toast} />;
+      case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} hasMore={Boolean(pageCursors.clients)} onLoadMore={() => loadMoreResource("clients")} loadingMore={loadingMore === "clients"} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
+      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
       case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
       case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
-      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
+      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
       case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
@@ -432,8 +526,8 @@ export default function App() {
       // bord. La sécurité réelle reste assurée côté Fastify (requireAdmin).
       case "admin": return user.role === "ADMIN"
         ? <Admin user={user} toast={toast} />
-        : <Dashboard go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+        : <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
     }
   };
 

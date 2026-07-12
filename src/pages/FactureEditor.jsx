@@ -17,6 +17,8 @@ import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
+import { createLatestSaveQueue } from "../utils/saveQueue";
+import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
@@ -44,7 +46,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
   const savedIdRef = useRef(existing?.id || null);
-  const creatingRef = useRef(false);
+  const versionRef = useRef(existing?.version ?? 0);
+  const [saveState, setSaveState] = useState("saved");
+  const [saveError, setSaveError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
@@ -57,7 +61,12 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
   const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
 
-  useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
+  useEffect(() => {
+    api.services.list().then(setSuggestions).catch((error) => {
+      console.error("Service suggestions unavailable:", error);
+      toast("Les suggestions de prestations sont indisponibles.");
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const srcDevis = devis.find(d => d.id === src);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
@@ -67,7 +76,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
   const client = clients.find(c => c.id === effectiveClient);
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
-  const { vatInfo, vatOptions } = useVatInfo();
+  const { vatInfo, vatOptions, vatError } = useVatInfo();
+  useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(effectiveLines, vatInfo);
   const validLines = effectiveLines.filter(l => l.label.trim() && Number(l.price) > 0);
   const canSave = (existing || savedId) ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
@@ -84,6 +94,25 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
 
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const queueRef = useRef(null);
+  if (!queueRef.current) {
+    queueRef.current = createLatestSaveQueue(async ({ draft }) => {
+      const targetId = savedIdRef.current;
+      const result = await onSaveRef.current({
+        ...draft,
+        id: targetId,
+        ...(targetId ? { version: versionRef.current } : {}),
+      });
+      if (!result?.id) throw new Error("La facture n'a pas pu être enregistrée.");
+      savedIdRef.current = result.id;
+      versionRef.current = result.version ?? versionRef.current;
+      setSavedId(result.id);
+      return result;
+    }, ({ running, pending }) => setSaving(running || pending));
+  }
+
   const importFromDevis = () => {
     if (srcDevis?.lines?.length) {
       setLines(srcDevis.lines.map(normalizeEditorLine));
@@ -94,18 +123,14 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
     }
   };
 
-  const save = async (navigate = true, { silent = false } = {}) => {
+  const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
     if (!canSave) return;
     if (isIssued) {
       toast("Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.");
       return;
     }
-    const targetId = existing?.id || savedIdRef.current || savedId;
-    if (!targetId && creatingRef.current) return;
-    if (!targetId) creatingRef.current = true;
-    setSaving(true);
     const f = {
-      id: targetId, clientId: effectiveClient,
+      clientId: effectiveClient,
       fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon",
       date: existing?.date || today(),
       dueMode, dueDays: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDays, dueDate: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDate,
@@ -113,19 +138,28 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
       subtitle: subtitle || null, showSubtitle,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
     };
+    const signature = formSignatureRef.current;
+    setSaveState("saving");
+    setSaveError("");
     try {
-      const result = await onSave(f);
-      if (result?.id) { savedIdRef.current = result.id; setSavedId(result.id); }
+      const outcome = await queueRef.current.enqueue({ draft: f, signature }, { priority });
+      if (outcome.superseded) return undefined;
+      const result = outcome.value;
       setLastSaved(new Date());
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch(() => {});
+      setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
+      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch((error) => {
+        console.error("Service memorization failed:", error);
+        if (!silent) toast("Document sauvegardé, mais la mémorisation des prestations a échoué.");
+      });
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
+      setSaveState("error");
+      setSaveError(err.message || "Enregistrement impossible");
       toast("Erreur : " + (err.message || "impossible d’enregistrer la facture."));
       return undefined;
     }
-    finally { creatingRef.current = false; setSaving(false); }
   };
 
   const openSend = async () => {
@@ -178,14 +212,24 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
 
   const autoSaveFirstRun = useRef(true);
   const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines });
+  const formSignatureRef = useRef(formSignature);
+  formSignatureRef.current = formSignature;
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    setSaveState("dirty");
+    setSaveError("");
     if (isIssued) return;
     if (!canSave) return;
     if (!existing && !savedId && mode === "convert") return;
-    const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
+    const timer = setTimeout(() => { save(false, { silent: true, priority: "auto" }); }, 2000);
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hasUnsavedChanges = !isIssued && ["dirty", "saving", "error"].includes(saveState);
+  useUnsavedChanges(hasUnsavedChanges);
+  const guardedBack = () => {
+    if (confirmDiscardChanges(hasUnsavedChanges)) go("factures");
+  };
 
   const [creatingAvoir, setCreatingAvoir] = useState(false);
   const creditIntentRef = useRef(globalThis.crypto?.randomUUID?.() || `credit-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -239,11 +283,14 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
         title="Édition de la facture"
-        onBack={() => go("factures")}
+        onBack={guardedBack}
         onSave={isIssued ? null : save}
         onPreview={openPreview}
         saving={saving}
         lastSaved={lastSaved}
+        saveState={saveState}
+        saveError={saveError}
+        onRetry={() => save(false, { priority: "manual" })}
         extraActions={
           <>
             <Badge kind={isIssued ? existing.status : "brouillon"}>{isIssued ? existing.status : "brouillon"}</Badge>

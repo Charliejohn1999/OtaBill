@@ -215,7 +215,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
   );
 }
 
-export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
+export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, hasMoreDevis = false, hasMoreFactures = false, onLoadMoreDevis, onLoadMoreFactures, loadingMore = null, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
@@ -451,6 +451,12 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
       <div className="kb-head">
         <div className="kb-head__t">Suivi financier</div>
         <div className="kb-head__s">Glissez les cartes pour faire avancer votre pipeline</div>
+        {(hasMoreDevis || hasMoreFactures) && (
+          <div className="flex gap-2 mt-3">
+            {hasMoreDevis && <button className="chip" disabled={loadingMore === "devis"} onClick={onLoadMoreDevis}>{loadingMore === "devis" ? "Chargement…" : "Plus de devis"}</button>}
+            {hasMoreFactures && <button className="chip" disabled={loadingMore === "factures"} onClick={onLoadMoreFactures}>{loadingMore === "factures" ? "Chargement…" : "Plus de factures"}</button>}
+          </div>
+        )}
       </div>
 
       <div className="kb-kpi">

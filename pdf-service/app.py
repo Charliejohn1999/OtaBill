@@ -8,14 +8,36 @@ Lancement :
     uvicorn app:app --host 0.0.0.0 --port 8000
 """
 
+import asyncio
+import os
+
 from fastapi import FastAPI, Response
 from pydantic import BaseModel, ConfigDict
+from starlette.concurrency import run_in_threadpool
 from typing import Any, Optional, Literal
 
 from context import build_context
 from render import THEMES, render_pdf_bytes, SAMPLE
 
 app = FastAPI(title="OtaBill PDF service", version="1.0.0")
+
+
+def _positive_int_env(name: str, fallback: int) -> int:
+    try:
+        value = int(os.getenv(name, str(fallback)))
+        return value if value > 0 else fallback
+    except ValueError:
+        return fallback
+
+
+PDF_MAX_CONCURRENCY = _positive_int_env("PDF_MAX_CONCURRENCY", 2)
+render_slots = asyncio.Semaphore(PDF_MAX_CONCURRENCY)
+
+
+async def render_with_limit(context: dict[str, Any], theme: str) -> bytes:
+    """Run the CPU-heavy WeasyPrint renderer off-loop with bounded concurrency."""
+    async with render_slots:
+        return await run_in_threadpool(render_pdf_bytes, context, theme)
 
 
 class RenderRequest(BaseModel):
@@ -40,15 +62,15 @@ class RenderRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "themes": sorted(THEMES.keys())}
+    return {"status": "ok", "themes": sorted(THEMES.keys()), "maxConcurrency": PDF_MAX_CONCURRENCY}
 
 
 @app.post("/render")
-def render(req: RenderRequest) -> Response:
+async def render(req: RenderRequest) -> Response:
     """Rend un devis/facture en PDF à partir d'un enregistrement sérialisé."""
     theme = req.theme if req.theme in THEMES else "default"
     context = build_context(req.model_dump())
-    pdf_bytes = render_pdf_bytes(context, theme=theme)
+    pdf_bytes = await render_with_limit(context, theme)
     number = context.get("number") or "document"
     filename = f"{number}.pdf"
     return Response(
@@ -59,8 +81,8 @@ def render(req: RenderRequest) -> Response:
 
 
 @app.get("/render/sample")
-def render_sample(theme: str = "default") -> Response:
+async def render_sample(theme: str = "default") -> Response:
     """Rend l'exemple intégré (utile pour vérifier le rendu de référence)."""
     theme = theme if theme in THEMES else "default"
-    pdf_bytes = render_pdf_bytes(SAMPLE, theme=theme)
+    pdf_bytes = await render_with_limit(SAMPLE, theme)
     return Response(content=pdf_bytes, media_type="application/pdf")

@@ -15,15 +15,21 @@ import { PdfCanvasPreview } from "./PdfCanvasPreview";
 // Franchise = pas de sélecteur de taux ; assujetti = un select par ligne.
 export function useVatInfo() {
   const [vatInfo, setVatInfo] = useState(null);
+  const [vatError, setVatError] = useState("");
   useEffect(() => {
     let cancelled = false;
-    api.vatRates.get().then((info) => { if (!cancelled) setVatInfo(info); }).catch(() => {});
+    api.vatRates.get().then((info) => {
+      if (!cancelled) { setVatInfo(info); setVatError(""); }
+    }).catch((error) => {
+      console.error("VAT rates unavailable:", error);
+      if (!cancelled) setVatError(error.message || "Taux de TVA indisponibles");
+    });
     return () => { cancelled = true; };
   }, []);
   const vatOptions = isAssujetti(vatInfo)
     ? (vatInfo.rates || []).map((r) => ({ code: r.code, label: `${r.label} (${String(r.ratePpm / 10000).replace(".", ",")} %)` }))
     : [];
-  return { vatInfo, vatOptions };
+  return { vatInfo, vatOptions, vatError };
 }
 
 function getElapsed(date) {
@@ -35,7 +41,7 @@ function getElapsed(date) {
   return `il y a ${Math.floor(mins / 60)}h`;
 }
 
-export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, backLabel, status, statusOptions, onStatusChange, extraActions }) {
+export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, saveState = "saved", saveError = "", onRetry, backLabel, status, statusOptions, onStatusChange, extraActions }) {
   const [elapsed, setElapsed] = useState(null);
   useEffect(() => {
     if (!lastSaved) { setElapsed(null); return; }
@@ -51,7 +57,17 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
       </button>
       <div className="flex items-center gap-3 flex-1 min-w-0">
         <h1 className="text-[15px] font-semibold truncate" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>{title}</h1>
-        {elapsed && (
+        {saveState === "dirty" && (
+          <div className="hidden sm:flex items-center gap-1.5 text-[11px] shrink-0 px-2 py-0.5 rounded-md" style={{ color: "var(--warning)", background: "var(--warning-subtle)" }}>
+            Modifications non enregistrées
+          </div>
+        )}
+        {saveState === "error" && (
+          <button type="button" onClick={onRetry} title={saveError} className="hidden sm:flex items-center gap-1.5 text-[11px] shrink-0 px-2 py-0.5 rounded-md" style={{ color: "var(--danger)", background: "var(--danger-subtle)" }}>
+            <AlertCircle size={12} /> Échec — réessayer
+          </button>
+        )}
+        {saveState === "saved" && elapsed && (
           <div className="hidden sm:flex items-center gap-1.5 text-[11px] shrink-0 px-2 py-0.5 rounded-md" style={{ color: "var(--faint)", background: "var(--surface2)" }}>
             <div className="w-1.5 h-1.5 rounded-full" style={{ background: "var(--green)" }} />
             {elapsed}
@@ -398,7 +414,7 @@ export function DocPreview({ type, params, disabled }) {
         <PdfCanvasPreview
           getBlob={({ signal }) => renderPreviewBlob(type, params, { signal })}
           serialized={serialized}
-          debounce={700}
+          debounce={1200}
           className="rounded-lg"
           style={{ background: "#e9edf2", aspectRatio: "210/297" }}
           placeholder={

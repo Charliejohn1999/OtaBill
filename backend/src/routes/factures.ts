@@ -18,6 +18,7 @@ import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import { FinancialCommandError, parseFinancialCommandKey, recordFullPayment } from "../domain/payments.js";
 import { finalizeCreditedInvoice, reserveCreditNote } from "../domain/credits.js";
 
@@ -33,6 +34,7 @@ type LineInput = {
 };
 
 type FactureBody = {
+  version?: number;
   status: string;
   amount: number;
   date?: string | null;
@@ -90,6 +92,7 @@ const factureBodySchema = {
   additionalProperties: false,
   properties: {
     status: { type: "string", enum: VALID_FACTURE_STATUSES },
+    version: { type: "integer", minimum: 0 },
     amount: { type: "number", minimum: 0 },
     date: { type: ["string", "null"] },
     due: { type: ["string", "null"] },
@@ -232,6 +235,36 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId })).buffer);
 
   return async (app) => {
+  app.get<{ Querystring: PageQuery }>("/page", { schema: { querystring: pageQuerySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const limit = request.query.limit ?? 50;
+    const direction = pageDirection(request.query.sort);
+    try {
+      const cursor = decodeCursor(request.query.cursor, direction);
+      const search = request.query.search?.trim();
+      const parsedStatus = request.query.status ? parseStatus("facture", request.query.status) : null;
+      if (request.query.status && !parsedStatus) return reply.code(400).send({ error: "Statut de facture invalide." });
+      const rows = await app.prisma.facture.findMany({
+        where: {
+          userId,
+          ...cursorWhere(cursor, direction),
+          ...(parsedStatus ? { status: parsedStatus } : {}),
+          ...(search ? { AND: [{ OR: [
+            { number: { contains: search, mode: "insensitive" } },
+            { client: { name: { contains: search, mode: "insensitive" } } },
+          ] }] } : {}),
+        },
+        include: includeRelations,
+        orderBy: [{ createdAt: direction }, { id: direction }],
+        take: limit + 1,
+      });
+      return pageResult(rows, limit, direction, serializeFactureWithRelations);
+    } catch (error) {
+      if (error instanceof InvalidCursorError) return reply.code(400).send({ error: error.message });
+      throw error;
+    }
+  });
+
   const issue = (userId: string, factureId: string, source: "user" | "system" = "user") =>
     issueFactureIfNeeded(app.prisma, userId, factureId, () => renderFor(app, userId, factureId), source);
 
@@ -529,6 +562,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (existing.issuedAt) {
         return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
       }
+      if (!Number.isInteger(body.version)) {
+        return reply.code(428).send({ error: "Version de la facture requise pour enregistrer les modifications.", code: "VERSION_REQUIRED" });
+      }
 
       const { lines, totals } = await resolveLinesAndTotal(app.prisma, userId, body.lines);
       const amountCts = totals.totalCts;
@@ -554,10 +590,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       }
 
       const facture = await app.prisma.$transaction(async (tx) => {
-        await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
-
-        return tx.facture.update({
-          where: { id: existing.id },
+        const changed = await tx.facture.updateMany({
+          where: { id: existing.id, userId, version: body.version },
           data: {
             // Une mise à jour de contenu ne peut jamais être un raccourci vers
             // l'émission ou le paiement.
@@ -576,14 +610,19 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             clientId: body.clientId,
             devisId: body.devisId,
             pdfSettings: body.pdfSettings,
-            lines: { create: lines },
           },
-          include: includeRelations,
         });
+        if (changed.count !== 1) throw new ConcurrentDocumentUpdateError();
+        await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
+        await tx.factureLine.createMany({ data: lines.map((line) => ({ ...line, factureId: existing.id })) });
+        return tx.facture.findUniqueOrThrow({ where: { id: existing.id }, include: includeRelations });
       });
 
       return serializeFactureWithRelations(facture);
     } catch (error) {
+      if (error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message, code: "VERSION_CONFLICT" });
+      }
       return prismaError(reply, error);
     }
   });

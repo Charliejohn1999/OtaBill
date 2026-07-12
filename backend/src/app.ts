@@ -60,6 +60,12 @@ export function buildApp() {
     const max = positiveNumber(config.pdfRateLimitMax, 30);
     const windowMs = positiveNumber(config.pdfRateLimitWindowMs, 60000);
     const now = Date.now();
+    // Évite qu'un identifiant/IP vu une seule fois reste à vie dans le process.
+    if (pdfRateBuckets.size > 0) {
+      for (const [bucketKey, bucket] of pdfRateBuckets) {
+        if (bucket.resetAt <= now) pdfRateBuckets.delete(bucketKey);
+      }
+    }
     const key = request.user?.userId || request.ip;
     const current = pdfRateBuckets.get(key);
 

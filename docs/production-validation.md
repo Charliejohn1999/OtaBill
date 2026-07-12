@@ -37,6 +37,9 @@ Optional but recommended for production tuning:
 - `PDF_SERVICE_TIMEOUT_MS`
 - `PDF_RATE_LIMIT_MAX`
 - `PDF_RATE_LIMIT_WINDOW_MS`
+- `PDF_PREVIEW_CACHE_MAX_ENTRIES`, `PDF_PREVIEW_CACHE_MAX_BYTES` et
+  `PDF_PREVIEW_CACHE_TTL_MS`
+- `PDF_MAX_CONCURRENCY` sur le service Python, dimensionné selon la RAM/CPU VPS
 
 ## 3. Cookie and domain topology
 
@@ -121,6 +124,11 @@ Validate these flows in a real browser against the deployed frontend:
 - generate/download a PDF for a saved quote;
 - generate/download a PDF for a saved invoice;
 - open the live PDF preview;
+- avec plus de 50 documents, charger la page suivante et ouvrir directement
+  par URL un document absent de la première page ;
+- modifier rapidement un brouillon, attendre l'autosave et vérifier que l'état
+  passe de « modifications » à « enregistré » ; simuler un `409` et vérifier
+  que l'erreur et le bouton réessayer restent visibles ;
 - run AI draft generation if AI is enabled;
 - confirm errors shown to the user are understandable when the backend or PDF service is unavailable.
 

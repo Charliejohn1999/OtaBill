@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { fromCents, fromMilli } from "../domain/money.js";
 import { packFor } from "../countries/index.js";
@@ -9,6 +10,7 @@ import { unitLabel } from "../domain/units.js";
 import { parseValidityMode, resolveValidity } from "../domain/validity.js";
 import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
 import { safeLogoDataUri } from "../domain/pdfAssets.js";
+import { PdfPreviewCache } from "./pdfPreviewCache.js";
 
 export type DocType = "devis" | "facture";
 
@@ -28,6 +30,12 @@ export type GeneratedPdf = {
   buffer: Buffer;
   filename: string;
 };
+
+const previewCache = new PdfPreviewCache(
+  config.pdfPreviewCacheMaxEntries,
+  config.pdfPreviewCacheMaxBytes,
+  config.pdfPreviewCacheTtlMs,
+);
 
 type RawLine = { label: string; description?: string | null; quantityMilli: number; unitPriceCts: number; unit?: string | null };
 
@@ -517,6 +525,15 @@ export async function generateDocumentPdfPreview(
     mentions: extras.mentions,
   });
 
+  const cacheKey = createHash("sha256")
+    .update(userId)
+    .update("\0")
+    .update(JSON.stringify(payload))
+    .digest("hex");
+  const cached = previewCache.get(cacheKey);
+  if (cached) return { buffer: cached, filename: `${input.number || docType}.pdf` };
+
   const buffer = await renderPayload(payload);
+  previewCache.set(cacheKey, buffer);
   return { buffer, filename: `${input.number || docType}.pdf` };
 }

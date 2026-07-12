@@ -17,6 +17,7 @@ import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import {
   AttachmentIntegrityError,
   AttachmentNotFoundError,
@@ -39,6 +40,7 @@ type LineInput = {
 };
 
 type DevisBody = {
+  version?: number;
   status: string;
   amount: number;
   date?: string | null;
@@ -120,6 +122,7 @@ const devisBodySchema = {
   additionalProperties: false,
   properties: {
     status: { type: "string", enum: VALID_DEVIS_STATUSES },
+    version: { type: "integer", minimum: 0 },
     amount: { type: "number", minimum: 0 },
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
@@ -221,6 +224,36 @@ export function makeDevisRoutes(
   const renderFor: RenderDevisPdf = renderPdfFor ?? (async (prisma, userId, devisId) =>
     (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
   return async (app) => {
+  app.get<{ Querystring: PageQuery }>("/page", { schema: { querystring: pageQuerySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const limit = request.query.limit ?? 50;
+    const direction = pageDirection(request.query.sort);
+    try {
+      const cursor = decodeCursor(request.query.cursor, direction);
+      const search = request.query.search?.trim();
+      const parsedStatus = request.query.status ? parseStatus("devis", request.query.status) : null;
+      if (request.query.status && !parsedStatus) return reply.code(400).send({ error: "Statut de devis invalide." });
+      const rows = await app.prisma.devis.findMany({
+        where: {
+          userId,
+          ...cursorWhere(cursor, direction),
+          ...(parsedStatus ? { status: parsedStatus } : {}),
+          ...(search ? { AND: [{ OR: [
+            { number: { contains: search, mode: "insensitive" } },
+            { client: { name: { contains: search, mode: "insensitive" } } },
+          ] }] } : {}),
+        },
+        include: includeRelations,
+        orderBy: [{ createdAt: direction }, { id: direction }],
+        take: limit + 1,
+      });
+      return pageResult(rows, limit, direction, serializeDevis);
+    } catch (error) {
+      if (error instanceof InvalidCursorError) return reply.code(400).send({ error: error.message });
+      throw error;
+    }
+  });
+
   app.get("/", async (request) => {
     const { userId } = request.user;
     const devis = await app.prisma.devis.findMany({
@@ -383,15 +416,16 @@ export function makeDevisRoutes(
       if (existing.acceptance || ["ACCEPTED", "REFUSED", "CANCELLED"].includes(existing.status)) {
         return reply.code(409).send({ error: "Ce devis est dans un état définitif et ne peut plus être modifié." });
       }
+      if (!Number.isInteger(body.version)) {
+        return reply.code(428).send({ error: "Version du devis requise pour enregistrer les modifications.", code: "VERSION_REQUIRED" });
+      }
 
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
       if (!client) return reply.code(400).send({ error: "Client not found" });
 
       const devis = await app.prisma.$transaction(async (tx) => {
-        await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
-
-        return tx.devis.update({
-          where: { id: existing.id },
+        const changed = await tx.devis.updateMany({
+          where: { id: existing.id, userId, version: body.version },
           data: {
             // Le statut passe uniquement par les commandes de transition.
             version: { increment: 1 },
@@ -405,14 +439,19 @@ export function makeDevisRoutes(
             validityDate: normalizedCustomValidityDate(body),
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
-            lines: { create: lines },
           },
-          include: includeRelations,
         });
+        if (changed.count !== 1) throw new ConcurrentDocumentUpdateError();
+        await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
+        await tx.devisLine.createMany({ data: lines.map((line) => ({ ...line, devisId: existing.id })) });
+        return tx.devis.findUniqueOrThrow({ where: { id: existing.id }, include: includeRelations });
       });
 
       return serializeDevis(devis);
     } catch (error) {
+      if (error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message, code: "VERSION_CONFLICT" });
+      }
       return prismaError(reply, error);
     }
   });

@@ -35,7 +35,7 @@ Le frontend est une SPA React servie par Nginx. Le backend est un serveur Fastif
 │   ├── utils/                   # api.js, documentSettings.js, pdfRender.js, serverPdf.js, units.js...
 │   ├── data/                    # theme.js (tokens light/dark legacy), mock.js
 │   ├── design-system/           # Point d'entree du DS
-│   ├── hooks/                   # usePersistedState.js
+│   ├── hooks/                   # garde de modifications non enregistrées
 │   └── App.jsx                  # Routeur SPA + state global
 ├── backend/
 │   ├── src/
@@ -103,10 +103,12 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 
 ### Creation d'un devis
 1. Frontend : `DevisEditor` gere client, lignes, validite, options PDF et preview.
-2. POST `/api/devis` valide les lignes, unites, TVA, validite et genere `D-{YYYY}-{NNNN}`.
-3. Prisma cree le devis et ses lignes.
-4. Les lignes utilisees peuvent etre memorisees dans `LineSuggestion` via `/api/services/memorize`.
-5. Le preview non enregistre passe par `POST /api/devis/preview-pdf`.
+2. Une file d'autosave séquentielle envoie la `version`; les `PUT` concurrents
+   sont refusés par compare-and-swap au lieu d'écraser silencieusement.
+3. POST `/api/devis` valide les lignes, unites, TVA, validite et genere `D-{YYYY}-{NNNN}`.
+4. Prisma cree le devis et ses lignes.
+5. Les lignes utilisees peuvent etre memorisees dans `LineSuggestion` via `/api/services/memorize`.
+6. Le preview non enregistre passe par `POST /api/devis/preview-pdf`.
 
 ### Conversion devis → facture
 1. Le devis doit etre accepte.
@@ -133,8 +135,21 @@ et annulation financière exigent leur commande dédiée.
 1. PDF final : `GET /api/devis/:id/pdf` ou `GET /api/factures/:id/pdf`.
 2. Live preview : `POST /api/devis/preview-pdf` ou `POST /api/factures/preview-pdf`.
 3. `backend/src/services/pdfService.ts` charge les settings, applique les overrides document, construit TVA, bank/footer/logo/style/mentions et `paymentSection` CH si applicable.
-4. `pdf-service/app.py` valide `RenderRequest`, `context.py` mappe et formate, `render.py` rend `templates/devis.html.j2` avec WeasyPrint.
-5. Le frontend affiche le Blob via `PdfCanvasPreview` ou `PdfPreviewModal`.
+4. Les previews identiques utilisent un cache LRU court, borné par tenant,
+   hash, nombre et octets ; les PDF émis ne passent jamais par ce cache.
+5. `pdf-service/app.py` valide `RenderRequest`, borne la concurrence WeasyPrint,
+   `context.py` mappe et formate, puis `render.py` rend `templates/devis.html.j2`.
+6. Le frontend affiche le Blob via `PdfCanvasPreview` ou `PdfPreviewModal`.
+
+### Listes et dashboard
+
+1. La SPA charge une première page de 50 clients, devis et factures.
+2. `/api/{clients|devis|factures}/page` applique tenant, recherche, statut,
+   tri et curseur `(createdAt,id)` côté PostgreSQL.
+3. `/api/dashboard/summary` agrège tout le tenant indépendamment des pages.
+4. Une route directe hors première page charge seulement la ressource ciblée.
+
+Voir [performance et concurrence](performance-and-concurrency.md).
 
 ### Pièces jointes
 

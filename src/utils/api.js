@@ -92,6 +92,18 @@ function financialCommand(path, payload = {}) {
   return request(path, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body) });
 }
 
+function pagePath(resource, params = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  return `/${resource}/page${query.size ? `?${query.toString()}` : ""}`;
+}
+
+function mapPage(data, mapper) {
+  return { items: (data?.items || []).map(mapper), nextCursor: data?.nextCursor || null };
+}
+
 function mapClient(c) {
   return {
     id: c.id,
@@ -179,6 +191,7 @@ function mapDevis(d) {
 
 function toApiDevis(d) {
   return {
+    ...(d.id ? { version: d.version } : {}),
     status: d.status,
     amount: d.amount,
     date: d.date || null,
@@ -232,6 +245,7 @@ function mapFacture(f) {
 
 function toApiFacture(f) {
   return {
+    ...(f.id ? { version: f.version } : {}),
     status: f.status,
     amount: f.amount,
     date: f.date || null,
@@ -275,6 +289,8 @@ export const api = {
 
   clients: {
     list: () => request("/clients").then((data) => data.map(mapClient)),
+    listPage: (params = {}) => request(pagePath("clients", params)).then((data) => mapPage(data, mapClient)),
+    get: (id) => request(`/clients/${id}`).then(mapClient),
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
@@ -291,6 +307,8 @@ export const api = {
 
   devis: {
     list: () => request("/devis").then((data) => data.map(mapDevis)),
+    listPage: (params = {}) => request(pagePath("devis", params)).then((data) => mapPage(data, mapDevis)),
+    get: (id) => request(`/devis/${id}`).then(mapDevis),
     create: (d) => request("/devis", { method: "POST", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     update: (d) => request(`/devis/${d.id}`, { method: "PUT", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     remove: (id) => request(`/devis/${id}`, { method: "DELETE" }),
@@ -314,6 +332,8 @@ export const api = {
 
   factures: {
     list: () => request("/factures").then((data) => data.map(mapFacture)),
+    listPage: (params = {}) => request(pagePath("factures", params)).then((data) => mapPage(data, mapFacture)),
+    get: (id) => request(`/factures/${id}`).then(mapFacture),
     create: (f) => request("/factures", { method: "POST", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     issue: (id) => request(`/factures/${id}/issue`, { method: "POST" }).then(mapFacture),
@@ -331,6 +351,10 @@ export const api = {
     bulkStatus: (ids, data) => request("/factures/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, ...data }) })
       .then((res) => ({ ...res, updated: res.updated.map(mapFacture) })),
     bulkDelete: (ids) => request("/factures/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+  },
+
+  dashboard: {
+    summary: () => request("/dashboard/summary"),
   },
 
   ai: {

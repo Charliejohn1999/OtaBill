@@ -12,7 +12,7 @@ import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 
-export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, toast }) {
+export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [tab, setTab] = useState("tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
@@ -412,6 +412,14 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
             {rows.map(renderMobileCard)}
           </div>
         </>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center mt-5">
+          <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+            {loadingMore ? "Chargement…" : `Charger les ${isDevis ? "devis" : "factures"} suivants`}
+          </Button>
+        </div>
       )}
 
       {selected.size > 0 && (

@@ -21,9 +21,9 @@
 | TECH-012 | Corrigé | Compteur transactionnel par tenant/type/année ; cast PostgreSQL 16 corrigé | documentNumbers, routes, schéma, docs | lot 1 | 12 créations concurrentes réelles | PostgreSQL 16 vert | trous de séquence assumés | compteur amorcé depuis historique |
 | TECH-013 | Corrigé | DTO v2 unique ; options mortes archivées sans perte puis retirées ; composant mort supprimé | Prisma, migration, settings, PDF, frontend | lot 2 | contrat v2 / personnalisation | drift nul ; fixture legacy archivée (`serif`, note, colonne) | `legacySettings` reste volontairement pour audit/rollback | aucune option visible sans rendu |
 | TECH-014 | Corrigé | Base64 strict, magic bytes, concordance MIME/extension, nom borné, taille, SHA-256 ; quotas tenant/devis sous lock transactionnel ; PDF/HEIC non inline | routes devis, `attachmentStorage`, config/env, tests, docs storage | `20260712210000_attachment_storage_metadata` | spoof/base64/extension/taille/intégrité/quota + concurrence PostgreSQL | backend 300/300 ; DB réelle 9/9 ; double upload limité exactement | Pas d'antivirus : liste volontairement passive ; scan obligatoire avant formats bureautiques | backend reste source de vérité, quotas sérialisés par tenant |
-| TECH-015 | Partiellement corrigé | Pipeline unique/timeout/annulation confirmés ; tests réels ajoutés | PDF TS/Python | — | rendu Docker complet | 33/33 | cache borné et sémaphore restent lot 7 | pas de queue prématurée |
-| TECH-016 | Reporté avec justification | Audit lu, lot 7 non commencé | — | — | pagination prévue | — | listes complètes | ordre obligatoire : lot 7 |
-| TECH-017 | Reporté avec justification | Audit lu ; invariant d'émission corrigé seulement | FactureEditor (partie émission) | — | rendu brouillon/émission | frontend 38/38 OK | autosave encore non séquencé | traitement complet lot 7 |
+| TECH-015 | Corrigé | Aperçu debounce/annulable ; cache LRU TTL borné par tenant+hash ; buckets expirés balayés ; WeasyPrint hors event loop sous sémaphore | config, `pdfService`, `pdfPreviewCache`, FastAPI, previews, Compose | — | cache taille/LRU/copie ; concurrence Python réelle | backend 304/304 ; PDF Docker 35/35 | Cache et limite restent locaux à une instance ; suffisant pour le VPS mono-instance, à remplacer par coordination distribuée avant réplication | ni queue ni Redis prématurés ; les artefacts finaux restent synchrones et immuables |
+| TECH-016 | Corrigé | Curseurs stables et opaques, recherche/statut/tri, agrégats dashboard complets, chargement progressif et résolution ciblée des liens profonds | routes clients/devis/factures/dashboard, pagination, App, listes/dashboard | `20260712220000_pagination_dashboard_indexes` | unité curseur + PostgreSQL pages/dashboard | base neuve 44 migrations, drift nul ; DB 13/13 ; frontend 44/44 | Endpoints tableaux complets conservés temporairement pour compatibilité interne ; `App.jsx` reste un orchestrateur volumineux | migration progressive sans rupture, nouveaux consommateurs sur `/page` |
+| TECH-017 | Corrigé | Compare-and-swap obligatoire sur `version`, transaction lignes+document, file mono-document coalescente, états dirty/saving/error/saved, retry et garde sortie | routes devis/factures, éditeurs, `saveQueue`, `useUnsavedChanges`, topbar/API | — | ordre/coalescence/retry + deux écritures PostgreSQL concurrentes | backend 304/304 ; DB 13/13 ; frontend 44/44 et build | Le garde navigateur repose sur `beforeunload` ; la synchronisation collaborative temps réel reste hors périmètre V1 | conflit 409 visible, aucun last-write-wins silencieux |
 | TECH-018 | Reporté avec justification | Audit lu, lot 8 non commencé | — | — | IA prévus | — | tools legacy actifs | ordre obligatoire : lot 8 |
 | TECH-019 | Partiellement corrigé | Toutes les variables email/session/reminders/PDF/inscription actuelles injectées ; valeur d'inscription production fermée | Compose, env example, config | — | config production et mode d'inscription | build/config backend verts ; validation Compose lot 5 ci-dessous | Durcissement réseaux/ressources/logs reste lot 9 | configuration fonctionnelle complète, infrastructure au lot 9 |
 | TECH-020 | Reporté avec justification | Audit lu, lot 9 non commencé | — | — | Docker prévus | — | containers non durcis | ordre obligatoire : lot 9 |
@@ -31,7 +31,7 @@
 | TECH-022 | Partiellement corrigé | Toutes les réponses API privées/publiques sont `private, no-store` avec compatibilité HTTP/1 et `nosniff` | hook Fastify `sensitiveHeaders`, app, validation production | — | injection réelle des headers API | test unitaire Fastify + intégration PostgreSQL verts | CSP, HSTS, Permissions-Policy et headers Nginx restent à traiter au lot 9 | politique cache centralisée maintenant ; politique navigateur au proxy ensuite |
 | TECH-023 | Reporté avec justification | Audit lu, décision V1 préparée | plan de remédiation | — | — | — | limite mono-utilisateur | conserver userId=tenant, documenter lot 10 |
 | TECH-024 | Partiellement corrigé | Frontière storage réellement utilisée ; métadonnées/hash/clés privées en DB ; bytes nullable pour migration ; backfill/vérification par pages et plan R2 réversible | Prisma, migration, storage service, maintenance, docs | `20260712210000_attachment_storage_metadata` | hash/clé/intégrité + backfill fixture legacy | fixture corrigée de 7→8 octets, SHA-256 vérifié, drift nul | Blobs pièces jointes et artefacts PDF restent en PostgreSQL ; aucun bucket R2 vérifiable | conserver PostgreSQL sûr maintenant, migration R2 progressive sans faux flag actif |
-| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance, tenant et stockage | tests, package, CI, fixtures | lots 1/2/3/4/6 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation + quota concurrent | DB 9/9 ; PDF 33/33 ; backend 300/300 ; frontend 41/41 | Playwright et matrices des lots suivants restent à ajouter | étendre à chaque lot, aucun faux succès |
+| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance, tenant, stockage, pagination/dashboard et autosave | tests, package, CI, fixtures | lots 1/2/3/4/6/7 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation + quota + conflits version | DB 13/13 ; PDF 35/35 ; backend 304/304 ; frontend 44/44 | Playwright et matrices des lots 8 à 10 restent à ajouter | étendre à chaque lot, aucun faux succès |
 | TECH-026 | Partiellement corrigé | Dépendance, types, secret d'exemple et setups de tests JWT supprimés ; runtime/session documenté comme opaque | package/lock backend, types Fastify, tests auth/sécurité, env/docs | — | sessions opaques et rejet bearer | `npm ls @fastify/jwt` vide ; backend 291/291 ; build strict | Scans supply-chain et maintenance des dépendances restent au lot 9/10 | supprimer le legacy prouvé maintenant, auditer sans mise à jour majeure ensuite |
 | TECH-027 | Partiellement corrigé | Readiness DB/PDF/provider ; statuts email ; fraîcheur locale/offsite/restore exposée en healthchecks et hooks d'alerte | app, EmailMessage, scripts/Compose, docs | lots 3/6 | config, email, fraîcheur backup réelle | `/ready` + 3 marqueurs frais testés | métriques RED et dashboard opérateur restent lot 9 ; URLs d'alerte externes non vérifiables | ne pas annoncer observabilité complète |
 | TECH-028 | Corrigé | Secret Postmark header-only ; signature Resend ; corrélation unique provider/id ; événements rejoués dédupliqués | webhooks, schéma, docs | lot 3 | signature, query rejetée, replay mock + PostgreSQL | webhooks unitaires verts ; intégration réelle verte | Configuration du webhook dans dashboards externes non vérifiable localement | legacy corrélé séparément sans ambiguïté |
@@ -154,8 +154,26 @@ copie/rollback précis. De même, les scripts de backup hors site sont exécutab
 et testés contre un remote rclone local, mais TECH-021 reste partiel jusqu'à la
 preuve d'un objet chiffré hors VPS et d'une restauration depuis cet objet.
 
+## Journal des commandes — lot 7
+
+| Commande | Résultat réel |
+|---|---|
+| `npm test && npm run build` backend | 304/304 ; TypeScript strict OK |
+| `npm test && npm run build` frontend | 44/44 ; build Vite OK (warning chunks connu) |
+| `pytest -q` dans l'image PDF reconstruite, tests montés en lecture seule | 35/35 ; limite de concurrence réellement saturée sans dépassement |
+| migration de la base lot 6 | 44e migration appliquée sans perte |
+| `prisma migrate deploy` sur base PostgreSQL 16 neuve | 44/44 migrations appliquées |
+| `npm run prisma:drift` | aucune différence |
+| `RUN_DB_INTEGRATION=1 npm run test:integration` | 13/13 : pages sans doublon, filtres, dashboard tenant complet et conflits de version devis/facture |
+
+La compatibilité conserve pour l'instant les anciens `GET` non paginés, mais
+la SPA ne les utilise plus au démarrage. Un lien profond vers un document hors
+première page charge uniquement la ressource et son client. Le cache PDF ne
+stocke aucun identifiant ou payload dans sa clé observable : il est indexé par
+tenant et SHA-256, borné en nombre, octets et durée, et ne sert que les previews.
+
 ## Conclusion intermédiaire
 
-Les lots 1 à 6 sont implémentés. Le parcours navigateur de bout en bout reste
-un gate final et les tickets des lots 7 à 10 restent ouverts ; aucune conclusion
+Les lots 1 à 7 sont implémentés. Le parcours navigateur de bout en bout reste
+un gate final et les tickets des lots 8 à 10 restent ouverts ; aucune conclusion
 de mise en production n'est encore formulée.

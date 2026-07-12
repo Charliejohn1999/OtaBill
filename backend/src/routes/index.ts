@@ -12,6 +12,7 @@ import { companyRegistryRoutes } from "./companyRegistry.js";
 import { vatRatesRoutes } from "./vatRates.js";
 import { webhookRoutes } from "./webhooks.js";
 import { publicRoutes } from "./public.js";
+import { dashboardRoutes } from "./dashboard.js";
 
 export const registerRoutes: FastifyPluginAsync = async (app) => {
   // Webhooks provider : auth propre (signature/jeton), hors session.
@@ -29,4 +30,5 @@ export const registerRoutes: FastifyPluginAsync = async (app) => {
   await app.register(adminRoutes, { prefix: "/api/admin" });
   await app.register(companyRegistryRoutes, { prefix: "/api/company-registry" });
   await app.register(vatRatesRoutes, { prefix: "/api/vat-rates" });
+  await app.register(dashboardRoutes, { prefix: "/api/dashboard" });
 };

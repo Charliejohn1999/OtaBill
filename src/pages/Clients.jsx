@@ -10,7 +10,7 @@ import { ClientModal } from "../modals/ClientModal";
 import { EUR } from "../utils";
 import { isInvoicePaid } from "../utils/invoiceActions";
 
-export function Clients({ go, clients, devis, factures, onAdd, onDelete, toast }) {
+export function Clients({ go, clients, devis, factures, onAdd, onDelete, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [modal, setModal] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const clientDevis = (cId) => devis.filter(d => d.clientId === cId);
@@ -83,6 +83,14 @@ export function Clients({ go, clients, devis, factures, onAdd, onDelete, toast }
               </div>
             </Card>
           ))}
+        </div>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center mt-5">
+          <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+            {loadingMore ? "Chargement…" : "Charger les clients suivants"}
+          </Button>
         </div>
       )}
 

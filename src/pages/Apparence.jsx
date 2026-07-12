@@ -118,7 +118,7 @@ function LivePdfPreview({ type, settings }) {
     <PdfCanvasPreview
       getBlob={({ signal }) => renderPreviewBlob(type, buildSampleParams(type, settings), { signal })}
       serialized={serialized}
-      debounce={700}
+      debounce={1200}
       className="rounded-xl"
       style={{ background: "#e9edf2", aspectRatio: "210/297", minHeight: 400 }}
     />

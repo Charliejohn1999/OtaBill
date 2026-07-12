@@ -307,6 +307,7 @@ model Client {
 
   @@index([userId])
   @@index([userId, country, registryNumber])
+  @@index([userId, createdAt, id])
 }
 
 model Devis {
@@ -363,6 +364,8 @@ model Devis {
 
   @@index([clientId])
   @@index([userId])
+  @@index([userId, createdAt, id])
+  @@index([userId, status])
   @@unique([userId, number])
 }
 
@@ -621,6 +624,8 @@ model Facture {
 
   @@index([clientId])
   @@index([userId])
+  @@index([userId, createdAt, id])
+  @@index([userId, status, paidAt])
   @@index([dueDate])
   @@index([relatedFactureId])
   @@index([issuanceStartedAt])

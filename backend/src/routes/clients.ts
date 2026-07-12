@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
+import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 
 type IdParams = { id: string };
 
@@ -70,6 +71,33 @@ function clientData(body: ClientBody) {
 }
 
 export const clientRoutes: FastifyPluginAsync = async (app) => {
+  app.get<{ Querystring: PageQuery }>("/page", { schema: { querystring: pageQuerySchema } }, async (request, reply) => {
+    const { userId } = request.user;
+    const limit = request.query.limit ?? 50;
+    const direction = pageDirection(request.query.sort);
+    try {
+      const cursor = decodeCursor(request.query.cursor, direction);
+      const search = request.query.search?.trim();
+      const clients = await app.prisma.client.findMany({
+        where: {
+          userId,
+          ...cursorWhere(cursor, direction),
+          ...(search ? {
+            AND: [{ OR: ["name", "companyName", "email", "contact"].map((field) => ({
+              [field]: { contains: search, mode: "insensitive" },
+            })) }],
+          } : {}),
+        },
+        orderBy: [{ createdAt: direction }, { id: direction }],
+        take: limit + 1,
+      });
+      return pageResult(clients, limit, direction, (client) => client);
+    } catch (error) {
+      if (error instanceof InvalidCursorError) return reply.code(400).send({ error: error.message });
+      throw error;
+    }
+  });
+
   app.get("/", async (request) => {
     const { userId } = request.user;
     return app.prisma.client.findMany({
