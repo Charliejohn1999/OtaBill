@@ -179,9 +179,15 @@ Voir [performance et concurrence](performance-and-concurrency.md).
 
 ### AI — draft de devis
 1. POST `/api/ai/draft-devis` avec un prompt en langage naturel.
-2. Le backend appelle Ollama (Hermes 3) via HTTP avec le tool `draft_devis`.
-3. Reponse validee par Zod, stockee dans `AiDraft`.
-4. L'utilisateur review et peut convertir en vrai Devis via `/api/ai/drafts/:id/use`.
+2. Le backend retire les identifiants personnels détectables, impose la devise
+   du compte et refuse toute devise étrangère sans conversion explicite.
+3. Le registre interne lecture seule appelle Ollama/Hermes 3 ; aucune route
+   générique `/api/tools` et aucun outil d'écriture ne sont exposés.
+4. La réponse est reconstruite et validée par Zod, puis stockée dans `AiDraft`.
+5. L'utilisateur ouvre l'éditeur, choisit le client et sauvegarde via le cas
+   d'usage `POST /api/devis` normal. Alors seulement le brouillon est associé.
+
+Voir [périmètre et garde-fous IA](ai-safety.md).
 
 ## API routes
 
@@ -209,8 +215,8 @@ Voir [performance et concurrence](performance-and-concurrency.md).
 | `/api/vat/rates` | GET | Taux TVA disponibles |
 | `/api/ai/drafts` | GET, GET/:id | Brouillons IA |
 | `/api/ai/draft-devis` | POST | Generer un brouillon |
-| `/api/ai/line-suggestion` | POST | Suggestion de lignes IA |
-| `/api/ai/drafts/:id/use` | POST | Convertir brouillon en devis |
+| `/api/ai/line` | POST | Suggestion de lignes IA strictement validée |
+| `/api/ai/drafts/:id/use` | PATCH | Associer après création réelle du devis |
 | `/api/search` | GET | Recherche documents |
 
 ## Migration du Design System

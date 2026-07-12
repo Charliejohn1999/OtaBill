@@ -74,6 +74,18 @@ function positiveIntegerEnvNumber(name: string, fallback: number) {
   return Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+export function resolveAiLimits(env: NodeJS.ProcessEnv = process.env) {
+  const bounded = (name: string, fallback: number, minimum: number, maximum: number) => {
+    const value = Number(env[name]);
+    return Number.isSafeInteger(value) && value >= minimum && value <= maximum ? value : fallback;
+  };
+  return {
+    aiTimeoutMs: bounded("AI_TIMEOUT_MS", 60_000, 1_000, 120_000),
+    aiMaxOutputTokens: bounded("AI_MAX_OUTPUT_TOKENS", 1_400, 64, 4_096),
+    aiRateLimitMax: bounded("AI_RATE_LIMIT_MAX", 20, 1, 100),
+  };
+}
+
 export function resolveAttachmentStorageBackend(env: NodeJS.ProcessEnv = process.env) {
   const backend = env.ATTACHMENT_STORAGE_BACKEND?.trim().toLowerCase() || "postgres";
   if (backend !== "postgres") {
@@ -106,6 +118,7 @@ export const config = {
   sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
+  ...resolveAiLimits(),
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
   pdfServiceTimeoutMs: positiveEnvNumber("PDF_SERVICE_TIMEOUT_MS", 15000),
   pdfRateLimitMax: positiveEnvNumber("PDF_RATE_LIMIT_MAX", 30),

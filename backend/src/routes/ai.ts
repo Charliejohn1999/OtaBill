@@ -1,7 +1,10 @@
 import rateLimit from "@fastify/rate-limit";
-import type { FastifyPluginAsync } from "fastify";
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import type { AiDraft } from "@prisma/client";
 import { registry } from "../tools/index.js";
+import { briefSchema } from "../tools/definitions/draftDevis.js";
 import { generateLineSuggestion } from "../services/lineAssistant.js";
+import { config } from "../config.js";
 
 type DraftDevisBody = {
   description: string;
@@ -14,7 +17,7 @@ type LineSuggestionBody = {
 type IdParams = { id: string };
 
 type UseDraftBody = {
-  devisId?: string | null;
+  devisId: string;
 };
 
 const draftDevisBodySchema = {
@@ -37,38 +40,76 @@ const lineSuggestionBodySchema = {
 
 const useDraftBodySchema = {
   type: "object",
+  required: ["devisId"],
   additionalProperties: false,
   properties: {
-    devisId: { type: ["string", "null"] },
+    devisId: { type: "string", minLength: 1, maxLength: 100 },
   },
 };
+
+function rejectUnknownBodyKeys(allowed: readonly string[]) {
+  const accepted = new Set(allowed);
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = request.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return;
+    const unknown = Object.keys(body).filter((key) => !accepted.has(key));
+    if (unknown.length) {
+      return reply.code(400).send({ error: `Champs IA non autorisés : ${unknown.join(", ")}` });
+    }
+  };
+}
 
 function toNumber(value: unknown) {
   const num = Number(value);
   return Number.isFinite(num) ? num : 0;
 }
 
-function serializeDraft(draft: any) {
-  const intent = draft.intent || "draft_devis";
-  const lines = draft.result?.quote?.lines || draft.result?.lines || [];
+export function validatedDraftResult(result: unknown) {
+  const object = result && typeof result === "object" && !Array.isArray(result)
+    ? result as Record<string, unknown>
+    : {};
+  // Avant le contrat devise, l'Assistant produisait exclusivement des euros.
+  // On adapte la lecture sans réécrire silencieusement le JSON historique.
+  return briefSchema.safeParse({ ...object, currency: object.currency || "EUR" });
+}
+
+function serializeDraft(draft: AiDraft) {
+  const validation = validatedDraftResult(draft.result);
+  if (!validation.success) {
+    return {
+      id: draft.id,
+      intent: "draft_devis",
+      prompt: draft.prompt,
+      result: null,
+      title: draft.title,
+      totalAmount: null,
+      status: "invalid",
+      createdAt: draft.createdAt,
+      usedAt: draft.usedAt,
+      devisId: draft.devisId,
+      lineCount: 0,
+      validationError: "Ce brouillon historique n'est plus compatible. Régénère-le avant utilisation.",
+    };
+  }
+  const result = validation.data;
   return {
     id: draft.id,
-    intent,
+    intent: "draft_devis",
     prompt: draft.prompt,
-    result: draft.result,
+    result,
     title: draft.title,
-    totalAmount: intent === "draft_devis" ? toNumber(draft.totalAmount) : null,
+    totalAmount: toNumber(draft.totalAmount),
     status: draft.status,
     createdAt: draft.createdAt,
     usedAt: draft.usedAt,
     devisId: draft.devisId,
-    lineCount: intent === "draft_devis" && Array.isArray(lines) ? lines.length : 0,
+    lineCount: result.quote.lines.length,
   };
 }
 
 export const aiRoutes: FastifyPluginAsync = async (app) => {
   await app.register(rateLimit, {
-    max: 20,
+    max: config.aiRateLimitMax,
     timeWindow: "1 minute",
     keyGenerator: (request) => request.user?.userId || request.ip,
   });
@@ -95,7 +136,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: DraftDevisBody }>(
     "/draft-devis",
-    { schema: { body: draftDevisBodySchema } },
+    { schema: { body: draftDevisBodySchema }, preValidation: rejectUnknownBodyKeys(["description"]) },
     async (request, reply) => {
       const { userId } = request.user;
       const prompt = request.body.description.trim();
@@ -108,15 +149,20 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(400).send({ error: result.error || "Brouillon de devis impossible à générer." });
       }
 
-      const generated = result.data as any;
+      const parsed = briefSchema.safeParse(result.data);
+      if (!parsed.success) {
+        request.log.error({ issues: parsed.error.issues.map((issue) => issue.path.join(".")) }, "Invalid AI draft output");
+        return reply.code(502).send({ error: "Le modèle a renvoyé un brouillon invalide." });
+      }
+      const generated = parsed.data;
       const draft = await app.prisma.aiDraft.create({
         data: {
           userId,
           intent: "draft_devis",
           prompt,
           result: generated,
-          title: generated.quote?.title || generated.title || "Brief structuré",
-          totalAmount: toNumber(generated.quote?.total ?? generated.total),
+          title: generated.quote.title,
+          totalAmount: generated.quote.total,
           status: "draft",
         },
       });
@@ -127,7 +173,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Body: LineSuggestionBody }>(
     "/line",
-    { schema: { body: lineSuggestionBodySchema } },
+    { schema: { body: lineSuggestionBodySchema }, preValidation: rejectUnknownBodyKeys(["description"]) },
     async (request, reply) => {
       const prompt = request.body.description.trim();
       if (prompt.length < 3) {
@@ -147,7 +193,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch<{ Params: IdParams; Body: UseDraftBody }>(
     "/drafts/:id/use",
-    { schema: { body: useDraftBodySchema } },
+    { schema: { body: useDraftBodySchema }, preValidation: rejectUnknownBodyKeys(["devisId"]) },
     async (request, reply) => {
       const { userId } = request.user;
       const existing = await app.prisma.aiDraft.findFirst({
@@ -156,22 +202,17 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
       if (!existing) return reply.code(404).send({ error: "Brouillon IA introuvable" });
 
-      const intent = (existing as any).intent || "draft_devis";
-      let devisId = request.body?.devisId || null;
-      if (intent !== "draft_devis") {
-        devisId = null;
-      }
-      if (devisId) {
-        const devis = await app.prisma.devis.findFirst({ where: { id: devisId, userId } });
-        if (!devis) return reply.code(400).send({ error: "Devis introuvable pour ce brouillon" });
-      }
+      if (existing.intent !== "draft_devis") return reply.code(409).send({ error: "Ce type de brouillon n'est plus pris en charge." });
+      const { devisId } = request.body;
+      const devis = await app.prisma.devis.findFirst({ where: { id: devisId, userId } });
+      if (!devis) return reply.code(400).send({ error: "Devis introuvable pour ce brouillon" });
 
       const draft = await app.prisma.aiDraft.update({
         where: { id: existing.id },
         data: {
           status: "used",
           usedAt: existing.usedAt || new Date(),
-          ...(devisId !== null && { devisId }),
+          devisId,
         },
       });
 

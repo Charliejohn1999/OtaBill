@@ -21,7 +21,7 @@ export class OllamaError extends Error {
 export async function chatWithOllama(messages: OllamaMessage[]) {
   const baseUrl = config.ollamaBaseUrl.replace(/\/$/, "");
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 120_000);
+  const timeout = setTimeout(() => controller.abort(), config.aiTimeoutMs);
 
   try {
     const response = await fetch(`${baseUrl}/api/chat`, {
@@ -34,7 +34,7 @@ export async function chatWithOllama(messages: OllamaMessage[]) {
         messages,
         options: {
           temperature: 0.2,
-          num_predict: 1400,
+          num_predict: config.aiMaxOutputTokens,
         },
       }),
       signal: controller.signal,
@@ -50,6 +50,9 @@ export async function chatWithOllama(messages: OllamaMessage[]) {
 
     const content = payload.message?.content || payload.response || "";
     if (!content.trim()) throw new OllamaError("Ollama a renvoyé une réponse vide.");
+    if (Buffer.byteLength(content, "utf8") > 128_000) {
+      throw new OllamaError("Ollama a renvoyé une réponse trop volumineuse.");
+    }
 
     return content;
   } catch (error) {

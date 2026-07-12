@@ -145,6 +145,9 @@ services:
       REGISTRATION_MODE: ${REGISTRATION_MODE:-closed}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-1400}
+      AI_RATE_LIMIT_MAX: ${AI_RATE_LIMIT_MAX:-20}
       PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
       FRONTEND_URL: ${FRONTEND_URL:-https://otabill.com}
       EMAIL_FROM: ${EMAIL_FROM:-OtaBill <onboarding@resend.dev>}

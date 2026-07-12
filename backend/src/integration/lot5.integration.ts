@@ -173,7 +173,7 @@ integration("a real two-tenant API matrix never reads or mutates tenant B from t
   await expectStatus("GET", `/api/factures/${factureB}/timeline`, 404);
 
   await expectStatus("GET", `/api/ai/drafts/${draftB}`, 404);
-  await expectStatus("PATCH", `/api/ai/drafts/${draftB}/use`, 404, {});
+  await expectStatus("PATCH", `/api/ai/drafts/${draftB}/use`, 404, { devisId: devisB });
   await expectStatus("DELETE", `/api/ai/drafts/${draftB}`, 404);
   await expectStatus("GET", `/api/services/${serviceB}`, 404);
   await expectStatus("PATCH", `/api/services/${serviceB}/favorite`, 404);

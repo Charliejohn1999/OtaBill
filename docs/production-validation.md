@@ -40,6 +40,8 @@ Optional but recommended for production tuning:
 - `PDF_PREVIEW_CACHE_MAX_ENTRIES`, `PDF_PREVIEW_CACHE_MAX_BYTES` et
   `PDF_PREVIEW_CACHE_TTL_MS`
 - `PDF_MAX_CONCURRENCY` sur le service Python, dimensionné selon la RAM/CPU VPS
+- `AI_TIMEOUT_MS`, `AI_MAX_OUTPUT_TOKENS` et `AI_RATE_LIMIT_MAX` ; confirmer que
+  `OLLAMA_BASE_URL` reste local ou que le fournisseur distant a été approuvé
 
 ## 3. Cookie and domain topology
 
@@ -129,7 +131,10 @@ Validate these flows in a real browser against the deployed frontend:
 - modifier rapidement un brouillon, attendre l'autosave et vérifier que l'état
   passe de « modifications » à « enregistré » ; simuler un `409` et vérifier
   que l'erreur et le bouton réessayer restent visibles ;
-- run AI draft generation if AI is enabled;
+- si l'IA est activée, générer un brouillon dans la devise du compte, vérifier
+  le refus d'une autre devise et d'un champ `action` supplémentaire ;
+- confirmer que `/api/tools` répond 404 et qu'ouvrir un brouillon ne le marque
+  pas utilisé avant la sauvegarde réelle du devis ;
 - confirm errors shown to the user are understandable when the backend or PDF service is unavailable.
 
 For multi-tenant safety, repeat at least one read/write check with two different users and confirm user A cannot see or modify user B's clients, quotes, invoices, document settings, or AI drafts.

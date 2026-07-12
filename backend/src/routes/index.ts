@@ -4,7 +4,6 @@ import { devisRoutes } from "./devis.js";
 import { factureRoutes } from "./factures.js";
 import { serviceRoutes } from "./services.js";
 import { documentSettingsRoutes } from "./documentSettings.js";
-import { toolRoutes } from "./tools.js";
 import { aiRoutes } from "./ai.js";
 import { searchRoutes } from "./search.js";
 import { adminRoutes } from "./admin.js";
@@ -24,7 +23,6 @@ export const registerRoutes: FastifyPluginAsync = async (app) => {
   await app.register(factureRoutes, { prefix: "/api/factures" });
   await app.register(serviceRoutes, { prefix: "/api/services" });
   await app.register(documentSettingsRoutes, { prefix: "/api/settings" });
-  await app.register(toolRoutes, { prefix: "/api/tools" });
   await app.register(aiRoutes, { prefix: "/api/ai" });
   await app.register(searchRoutes, { prefix: "/api/search" });
   await app.register(adminRoutes, { prefix: "/api/admin" });

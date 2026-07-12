@@ -279,12 +279,6 @@ export default function App() {
       return created;
     } catch (err) { toast("Erreur : " + err.message); throw err; }
   };
-  const createClientFromAssistant = async (c) => {
-    const created = await api.clients.create(c);
-    setClients(prev => [created, ...prev]);
-    void refreshDashboard();
-    return created;
-  };
   const createClientFromEditor = async (c) => {
     const created = await api.clients.create(c);
     setClients(prev => [created, ...prev]);
@@ -521,7 +515,7 @@ export default function App() {
       case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
-      case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
+      case "assistant": return <Assistant go={go} user={user} />;
       // Protection visuelle : un non-administrateur est renvoyé au tableau de
       // bord. La sécurité réelle reste assurée côté Fastify (requireAdmin).
       case "admin": return user.role === "ADMIN"

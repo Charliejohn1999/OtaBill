@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveAttachmentStorageBackend, resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
+import { resolveAiLimits, resolveAttachmentStorageBackend, resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -83,4 +83,13 @@ test("attachment storage stays on the verified PostgreSQL backend", () => {
     () => resolveAttachmentStorageBackend({ ATTACHMENT_STORAGE_BACKEND: "r2" }),
     /must not be enabled before migration verification/,
   );
+});
+
+test("AI timeout, output tokens and rate limits are bounded", () => {
+  assert.deepEqual(resolveAiLimits({ AI_TIMEOUT_MS: "30000", AI_MAX_OUTPUT_TOKENS: "800", AI_RATE_LIMIT_MAX: "10" }), {
+    aiTimeoutMs: 30_000, aiMaxOutputTokens: 800, aiRateLimitMax: 10,
+  });
+  assert.deepEqual(resolveAiLimits({ AI_TIMEOUT_MS: "999999", AI_MAX_OUTPUT_TOKENS: "999999", AI_RATE_LIMIT_MAX: "0" }), {
+    aiTimeoutMs: 60_000, aiMaxOutputTokens: 1_400, aiRateLimitMax: 20,
+  });
 });
