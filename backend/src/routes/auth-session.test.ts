@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
 import test from "node:test";
-import jwt from "@fastify/jwt";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { authRoutes } from "./auth.js";
-import { createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
+import { createAuthenticate } from "../utils/authenticate.js";
+import { hashSessionToken } from "../services/sessions.js";
+import { createSessionCookie } from "../utils/sessionCookie.js";
 
 type MockFn<T = unknown> = ((...args: any[]) => Promise<T>) & { calls: any[][] };
 
@@ -29,107 +29,105 @@ async function withApp(app: FastifyInstance, run: (app: FastifyInstance) => Prom
 
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
-  await app.register(jwt, {
-    secret: "test-secret",
-    sign: { expiresIn: "7d" },
-  });
   app.decorate("prisma", prisma);
-  app.decorate("authenticate", async function (request: any, reply: any) {
-    try {
-      const sessionToken = readSessionCookie(request.headers.cookie);
-      if (!sessionToken) throw new Error("Missing session cookie");
-
-      request.user = await app.jwt.verify(sessionToken);
-    } catch {
-      return reply.code(401).send({ error: "Non authentifie." });
-    }
-  });
+  app.decorate("authenticate", createAuthenticate(app));
   await app.register(authRoutes, { prefix: "/api/auth" });
   return app;
 }
 
+const TOKEN = "opaque-route-session-token";
 const user = {
   id: "user-a",
   email: "hello@example.com",
+  emailVerified: true,
   name: "Hello",
   initials: "HE",
   defaultCurrency: "EUR",
 };
 
-function signedToken(payload: Record<string, unknown>) {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const data = `${header}.${body}`;
-  const signature = createHmac("sha256", "test-secret").update(data).digest("base64url");
-  return `${data}.${signature}`;
+function session(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "session-a",
+    userId: user.id,
+    tokenHash: hashSessionToken(TOKEN),
+    expiresAt: new Date(Date.now() + 60_000),
+    revokedAt: null,
+    user: { status: "ACTIVE", emailVerified: true },
+    ...overrides,
+  };
 }
 
-test("auth/me authenticates with an httpOnly session cookie", async () => {
-  const findUnique = mockFn(async () => user);
-  const app = await buildAuthApp({ user: { findUnique } });
+function prismaFor(foundSession: unknown) {
+  return {
+    session: {
+      findUnique: mockFn(async () => foundSession),
+      update: mockFn(async () => ({})),
+    },
+    user: { findUnique: mockFn(async () => user) },
+  };
+}
+
+test("auth/me authenticates with an opaque httpOnly session cookie", async () => {
+  const prisma = prismaFor(session());
+  const app = await buildAuthApp(prisma);
 
   await withApp(app, async () => {
-    const token = app.jwt.sign({ userId: "user-a" });
     const response = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { cookie: createSessionCookie(token) },
+      headers: { cookie: createSessionCookie(TOKEN) },
     });
 
     assert.equal(response.statusCode, 200);
     assert.equal(JSON.parse(response.body).id, "user-a");
-    assert.deepEqual(findUnique.calls[0][0], { where: { id: "user-a" } });
-    assert.equal(response.headers["set-cookie"], undefined);
+    assert.equal(prisma.session.findUnique.calls[0][0].where.tokenHash, hashSessionToken(TOKEN));
+    assert.deepEqual(prisma.user.findUnique.calls[0][0], { where: { id: "user-a" } });
   });
 });
 
-test("auth/me rejects a legacy bearer token without a session cookie", async () => {
-  const findUnique = mockFn(async () => user);
-  const app = await buildAuthApp({ user: { findUnique } });
-
-  await withApp(app, async () => {
-    const token = app.jwt.sign({ userId: "user-a" });
-    const response = await app.inject({
-      method: "GET",
-      url: "/api/auth/me",
-      headers: { authorization: `Bearer ${token}` },
-    });
-
-    assert.equal(response.statusCode, 401);
-    assert.equal(response.headers["set-cookie"], undefined);
-    assert.equal(findUnique.calls.length, 0);
-  });
-});
-
-test("auth/me rejects an invalid session cookie", async () => {
-  const findUnique = mockFn(async () => user);
-  const app = await buildAuthApp({ user: { findUnique } });
+test("auth/me rejects a legacy bearer token without reading the database", async () => {
+  const prisma = prismaFor(session());
+  const app = await buildAuthApp(prisma);
 
   await withApp(app, async () => {
     const response = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { cookie: "otabill_session=not-a-jwt" },
+      headers: { authorization: "Bearer legacy.jwt.value" },
     });
 
     assert.equal(response.statusCode, 401);
-    assert.equal(findUnique.calls.length, 0);
+    assert.equal(prisma.session.findUnique.calls.length, 0);
+    assert.equal(prisma.user.findUnique.calls.length, 0);
   });
 });
 
-test("auth/me rejects an expired session cookie", async () => {
-  const findUnique = mockFn(async () => user);
-  const app = await buildAuthApp({ user: { findUnique } });
+test("auth/me rejects an unknown opaque session", async () => {
+  const prisma = prismaFor(null);
+  const app = await buildAuthApp(prisma);
 
   await withApp(app, async () => {
-    const expiredToken = signedToken({ userId: "user-a", exp: Math.floor(Date.now() / 1000) - 60 });
     const response = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { cookie: `otabill_session=${encodeURIComponent(expiredToken)}` },
+      headers: { cookie: createSessionCookie(TOKEN) },
     });
-
     assert.equal(response.statusCode, 401);
-    assert.equal(findUnique.calls.length, 0);
+    assert.equal(prisma.user.findUnique.calls.length, 0);
+  });
+});
+
+test("auth/me rejects an expired opaque session", async () => {
+  const prisma = prismaFor(session({ expiresAt: new Date(Date.now() - 1_000) }));
+  const app = await buildAuthApp(prisma);
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/auth/me",
+      headers: { cookie: createSessionCookie(TOKEN) },
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(prisma.user.findUnique.calls.length, 0);
   });
 });

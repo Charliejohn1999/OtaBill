@@ -14,14 +14,14 @@ import { EUR, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
-import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
+import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
+export function FactureEditor({ go, toast, id, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
@@ -33,11 +33,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     if (existing?.lines?.length) return existing.lines.map(normalizeEditorLine);
     return [emptyLine()];
   });
-  const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
-  const [payment, setPayment] = useState(existing?.payment || userProfile.paymentTerms || "Paiement à réception par virement.");
+  const [payment, setPayment] = useState(existing?.payment || user.paymentTerms || "Paiement à réception par virement.");
   const [dueMode, setDueMode] = useState(existing?.dueMode || "RECEPTION");
   const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
-  const [legal, setLegal] = useState(existing?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [legal, setLegal] = useState(existing?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
   // jamais un raccourci d'émission depuis l'éditeur.
   const status = existing?.status || "brouillon";
@@ -54,8 +53,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
-  const globalDocSettings = getCachedDocumentSettings();
-  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
+  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || documentSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
   const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
 
@@ -440,11 +438,11 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 )}
 
                 <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
-                {qrBillHint(userProfile) && (
+                {qrBillHint(user) && (
                   <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
                     <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <span>{qrBillHint(userProfile)}</span>
+                    <span>{qrBillHint(user)}</span>
                   </div>
                 )}
             </EditorSection>
@@ -489,8 +487,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 <ToggleLine label="Afficher l'objet de la facture" checked={showSubtitle} onChange={setShowSubtitle} />
                 <ToggleLine label="Titre de la facture" checked={pdfSettings.showDocumentTitle !== false} onChange={v => setPdfSettings(p => ({ ...p, showDocumentTitle: v }))} />
                 <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
-                <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
-                <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
+                <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (documentSettings.termsAndConditions || " ") : "" }))} />
+                <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (documentSettings.mediatorMention || " ") : "" }))} />
 
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
                 <ToggleLine label="Email" checked={pdfSettings.showEmail !== false} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
@@ -505,7 +503,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
                     <Palette size={14} /> Apparence
                   </div>
-                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
+                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={documentSettings} />
                 </div>
               </div>
             </EditorOptionsPanel>
@@ -525,7 +523,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
           docType="facture"
           doc={sendDoc}
           client={client}
-          emitter={userProfile}
+          emitter={user}
           warning={null}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}

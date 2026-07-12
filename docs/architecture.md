@@ -88,9 +88,17 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 ## Flux principaux
 
 ### Authentification
-1. POST `/api/auth/register` ou `/api/auth/login`.
-2. Le backend pose `otabill_session` en cookie httpOnly.
-3. GET `/api/auth/me` recharge la session cote frontend.
+1. `REGISTRATION_MODE=closed` bloque par défaut toute création de compte en
+   production, y compris une nouvelle identité Google.
+2. Quand l'inscription est ouverte, `POST /api/auth/register` crée un compte
+   non vérifié sans session ; le lien email doit être consommé avant login.
+3. POST `/api/auth/login` ou une identité Google existante crée un jeton de
+   session opaque ; seul son hash est conservé en base.
+4. Le backend pose `otabill_session` en cookie httpOnly et GET `/api/auth/me`
+   recharge le profil sans utiliser de JWT ni de stockage navigateur sensible.
+5. Les routes privées filtrent les ressources par `request.user.userId`. En V1,
+   un utilisateur correspond à un tenant ; voir
+   [Authentification et isolation](authentication-and-tenancy.md).
 
 ### Creation d'un devis
 1. Frontend : `DevisEditor` gere client, lignes, validite, options PDF et preview.

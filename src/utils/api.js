@@ -65,6 +65,7 @@ async function request(path, options = {}) {
   if (!res.ok) {
     const message = data?.error && data.error !== "Bad Request" ? data.error : data?.message || data?.error || `HTTP ${res.status}`;
     const error = new Error(message);
+    if (typeof data?.code === "string") error.code = data.code;
     if (data?.fieldErrors && typeof data.fieldErrors === "object") error.fieldErrors = data.fieldErrors;
     throw error;
   }
@@ -266,6 +267,7 @@ export const api = {
     forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
     resetPassword: (token, password) => request("/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) }),
     verifyEmail: (token) => request("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+    resendVerification: (email) => request("/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) }),
     me: () => request("/auth/me"),
     updateProfile: (data) => request("/auth/me", { method: "PUT", body: JSON.stringify(data) }),
     googleUrl: () => `${API}/auth/google`,

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import jwt from "@fastify/jwt";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import { authRoutes } from "./auth.js";
 import { devisRoutes } from "./devis.js";
 import { factureRoutes } from "./factures.js";
+import { createAuthenticate } from "../utils/authenticate.js";
+import { hashSessionToken } from "../services/sessions.js";
+import { createSessionCookie } from "../utils/sessionCookie.js";
 
 type MockFn<T = unknown> = ((...args: any[]) => Promise<T>) & { calls: any[][] };
 
@@ -40,23 +42,8 @@ async function buildRouteApp(route: any, prefix: string, prisma: any, userId = "
 
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
-  await app.register(jwt, {
-    secret: "test-secret",
-    sign: { expiresIn: "7d" },
-  });
   app.decorate("prisma", prisma);
-  app.decorate("authenticate", async function (request: any, reply: any) {
-    try {
-      const session = request.headers.cookie?.match(/(?:^|; )otabill_session=([^;]+)/)?.[1];
-      if (session) {
-        request.user = await app.jwt.verify(decodeURIComponent(session));
-        return;
-      }
-      await request.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: "Non authentifié." });
-    }
-  });
+  app.decorate("authenticate", createAuthenticate(app));
   await app.register(authRoutes, { prefix: "/api/auth" });
   return app;
 }
@@ -257,6 +244,7 @@ test("login returns an httpOnly session cookie instead of a JSON token", async (
     name: "Hello",
     initials: "HE",
     defaultCurrency: "EUR",
+    emailVerified: true,
   };
   const findUnique = mockFn(async () => user);
   const sessionCreate = mockFn(async (args: any) => args.data);
@@ -289,15 +277,29 @@ test("auth/me accepts the httpOnly session cookie", async () => {
     name: "Hello",
     initials: "HE",
     defaultCurrency: "EUR",
+    emailVerified: true,
   };
-  const app = await buildAuthApp({ user: { findUnique: mockFn(async () => user) } });
+  const token = "opaque-security-route-token";
+  const app = await buildAuthApp({
+    user: { findUnique: mockFn(async () => user) },
+    session: {
+      findUnique: mockFn(async () => ({
+        id: "session-a",
+        userId: user.id,
+        tokenHash: hashSessionToken(token),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        user: { status: "ACTIVE", emailVerified: true },
+      })),
+      update: mockFn(async () => ({})),
+    },
+  });
 
   await withApp(app, async () => {
-    const token = app.jwt.sign({ userId: "user-a" });
     const response = await app.inject({
       method: "GET",
       url: "/api/auth/me",
-      headers: { cookie: `otabill_session=${encodeURIComponent(token)}` },
+      headers: { cookie: createSessionCookie(token) },
     });
 
     assert.equal(response.statusCode, 200);

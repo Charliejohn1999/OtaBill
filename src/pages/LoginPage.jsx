@@ -8,6 +8,7 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [unverifiedEmail, setUnverifiedEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   // "login" | "forgot" | "reset" — le mode reset s'active quand l'utilisateur
@@ -30,26 +31,43 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
   }, []);
   const [googleError] = useState(() => {
     if (typeof window === "undefined") return "";
-    return new URLSearchParams(window.location.search).has("auth_error")
-      ? "Connexion Google impossible. Réessaie ou utilise ton email."
-      : "";
+    const code = new URLSearchParams(window.location.search).get("auth_error");
+    if (code === "registration_closed") return "Les inscriptions sont actuellement fermées.";
+    return code ? "Connexion Google impossible. Réessaie ou utilise ton email." : "";
   });
 
   const switchMode = (next) => {
     setMode(next);
     setError("");
     setNotice("");
+    setUnverifiedEmail("");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setUnverifiedEmail("");
     setLoading(true);
     try {
       const { user } = await api.auth.login(email, password);
       onLogin(user);
     } catch (err) {
       setError(err.message || "Email ou mot de passe incorrect.");
+      if (err.code === "EMAIL_NOT_VERIFIED") setUnverifiedEmail(email.trim());
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      await api.auth.resendVerification(unverifiedEmail);
+      setNotice("Si ce compte attend une confirmation, un nouveau lien vient d'être envoyé. Vérifie aussi les spams.");
+      setUnverifiedEmail("");
+    } catch (err) {
+      setError(err.message || "Impossible de renvoyer le lien pour le moment.");
     } finally {
       setLoading(false);
     }
@@ -173,6 +191,11 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
                 <div role="alert" className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-[13px]" style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}>
                   <AlertCircle size={15} /> {error || googleError}
                 </div>
+              )}
+              {unverifiedEmail && (
+                <button type="button" disabled={loading} onClick={resendVerification} className="text-[13px] text-left" style={{ color: "var(--accent-fg)" }}>
+                  Renvoyer l'email de confirmation
+                </button>
               )}
               {notice && (
                 <div role="status" className="px-3 py-2.5 rounded-xl text-[13px]" style={{ background: "var(--chip-bg)", border: "1px solid var(--card-border)", color: "var(--text-strong)" }}>

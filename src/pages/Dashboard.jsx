@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { getDashboardStats, getStoredDashboardUser } from "../utils/dashboardStats";
+import { getDashboardStats } from "../utils/dashboardStats";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { AreaChart } from "../components/charts/AreaChart";
 import { Donut } from "../components/charts/Donut";
@@ -230,12 +230,11 @@ const PANELS_CSS = `
 }
 `;
 
-function Hero({ dashboard, monthlyRevenue, go, toast }) {
+function Hero({ dashboard, monthlyRevenue, go, toast, companyName = "" }) {
   const now = new Date();
   const dayNames = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
   const monthNames = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
   const dateStr = `${dayNames[now.getDay()]} ${now.getDate()} ${monthNames[now.getMonth()]}`;
-  const companyName = getStoredDashboardUser()?.company || "";
   const eyebrow = companyName ? `${dateStr} · ${companyName}` : dateStr;
 
   const caCard = dashboard.cards[0];
@@ -583,7 +582,7 @@ function TopClientsCard({ topClients, go }) {
   );
 }
 
-export function Dashboard({ go, clients, devis, factures, user = getStoredDashboardUser(), onUpdateFactureStatus, toast }) {
+export function Dashboard({ go, clients, devis, factures, user = {}, onUpdateFactureStatus, toast }) {
   const dashboard = getDashboardStats({ clients, devis, factures, user, go });
   const monthlyRevenue = getMonthlyRevenue(factures);
 
@@ -594,7 +593,7 @@ export function Dashboard({ go, clients, devis, factures, user = getStoredDashbo
   return (
     <div className="canvas">
       <div className="stack">
-        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} />
+        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} companyName={user.company || ""} />
         <AIZone dashboard={dashboard} go={go} toast={toast} />
         <div className="r4">
           <PipelineCard pipeline={dashboard.pipeline} />

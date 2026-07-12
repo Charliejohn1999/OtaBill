@@ -47,7 +47,7 @@ function liveSession(overrides: Record<string, unknown> = {}) {
     userId: "user-a",
     expiresAt: new Date(Date.now() + config.sessionTtlSeconds * 1000),
     revokedAt: null,
-    user: { status: "ACTIVE" },
+    user: { status: "ACTIVE", emailVerified: true },
     ...overrides,
   };
 }
@@ -118,7 +118,7 @@ test("authenticate rejects an expired session", async () => {
 });
 
 test("authenticate rejects a suspended account, revokes its session and clears the cookie", async () => {
-  const findUnique = mockFn(async () => liveSession({ user: { status: "SUSPENDED" } }));
+  const findUnique = mockFn(async () => liveSession({ user: { status: "SUSPENDED", emailVerified: true } }));
   const update = mockFn(async () => ({}));
   const app = await buildApp({ findUnique, update });
 
@@ -130,6 +130,26 @@ test("authenticate rejects a suspended account, revokes its session and clears t
     });
 
     assert.equal(response.statusCode, 403);
+    assert.equal(update.calls[0][0].where.id, "sess-1");
+    assert.ok(update.calls[0][0].data.revokedAt instanceof Date);
+    assert.match(String(response.headers["set-cookie"]), /otabill_session=;.*Max-Age=0/);
+  });
+});
+
+test("authenticate rejects an unverified account and revokes its legacy session", async () => {
+  const findUnique = mockFn(async () => liveSession({ user: { status: "ACTIVE", emailVerified: false } }));
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({ findUnique, update });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: "/protected",
+      headers: { cookie: createSessionCookie(TOKEN) },
+    });
+
+    assert.equal(response.statusCode, 403);
+    assert.equal(JSON.parse(response.body).code, "EMAIL_NOT_VERIFIED");
     assert.equal(update.calls[0][0].where.id, "sess-1");
     assert.ok(update.calls[0][0].data.revokedAt instanceof Date);
     assert.match(String(response.headers["set-cookie"]), /otabill_session=;.*Max-Age=0/);

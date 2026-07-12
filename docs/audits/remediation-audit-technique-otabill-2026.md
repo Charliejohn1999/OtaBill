@@ -16,7 +16,7 @@
 | TECH-007 | Corrigé | Outbox PostgreSQL transactionnelle ; clé/payload idempotents ; états explicites ; liens et PDF partagés versionnés | sendDocument, routes, modal/API, reminders, public | `20260712160000_email_outbox_public_access`, `20260712163000_public_access_pdf_versions` | double requête, payload divergent, panne locale post-provider, unknown, anciens liens/PDF | PostgreSQL 16 intégration lot 3 verte | Réconciliation manuelle requise pour `unknown`/`sending` | outbox synchrone retenue ; pas de second worker interactif inutile |
 | TECH-008 | Corrigé | Verrou original + transaction sérialisable ; cumul de toutes les réservations ; deux avoirs 70 % concurrents n'en laissent passer qu'un ; retry réutilise le même avoir | `credits.ts`, route avoir, UI/API | `20260712185000_add_issued_status`, `20260712190000_document_state_financial_commands` | intégration PostgreSQL concurrence/cumul/replay ; routes avoir | backend 283/283 ; DB réelle 7/7 ; cumul final exactement 100 % | Un brouillon d'avoir compte dans le reliquat jusqu'à suppression ou retry, volontairement pour éviter un doublon après panne PDF | réservation brouillon idempotente, émission commune, annulation originale après cumul émis |
 | TECH-009 | Corrigé | Machines distinctes devis/facture/avoir ; commandes atomiques et versionnées ; paiement intégral dédié ; états financiers retirés des routes génériques | `status.ts`, `statusCommands.ts`, `payments.ts`, routes, composants paiement/statut | lot 4 | matrice unitaire ; paiement réel idempotent ; avoir non payable ; concurrence/version | backend 283/283 ; frontend 40/40 ; DB réelle 7/7 | Acompte, partiel, remboursement et rapprochement explicitement hors V1 | Pas de modèle `Payment` artificiel : l'UI et la documentation promettent uniquement un règlement total |
-| TECH-010 | Reporté avec justification | Audit lu, lot 5 non commencé | — | possible lot 5 | auth/tenant prévus | — | inscription contournable | ordre obligatoire : lot 5 |
+| TECH-010 | Corrigé | Inscription backend fermée par défaut en production ; création mot de passe et nouvelle identité Google bloquées ; compte mot de passe sans session avant vérification ; sessions legacy non vérifiées révoquées | config, auth, authenticate, login, env/Compose, seed, documentation auth | — | inscription fermée/ouverte, Google fermé, login et session non vérifiés, renvoi uniforme | backend 291/291 ; build strict ; matrice PostgreSQL réelle verte | Comptes historiques `emailVerified=false` à traiter individuellement avant déploiement ; frontend d'inscription à activer séparément si ouverture | feature flag explicite, aucune migration silencieuse d'identité |
 | TECH-011 | Corrigé | Réservation récupérable, rendu unique, snapshot v2 complet ; `ISSUED`, version et événement finalisés atomiquement ; trigger étendu aux clés d'avoir | issuance, schéma, route, sérialisation, docs | lots 1/2/4 | mock + intégration concurrence et état | PostgreSQL 16 : double émission/artefact/immutabilité/événement verts | Timeout worker extrême couvert par TTL, à monitorer lot 9 | conflit contrôlé puis idempotence |
 | TECH-012 | Corrigé | Compteur transactionnel par tenant/type/année ; cast PostgreSQL 16 corrigé | documentNumbers, routes, schéma, docs | lot 1 | 12 créations concurrentes réelles | PostgreSQL 16 vert | trous de séquence assumés | compteur amorcé depuis historique |
 | TECH-013 | Corrigé | DTO v2 unique ; options mortes archivées sans perte puis retirées ; composant mort supprimé | Prisma, migration, settings, PDF, frontend | lot 2 | contrat v2 / personnalisation | drift nul ; fixture legacy archivée (`serif`, note, colonne) | `legacySettings` reste volontairement pour audit/rollback | aucune option visible sans rendu |
@@ -25,17 +25,17 @@
 | TECH-016 | Reporté avec justification | Audit lu, lot 7 non commencé | — | — | pagination prévue | — | listes complètes | ordre obligatoire : lot 7 |
 | TECH-017 | Reporté avec justification | Audit lu ; invariant d'émission corrigé seulement | FactureEditor (partie émission) | — | rendu brouillon/émission | frontend 38/38 OK | autosave encore non séquencé | traitement complet lot 7 |
 | TECH-018 | Reporté avec justification | Audit lu, lot 8 non commencé | — | — | IA prévus | — | tools legacy actifs | ordre obligatoire : lot 8 |
-| TECH-019 | Partiellement corrigé | Toutes les variables email/session/reminders/PDF actuelles injectées ; Compose valide | Compose, env example, config | — | config production | `docker compose config --quiet` OK (warning mot de passe absent hors fixture) | Durcissement réseaux/ressources/logs reste lot 9 | partie email/config lot 3 terminée |
+| TECH-019 | Partiellement corrigé | Toutes les variables email/session/reminders/PDF/inscription actuelles injectées ; valeur d'inscription production fermée | Compose, env example, config | — | config production et mode d'inscription | build/config backend verts ; validation Compose lot 5 ci-dessous | Durcissement réseaux/ressources/logs reste lot 9 | configuration fonctionnelle complète, infrastructure au lot 9 |
 | TECH-020 | Reporté avec justification | Audit lu, lot 9 non commencé | — | — | Docker prévus | — | containers non durcis | ordre obligatoire : lot 9 |
 | TECH-021 | Reporté avec justification | Audit lu, lot 6 non commencé | — | — | restore prévu | — | backups même VPS | nécessite aussi action opérateur |
-| TECH-022 | Reporté avec justification | Audit lu, lots 5/9 non commencés | — | — | headers prévus | — | cache/CSP/HSTS | lots 5 et 9 |
+| TECH-022 | Partiellement corrigé | Toutes les réponses API privées/publiques sont `private, no-store` avec compatibilité HTTP/1 et `nosniff` | hook Fastify `sensitiveHeaders`, app, validation production | — | injection réelle des headers API | test unitaire Fastify + intégration PostgreSQL verts | CSP, HSTS, Permissions-Policy et headers Nginx restent à traiter au lot 9 | politique cache centralisée maintenant ; politique navigateur au proxy ensuite |
 | TECH-023 | Reporté avec justification | Audit lu, décision V1 préparée | plan de remédiation | — | — | — | limite mono-utilisateur | conserver userId=tenant, documenter lot 10 |
 | TECH-024 | Reporté avec justification | Audit lu, lot 6 non commencé | — | prévue lot 6 | storage prévus | — | blobs PostgreSQL | abstraction d'abord si R2 non vérifiable |
-| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, paiement et avoirs cumulés réels | tests, package, CI, fixtures | lots 1/2/3/4 | intégration DB + PDF/QR + outbox/liens/webhooks + finance | DB 7/7 ; PDF 33/33 ; backend 283/283 ; frontend 40/40 | Playwright, tenant réel et matrice des lots suivants | étendre à chaque lot, aucun faux succès |
-| TECH-026 | Reporté avec justification | Audit lu, lots 5/9/10 non commencés | — | — | supply chain prévue | — | JWT legacy/scans | traitement progressif sans upload privé |
+| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance et matrice tenant réelle | tests, package, CI, fixtures | lots 1/2/3/4 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation exhaustive | DB 8/8 ; PDF 33/33 dernier gate ; backend 291/291 ; frontend 41/41 | Playwright et matrices des lots suivants restent à ajouter | étendre à chaque lot, aucun faux succès |
+| TECH-026 | Partiellement corrigé | Dépendance, types, secret d'exemple et setups de tests JWT supprimés ; runtime/session documenté comme opaque | package/lock backend, types Fastify, tests auth/sécurité, env/docs | — | sessions opaques et rejet bearer | `npm ls @fastify/jwt` vide ; backend 291/291 ; build strict | Scans supply-chain et maintenance des dépendances restent au lot 9/10 | supprimer le legacy prouvé maintenant, auditer sans mise à jour majeure ensuite |
 | TECH-027 | Partiellement corrigé | Readiness DB/PDF/provider ; statuts/tentatives email inspectables | app, EmailMessage, docs email | lot 3 | config et intégration email | `/ready` implémenté ; backend vert | métriques/alertes/dashboard opérateur restent lot 9 | ne pas annoncer observabilité complète |
 | TECH-028 | Corrigé | Secret Postmark header-only ; signature Resend ; corrélation unique provider/id ; événements rejoués dédupliqués | webhooks, schéma, docs | lot 3 | signature, query rejetée, replay mock + PostgreSQL | webhooks unitaires verts ; intégration réelle verte | Configuration du webhook dans dashboards externes non vérifiable localement | legacy corrélé séparément sans ambiguïté |
-| TECH-029 | Reporté avec justification | Audit lu, lot 5 non commencé | — | — | stockage local prévu | — | PII localStorage | ordre obligatoire : lot 5 |
+| TECH-029 | Corrigé | Profil, IBAN/BIC/adresse, logo et réglages documents restent en mémoire ; anciennes clés sensibles purgées ; éditeurs reçoivent les données depuis App/API | App, éditeurs, dashboard, documentSettings, privacyStorage | — | purge legacy + rendu éditeurs | frontend 41/41 ; build Vite OK ; recherche runtime sans lecture/écriture sensible | Une dépendance exécutée dans la SPA peut toujours lire les données affichées en mémoire ; CSP reste lot 9 | seule la préférence de thème non sensible reste persistée |
 | TECH-030 | Reporté avec justification | Imports identifiés, suppression interdite avant lot 10 | — | — | builds prévus | — | bloat/legacy | nettoyage en dernier uniquement |
 
 ## Journal des commandes — lot 1
@@ -107,8 +107,30 @@ grand livre `Payment` : il ferme explicitement la V1 au règlement intégral et
 rend cette commande atomique, versionnée, idempotente et auditée. Les avoirs ont
 une politique d'état séparée et ne peuvent être marqués payés ou impayés.
 
+## Journal des commandes — lot 5
+
+| Commande | Résultat réel |
+|---|---|
+| `npm test && npm run build` backend | 291/291 ; TypeScript strict OK |
+| `npm test && npm run build` frontend | 41/41 ; build Vite OK (warning chunks connu) |
+| `npm ls @fastify/jwt --all` et recherche runtime | arbre vide ; aucun secret/plugin/appel JWT restant, hors test négatif bearer |
+| `prisma migrate deploy` sur base PostgreSQL 16 neuve | 42/42 migrations appliquées |
+| `npm run prisma:drift` | aucune différence |
+| `RUN_DB_INTEGRATION=1 npm run test:integration` | 8/8 ; matrice de deux tenants couvrant listes, CRUD, bulk, PDF, envoi/historique, timeline, pièces jointes, émission, statut, paiement, avoir, settings, services, recherche et IA |
+| contrôle storage frontend | profil et réglages non persistés ; purge des trois clés sensibles historiques ; thème seul conservé |
+| `docker compose config --quiet` avec secrets de validation | OK |
+| `docker compose build backend frontend pdf-service` | 3/3 images reconstruites ; incompatibilité déclarée pg-boss/Node 20 toujours ouverte pour le lot 9 |
+| `pytest -q` dans un conteneur PDF éphémère | 33/33 ; aucune régression PDF/QR |
+
+Le modèle V1 reste volontairement `User = tenant`. Le lot ne prétend pas avoir
+ajouté des organisations ou des membres : il ferme et teste exhaustivement la
+frontière réellement déployée. Les liens publics restent des capabilities
+versionnées et révocables, pas un contournement de session. Les headers cache
+sont corrigés côté API ; CSP/HSTS et la défense navigateur du proxy restent
+explicitement au lot 9.
+
 ## Conclusion intermédiaire
 
-Les lots 1 à 4 sont implémentés. Le parcours navigateur de bout en bout reste
-un gate final et les tickets des lots 5 à 10 restent ouverts ; aucune conclusion
+Les lots 1 à 5 sont implémentés. Le parcours navigateur de bout en bout reste
+un gate final et les tickets des lots 6 à 10 restent ouverts ; aucune conclusion
 de mise en production n'est encore formulée.

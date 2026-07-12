@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveCorsOrigin, validateEmailConfiguration } from "./config.js";
+import { resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -27,6 +27,17 @@ test("CORS origin cannot be wildcard in production", () => {
 
 test("CORS origin trims explicit configured values", () => {
   assert.equal(resolveCorsOrigin({ CORS_ORIGIN: " https://otabill.com " }, "production"), "https://otabill.com");
+});
+
+test("registration is closed by default in production and open only when explicit", () => {
+  assert.equal(resolveRegistrationMode({}, "production"), "closed");
+  assert.equal(resolveRegistrationMode({}, "development"), "open");
+  assert.equal(resolveRegistrationMode({ REGISTRATION_MODE: "open" }, "production"), "open");
+  assert.equal(resolveRegistrationMode({ REGISTRATION_MODE: " closed " }, "development"), "closed");
+  assert.throws(
+    () => resolveRegistrationMode({ REGISTRATION_MODE: "invite" }, "production"),
+    /REGISTRATION_MODE/,
+  );
 });
 
 test("production requires a real email provider", () => {

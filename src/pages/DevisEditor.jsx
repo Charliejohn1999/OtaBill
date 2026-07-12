@@ -15,7 +15,7 @@ import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { EUR } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
-import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
+import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
@@ -75,7 +75,7 @@ function validitySummary(mode, customDate, issueDateInput) {
   return "Choisissez une date de validité personnalisée.";
 }
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {}, documentSettings = {}, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -85,9 +85,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     if (prefill?.lines?.length) return prefill.lines.map(l => ({ ...l, unit: normalizeUnit(l.unit) }));
     return [emptyLine()];
   });
-  const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
-  const [payment, setPayment] = useState(existing?.payment || prefill?.payment || userProfile.paymentTerms || "Paiement à réception par virement.");
-  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
+  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   const [status, setStatus] = useState(existing?.status || "brouillon");
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
@@ -103,8 +102,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
-  const globalDocSettings = getCachedDocumentSettings();
-  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
+  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || documentSettings));
   const subtitle = existing?.subtitle || "";
   const showSubtitle = false;
   const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
@@ -445,8 +443,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <ToggleLine label="Afficher le titre du devis" checked={pdfSettings.showDocumentTitle !== false} onChange={v => setPdfSettings(p => ({ ...p, showDocumentTitle: v }))} />
                   <ToggleLine label="Bon pour accord" checked={pdfSettings.showApprovalMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showApprovalMention: v }))} />
                   <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
-                  <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
-                  <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
+                  <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (documentSettings.termsAndConditions || " ") : "" }))} />
+                  <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (documentSettings.mediatorMention || " ") : "" }))} />
 
                   <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
                   <ToggleLine label="Email" checked={pdfSettings.showEmail !== false} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
@@ -461,7 +459,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
                     <Palette size={14} /> Apparence
                   </div>
-                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
+                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={documentSettings} />
                 </div>
               </div>
             </EditorOptionsPanel>
@@ -488,7 +486,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
           docType="devis"
           doc={sendDoc}
           client={client}
-          emitter={userProfile}
+          emitter={user}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}
           loadTimeline={() => api.devis.timeline(sendDoc.id)}

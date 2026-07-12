@@ -7,6 +7,7 @@ import { registerRoutes } from "./routes/index.js";
 import { createAuthenticate } from "./utils/authenticate.js";
 import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGuard.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
+import { setSensitiveResponseHeaders } from "./utils/sensitiveHeaders.js";
 
 function parseCorsOrigin(origin: string): string | string[] | boolean {
   if (origin === "*") return true;
@@ -38,6 +39,7 @@ export function buildApp() {
 
   app.setErrorHandler(handleRequestError);
   app.addHook("onRequest", setRequestIdHeader);
+  app.addHook("onRequest", setSensitiveResponseHeaders);
 
   app.addHook("onRequest", async (request, reply) => {
     if (!request.url.startsWith("/api/") || !isStateChangingMethod(request.method)) return;

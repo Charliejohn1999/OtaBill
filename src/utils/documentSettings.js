@@ -95,20 +95,6 @@ export function normalizeDocumentSettings(settings = {}) {
   );
 }
 
-export function getCachedDocumentSettings() {
-  try {
-    return normalizeDocumentSettings(JSON.parse(localStorage.getItem(DOCUMENT_SETTINGS_STORAGE_KEY) || "{}"));
-  } catch {
-    return normalizeDocumentSettings();
-  }
-}
-
-export function cacheDocumentSettings(settings) {
-  const normalized = normalizeDocumentSettings(settings);
-  localStorage.setItem(DOCUMENT_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
-  return normalized;
-}
-
 export function resolveDocumentPdfSettings(docSettings, globalSettings) {
   if (docSettings && typeof docSettings === "object" && Object.keys(docSettings).length > 0) {
     return normalizeDocumentSettings(docSettings);

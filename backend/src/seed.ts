@@ -7,7 +7,9 @@ const prisma = new PrismaClient();
 // La seed ne contient QUE des données fictives (identités, IBAN d'exemple
 // officiel CH93…). Aucun mot de passe par défaut : le compte principal exige
 // ADMIN_PASSWORD, le compte démo reçoit un mot de passe aléatoire affiché une
-// seule fois (et n'est jamais créé en production).
+// seule fois (et n'est jamais créé en production). Ces deux comptes sont
+// explicitement provisionnés par l'opérateur, donc leur email est considéré
+// vérifié ; la seed ne modifie jamais un compte préexistant.
 
 // Lignes de démo : quantités en millièmes, prix en centimes.
 function demoLine(label: string, quantity: number, unitPrice: number, description?: string) {
@@ -36,6 +38,7 @@ async function main() {
   const admin = await prisma.user.create({
     data: {
       email: adminEmail, passwordHash: hash1, name: "Alex Exemple", initials: "AE",
+      emailVerified: true,
       company: "Studio Exemple", address: "Rue de l'Exemple 1",
       phone: "+41 21 000 00 00", bankName: "Banque Exemple", iban: "CH93 0076 2011 6238 5295 7", bic: "EXAMPLECHXXX",
       postalCode: "1000", city: "Lausanne", country: "Suisse", siret: "CHE-000.000.000",
@@ -50,6 +53,7 @@ async function main() {
         email: "demo@otabill.local",
         passwordHash: await bcrypt.hash(demoPassword, 12),
         name: "Utilisateur Demo", initials: "UD", company: "Demo Corp",
+        emailVerified: true,
       },
     });
     console.log(`Demo account: demo@otabill.local / ${demoPassword}`);

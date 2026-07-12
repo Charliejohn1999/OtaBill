@@ -23,7 +23,7 @@ export function createAuthenticate(app: any) {
 
     const session = await app.prisma.session.findUnique({
       where: { tokenHash: hashSessionToken(token) },
-      include: { user: { select: { status: true } } },
+      include: { user: { select: { status: true, emailVerified: true } } },
     });
 
     const now = Date.now();
@@ -50,6 +50,20 @@ export function createAuthenticate(app: any) {
         .header("Set-Cookie", clearSessionCookie())
         .code(403)
         .send({ error: "Ce compte a été suspendu. Contacte le support pour le réactiver." });
+    }
+
+    // Défense en profondeur pour les sessions créées avant cette règle : un
+    // compte non vérifié ne peut consommer aucune route métier.
+    if (!session.user.emailVerified) {
+      request.log.warn({ userId: session.userId }, "Rejected request from unverified account");
+      await app.prisma.session.update({
+        where: { id: session.id },
+        data: { revokedAt: new Date() },
+      });
+      return reply
+        .header("Set-Cookie", clearSessionCookie())
+        .code(403)
+        .send({ error: "Confirme ton adresse email avant d'accéder à OtaBill.", code: "EMAIL_NOT_VERIFIED" });
     }
 
     request.user = { userId: session.userId, sessionId: session.id };

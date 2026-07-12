@@ -271,14 +271,6 @@ function makeMovements({ devis, factures, clients, now }) {
     }));
 }
 
-export function getStoredDashboardUser() {
-  try {
-    return JSON.parse(localStorage.getItem("otabill_user") || "{}");
-  } catch {
-    return {};
-  }
-}
-
 export function getDashboardUserName(user = {}) {
   const name = safeText(user?.name, "");
   if (name) return name.split(/\s+/)[0];

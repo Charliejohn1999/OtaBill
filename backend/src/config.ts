@@ -25,6 +25,20 @@ export function resolveCorsOrigin(env: NodeJS.ProcessEnv = process.env, environm
   return value || "http://localhost:5173";
 }
 
+export type RegistrationMode = "open" | "closed";
+
+export function resolveRegistrationMode(
+  env: NodeJS.ProcessEnv = process.env,
+  environment = nodeEnv,
+): RegistrationMode {
+  const value = env.REGISTRATION_MODE?.trim().toLowerCase();
+  if (!value) return environment === "production" ? "closed" : "open";
+  if (value !== "open" && value !== "closed") {
+    throw new Error("REGISTRATION_MODE must be either 'open' or 'closed'");
+  }
+  return value;
+}
+
 requireProductionEnv("DATABASE_URL");
 
 export function validateEmailConfiguration(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
@@ -72,6 +86,7 @@ export const config = {
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
   corsOrigin: resolveCorsOrigin(),
+  registrationMode: resolveRegistrationMode(),
   sessionTtlDays,
   sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",

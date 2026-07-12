@@ -21,7 +21,9 @@ On the backend runtime, confirm:
 
 - `NODE_ENV=production`
 - `DATABASE_URL` points to the intended PostgreSQL database
-- `JWT_SECRET` is set to a strong production value and is not `otabill-dev-secret-change-in-production`
+- `REGISTRATION_MODE=closed` tant que l'inscription publique n'est pas
+  explicitement lancée ; les sessions sont des jetons opaques hashés en base et
+  n'utilisent aucun secret JWT.
 - `CORS_ORIGIN` is set explicitly, is not `*`, and exactly matches the browser origin that will call the API
 - `PDF_SERVICE_URL` points to the reachable WeasyPrint service
 - `OLLAMA_BASE_URL` and `OLLAMA_MODEL` are correct if AI drafting is enabled
@@ -54,7 +56,21 @@ Validation steps:
 - state-changing API calls with an unexpected `Origin` header are rejected;
 - refresh keeps the session through `/api/auth/me`;
 - logout clears the cookie;
-- browser storage does not recreate `localStorage.otabill_token`.
+- une inscription fermée échoue avec `REGISTRATION_CLOSED`, par mot de passe et
+  pour une nouvelle identité Google ; une identité Google existante fonctionne ;
+- si l'inscription est ouverte, un nouveau compte ne reçoit aucune session
+  avant d'avoir consommé son lien de vérification ;
+- un renvoi de vérification répond uniformément sans révéler l'existence du
+  compte ;
+- avant le premier déploiement de cette règle, la requête d'inventaire des
+  comptes non vérifiés de
+  [Authentification et isolation](authentication-and-tenancy.md) a été revue et
+  chaque compte légitime dispose d'un parcours de vérification ;
+- les réponses `/api/*`, y compris publiques, portent `Cache-Control: private,
+  no-store` et `X-Content-Type-Options: nosniff` ;
+- browser storage ne recrée ni `otabill_token`, ni `otabill_user`, ni
+  `otabill_document_settings`; les coordonnées bancaires et le profil restent
+  uniquement en mémoire après leur chargement API.
 
 ## 4. Database validation
 

@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { createHash, randomBytes } from "node:crypto";
 import type { User } from "@prisma/client";
 import type { FastifyPluginAsync } from "fastify";
-import { config } from "../config.js";
+import { config, type RegistrationMode } from "../config.js";
 import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type GoogleProfile } from "../services/googleOAuth.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
@@ -91,18 +91,21 @@ const verifyEmailSchema = {
   },
 };
 
-// Crée le jeton de vérification et envoie l'email. Ne lève jamais : un échec
-// d'envoi ne doit pas faire échouer l'inscription.
+// Crée un seul jeton de vérification actif et envoie l'email. Ne lève jamais :
+// l'API ne doit pas permettre d'énumérer les comptes via une panne provider.
 async function sendEmailVerification(app: any, mailer: Mailer, user: { id: string; email: string; name: string }, log: any) {
   try {
     const token = randomBytes(32).toString("base64url");
-    await app.prisma.emailVerificationToken.create({
-      data: {
-        tokenHash: hashResetToken(token),
-        userId: user.id,
-        expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
-      },
-    });
+    await app.prisma.$transaction([
+      app.prisma.emailVerificationToken.deleteMany({ where: { userId: user.id, usedAt: null } }),
+      app.prisma.emailVerificationToken.create({
+        data: {
+          tokenHash: hashResetToken(token),
+          userId: user.id,
+          expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
+        },
+      }),
+    ]);
 
     const verifyUrl = new URL(frontendRedirect("/"));
     verifyUrl.searchParams.set("verify_token", token);
@@ -318,7 +321,14 @@ async function unusablePasswordHash() {
   return bcrypt.hash(randomBytes(32).toString("base64url"), 12);
 }
 
-async function findOrCreateGoogleUser(app: any, profile: GoogleProfile) {
+class RegistrationClosedError extends Error {
+  constructor() {
+    super("Registration is closed");
+    this.name = "RegistrationClosedError";
+  }
+}
+
+async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registrationMode: RegistrationMode) {
   const linked = await app.prisma.userIdentity.findUnique({
     where: { provider_providerUserId: { provider: "google", providerUserId: profile.providerUserId } },
     include: { user: true },
@@ -357,6 +367,7 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile) {
   }
 
   if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");
+  if (registrationMode === "closed") throw new RegistrationClosedError();
   return app.prisma.user.create({
     data: {
       email: profile.email,
@@ -380,6 +391,7 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile) {
 export function makeAuthRoutes(
   googleOAuth: GoogleOAuthLookup = new GoogleOAuthService(),
   mailer: Mailer = createMailer(),
+  registrationMode: RegistrationMode = config.registrationMode,
 ): FastifyPluginAsync {
   return async (app) => {
   await app.register(rateLimit, {
@@ -404,6 +416,13 @@ export function makeAuthRoutes(
 
     if (user.status === "SUSPENDED") {
       return reply.code(403).send({ error: "Ce compte a été suspendu. Contacte le support pour le réactiver." });
+    }
+
+    if (!user.emailVerified) {
+      return reply.code(403).send({
+        error: "Confirme ton adresse email avant de te connecter.",
+        code: "EMAIL_NOT_VERIFIED",
+      });
     }
 
     // L'horodatage de connexion est tenu à jour pour l'espace d'administration ;
@@ -450,7 +469,7 @@ export function makeAuthRoutes(
 
     try {
       const profile = await googleOAuth.profileFromCode(code);
-      const user = await findOrCreateGoogleUser(app, profile);
+      const user = await findOrCreateGoogleUser(app, profile, registrationMode);
       if (user.status === "SUSPENDED") {
         return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("suspended"));
       }
@@ -462,11 +481,19 @@ export function makeAuthRoutes(
       request.log.warn({
         errorName: authError instanceof Error ? authError.name : "UnknownGoogleAuthError",
       }, "Google authentication failed");
-      return reply.header("Set-Cookie", clearState).redirect(frontendAuthError("google_failed"));
+      return reply
+        .header("Set-Cookie", clearState)
+        .redirect(frontendAuthError(authError instanceof RegistrationClosedError ? "registration_closed" : "google_failed"));
     }
   });
 
   app.post<{ Body: RegisterBody }>("/register", { schema: { body: registerSchema } }, async (request, reply) => {
+    if (registrationMode !== "open") {
+      return reply.code(403).send({
+        error: "Les inscriptions sont actuellement fermées.",
+        code: "REGISTRATION_CLOSED",
+      });
+    }
     const { email: rawEmail, password, name, initials, company, address, phone, bankName, iban, bic } = request.body;
     const email = rawEmail.toLowerCase().trim();
 
@@ -483,8 +510,18 @@ export function makeAuthRoutes(
 
     await sendEmailVerification(app, mailer, user, request.log);
 
-    const token = await createSession(app.prisma, user.id, request);
-    return reply.code(201).header("Set-Cookie", createSessionCookie(token)).send({ user: userPayload(user) });
+    return reply.code(201).send({ verificationRequired: true });
+  });
+
+  // Réponse uniforme pour ne pas révéler si l'adresse existe. Cette route est
+  // utile aux comptes legacy non vérifiés et aux emails initialement perdus.
+  app.post<{ Body: ForgotPasswordBody }>("/resend-verification", { schema: { body: forgotPasswordSchema } }, async (request, reply) => {
+    const email = request.body.email.toLowerCase().trim();
+    const user = await app.prisma.user.findUnique({ where: { email } });
+    if (user && !user.emailVerified && user.status !== "SUSPENDED") {
+      await sendEmailVerification(app, mailer, user, request.log);
+    }
+    return reply.code(204).send();
   });
 
   app.post("/logout", async (request, reply) => {

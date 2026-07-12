@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken, onAuthError } from "./utils/api";
 import { EDITOR_VIEWS, pathForView, routeFromPath } from "./utils/routing";
-import { cacheDocumentSettings, getCachedDocumentSettings } from "./utils/documentSettings";
+import { normalizeDocumentSettings } from "./utils/documentSettings";
+import { purgeLegacySensitiveStorage } from "./utils/privacyStorage";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
@@ -64,20 +65,14 @@ export default function App() {
   const [clients, setClients] = useState([]);
   const [devis, setDevis] = useState([]);
   const [factures, setFactures] = useState([]);
-  const [documentSettings, setDocumentSettings] = useState(() => getCachedDocumentSettings());
+  const [documentSettings, setDocumentSettings] = useState(() => normalizeDocumentSettings());
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     localStorage.setItem("otabill_dark", String(dark));
   }, [dark]);
 
-  useEffect(() => {
-    if (user) {
-      localStorage.setItem("otabill_user", JSON.stringify(user));
-    } else {
-      localStorage.removeItem("otabill_user");
-    }
-  }, [user]);
+  useEffect(() => { purgeLegacySensitiveStorage(); }, []);
 
   // Ne navigue pas : avec react-router, l'identité de navigate change à
   // chaque navigation, et une dépendance dessus relançait l'effet de boot
@@ -117,7 +112,7 @@ export default function App() {
       setClients(c);
       setDevis(d);
       setFactures(f);
-      setDocumentSettings(cacheDocumentSettings(ds));
+      setDocumentSettings(normalizeDocumentSettings(ds));
     } catch (err) {
       // Sans cet état, un backend indisponible affiche une app vide et
       // l'utilisateur croit avoir perdu ses données.
@@ -309,7 +304,7 @@ export default function App() {
   };
   const updateDocumentSettings = async (data) => {
     const updated = await api.settings.documents.update(data);
-    setDocumentSettings(cacheDocumentSettings(updated));
+    setDocumentSettings(normalizeDocumentSettings(updated));
     return updated;
   };
   const markAiDraftUsed = async (draftId, devisId = null) => {
@@ -425,11 +420,11 @@ export default function App() {
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} onAdd={addClient} onDelete={deleteClient} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
-      case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
-      case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
+      case "devis-new": return <DevisEditor go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
+      case "devis-edit": return <DevisEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
       case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} toast={toast} />;
-      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} />;
-      case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
+      case "facture-new": return <FactureEditor go={go} toast={toast} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} />;
+      case "facture-edit": return <FactureEditor go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant go={go} onCreateClient={createClientFromAssistant} toast={toast} />;
