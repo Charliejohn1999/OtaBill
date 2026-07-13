@@ -226,6 +226,15 @@ test("the active tool returns only a reviewable CHF draft, never a pending actio
   assert.equal(result.requiresConfirmation, true);
 });
 
+test("the active tool derives a missing profile currency from the Country Pack", async () => {
+  const prisma = {
+    user: { findUnique: async () => ({ defaultCurrency: null, countryCode: "FR", paymentTerms: null, legalMentions: null }) },
+  } as unknown as PrismaClient;
+  const result = await draftDevis.handler({ description: "Audit sécurité complet à 1200 EUR" }, { userId: "u-fr", prisma });
+  assert.equal(result.success, true);
+  assert.equal((result.data as { currency: string }).currency, "EUR");
+});
+
 test("keeps one line and exact total when a client is mentioned in a single-service prompt", () => {
   assertSingleServiceQuote("SEO à 900 € pour CPTS Montreuil", "SEO", 900);
 });

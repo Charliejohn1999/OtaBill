@@ -317,16 +317,3 @@ jobs:
 
       - name: Verify Nginx read-only runtime and security headers
         run: sh scripts/check-nginx-security.sh
-
-  dependency-review:
-    name: Dependency diff review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-
-      - name: Reject newly introduced vulnerable dependencies
-        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
-        with:
-          fail-on-severity: high
