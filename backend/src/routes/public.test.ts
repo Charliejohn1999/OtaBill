@@ -12,6 +12,7 @@ function baseDevis(over: Record<string, unknown> = {}) {
     id: "dev-1",
     number: "D-2026-0007",
     status: "SENT",
+    version: 0,
     userId: "u1",
     date: "10 juil. 2026",
     issueDate: new Date(),
@@ -31,19 +32,36 @@ function baseDevis(over: Record<string, unknown> = {}) {
   };
 }
 
-function buildApp(devis: any) {
-  const state = { devis, events: [] as any[], dedupe: new Set<string>(), acceptance: null as any, viewCount: 0 };
+function buildApp(devis: any, accesses: any[] = []) {
+  const state = { devis, accesses, events: [] as any[], dedupe: new Set<string>(), acceptance: null as any, viewCount: 0 };
   const prisma = {
     devis: {
       findFirst: async ({ where }: any) =>
-        where.publicTokenHash === state.devis?.publicTokenHash ? { ...state.devis, acceptance: state.acceptance } : null,
+        (where.publicTokenHash === state.devis?.publicTokenHash
+          || (where.id === state.devis?.id && where.userId === state.devis?.userId))
+          ? { ...state.devis, acceptance: state.acceptance }
+          : null,
       update: async ({ data }: any) => {
         if (data.status) state.devis.status = data.status;
         if (data.viewCount) { state.viewCount += 1; state.devis.firstViewedAt = state.devis.firstViewedAt ?? data.firstViewedAt; }
         return state.devis;
       },
+      updateMany: async ({ where, data }: any) => {
+        if (where.id !== state.devis.id || where.status !== state.devis.status || where.version !== state.devis.version) return { count: 0 };
+        state.devis.status = data.status ?? state.devis.status;
+        state.devis.version += data.version?.increment ?? 0;
+        return { count: 1 };
+      },
     },
     facture: { findFirst: async () => null, update: async () => ({}) },
+    publicDocumentAccess: {
+      findUnique: async ({ where }: any) => state.accesses.find((row: any) => row.tokenHash === where.tokenHash) ?? null,
+      update: async ({ where, data }: any) => {
+        const row = state.accesses.find((item: any) => item.id === where.id);
+        if (row) Object.assign(row, data);
+        return row;
+      },
+    },
     factureArtifact: { findFirst: async () => null },
     devisArtifact: {
       upsert: async ({ create }: any) => ({ sha256: create.sha256, pdf: create.pdf, sizeBytes: create.sizeBytes }),
@@ -65,7 +83,7 @@ function buildApp(devis: any) {
       },
       findUnique: async () => state.acceptance,
     },
-    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
+    $transaction: async (operation: any) => typeof operation === "function" ? operation(prisma) : Promise.all(operation),
   };
   const app = Fastify({ logger: false });
   app.decorate("prisma", prisma as any);
@@ -87,6 +105,82 @@ test("the token is matched by hash, never stored in clear", async () => {
   // Le mock ne connaît que le hash : une requête avec le token clair matche.
   const res = await app.inject({ method: "GET", url: `/api/public/documents/${TOKEN}` });
   assert.equal(res.statusCode, 200);
+  await app.close();
+});
+
+test("two versioned public links remain valid for the same document", async () => {
+  const tokenA = "versioned-public-token-a";
+  const tokenB = "versioned-public-token-b";
+  const rows = [tokenA, tokenB].map((token, index) => ({
+    id: `pa-${index}`,
+    tokenHash: hashPublicToken(token),
+    userId: "u1",
+    docType: "devis",
+    devisId: "dev-1",
+    factureId: null,
+    expiresAt: null,
+    revokedAt: null,
+    lastUsedAt: null,
+    pdf: Buffer.from(`%PDF-version-${index}`),
+    pdfSha256: `${index}`.repeat(64),
+    pdfSizeBytes: 14,
+  }));
+  const { app } = buildApp(baseDevis({ publicTokenHash: null }), rows);
+  await app.ready();
+  assert.equal((await app.inject({ method: "GET", url: `/api/public/documents/${tokenA}` })).statusCode, 200);
+  assert.equal((await app.inject({ method: "GET", url: `/api/public/documents/${tokenB}` })).statusCode, 200);
+  const pdfA = await app.inject({ method: "GET", url: `/api/public/documents/${tokenA}/pdf` });
+  const pdfB = await app.inject({ method: "GET", url: `/api/public/documents/${tokenB}/pdf` });
+  assert.equal(pdfA.rawPayload.toString(), "%PDF-version-0");
+  assert.equal(pdfB.rawPayload.toString(), "%PDF-version-1");
+  assert.ok(rows.every((row) => (row.lastUsedAt as unknown) instanceof Date));
+  await app.close();
+});
+
+test("a revoked versioned link cannot fall back to a legacy token", async () => {
+  const token = "revoked-versioned-token";
+  const access = {
+    id: "pa-revoked",
+    tokenHash: hashPublicToken(token),
+    userId: "u1",
+    docType: "devis",
+    devisId: "dev-1",
+    factureId: null,
+    expiresAt: null,
+    revokedAt: new Date(),
+  };
+  const { app } = buildApp(baseDevis({ publicTokenHash: hashPublicToken(token) }), [access]);
+  await app.ready();
+  assert.equal((await app.inject({ method: "GET", url: `/api/public/documents/${token}` })).statusCode, 404);
+  await app.close();
+});
+
+test("acceptance binds to the exact PDF version carried by the public link", async () => {
+  const token = "accept-versioned-pdf-token";
+  const versionHash = "c".repeat(64);
+  const access = {
+    id: "pa-versioned",
+    tokenHash: hashPublicToken(token),
+    userId: "u1",
+    docType: "devis",
+    devisId: "dev-1",
+    factureId: null,
+    expiresAt: null,
+    revokedAt: null,
+    pdf: Buffer.from("%PDF-version-accepted"),
+    pdfSha256: versionHash,
+    pdfSizeBytes: 21,
+  };
+  const { app, state } = buildApp(baseDevis({ publicTokenHash: null }), [access]);
+  await app.ready();
+  const response = await app.inject({
+    method: "POST",
+    url: `/api/public/documents/${token}/accept`,
+    payload: { signerName: "Jean Version", accept: true },
+  });
+  assert.equal(response.statusCode, 200);
+  assert.equal(state.acceptance.sha256, versionHash);
+  assert.notEqual(state.acceptance.sha256, FROZEN_SHA);
   await app.close();
 });
 

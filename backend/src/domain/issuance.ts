@@ -1,19 +1,29 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { packFor } from "../countries/index.js";
+import { assertStatusTransition, type DocStatusValue } from "./status.js";
 
 // Émission d'une facture : le moment où elle devient un document légal.
-// Le contenu (émetteur, client, lignes, montants, réglages) est figé dans un
-// snapshot JSON, le PDF est rendu une dernière fois puis stocké avec son hash
-// SHA-256 — il ne sera plus jamais re-rendu. Toute correction ultérieure
-// passe par un avoir.
+// Création/autosave et émission sont deux commandes distinctes. Une réservation
+// courte empêche deux rendus concurrents ; un worker mort ne bloque pas la
+// facture définitivement car la réservation expire.
 
 export type RenderPdf = () => Promise<Buffer>;
 
-// Émission refusée : le document ne respecte pas les règles du pays.
+const ISSUANCE_RESERVATION_TTL_MS = 2 * 60 * 1000;
+
 export class IssueValidationError extends Error {
   constructor(public readonly issues: string[]) {
     super(issues[0] ?? "Document non conforme.");
     this.name = "IssueValidationError";
+  }
+}
+
+export class IssueInProgressError extends Error {
+  readonly retryAfterSeconds = 2;
+
+  constructor() {
+    super("L'émission de cette facture est déjà en cours.");
+    this.name = "IssueInProgressError";
   }
 }
 
@@ -23,24 +33,41 @@ const factureInclude = {
   devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
 };
 
+function snapshotSettings(settings: any) {
+  if (!settings) return null;
+  const { id: _id, userId: _userId, createdAt: _createdAt, updatedAt: _updatedAt, ...content } = settings;
+  return content;
+}
+
 function buildSnapshot(facture: any, user: any, settings: any, issuedAt: Date) {
   return {
-    version: 1,
+    version: 2,
     issuedAt: issuedAt.toISOString(),
     number: facture.number,
     kind: facture.kind,
+    statusAtIssue: facture.status,
     amountCts: facture.amountCts,
+    currency: facture.currency,
     date: facture.date,
+    issueDate: facture.issueDate ? new Date(facture.issueDate).toISOString() : null,
+    due: facture.due,
     dueDate: facture.dueDate ? new Date(facture.dueDate).toISOString() : null,
+    dueMode: facture.dueMode,
+    dueDays: facture.dueDays,
     payment: facture.payment,
     legal: facture.legal,
     subtitle: facture.subtitle,
+    showSubtitle: facture.showSubtitle,
+    pdfSettings: facture.pdfSettings,
+    devisId: facture.devisId,
     relatedFactureId: facture.relatedFactureId ?? null,
     client: facture.client && {
       id: facture.client.id,
       name: facture.client.name,
       companyName: facture.client.companyName,
+      contact: facture.client.contact,
       email: facture.client.email,
+      phone: facture.client.phone,
       address: facture.client.address,
       addressLine1: facture.client.addressLine1,
       addressLine2: facture.client.addressLine2,
@@ -49,15 +76,18 @@ function buildSnapshot(facture: any, user: any, settings: any, issuedAt: Date) {
       country: facture.client.country,
       siret: facture.client.siret,
       registryNumber: facture.client.registryNumber,
+      establishmentNumber: facture.client.establishmentNumber,
       vatNumber: facture.client.vatNumber,
+      legalForm: facture.client.legalForm,
     },
-    lines: facture.lines.map((l: any) => ({
-      label: l.label,
-      description: l.description,
-      quantityMilli: l.quantityMilli,
-      unitPriceCts: l.unitPriceCts,
-      vatRateCode: l.vatRateCode,
-      vatRatePpm: l.vatRatePpm,
+    lines: facture.lines.map((line: any) => ({
+      label: line.label,
+      description: line.description,
+      quantityMilli: line.quantityMilli,
+      unitPriceCts: line.unitPriceCts,
+      unit: line.unit,
+      vatRateCode: line.vatRateCode,
+      vatRatePpm: line.vatRatePpm,
     })),
     emitter: user && {
       name: user.name,
@@ -71,78 +101,161 @@ function buildSnapshot(facture: any, user: any, settings: any, issuedAt: Date) {
       siret: user.siret,
       vatNumber: user.vatNumber,
       iban: user.iban,
+      qrIban: user.qrIban,
       bic: user.bic,
+      bankName: user.bankName,
       countryCode: user.countryCode,
+      defaultCurrency: user.defaultCurrency,
       vatRegime: user.vatRegime,
+      emailSenderName: user.emailSenderName,
+      emailReplyTo: user.emailReplyTo,
     },
-    settings: settings && {
-      vatMention: settings.vatMention,
-      showVatMention: settings.showVatMention,
-      footerText: settings.footerText,
-    },
+    settings: snapshotSettings(settings),
   };
 }
 
-// Émet la facture si elle ne l'est pas déjà. Idempotent : une facture déjà
-// émise est renvoyée telle quelle, sans nouveau rendu PDF.
+async function clearReservation(prisma: any, factureId: string, userId: string, token: string) {
+  await prisma.facture.updateMany({
+    where: { id: factureId, userId, issuedAt: null, issuanceToken: token },
+    data: { issuanceToken: null, issuanceStartedAt: null },
+  });
+}
+
+// Émet explicitement la facture. Appeler plusieurs fois après succès renvoie le
+// même document sans nouveau rendu ; un appel concurrent reçoit un état 409
+// contrôlé au lieu de créer un second artefact.
 export async function issueFactureIfNeeded(
   prisma: any,
   userId: string,
   factureId: string,
   renderPdf: RenderPdf,
+  source: "user" | "system" = "user",
 ) {
-  const facture = await prisma.facture.findFirst({
+  const existing = await prisma.facture.findFirst({
     where: { id: factureId, userId },
     include: factureInclude,
   });
-  if (!facture) return null;
-  if (facture.issuedAt) return facture;
+  if (!existing) return null;
+  if (existing.issuedAt) return existing;
 
-  const [user, settings] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId } }),
-    prisma.documentSettings.findUnique({ where: { userId } }),
-  ]);
+  const token = randomUUID();
+  const startedAt = new Date();
+  const staleBefore = new Date(startedAt.getTime() - ISSUANCE_RESERVATION_TTL_MS);
+  const reservation = await prisma.facture.updateMany({
+    where: {
+      id: factureId,
+      userId,
+      issuedAt: null,
+      OR: [
+        { issuanceToken: null },
+        { issuanceStartedAt: null },
+        { issuanceStartedAt: { lt: staleBefore } },
+      ],
+    },
+    data: { issuanceToken: token, issuanceStartedAt: startedAt },
+  });
 
-  // Contrôle pré-émission : un document non conforme aux règles du pays
-  // (adresses, n° TVA si assujetti, taux par ligne…) est refusé AVANT tout
-  // rendu — c'est le verrou "conformité réglée" de la promesse produit.
-  if (user) {
-    const pack = packFor(user.countryCode ?? "CH");
-    const issues = pack.validateForIssue({
-      emitter: { ...user, vatRegime: user.vatRegime },
-      client: facture.client,
-      lines: facture.lines,
+  if (reservation.count !== 1) {
+    const current = await prisma.facture.findFirst({
+      where: { id: factureId, userId },
+      include: factureInclude,
     });
-    if (issues.length > 0) {
-      throw new IssueValidationError(issues);
-    }
+    if (!current) return null;
+    if (current.issuedAt) return current;
+    throw new IssueInProgressError();
   }
 
-  // Le rendu PDF précède la transaction : s'il échoue (pdf-service
-  // indisponible), rien n'est écrit et l'émission peut être retentée.
-  const pdf = await renderPdf();
-  const sha256 = createHash("sha256").update(pdf).digest("hex");
-  const issuedAt = new Date();
-  // NB : l'échéance reste ancrée sur la date de facture (createdAt), qui est
-  // aussi la « Date d'émission » imprimée. On ne re-ancre pas sur issuedAt,
-  // sinon dueDate ne collerait plus à la date affichée et au PDF déjà figé.
-  const snapshot = buildSnapshot(facture, user, settings, issuedAt);
-
-  const [, updated] = await prisma.$transaction([
-    prisma.factureArtifact.create({
-      data: {
-        factureId: facture.id,
-        pdf: new Uint8Array(pdf),
-        sha256,
-        sizeBytes: pdf.length,
-      },
-    }),
-    prisma.facture.update({
-      where: { id: facture.id },
-      data: { issuedAt, snapshot },
+  try {
+    const facture = await prisma.facture.findFirst({
+      where: { id: factureId, userId, issuanceToken: token },
       include: factureInclude,
-    }),
-  ]);
+    });
+    if (!facture) throw new IssueInProgressError();
+    assertStatusTransition(
+      facture.kind === "CREDIT_NOTE" ? "avoir" : "facture",
+      facture.status as DocStatusValue,
+      "ISSUED",
+    );
 
-  return updated;
+    const [user, settings] = await Promise.all([
+      prisma.user.findUnique({ where: { id: userId } }),
+      prisma.documentSettings.findUnique({ where: { userId } }),
+    ]);
+
+    if (user) {
+      const pack = packFor(user.countryCode ?? "CH");
+      const issues = pack.validateForIssue({
+        emitter: { ...user, vatRegime: user.vatRegime },
+        client: facture.client,
+        lines: facture.lines,
+        document: {
+          number: facture.number,
+          kind: facture.kind,
+          amountCts: facture.amountCts,
+          currency: facture.currency,
+        },
+      });
+      if (issues.length > 0) throw new IssueValidationError(issues);
+    }
+
+    const pdf = await renderPdf();
+    const sha256 = createHash("sha256").update(pdf).digest("hex");
+    const issuedAt = new Date();
+    const snapshot = buildSnapshot(facture, user, settings, issuedAt);
+
+    return await prisma.$transaction(async (tx: any) => {
+      const ownedReservation = await tx.facture.findFirst({
+        where: { id: facture.id, userId, issuedAt: null, issuanceToken: token },
+        select: { id: true },
+      });
+      if (!ownedReservation) {
+        const current = await tx.facture.findFirst({
+          where: { id: facture.id, userId },
+          include: factureInclude,
+        });
+        if (current?.issuedAt) return current;
+        throw new IssueInProgressError();
+      }
+
+      await tx.factureArtifact.create({
+        data: {
+          factureId: facture.id,
+          pdf: new Uint8Array(pdf),
+          sha256,
+          sizeBytes: pdf.length,
+        },
+      });
+      const updated = await tx.facture.update({
+        where: { id: facture.id },
+        data: {
+          status: "ISSUED",
+          version: { increment: 1 },
+          issuedAt,
+          snapshot,
+          issuanceToken: null,
+          issuanceStartedAt: null,
+        },
+        include: factureInclude,
+      });
+      await tx.documentEvent.create({
+        data: {
+          userId,
+          docType: "facture",
+          factureId: facture.id,
+          type: "ISSUED",
+          source,
+          dedupeKey: `ISSUED:${facture.id}`,
+          occurredAt: issuedAt,
+        },
+      });
+      return updated;
+    });
+  } catch (error) {
+    try {
+      await clearReservation(prisma, factureId, userId, token);
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], "Émission échouée et réservation impossible à libérer.");
+    }
+    throw error;
+  }
 }

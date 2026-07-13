@@ -1,0 +1,49 @@
+# Tests E2E critiques
+
+La suite `e2e/critical-flows.spec.js` utilise Playwright 1.60.0, une base
+PostgreSQL 16 dédiée et les vrais services backend, frontend et PDF. Elle ne
+mocke ni Prisma, ni le rendu WeasyPrint, ni la session opaque. L'email reste
+intercepté par le provider de test du backend ; aucune livraison externe n'a
+lieu.
+
+## Périmètre couvert
+
+Le scénario séquentiel vérifie les dix parcours exigés par l'audit : client,
+devis et autosave, conversion, émission, PDF CHF avec QR, envoi idempotent,
+lien public dans un navigateur Chromium, isolation inter-tenant, avoir et
+échec QR explicite. Les assertions QR de structure et de non-régression restent
+également couvertes au niveau du service Python ; l'E2E prouve le pipeline
+complet jusqu'au PDF réel.
+
+## Garde de sécurité de la fixture
+
+`backend/src/integration/e2eFixture.ts` refuse de s'exécuter sauf si :
+
+- `NODE_ENV=test` et `E2E_FIXTURE=1` ;
+- l'hôte PostgreSQL est `localhost` ou `127.0.0.1` ;
+- le nom de base se termine par `_e2e` ;
+- un mot de passe aléatoire d'au moins 24 caractères est fourni en mémoire.
+
+Aucun compte, token ou mot de passe fixe n'est versionné. La fixture ne fait
+aucune suppression : la base isolée est détruite avec le job CI.
+
+## Exécution locale
+
+Préparer une base vide dont le nom finit par `_e2e`, démarrer PostgreSQL, le
+service PDF, le backend sur `127.0.0.1:3001` et le frontend construit via
+`vite preview` sur `127.0.0.1:4173`, puis exécuter :
+
+```bash
+npm ci
+npm --prefix backend ci
+npm --prefix backend run prisma:generate
+npm --prefix backend run prisma:deploy
+npx playwright install chromium
+npm run test:e2e
+```
+
+Les variables minimales sont `DATABASE_URL`, `NODE_ENV=test`, `CORS_ORIGIN`,
+`FRONTEND_URL`, `PDF_SERVICE_URL` et un `PUBLIC_LINK_SECRET` éphémère d'au
+moins 32 caractères. La CI constitue l'implémentation de référence et conserve
+le rapport HTML, les traces, captures, vidéos d'échec et logs des services
+pendant 30 jours.

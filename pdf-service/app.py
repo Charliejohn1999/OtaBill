@@ -8,9 +8,14 @@ Lancement :
     uvicorn app:app --host 0.0.0.0 --port 8000
 """
 
+import asyncio
+import os
+import time
+
 from fastapi import FastAPI, Response
 from pydantic import BaseModel, ConfigDict
-from typing import Any, Optional
+from starlette.concurrency import run_in_threadpool
+from typing import Any, Optional, Literal
 
 from context import build_context
 from render import THEMES, render_pdf_bytes, SAMPLE
@@ -18,10 +23,47 @@ from render import THEMES, render_pdf_bytes, SAMPLE
 app = FastAPI(title="OtaBill PDF service", version="1.0.0")
 
 
+def _positive_int_env(name: str, fallback: int) -> int:
+    try:
+        value = int(os.getenv(name, str(fallback)))
+        return value if value > 0 else fallback
+    except ValueError:
+        return fallback
+
+
+PDF_MAX_CONCURRENCY = _positive_int_env("PDF_MAX_CONCURRENCY", 2)
+render_slots = asyncio.Semaphore(PDF_MAX_CONCURRENCY)
+render_in_flight = 0
+render_total = 0
+render_failures = 0
+render_duration_seconds = 0.0
+
+
+async def render_with_limit(context: dict[str, Any], theme: str) -> bytes:
+    """Run the CPU-heavy WeasyPrint renderer off-loop with bounded concurrency."""
+    global render_in_flight, render_total, render_failures, render_duration_seconds
+    started = time.monotonic()
+    try:
+        async with render_slots:
+            render_in_flight += 1
+            try:
+                return await run_in_threadpool(render_pdf_bytes, context, theme)
+            finally:
+                render_in_flight -= 1
+    except Exception:
+        render_failures += 1
+        raise
+    finally:
+        render_total += 1
+        render_duration_seconds += time.monotonic() - started
+
+
 class RenderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    contractVersion: Literal[2]
     docType: str
+    currency: Literal["CHF", "EUR", "USD", "GBP"]
     document: dict[str, Any]
     client: Optional[dict[str, Any]] = None
     emitter: Optional[dict[str, Any]] = None
@@ -38,15 +80,37 @@ class RenderRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "themes": sorted(THEMES.keys())}
+    return {
+        "status": "ok",
+        "themes": sorted(THEMES.keys()),
+        "maxConcurrency": PDF_MAX_CONCURRENCY,
+        "inFlight": render_in_flight,
+    }
+
+
+@app.get("/metrics")
+def metrics() -> Response:
+    body = "\n".join([
+        "# TYPE otabill_pdf_render_in_flight gauge",
+        f"otabill_pdf_render_in_flight {render_in_flight}",
+        "# TYPE otabill_pdf_render_total counter",
+        f"otabill_pdf_render_total {render_total}",
+        "# TYPE otabill_pdf_render_failures_total counter",
+        f"otabill_pdf_render_failures_total {render_failures}",
+        "# TYPE otabill_pdf_render_duration_seconds summary",
+        f"otabill_pdf_render_duration_seconds_count {render_total}",
+        f"otabill_pdf_render_duration_seconds_sum {render_duration_seconds:.6f}",
+        "",
+    ])
+    return Response(content=body, media_type="text/plain; version=0.0.4")
 
 
 @app.post("/render")
-def render(req: RenderRequest) -> Response:
+async def render(req: RenderRequest) -> Response:
     """Rend un devis/facture en PDF à partir d'un enregistrement sérialisé."""
     theme = req.theme if req.theme in THEMES else "default"
     context = build_context(req.model_dump())
-    pdf_bytes = render_pdf_bytes(context, theme=theme)
+    pdf_bytes = await render_with_limit(context, theme)
     number = context.get("number") or "document"
     filename = f"{number}.pdf"
     return Response(
@@ -57,8 +121,8 @@ def render(req: RenderRequest) -> Response:
 
 
 @app.get("/render/sample")
-def render_sample(theme: str = "default") -> Response:
+async def render_sample(theme: str = "default") -> Response:
     """Rend l'exemple intégré (utile pour vérifier le rendu de référence)."""
     theme = theme if theme in THEMES else "default"
-    pdf_bytes = render_pdf_bytes(SAMPLE, theme=theme)
+    pdf_bytes = await render_with_limit(SAMPLE, theme)
     return Response(content=pdf_bytes, media_type="application/pdf")

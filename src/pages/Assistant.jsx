@@ -1,18 +1,30 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Trash2, ArrowRight } from "lucide-react";
 import { Icons, OtarieOrb } from "../components/Icons";
-import { EUR } from "../utils";
 import { api } from "../utils/api";
 
-const QUICK_PROMPTS = [
-  { label: "Site vitrine", text: "Site vitrine WordPress de 5 pages avec formulaire de contact et SEO de base pour 3500 €." },
-  { label: "Refonte", text: "Refonte d'identité visuelle : logo, charte graphique et déclinaisons, 2500 €." },
-  { label: "CRM", text: "Mise en place d'un CRM sur mesure à 1200 €." },
-  { label: "SEO mensuel", text: "Accompagnement SEO mensuel : audit, suivi de positions et 2 articles, 900 € par mois." },
-];
+const SUPPORTED_CURRENCIES = new Set(["CHF", "EUR", "USD", "GBP"]);
 
-const STATUS_LABELS = { draft: "brouillon", used: "utilisé", deleted: "supprimé" };
-const STATUS_TONE = { draft: "accent", used: "success", deleted: "danger" };
+function normalizedCurrency(value) {
+  const currency = String(value || "").toUpperCase();
+  return SUPPORTED_CURRENCIES.has(currency) ? currency : "CHF";
+}
+
+function formatMoney(value, currency) {
+  return new Intl.NumberFormat("fr-CH", { style: "currency", currency: normalizedCurrency(currency) }).format(Number(value) || 0);
+}
+
+function quickPrompts(currency) {
+  return [
+    { label: "Site vitrine", text: `Site vitrine WordPress de 5 pages avec formulaire de contact et SEO de base pour 3500 ${currency}.` },
+    { label: "Refonte", text: `Refonte d'identité visuelle : logo, charte graphique et déclinaisons, 2500 ${currency}.` },
+    { label: "CRM", text: `Mise en place d'un CRM sur mesure à 1200 ${currency}.` },
+    { label: "SEO mensuel", text: `Accompagnement SEO mensuel : audit, suivi de positions et 2 articles, 900 ${currency} par mois.` },
+  ];
+}
+
+const STATUS_LABELS = { draft: "brouillon", used: "utilisé", deleted: "supprimé", invalid: "à régénérer" };
+const STATUS_TONE = { draft: "accent", used: "success", deleted: "danger", invalid: "danger" };
 
 const WAITING_MESSAGES = [
   "Otarie réfléchit…",
@@ -186,7 +198,7 @@ function Badge({ tone = "ghost", children }) {
   return <span className={`aiq-badge aiq-badge--${tone}`}>{children}</span>;
 }
 
-function Lines({ lines = [] }) {
+function Lines({ lines = [], currency }) {
   return (
     <div className="aiq-lines">
       {lines.map((line, i) => {
@@ -202,8 +214,8 @@ function Lines({ lines = [] }) {
               {line.description && <div className="aiq-line__desc">{line.description}</div>}
             </div>
             <div className="aiq-line__num">×{line.quantity}</div>
-            <div className="aiq-line__num">{EUR(line.unitPrice)}</div>
-            <div className="aiq-line__tot">{EUR(lineTotal)}</div>
+            <div className="aiq-line__num">{formatMoney(line.unitPrice, currency)}</div>
+            <div className="aiq-line__tot">{formatMoney(lineTotal, currency)}</div>
           </div>
         );
       })}
@@ -211,7 +223,7 @@ function Lines({ lines = [] }) {
   );
 }
 
-export function Assistant({ go }) {
+export function Assistant({ go, user = {} }) {
   const [description, setDescription] = useState("");
   const [activeDraft, setActiveDraft] = useState(null);
   const [history, setHistory] = useState([]);
@@ -225,6 +237,8 @@ export function Assistant({ go }) {
   const hasDraft = Boolean(result && (activeDraft?.result || activeDraft?.quote || activeDraft?.lines));
   const warnings = draftResult(activeDraft)?.warnings || [];
   const total = useMemo(() => draftTotal(activeDraft), [activeDraft]);
+  const currency = normalizedCurrency(draftResult(activeDraft)?.currency || user.defaultCurrency);
+  const prompts = useMemo(() => quickPrompts(currency), [currency]);
 
   useEffect(() => {
     if (typeof document !== "undefined" && !document.getElementById("aiq-css")) {
@@ -281,6 +295,7 @@ export function Assistant({ go }) {
       const draft = await api.ai.getDraft(id);
       setActiveDraft(draft);
       setDescription(draft.prompt || "");
+      if (draft.validationError) setError(draft.validationError);
     } catch (err) {
       setError(err.message || "Impossible d'ouvrir ce brouillon.");
     }
@@ -300,16 +315,9 @@ export function Assistant({ go }) {
 
   const useDraft = async () => {
     if (!hasDraft) return;
-    let draftToUse = activeDraft;
-    try {
-      draftToUse = await api.ai.markDraftUsed(activeDraft.id);
-      setActiveDraft(draftToUse);
-      setHistory((prev) => prev.map((it) => (it.id === draftToUse.id ? draftToUse : it)));
-    } catch (err) {
-      setError(err.message || "Impossible de marquer le brouillon comme utilisé.");
-      return;
-    }
-    go("devis-new", null, toPrefill(draftToUse));
+    // La confirmation ouvre seulement l'éditeur. Le brouillon est marqué
+    // utilisé après la création réelle du devis, jamais avant.
+    go("devis-new", null, toPrefill(activeDraft));
   };
 
   return (
@@ -346,7 +354,7 @@ export function Assistant({ go }) {
             </div>
 
             <div className="aiq-chips">
-              {QUICK_PROMPTS.map((p) => (
+              {prompts.map((p) => (
                 <button key={p.label} className="aiq-chip" disabled={loading} onClick={() => generate(p.text)}>
                   {Icons.sparkText({ size: 15 })} {p.label}
                 </button>
@@ -378,20 +386,20 @@ export function Assistant({ go }) {
                 </div>
                 <div className="aiq-total">
                   <div className="aiq-total__l">Total estimé HT</div>
-                  <div className="aiq-total__v">{EUR(total || 0)}</div>
+                  <div className="aiq-total__v">{formatMoney(total || 0, currency)}</div>
                   {draftResult(activeDraft)?.detectedBudget && (
-                    <div className="aiq-total__b">budget visé : {EUR(draftResult(activeDraft).detectedBudget)}</div>
+                    <div className="aiq-total__b">budget visé : {formatMoney(draftResult(activeDraft).detectedBudget, currency)}</div>
                   )}
                 </div>
               </div>
 
-              <div className="aiq-note aiq-note--warn">{Icons.bolt({ size: 14 })} Brouillon non enregistré — relis-le avant de l'utiliser.</div>
+              <div className="aiq-note aiq-note--warn">{Icons.bolt({ size: 14 })} Aucun devis créé — relis ce brouillon et choisis le client dans l'éditeur.</div>
 
               {warnings.map((w) => (
                 <div className="aiq-note aiq-note--warn" key={w}>{w}</div>
               ))}
 
-              <Lines lines={result.lines || []} />
+              <Lines lines={result.lines || []} currency={currency} />
 
               {(result.paymentTerms || result.legalMentions) && (
                 <div className="aiq-meta">
@@ -406,7 +414,7 @@ export function Assistant({ go }) {
                   {Icons.refresh({ size: 15 })} Régénérer
                 </button>
                 <button className="aiq-btn aiq-btn--primary" onClick={useDraft}>
-                  Créer le devis <ArrowRight size={15} />
+                  Ouvrir dans l'éditeur <ArrowRight size={15} />
                 </button>
               </div>
             </section>
@@ -436,7 +444,7 @@ export function Assistant({ go }) {
                     <div className="aiq-hitem__title">{item.title || item.prompt}</div>
                     <div className="aiq-hitem__foot">
                       <span>{lineCount(item)} ligne{lineCount(item) > 1 ? "s" : ""}</span>
-                      <span>{EUR(draftTotal(item) || 0)}</span>
+                      <span>{formatMoney(draftTotal(item) || 0, draftResult(item)?.currency || user.defaultCurrency)}</span>
                     </div>
                   </button>
                 );

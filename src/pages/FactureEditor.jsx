@@ -14,14 +14,16 @@ import { EUR, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
-import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
+import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
+import { createLatestSaveQueue } from "../utils/saveQueue";
+import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, onSave, onSend, onDelete, onCreateAvoir }) {
+export function FactureEditor({ go, toast, id, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
@@ -33,30 +35,38 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     if (existing?.lines?.length) return existing.lines.map(normalizeEditorLine);
     return [emptyLine()];
   });
-  const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
-  const [payment, setPayment] = useState(existing?.payment || userProfile.paymentTerms || "Paiement à réception par virement.");
+  const [payment, setPayment] = useState(existing?.payment || user.paymentTerms || "Paiement à réception par virement.");
   const [dueMode, setDueMode] = useState(existing?.dueMode || "RECEPTION");
   const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
-  const [legal, setLegal] = useState(existing?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
-  const [status, setStatus] = useState(existing?.status || "impayé");
+  const [legal, setLegal] = useState(existing?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
+  // jamais un raccourci d'émission depuis l'éditeur.
+  const status = existing?.status || "brouillon";
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
   const savedIdRef = useRef(existing?.id || null);
-  const creatingRef = useRef(false);
+  const versionRef = useRef(existing?.version ?? 0);
+  const [saveState, setSaveState] = useState("saved");
+  const [saveError, setSaveError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
+  const [issuing, setIssuing] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
-  const globalDocSettings = getCachedDocumentSettings();
-  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
+  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || documentSettings));
   const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
   const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
 
-  useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
+  useEffect(() => {
+    api.services.list().then(setSuggestions).catch((error) => {
+      console.error("Service suggestions unavailable:", error);
+      toast("Les suggestions de prestations sont indisponibles.");
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const srcDevis = devis.find(d => d.id === src);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
@@ -66,7 +76,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
   const client = clients.find(c => c.id === effectiveClient);
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
-  const { vatInfo, vatOptions } = useVatInfo();
+  const { vatInfo, vatOptions, vatError } = useVatInfo();
+  useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(effectiveLines, vatInfo);
   const validLines = effectiveLines.filter(l => l.label.trim() && Number(l.price) > 0);
   const canSave = (existing || savedId) ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
@@ -83,6 +94,25 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
 
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const queueRef = useRef(null);
+  if (!queueRef.current) {
+    queueRef.current = createLatestSaveQueue(async ({ draft }) => {
+      const targetId = savedIdRef.current;
+      const result = await onSaveRef.current({
+        ...draft,
+        id: targetId,
+        ...(targetId ? { version: versionRef.current } : {}),
+      });
+      if (!result?.id) throw new Error("La facture n'a pas pu être enregistrée.");
+      savedIdRef.current = result.id;
+      versionRef.current = result.version ?? versionRef.current;
+      setSavedId(result.id);
+      return result;
+    }, ({ running, pending }) => setSaving(running || pending));
+  }
+
   const importFromDevis = () => {
     if (srcDevis?.lines?.length) {
       setLines(srcDevis.lines.map(normalizeEditorLine));
@@ -93,49 +123,71 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     }
   };
 
-  const save = async (navigate = true, { silent = false } = {}) => {
+  const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
     if (!canSave) return;
     if (isIssued) {
       toast("Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.");
       return;
     }
-    const targetId = existing?.id || savedIdRef.current || savedId;
-    if (!targetId && creatingRef.current) return;
-    if (!targetId) creatingRef.current = true;
-    setSaving(true);
     const f = {
-      id: targetId, clientId: effectiveClient,
-      fromDevis: mode === "convert" ? src : null, amount: total, status,
+      clientId: effectiveClient,
+      fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon",
       date: existing?.date || today(),
       dueMode, dueDays: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDays, dueDate: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDate,
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
     };
+    const signature = formSignatureRef.current;
+    setSaveState("saving");
+    setSaveError("");
     try {
-      const result = await onSave(f);
-      if (result?.id) { savedIdRef.current = result.id; setSavedId(result.id); }
+      const outcome = await queueRef.current.enqueue({ draft: f, signature }, { priority });
+      if (outcome.superseded) return undefined;
+      const result = outcome.value;
       setLastSaved(new Date());
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch(() => {});
+      setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
+      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch((error) => {
+        console.error("Service memorization failed:", error);
+        if (!silent) toast("Document sauvegardé, mais la mémorisation des prestations a échoué.");
+      });
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
+      setSaveState("error");
+      setSaveError(err.message || "Enregistrement impossible");
       toast("Erreur : " + (err.message || "impossible d’enregistrer la facture."));
       return undefined;
     }
-    finally { creatingRef.current = false; setSaving(false); }
   };
 
   const openSend = async () => {
-    let resolved = existing;
     if (!isIssued) {
-      if (!canSave) { toast("Complète la facture avant de l'envoyer."); return; }
-      const saved = await save(false, { silent: true });
-      resolved = saved || existing || (savedIdRef.current ? factures.find(f => f.id === savedIdRef.current) : null);
+      toast("Émettez explicitement la facture avant de l'envoyer.");
+      return;
     }
+    const resolved = existing;
     if (!resolved?.id) { toast("Erreur : enregistre la facture avant de l'envoyer."); return; }
     setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment });
+  };
+
+  const handleIssue = async () => {
+    if (!onIssue || issuing) return;
+    if (!canSave) { toast("Complète la facture avant de l'émettre."); return; }
+    setIssuing(true);
+    try {
+      const saved = await save(false, { silent: true });
+      const targetId = saved?.id;
+      if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
+      const issued = await onIssue(targetId);
+      toast(`Facture ${issued.number} émise — son contenu est maintenant définitif.`);
+      if (!existing?.id) go("facture-edit", issued.id);
+    } catch (err) {
+      toast("Erreur : " + (err.message || "Émission impossible"));
+    } finally {
+      setIssuing(false);
+    }
   };
 
   const handleSend = async (payload) => {
@@ -160,21 +212,32 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const autoSaveFirstRun = useRef(true);
   const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines });
+  const formSignatureRef = useRef(formSignature);
+  formSignatureRef.current = formSignature;
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    setSaveState("dirty");
+    setSaveError("");
     if (isIssued) return;
     if (!canSave) return;
     if (!existing && !savedId && mode === "convert") return;
-    const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
+    const timer = setTimeout(() => { save(false, { silent: true, priority: "auto" }); }, 2000);
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const hasUnsavedChanges = !isIssued && ["dirty", "saving", "error"].includes(saveState);
+  useUnsavedChanges(hasUnsavedChanges);
+  const guardedBack = () => {
+    if (confirmDiscardChanges(hasUnsavedChanges)) go("factures");
+  };
+
   const [creatingAvoir, setCreatingAvoir] = useState(false);
+  const creditIntentRef = useRef(globalThis.crypto?.randomUUID?.() || `credit-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const handleCreateAvoir = async () => {
     if (!existing?.id || !onCreateAvoir) return;
     setCreatingAvoir(true);
     try {
-      const result = await onCreateAvoir(existing.id);
+      const result = await onCreateAvoir(existing.id, { idempotencyKey: creditIntentRef.current });
       toast(`Avoir ${result.avoir.number} créé${result.originalStatus ? " — facture annulée" : ""}`);
       go("factures");
     } catch (err) {
@@ -196,6 +259,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
 
   const previewParams = {
     docId: existing?.number || "APERÇU", date: existing?.date || today(),
+    currency: existing?.currency || srcDevis?.currency || null,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
     lines: validLines, payment, legal, pdfSettings,
@@ -219,18 +283,23 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
         title="Édition de la facture"
-        onBack={() => go("factures")}
-        onSave={save}
+        onBack={guardedBack}
+        onSave={isIssued ? null : save}
         onPreview={openPreview}
         saving={saving}
         lastSaved={lastSaved}
-        status={status}
-        statusOptions={["impayé", "payé"]}
-        onStatusChange={setStatus}
+        saveState={saveState}
+        saveError={saveError}
+        onRetry={() => save(false, { priority: "manual" })}
         extraActions={
           <>
-            {existing && <Badge kind={existing.status}>{existing.status}</Badge>}
-            {onSend && (
+            <Badge kind={isIssued ? existing.status : "brouillon"}>{isIssued ? existing.status : "brouillon"}</Badge>
+            {!isIssued && onIssue && (
+              <Btn variant="soft" size="sm" icon={FileText} onClick={handleIssue} disabled={saving || issuing}>
+                <span className="hidden sm:inline">{issuing ? "Émission…" : "Émettre"}</span>
+              </Btn>
+            )}
+            {isIssued && onSend && (
               <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
                 <span className="hidden sm:inline">Envoyer</span>
               </Btn>
@@ -416,11 +485,11 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 )}
 
                 <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
-                {qrBillHint(userProfile) && (
+                {qrBillHint(user) && (
                   <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
                     <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <span>{qrBillHint(userProfile)}</span>
+                    <span>{qrBillHint(user)}</span>
                   </div>
                 )}
             </EditorSection>
@@ -465,8 +534,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                 <ToggleLine label="Afficher l'objet de la facture" checked={showSubtitle} onChange={setShowSubtitle} />
                 <ToggleLine label="Titre de la facture" checked={pdfSettings.showDocumentTitle !== false} onChange={v => setPdfSettings(p => ({ ...p, showDocumentTitle: v }))} />
                 <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
-                <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
-                <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
+                <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (documentSettings.termsAndConditions || " ") : "" }))} />
+                <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (documentSettings.mediatorMention || " ") : "" }))} />
 
                 <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
                 <ToggleLine label="Email" checked={pdfSettings.showEmail !== false} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
@@ -481,7 +550,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
                     <Palette size={14} /> Apparence
                   </div>
-                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
+                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={documentSettings} />
                 </div>
               </div>
             </EditorOptionsPanel>
@@ -501,8 +570,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, onSave,
           docType="facture"
           doc={sendDoc}
           client={client}
-          emitter={userProfile}
-          warning={!isIssued ? "L'envoi émet la facture : son contenu et son PDF deviennent définitifs. Toute correction ultérieure passera par un avoir." : null}
+          emitter={user}
+          warning={null}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}
           loadTimeline={() => api.factures.timeline(sendDoc.id)}

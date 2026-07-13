@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { getDashboardStats, getStoredDashboardUser } from "../utils/dashboardStats";
+import { getDashboardStats } from "../utils/dashboardStats";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { AreaChart } from "../components/charts/AreaChart";
 import { Donut } from "../components/charts/Donut";
@@ -60,6 +60,75 @@ function getKpis(devis, factures) {
   const avgBasket = paidFactures.length > 0 ? Math.round(totalCA / paidFactures.length) : 0;
 
   return { acceptRate, avgBasket };
+}
+
+function groupFor(groups = [], status) {
+  return groups.find((group) => group.status === status) || { count: 0, amountCts: 0 };
+}
+
+function monthlyRevenueFromSummary(summary) {
+  const byMonth = new Map((summary?.monthlyRevenue || []).map((row) => [row.month, row.amountCts / 100]));
+  const data = [];
+  const labels = [];
+  const names = ["Jan", "Fév", "Mar", "Avr", "Mai", "Jun", "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc"];
+  const now = new Date();
+  for (let i = 5; i >= 0; i--) {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const key = date.toISOString().slice(0, 7);
+    data.push(byMonth.get(key) || 0);
+    labels.push(names[date.getUTCMonth()]);
+  }
+  return { data, labels };
+}
+
+function dashboardFromSummary(summary, user, go) {
+  const paid = summary.paid || { count: 0, amountCts: 0, averageCts: 0 };
+  const unpaid = summary.unpaid || { count: 0, amountCts: 0 };
+  const sent = groupFor(summary.devis, "SENT");
+  const accepted = groupFor(summary.devis, "ACCEPTED");
+  const pipeline = [
+    ["DRAFT", "Brouillon", "var(--text-muted)"],
+    ["SENT", "Envoyé", "var(--info)"],
+    ["ACCEPTED", "Accepté", "var(--success)"],
+    ["REFUSED", "Refusé", "var(--danger)"],
+  ].map(([status, label, color]) => {
+    const group = groupFor(summary.devis, status);
+    return { key: status.toLowerCase(), label, color, count: group.count, amount: group.amountCts / 100 };
+  });
+  const totalPipeline = paid.amountCts + unpaid.amountCts;
+  const paidRatio = totalPipeline ? Math.round((paid.amountCts / totalPipeline) * 100) : 0;
+  const movements = summary.movements || [];
+  const firstLate = movements.find((movement) => movement.kind === "Facture" && movement.status === "en retard");
+  const firstSent = movements.find((movement) => movement.kind === "Devis" && movement.status === "envoyé");
+  const firstAccepted = movements.find((movement) => movement.kind === "Devis" && movement.status === "accepté");
+  const actions = [];
+  if (firstLate) actions.push({ label: `Relancer ${firstLate.number}`, detail: `${firstLate.client} · ${eur(firstLate.amount)}`, tone: "red", onClick: () => go("factures") });
+  if (firstSent) actions.push({ label: `Relancer ${firstSent.number}`, detail: `${firstSent.client} · ${eur(firstSent.amount)}`, tone: "accent", onClick: () => go("devis-edit", firstSent.id) });
+  if (firstAccepted) actions.push({ label: "Créer une facture depuis un devis accepté", detail: `${firstAccepted.number} · ${firstAccepted.client}`, tone: "green", onClick: () => go("facture-new") });
+
+  return {
+    userName: user?.name?.split(/\s+/)[0] || user?.email?.split("@")[0] || "vous",
+    paidRatio,
+    pipeline,
+    topClients: (summary.topClients || []).map((client) => ({ name: client.name, revenue: client.revenueCts / 100 })),
+    cards: [
+      { key: "cashed", value: eur(paid.amountCts / 100), detail: `${paid.count} facture${paid.count > 1 ? "s" : ""} payée${paid.count > 1 ? "s" : ""}` },
+      { key: "to_cash", value: eur(unpaid.amountCts / 100), detail: `${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à suivre` },
+      { key: "quotes", value: String(sent.count), detail: sent.count ? "Une réponse peut débloquer la suite" : "Aucun devis en attente" },
+      { key: "late", value: String(summary.overdueCount || 0), detail: summary.overdueCount ? "À relancer tranquillement" : "Rien à relancer aujourd'hui" },
+    ],
+    actions,
+    movements,
+    summary: [
+      unpaid.count ? `Tu as ${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à encaisser pour ${eur(unpaid.amountCts / 100)}.` : "Rien à encaisser pour l'instant. Respire, c'est propre.",
+      summary.overdueCount ? `${summary.overdueCount} facture${summary.overdueCount > 1 ? "s" : ""} en retard à relancer.` : "Aucun retard de paiement. Nickel.",
+      ...(sent.count ? [`${sent.count} devis ${sent.count > 1 ? "sont" : "est"} encore en attente de réponse.`] : []),
+    ],
+    kpis: {
+      acceptRate: sent.count + accepted.count ? Math.round((accepted.count / (sent.count + accepted.count)) * 100) : 0,
+      avgBasket: Math.round(paid.averageCts / 100),
+    },
+  };
 }
 
 function getEventColor(status) {
@@ -230,12 +299,11 @@ const PANELS_CSS = `
 }
 `;
 
-function Hero({ dashboard, monthlyRevenue, go, toast }) {
+function Hero({ dashboard, monthlyRevenue, go, toast, companyName = "" }) {
   const now = new Date();
   const dayNames = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
   const monthNames = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
   const dateStr = `${dayNames[now.getDay()]} ${now.getDate()} ${monthNames[now.getMonth()]}`;
-  const companyName = getStoredDashboardUser()?.company || "";
   const eyebrow = companyName ? `${dateStr} · ${companyName}` : dateStr;
 
   const caCard = dashboard.cards[0];
@@ -434,8 +502,8 @@ function EncaissementsCard({ dashboard }) {
   );
 }
 
-function KpisCard({ devis, factures }) {
-  const { acceptRate, avgBasket } = getKpis(devis, factures);
+function KpisCard({ devis, factures, serverKpis }) {
+  const { acceptRate, avgBasket } = serverKpis || getKpis(devis, factures);
   return (
     <div className="card">
       <div className="card__h"><h3>Indicateurs</h3></div>
@@ -583,9 +651,9 @@ function TopClientsCard({ topClients, go }) {
   );
 }
 
-export function Dashboard({ go, clients, devis, factures, user = getStoredDashboardUser(), onUpdateFactureStatus, toast }) {
-  const dashboard = getDashboardStats({ clients, devis, factures, user, go });
-  const monthlyRevenue = getMonthlyRevenue(factures);
+export function Dashboard({ go, clients, devis, factures, summary = null, user = {}, onUpdateFactureStatus, toast }) {
+  const dashboard = summary ? dashboardFromSummary(summary, user, go) : getDashboardStats({ clients, devis, factures, user, go });
+  const monthlyRevenue = summary ? monthlyRevenueFromSummary(summary) : getMonthlyRevenue(factures);
 
   if (typeof document !== "undefined" && !document.getElementById("panels-css")) {
     const s = document.createElement("style"); s.id = "panels-css"; s.textContent = PANELS_CSS; document.head.appendChild(s);
@@ -594,7 +662,7 @@ export function Dashboard({ go, clients, devis, factures, user = getStoredDashbo
   return (
     <div className="canvas">
       <div className="stack">
-        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} />
+        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} companyName={user.company || ""} />
         <AIZone dashboard={dashboard} go={go} toast={toast} />
         <div className="r4">
           <PipelineCard pipeline={dashboard.pipeline} />
@@ -605,7 +673,7 @@ export function Dashboard({ go, clients, devis, factures, user = getStoredDashbo
             <RevenusCard monthlyRevenue={monthlyRevenue} />
             <div className="sub2">
               <EncaissementsCard dashboard={dashboard} />
-              <KpisCard devis={devis} factures={factures} />
+              <KpisCard devis={devis} factures={factures} serverKpis={dashboard.kpis} />
             </div>
           </div>
           <Activity movements={dashboard.movements} go={go} />

@@ -1,4 +1,4 @@
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, createHash, createHmac } from "node:crypto";
 
 // Jeton d'accès public d'un document : 256 bits d'entropie encodés en base64url.
 // Non séquentiel et non prédictible → pas d'énumération ni de brute force
@@ -12,6 +12,16 @@ export function generatePublicToken(): string {
 // réinitialisation de mot de passe.
 export function hashPublicToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+export function derivePublicToken(
+  secret: string,
+  input: { userId: string; docType: "devis" | "facture"; docId: string; idempotencyKey: string },
+): string {
+  if (secret.length < 32) throw new Error("Le secret des liens publics est trop court.");
+  return createHmac("sha256", secret)
+    .update(`${input.userId}\0${input.docType}\0${input.docId}\0${input.idempotencyKey}`)
+    .digest("base64url");
 }
 
 // Construit l'URL publique d'un document à partir de l'URL du frontend.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chatWithOllama } from "./ollama.js";
+import { minimizeAiPrompt } from "./aiPrivacy.js";
 
 const lineSuggestionSchema = z.object({
   title: z.string().trim().min(1).max(140),
@@ -266,7 +267,7 @@ export async function generateLineSuggestion(userPrompt: string) {
     },
     {
       role: "user",
-      content: prompt,
+      content: minimizeAiPrompt(prompt),
     },
   ]);
 

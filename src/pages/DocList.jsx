@@ -12,7 +12,7 @@ import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 
-export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, toast }) {
+export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [tab, setTab] = useState("tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
@@ -22,7 +22,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
 
   const isDevis = kind === "devis";
   const data = isDevis ? devis : factures;
-  const tabs = isDevis ? ["tous", "brouillon", "envoyé", "accepté", "refusé"] : ["tous", "brouillon", "envoyée", "payée", "en retard"];
+  const tabs = isDevis ? ["tous", "brouillon", "envoyé", "accepté", "refusé"] : ["tous", "brouillon", "émise", "envoyée", "payée", "en retard"];
 
   const rows = useMemo(() => data.filter(d => {
     if (tab === "tous") return true;
@@ -146,14 +146,18 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         });
       } else if (action === "markPaid") {
         const paid = selectedDocs.filter(d => isInvoicePaid(d));
-        const warnings = paid.length ? [`${paid.length} facture(s) déjà payée(s) seront ignorées : ${paid.map(d => d.number).join(", ")}`] : undefined;
-        const eligible = selectedDocs.filter(d => !isInvoicePaid(d));
+        const credits = selectedDocs.filter(d => d.kind === "CREDIT_NOTE");
+        const warnings = [
+          ...(paid.length ? [`${paid.length} facture(s) déjà payée(s) seront ignorées : ${paid.map(d => d.number).join(", ")}`] : []),
+          ...(credits.length ? [`${credits.length} avoir(s) seront ignorés : un avoir n'est pas un encaissement.`] : []),
+        ];
+        const eligible = selectedDocs.filter(d => d.kind !== "CREDIT_NOTE" && !isInvoicePaid(d));
         if (eligible.length === 0) { toast("Aucune facture éligible"); return; }
         setBulkConfirm({
           action, extra: { eligibleIds: eligible.map(d => d.id), ...extra },
           title: "Marquer comme payées",
           message: `Marquer ${eligible.length} facture(s) comme payées ?`,
-          warnings, confirmLabel: "Marquer payées",
+          warnings: warnings.length ? warnings : undefined, confirmLabel: "Marquer payées",
         });
       }
     }
@@ -215,15 +219,27 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
       } else {
         if (action === "markSent") {
           const ids = extra?.eligibleIds || [...selected];
-          const result = await api.factures.bulkStatus(ids, { status: "envoyée", paidAt: null, paymentMethod: null });
+          const result = await api.factures.bulkStatus(ids, { status: "envoyée" });
           if (onBulkFactureUpdate) onBulkFactureUpdate(result.updated);
           toast(`${result.count} facture(s) marquées comme envoyées`);
           clearSelection();
         } else if (action === "markPaid") {
           const ids = extra?.eligibleIds || [...selected];
-          const result = await api.factures.bulkStatus(ids, { status: "payée", paidAt: extra?.paidAt, paymentMethod: extra?.paymentMethod });
-          if (onBulkFactureUpdate) onBulkFactureUpdate(result.updated);
-          toast(`${result.count} facture(s) marquées comme payées`);
+          const settled = await Promise.allSettled(ids.map(id => {
+            const invoice = factures.find(item => item.id === id);
+            return api.factures.pay(id, {
+              paidAt: extra?.paidAt,
+              paymentMethod: extra?.paymentMethod,
+              expectedVersion: invoice?.version,
+              idempotencyKey: `${extra?.idempotencyKey}:${id}`,
+            });
+          }));
+          const updated = settled.filter(result => result.status === "fulfilled").map(result => result.value.facture);
+          const failed = settled.length - updated.length;
+          if (onBulkFactureUpdate) onBulkFactureUpdate(updated);
+          toast(failed
+            ? `${updated.length} règlement(s) enregistré(s), ${failed} échec(s) à corriger individuellement`
+            : `${updated.length} facture(s) marquées comme payées`);
           clearSelection();
         }
       }
@@ -262,7 +278,6 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         }
         await onUpdateFactureStatus(doc.id, {
           status: newStatus,
-          ...(newStatus !== "payée" && { paidAt: null, paymentMethod: null }),
         });
         toast(`Facture marquée comme ${newStatus}`);
       }
@@ -271,15 +286,15 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
     }
   };
 
-  const handlePaymentConfirm = async ({ paidAt, paymentMethod }) => {
+  const handlePaymentConfirm = async (payment) => {
     if (!payingInvoice) return;
     try {
-      await onUpdateFactureStatus(payingInvoice.id, { status: "payée", paidAt, paymentMethod });
+      await onUpdateFactureStatus(payingInvoice.id, { status: "payée", ...payment });
       toast("Paiement enregistré");
+      setPayingInvoice(null);
     } catch (err) {
       toast("Erreur : " + (err.message || "mise à jour impossible"));
     }
-    setPayingInvoice(null);
   };
 
   const renderRow = (d) => {
@@ -305,7 +320,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         <span className="otb-doc-muted">{d.date}</span>
         <Money className="text-right">{EUR(d.amount)}</Money>
         <span className="flex justify-end">
-          <StatusDropdown status={displayStatus} kind={kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
+          <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </span>
         <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
           <Trash2 />
@@ -326,7 +341,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
             <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
           </button>
           <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number">{d.number}</button>
-          <StatusDropdown status={displayStatus} kind={kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
+          <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </div>
         <div className="otb-doc-mobile-card__meta">
           <div className="min-w-0">
@@ -397,6 +412,14 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
             {rows.map(renderMobileCard)}
           </div>
         </>
+      )}
+
+      {hasMore && (
+        <div className="flex justify-center mt-5">
+          <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+            {loadingMore ? "Chargement…" : `Charger les ${isDevis ? "devis" : "factures"} suivants`}
+          </Button>
+        </div>
       )}
 
       {selected.size > 0 && (

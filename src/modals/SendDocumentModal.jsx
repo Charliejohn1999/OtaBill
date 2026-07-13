@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Send, Loader2, AlertTriangle, X } from "lucide-react";
 import { Btn, Switch } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
@@ -18,6 +18,14 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
   const [error, setError] = useState(null);
   // Rafraîchit la timeline après un envoi (nouvel événement SENT/FAILED).
   const [timelineKey, setTimelineKey] = useState(0);
+  const newIntentKey = () => globalThis.crypto?.randomUUID?.()
+    || `mail-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const idempotencyKey = useRef(newIntentKey());
+  useEffect(() => {
+    // Modifier le contenu crée une nouvelle intention ; un simple retry sans
+    // modification conserve la clé et ne peut pas doubler l'envoi.
+    idempotencyKey.current = newIntentKey();
+  }, [to, subject, message, ccSelf]);
 
   const label = docType === "devis" ? "le devis" : "la facture";
   const inputStyle = { background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" };
@@ -27,7 +35,7 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
     if (!to.trim()) { setError("Indique une adresse email de destinataire."); return; }
     setSending(true);
     try {
-      await onSend({ to: to.trim(), subject: subject.trim() || null, message: message.trim() || null, ccSelf });
+      await onSend({ to: to.trim(), subject: subject.trim() || null, message: message.trim() || null, ccSelf, idempotencyKey: idempotencyKey.current });
       // En cas de succès, le parent ferme le modal et navigue.
     } catch (err) {
       setError(err.message || "Envoi impossible.");

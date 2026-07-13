@@ -1,0 +1,54 @@
+import type { FastifyReply, FastifyRequest } from "fastify";
+
+type Metric = { count: number; durationSeconds: number };
+
+function escapeLabel(value: string) {
+  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
+}
+
+export class RuntimeMetrics {
+  private readonly started = new WeakMap<object, bigint>();
+  private readonly requests = new Map<string, Metric>();
+  private active = 0;
+
+  onRequest(request: FastifyRequest) {
+    this.active += 1;
+    this.started.set(request, process.hrtime.bigint());
+  }
+
+  onResponse(request: FastifyRequest, reply: FastifyReply) {
+    this.active = Math.max(0, this.active - 1);
+    const started = this.started.get(request);
+    this.started.delete(request);
+    const durationSeconds = started ? Number(process.hrtime.bigint() - started) / 1_000_000_000 : 0;
+    const method = request.method.toUpperCase();
+    const route = request.routeOptions?.url || "unmatched";
+    const statusClass = `${Math.floor(reply.statusCode / 100)}xx`;
+    const key = JSON.stringify([method, route, statusClass]);
+    const metric = this.requests.get(key) || { count: 0, durationSeconds: 0 };
+    metric.count += 1;
+    metric.durationSeconds += durationSeconds;
+    this.requests.set(key, metric);
+  }
+
+  render() {
+    const lines = [
+      "# HELP otabill_http_active_requests In-flight Fastify requests.",
+      "# TYPE otabill_http_active_requests gauge",
+      `otabill_http_active_requests ${this.active}`,
+      "# HELP otabill_http_requests_total Completed requests grouped by route template.",
+      "# TYPE otabill_http_requests_total counter",
+      "# HELP otabill_http_request_duration_seconds Request duration grouped by route template.",
+      "# TYPE otabill_http_request_duration_seconds summary",
+    ];
+    for (const [key, metric] of this.requests) {
+      const [method, route, statusClass] = JSON.parse(key) as [string, string, string];
+      const labels = `method="${escapeLabel(method)}",route="${escapeLabel(route)}",status_class="${escapeLabel(statusClass)}"`;
+      lines.push(`otabill_http_requests_total{${labels}} ${metric.count}`);
+      lines.push(`otabill_http_request_duration_seconds_count{${labels}} ${metric.count}`);
+      lines.push(`otabill_http_request_duration_seconds_sum{${labels}} ${metric.durationSeconds.toFixed(6)}`);
+    }
+    lines.push("");
+    return lines.join("\n");
+  }
+}

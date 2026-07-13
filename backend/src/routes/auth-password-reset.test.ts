@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import jwt from "@fastify/jwt";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
@@ -46,7 +45,6 @@ const googleStub = {
 
 async function buildApp(prisma: any, mailer: any) {
   const app = Fastify({ logger: false });
-  await app.register(jwt, { secret: "test-secret", sign: { expiresIn: "7d" } });
   app.decorate("prisma", prisma);
   app.decorate("authenticate", async () => {});
   await app.register(makeAuthRoutes(googleStub, mailer), { prefix: "/api/auth" });

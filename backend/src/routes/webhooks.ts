@@ -31,8 +31,7 @@ type CorrelatedMessage = {
 function extractPostmarkToken(request: FastifyRequest): string | null {
   const auth = request.headers.authorization;
   if (typeof auth === "string" && auth.startsWith("Bearer ")) return auth.slice(7);
-  const token = (request.query as Record<string, unknown> | undefined)?.token;
-  return typeof token === "string" ? token : null;
+  return null;
 }
 
 type WebhookSecrets = { resendSecret?: string; postmarkToken?: string };
@@ -52,10 +51,16 @@ export function makeWebhookRoutes(opts: WebhookSecrets = {}): FastifyPluginAsync
     }
   });
 
-  async function correlate(providerMessageId: string | null): Promise<CorrelatedMessage | null> {
+  async function correlate(provider: "resend" | "postmark", providerMessageId: string | null): Promise<CorrelatedMessage | null> {
     if (!providerMessageId) return null;
+    const current = await app.prisma.emailMessage.findUnique({
+      where: { provider_providerId: { provider, providerId: providerMessageId } },
+      select: { id: true, userId: true, docType: true, devisId: true, factureId: true },
+    });
+    if (current) return current;
+    // Les lignes antérieures au lot 3 n'avaient pas de provider fiable.
     return app.prisma.emailMessage.findFirst({
-      where: { providerId: providerMessageId },
+      where: { providerId: providerMessageId, provider: { startsWith: "legacy:" } },
       select: { id: true, userId: true, docType: true, devisId: true, factureId: true },
     });
   }
@@ -95,7 +100,7 @@ export function makeWebhookRoutes(opts: WebhookSecrets = {}): FastifyPluginAsync
     const type = RESEND_EVENT_MAP[payload?.type];
     if (!type) return reply.code(200).send({ ignored: true });
 
-    const msg = await correlate(payload?.data?.email_id ?? null);
+    const msg = await correlate("resend", payload?.data?.email_id ?? null);
     if (!msg) return reply.code(200).send({ correlated: false });
 
     const parsed = payload?.created_at ? new Date(payload.created_at) : new Date();
@@ -118,7 +123,7 @@ export function makeWebhookRoutes(opts: WebhookSecrets = {}): FastifyPluginAsync
     const type = POSTMARK_EVENT_MAP[payload?.RecordType];
     if (!type) return reply.code(200).send({ ignored: true });
 
-    const msg = await correlate(payload?.MessageID ?? null);
+    const msg = await correlate("postmark", payload?.MessageID ?? null);
     if (!msg) return reply.code(200).send({ correlated: false });
 
     await emit(type, msg, `${payload.RecordType}:${payload.MessageID}`, new Date());

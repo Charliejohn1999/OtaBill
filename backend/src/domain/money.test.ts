@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fromCents, lineTotalCents, roundToFiveCents, toCents, toMilli, vatAmountCents } from "./money.js";
 import { normalizeLines, totalCents } from "./totals.js";
-import { acceptedStatusInputs, parseStatus, statusLabel } from "./status.js";
+import { acceptedStatusInputs, assertStatusTransition, canTransitionStatus, InvalidStatusTransitionError, parseStatus, statusLabel } from "./status.js";
 
 test("toCents rounds classic floating point traps correctly", () => {
   assert.equal(toCents(0.1 + 0.2), 30); // 0.30000000000000004
@@ -47,6 +47,7 @@ test("parseStatus normalizes every legacy spelling to the enum", () => {
   assert.equal(parseStatus("facture", "réglée"), "PAID");
   assert.equal(parseStatus("facture", "impayé"), "OVERDUE");
   assert.equal(parseStatus("facture", "ENVOYÉE"), "SENT");
+  assert.equal(parseStatus("facture", "émise"), "ISSUED");
   assert.equal(parseStatus("devis", "accepté"), "ACCEPTED");
   assert.equal(parseStatus("devis", "refuse"), "REFUSED");
   // Un statut de facture n'existe pas pour un devis, et inversement.
@@ -58,8 +59,30 @@ test("parseStatus normalizes every legacy spelling to the enum", () => {
 test("statusLabel exposes one canonical French label per kind", () => {
   assert.equal(statusLabel("devis", "SENT"), "envoyé");
   assert.equal(statusLabel("facture", "SENT"), "envoyée");
+  assert.equal(statusLabel("facture", "ISSUED"), "émise");
   assert.equal(statusLabel("facture", "PAID"), "payée");
   assert.equal(statusLabel("facture", "OVERDUE"), "impayé");
+});
+
+test("document state machines allow only forward business transitions", () => {
+  assert.equal(canTransitionStatus("facture", "DRAFT", "ISSUED"), true);
+  assert.equal(canTransitionStatus("facture", "ISSUED", "SENT"), true);
+  assert.equal(canTransitionStatus("facture", "SENT", "PAID"), true);
+  assert.equal(canTransitionStatus("facture", "PAID", "SENT"), false);
+  assert.equal(canTransitionStatus("avoir", "DRAFT", "ISSUED"), true);
+  assert.equal(canTransitionStatus("avoir", "ISSUED", "SENT"), true);
+  assert.equal(canTransitionStatus("avoir", "ISSUED", "PAID"), false);
+  assert.equal(canTransitionStatus("avoir", "SENT", "OVERDUE"), false);
+  assert.equal(canTransitionStatus("devis", "SENT", "ACCEPTED"), true);
+  assert.equal(canTransitionStatus("devis", "ACCEPTED", "REFUSED"), false);
+  assert.throws(
+    () => assertStatusTransition("facture", "PAID", "OVERDUE"),
+    (error: any) => error instanceof InvalidStatusTransitionError,
+  );
+  assert.throws(
+    () => assertStatusTransition("avoir", "ISSUED", "PAID"),
+    (error: any) => error instanceof InvalidStatusTransitionError,
+  );
 });
 
 test("acceptedStatusInputs feeds route schemas with kind-scoped aliases", () => {

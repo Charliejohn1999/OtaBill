@@ -80,6 +80,16 @@ def test_build_context_facture():
     assert ctx["show_accord"] is False
 
 
+def test_currency_is_applied_to_every_amount():
+    payload = _load("facture.json")
+    payload["currency"] = "CHF"
+    ctx = build_context(payload)
+    assert ctx["currency"] == "CHF"
+    assert ctx["items"][0]["unit_price"].endswith(f"{NBSP}CHF")
+    assert ctx["items"][0]["amount"].endswith(f"{NBSP}CHF")
+    assert ctx["total"].endswith(f"{NBSP}CHF")
+
+
 def test_facture_echeance_fallback():
     payload = _load("facture.json")
     payload["document"]["dueDate"] = None

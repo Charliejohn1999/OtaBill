@@ -5,6 +5,7 @@
 
 export type DocStatusValue =
   | "DRAFT"
+  | "ISSUED"
   | "SENT"
   | "ACCEPTED"
   | "REFUSED"
@@ -13,6 +14,7 @@ export type DocStatusValue =
   | "CANCELLED";
 
 export type DocKindValue = "devis" | "facture";
+export type StatusPolicyKind = DocKindValue | "avoir";
 
 // Libellés canoniques exposés par l'API, par type de document.
 const DEVIS_LABELS: Partial<Record<DocStatusValue, string>> = {
@@ -25,6 +27,7 @@ const DEVIS_LABELS: Partial<Record<DocStatusValue, string>> = {
 
 const FACTURE_LABELS: Partial<Record<DocStatusValue, string>> = {
   DRAFT: "brouillon",
+  ISSUED: "émise",
   SENT: "envoyée",
   PAID: "payée",
   OVERDUE: "impayé",
@@ -35,6 +38,9 @@ const FACTURE_LABELS: Partial<Record<DocStatusValue, string>> = {
 const INPUT_ALIASES: Record<string, DocStatusValue> = {
   brouillon: "DRAFT",
   draft: "DRAFT",
+  "émise": "ISSUED",
+  emise: "ISSUED",
+  issued: "ISSUED",
   "envoyé": "SENT",
   "envoyée": "SENT",
   envoye: "SENT",
@@ -66,9 +72,58 @@ const INPUT_ALIASES: Record<string, DocStatusValue> = {
 };
 
 const DEVIS_STATUSES: DocStatusValue[] = ["DRAFT", "SENT", "ACCEPTED", "REFUSED", "CANCELLED"];
-const FACTURE_STATUSES: DocStatusValue[] = ["DRAFT", "SENT", "PAID", "OVERDUE", "CANCELLED"];
+const FACTURE_STATUSES: DocStatusValue[] = ["DRAFT", "ISSUED", "SENT", "PAID", "OVERDUE", "CANCELLED"];
 
-export function statusLabel(kind: DocKindValue, status: DocStatusValue | string): string {
+const TRANSITIONS: Record<StatusPolicyKind, Partial<Record<DocStatusValue, readonly DocStatusValue[]>>> = {
+  devis: {
+    DRAFT: ["SENT", "ACCEPTED", "REFUSED", "CANCELLED"],
+    SENT: ["ACCEPTED", "REFUSED", "CANCELLED"],
+    ACCEPTED: [],
+    REFUSED: [],
+    CANCELLED: [],
+  },
+  facture: {
+    DRAFT: ["ISSUED"],
+    ISSUED: ["SENT", "PAID", "CANCELLED"],
+    SENT: ["OVERDUE", "PAID", "CANCELLED"],
+    OVERDUE: ["PAID", "CANCELLED"],
+    PAID: ["CANCELLED"],
+    CANCELLED: [],
+  },
+  avoir: {
+    DRAFT: ["ISSUED"],
+    ISSUED: ["SENT"],
+    SENT: [],
+    ACCEPTED: [],
+    REFUSED: [],
+    PAID: [],
+    OVERDUE: [],
+    CANCELLED: [],
+  },
+};
+
+export class InvalidStatusTransitionError extends Error {
+  constructor(
+    public readonly kind: StatusPolicyKind,
+    public readonly from: DocStatusValue,
+    public readonly to: DocStatusValue,
+  ) {
+    super(`Transition ${statusLabel(kind, from)} → ${statusLabel(kind, to)} interdite.`);
+    this.name = "InvalidStatusTransitionError";
+  }
+}
+
+export function canTransitionStatus(kind: StatusPolicyKind, from: DocStatusValue, to: DocStatusValue) {
+  return from === to || Boolean(TRANSITIONS[kind][from]?.includes(to));
+}
+
+export function assertStatusTransition(kind: StatusPolicyKind, from: DocStatusValue, to: DocStatusValue) {
+  if (!canTransitionStatus(kind, from, to)) {
+    throw new InvalidStatusTransitionError(kind, from, to);
+  }
+}
+
+export function statusLabel(kind: StatusPolicyKind, status: DocStatusValue | string): string {
   const labels = kind === "devis" ? DEVIS_LABELS : FACTURE_LABELS;
   return labels[status as DocStatusValue] ?? String(status).toLowerCase();
 }

@@ -1,6 +1,18 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILES:-5}
+
+x-app-security: &app-security
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.9-alpine3.21
     container_name: otabill-postgres
     restart: unless-stopped
     environment:
@@ -11,14 +23,19 @@ services:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks: [data_internal]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-otabill} -d ${POSTGRES_DB:-otabill}"]
       interval: 5s
       timeout: 5s
       retries: 10
+    mem_limit: ${POSTGRES_MEMORY_LIMIT:-1g}
+    cpus: ${POSTGRES_CPU_LIMIT:-2.0}
+    pids_limit: 256
+    logging: *default-logging
 
   postgres-backup:
-    image: postgres:16-alpine
+    image: postgres:16.9-alpine3.21
     container_name: otabill-postgres-backup
     restart: unless-stopped
     depends_on:
@@ -31,55 +48,183 @@ services:
       PGDATABASE: ${POSTGRES_DB:-otabill}
       BACKUP_KEEP: ${BACKUP_KEEP:-14}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_HEALTHCHECK_URL: ${BACKUP_HEALTHCHECK_URL:-}
     volumes:
       - postgres_backups:/backups
       - ./scripts/backup-postgres.sh:/usr/local/bin/backup-postgres.sh:ro
+      - ./scripts/check-backup-freshness.sh:/usr/local/bin/check-backup-freshness.sh:ro
+    networks: [data_internal, egress]
     entrypoint: ["/bin/sh", "/usr/local/bin/backup-postgres.sh"]
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/check-backup-freshness.sh", "/backups/.local-last-success", "90000"]
+      interval: 15m
+      timeout: 10s
+      retries: 3
+      start_period: 5m
+    mem_limit: ${BACKUP_MEMORY_LIMIT:-512m}
+    cpus: ${BACKUP_CPU_LIMIT:-1.0}
+    pids_limit: 128
+    logging: *default-logging
+
+  postgres-backup-offsite:
+    image: rclone/rclone:1.70.3
+    profiles: ["offsite-backup"]
+    container_name: otabill-postgres-backup-offsite
+    restart: unless-stopped
+    depends_on:
+      postgres-backup:
+        condition: service_healthy
+    environment:
+      BACKUP_DIR: /backups
+      BACKUP_STATUS_DIR: /status
+      BACKUP_REMOTE: ${BACKUP_REMOTE:-}
+      OFFSITE_SYNC_INTERVAL_SECONDS: ${OFFSITE_SYNC_INTERVAL_SECONDS:-3600}
+      OFFSITE_HEALTHCHECK_URL: ${OFFSITE_HEALTHCHECK_URL:-}
+    volumes:
+      - postgres_backups:/backups:ro
+      - backup_status:/status
+      - ${RCLONE_CONFIG_FILE:-/etc/otabill/rclone.conf}:/config/rclone/rclone.conf:ro
+      - ./scripts/sync-backups-offsite.sh:/usr/local/bin/sync-backups-offsite.sh:ro
+      - ./scripts/check-backup-freshness.sh:/usr/local/bin/check-backup-freshness.sh:ro
+    networks: [data_internal, egress]
+    entrypoint: ["/bin/sh", "/usr/local/bin/sync-backups-offsite.sh"]
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/check-backup-freshness.sh", "/status/offsite-last-success", "90000"]
+      interval: 15m
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+    mem_limit: ${OFFSITE_BACKUP_MEMORY_LIMIT:-256m}
+    cpus: ${OFFSITE_BACKUP_CPU_LIMIT:-0.5}
+    pids_limit: 128
+    logging: *default-logging
+
+  postgres-restore-check:
+    image: postgres:16.9-alpine3.21
+    profiles: ["backup-validation"]
+    container_name: otabill-postgres-restore-check
+    restart: unless-stopped
+    depends_on:
+      postgres-backup:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-otabill}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-otabill}
+      RESTORE_DATABASE: ${RESTORE_DATABASE:-otabill_restore_check}
+      RESTORE_CHECK_INTERVAL_SECONDS: ${RESTORE_CHECK_INTERVAL_SECONDS:-604800}
+      RESTORE_HEALTHCHECK_URL: ${RESTORE_HEALTHCHECK_URL:-}
+      BACKUP_DIR: /backups
+      BACKUP_STATUS_DIR: /status
+    volumes:
+      - postgres_backups:/backups:ro
+      - backup_status:/status
+      - ./scripts/test-postgres-restore.sh:/usr/local/bin/test-postgres-restore.sh:ro
+      - ./scripts/restore-check-loop.sh:/usr/local/bin/restore-check-loop.sh:ro
+      - ./scripts/check-backup-freshness.sh:/usr/local/bin/check-backup-freshness.sh:ro
+    networks: [data_internal, egress]
+    entrypoint: ["/bin/sh", "/usr/local/bin/restore-check-loop.sh"]
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/usr/local/bin/check-backup-freshness.sh", "/status/restore-last-success", "691200"]
+      interval: 1h
+      timeout: 10s
+      retries: 3
+      start_period: 30m
+    mem_limit: ${RESTORE_MEMORY_LIMIT:-768m}
+    cpus: ${RESTORE_CPU_LIMIT:-1.5}
+    pids_limit: 192
+    logging: *default-logging
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.30.8
     container_name: otabill-ollama
     restart: unless-stopped
     ports:
       - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
-      - /mnt/data/ollama:/root/.ollama
+      - ${OLLAMA_DATA_DIR:-/mnt/data/ollama}:/root/.ollama
+    networks: [app_internal, egress]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    mem_limit: ${OLLAMA_MEMORY_LIMIT:-4g}
+    cpus: ${OLLAMA_CPU_LIMIT:-4.0}
+    pids_limit: 512
+    logging: *default-logging
 
   pdf-service:
+    image: ${OTABILL_IMAGE_REPOSITORY:-otabill}/pdf-service:${OTABILL_IMAGE_TAG:-local}
     build:
       context: ./pdf-service
     container_name: otabill-pdf-service
     restart: unless-stopped
-    expose:
-      - "8000"
+    init: true
+    expose: ["8000"]
+    environment:
+      PDF_MAX_CONCURRENCY: ${PDF_MAX_CONCURRENCY:-2}
+    networks: [app_internal]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    <<: *app-security
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${PDF_MEMORY_LIMIT:-1g}
+    cpus: ${PDF_CPU_LIMIT:-2.0}
+    pids_limit: 256
+    logging: *default-logging
 
-  backend:
+  migrate:
+    image: ${OTABILL_IMAGE_REPOSITORY:-otabill}/backend:${OTABILL_IMAGE_TAG:-local}
     build:
       context: ./backend
-    container_name: otabill-backend
-    restart: unless-stopped
+    command: ["./node_modules/.bin/prisma", "migrate", "deploy"]
+    restart: "no"
     depends_on:
       postgres:
         condition: service_healthy
-      ollama:
-        condition: service_started
-    # pdf-service n'est PAS une dépendance de démarrage : le backend l'appelle en
-    # HTTP, à la demande, uniquement pour la génération PDF. Le login et le reste
-    # de l'API ne doivent pas être bloqués si pdf-service tarde ou échoue à build.
-    environment:
+    environment: &backend-environment
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3001
+      APP_VERSION: ${OTABILL_IMAGE_TAG:-local}
       DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
       CORS_ORIGIN: ${CORS_ORIGIN:-https://otabill.com}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-closed}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-1400}
+      AI_RATE_LIMIT_MAX: ${AI_RATE_LIMIT_MAX:-20}
       PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
       FRONTEND_URL: ${FRONTEND_URL:-https://otabill.com}
       EMAIL_FROM: ${EMAIL_FROM:-OtaBill <onboarding@resend.dev>}
+      COMMERCIAL_EMAIL_ADDRESS: ${COMMERCIAL_EMAIL_ADDRESS:-documents@mail.otabill.com}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
+      POSTMARK_WEBHOOK_TOKEN: ${POSTMARK_WEBHOOK_TOKEN:-}
+      PUBLIC_LINK_SECRET: ${PUBLIC_LINK_SECRET}
+      EMAIL_PROVIDER_TIMEOUT_MS: ${EMAIL_PROVIDER_TIMEOUT_MS:-10000}
+      EMAIL_PROVIDER_MAX_ATTEMPTS: ${EMAIL_PROVIDER_MAX_ATTEMPTS:-2}
       PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-60}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      REMINDERS_WORKER_ENABLED: ${REMINDERS_WORKER_ENABLED:-0}
+      REMINDERS_CRON: ${REMINDERS_CRON:-0 * * * *}
+      PDF_SERVICE_TIMEOUT_MS: ${PDF_SERVICE_TIMEOUT_MS:-15000}
+      PDF_RATE_LIMIT_MAX: ${PDF_RATE_LIMIT_MAX:-30}
+      PDF_RATE_LIMIT_WINDOW_MS: ${PDF_RATE_LIMIT_WINDOW_MS:-60000}
+      PDF_PREVIEW_CACHE_MAX_ENTRIES: ${PDF_PREVIEW_CACHE_MAX_ENTRIES:-16}
+      PDF_PREVIEW_CACHE_MAX_BYTES: ${PDF_PREVIEW_CACHE_MAX_BYTES:-33554432}
+      PDF_PREVIEW_CACHE_TTL_MS: ${PDF_PREVIEW_CACHE_TTL_MS:-30000}
       SENTRY_DSN: ${SENTRY_DSN:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
@@ -90,21 +235,91 @@ services:
       COMPANY_REGISTRY_RATE_LIMIT_WINDOW_MS: ${COMPANY_REGISTRY_RATE_LIMIT_WINDOW_MS:-60000}
       SWISS_UID_WSDL_URL: ${SWISS_UID_WSDL_URL:-https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl}
       SWISS_UID_TIMEOUT_MS: ${SWISS_UID_TIMEOUT_MS:-5000}
+      ATTACHMENT_STORAGE_BACKEND: ${ATTACHMENT_STORAGE_BACKEND:-postgres}
+      ATTACHMENT_MAX_FILE_BYTES: ${ATTACHMENT_MAX_FILE_BYTES:-10485760}
+      ATTACHMENT_MAX_FILES_PER_DEVIS: ${ATTACHMENT_MAX_FILES_PER_DEVIS:-20}
+      ATTACHMENT_MAX_FILES_PER_TENANT: ${ATTACHMENT_MAX_FILES_PER_TENANT:-100}
+      ATTACHMENT_MAX_BYTES_PER_TENANT: ${ATTACHMENT_MAX_BYTES_PER_TENANT:-262144000}
+    networks: [data_internal]
+    read_only: true
+    tmpfs: [/tmp:size=64m,mode=1777]
+    <<: *app-security
+    mem_limit: ${MIGRATE_MEMORY_LIMIT:-512m}
+    cpus: ${MIGRATE_CPU_LIMIT:-1.0}
+    pids_limit: 128
+    logging: *default-logging
+
+  backend:
+    image: ${OTABILL_IMAGE_REPOSITORY:-otabill}/backend:${OTABILL_IMAGE_TAG:-local}
+    build:
+      context: ./backend
+    container_name: otabill-backend
+    restart: unless-stopped
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment: *backend-environment
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
+    networks: [edge, app_internal, data_internal, egress]
+    read_only: true
+    tmpfs: [/tmp:size=128m,mode=1777]
+    <<: *app-security
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: ${BACKEND_MEMORY_LIMIT:-768m}
+    cpus: ${BACKEND_CPU_LIMIT:-1.5}
+    pids_limit: 256
+    logging: *default-logging
 
   frontend:
+    image: ${OTABILL_IMAGE_REPOSITORY:-otabill}/frontend:${OTABILL_IMAGE_TAG:-local}
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_APP_VERSION: ${OTABILL_IMAGE_TAG:-local}
     container_name: otabill-frontend
     restart: unless-stopped
+    init: true
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-80}:80"
+      - "${FRONTEND_PORT:-80}:8080"
+    networks: [edge]
+    read_only: true
+    tmpfs: [/tmp:size=32m,mode=1777]
+    <<: *app-security
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: ${FRONTEND_MEMORY_LIMIT:-128m}
+    cpus: ${FRONTEND_CPU_LIMIT:-0.5}
+    pids_limit: 128
+    logging: *default-logging
 
 volumes:
   postgres_data:
   postgres_backups:
+  backup_status:
   ollama_data:
+
+networks:
+  edge:
+  app_internal:
+    internal: true
+  data_internal:
+    internal: true
+  egress:

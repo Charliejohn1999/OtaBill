@@ -18,7 +18,7 @@ export function defaultEmailSubject(docType, doc, emitter) {
 }
 
 export function defaultEmailBody(docType, doc, emitter, client) {
-  const currency = emitter?.defaultCurrency || "CHF";
+  const currency = doc?.currency || emitter?.defaultCurrency || "CHF";
   const amountValue = Number(doc?.amount) || 0;
   const amount = new Intl.NumberFormat("fr-CH", { style: "currency", currency }).format(amountValue);
   const greeting = (client?.contact || client?.name || "Madame, Monsieur").toString().trim() || "Madame, Monsieur";

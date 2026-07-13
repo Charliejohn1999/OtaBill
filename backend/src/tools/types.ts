@@ -1,4 +1,7 @@
-export type ToolPermission = "read" | "write" | "delete" | "send";
+import type { PrismaClient } from "@prisma/client";
+import type { ZodType } from "zod";
+
+export type ToolPermission = "read";
 
 export type ToolCategory =
   | "quotes"
@@ -41,12 +44,7 @@ export interface ToolDefinition {
 
 export interface ToolContext {
   userId: string;
-  prisma: any;
-}
-
-export interface PendingAction {
-  tool: string;
-  payload: Record<string, unknown>;
+  prisma: PrismaClient;
 }
 
 export interface ToolResult<T = unknown> {
@@ -54,7 +52,6 @@ export interface ToolResult<T = unknown> {
   data: T | null;
   requiresConfirmation: boolean;
   confirmationMessage?: string;
-  pendingAction?: PendingAction;
   requiresAI?: boolean;
   error?: string;
 }
@@ -66,5 +63,6 @@ export type ToolHandler = (
 
 export interface Tool {
   definition: ToolDefinition;
+  inputSchema: ZodType<Record<string, unknown>>;
   handler: ToolHandler;
 }

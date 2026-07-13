@@ -1,7 +1,9 @@
 """Tests de la section paiement QR (spec SIX via qrbill)."""
 
 from context import build_context
-from qr_section import qr_bill_svg
+import pytest
+
+from qr_section import QRBillValidationError, qr_bill_svg
 
 QR_SPEC = {
     "type": "qr_bill",
@@ -59,21 +61,26 @@ def test_qr_bill_svg_with_qr_iban_and_qrr_reference():
     assert "<svg" in svg
 
 
-def test_qr_bill_svg_never_raises_on_bad_spec():
+def test_qr_bill_svg_rejects_an_explicit_bad_spec():
     assert qr_bill_svg(None) is None
-    assert qr_bill_svg({"type": "bank_transfer"}) is None
-    assert qr_bill_svg({"type": "qr_bill", "account": "FR7630004009640000765913", "creditor": {}}) is None
+    with pytest.raises(QRBillValidationError):
+        qr_bill_svg({"type": "bank_transfer"})
+    with pytest.raises(QRBillValidationError):
+        qr_bill_svg({"type": "qr_bill", "account": "FR7630004009640000765913", "creditor": {}})
 
 
 def test_qr_bill_svg_returns_none_for_incomplete_creditor():
     spec = _base_spec("CH9300762011623852957", reference=None)
     spec["creditor"] = {"name": "Studio Exemple", "line1": "Rue de l'Exemple 1"}
-    assert qr_bill_svg(spec) is None
+    with pytest.raises(QRBillValidationError):
+        qr_bill_svg(spec)
 
 
 def test_context_includes_qr_for_invoices_only():
     base = {
+        "contractVersion": 2,
         "docType": "facture",
+        "currency": "CHF",
         "document": {"number": "F-2026-0042", "amount": 2324.25, "lines": []},
         "paymentSection": QR_SPEC,
     }
@@ -86,7 +93,9 @@ def test_context_includes_qr_for_invoices_only():
 
 def test_credit_note_gets_avoir_title_and_no_qr():
     ctx = build_context({
+        "contractVersion": 2,
         "docType": "facture",
+        "currency": "CHF",
         "document": {"number": "A-2026-0001", "kind": "CREDIT_NOTE", "amount": -350, "lines": []},
         "paymentSection": QR_SPEC,
     })
@@ -99,7 +108,9 @@ def test_full_pdf_renders_with_qr_sheet():
     from render import render_pdf_bytes
 
     ctx = build_context({
+        "contractVersion": 2,
         "docType": "facture",
+        "currency": "CHF",
         "document": {
             "number": "F-2026-0042", "date": "2026-07-08", "amount": 2324.25,
             "lines": [{"label": "Design", "quantity": 1.5, "unitPrice": 1200}],
@@ -114,7 +125,9 @@ def test_full_pdf_renders_with_qr_sheet():
     assert pdf.startswith(b"%PDF")
 
     sans_qr = render_pdf_bytes(build_context({
+        "contractVersion": 2,
         "docType": "facture",
+        "currency": "CHF",
         "document": {"number": "F-1", "amount": 10, "lines": []},
         "settings": {},
     }))

@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import { PdfAssetValidationError, validateLogoDataUri } from "../domain/pdfAssets.js";
 
 type DocumentSettingsBody = {
   pdfTheme?: string;
@@ -63,7 +64,7 @@ const documentSettingsSchema = {
     showCompanyInfo: { type: "boolean" },
     showClientInfo: { type: "boolean" },
     showPaymentTerms: { type: "boolean" },
-    logoImage: { type: ["string", "null"] },
+    logoImage: { type: ["string", "null"], maxLength: 700000 },
     showColumnNumber: { type: "boolean" },
   },
 };
@@ -97,7 +98,7 @@ function sanitize(body: DocumentSettingsBody) {
     ...(body.showCompanyInfo !== undefined && { showCompanyInfo: body.showCompanyInfo }),
     ...(body.showClientInfo !== undefined && { showClientInfo: body.showClientInfo }),
     ...(body.showPaymentTerms !== undefined && { showPaymentTerms: body.showPaymentTerms }),
-    ...(body.logoImage !== undefined && { logoImage: body.logoImage }),
+    ...(body.logoImage !== undefined && { logoImage: validateLogoDataUri(body.logoImage) }),
     ...(body.showColumnNumber !== undefined && { showColumnNumber: body.showColumnNumber }),
   };
 }
@@ -112,9 +113,15 @@ export const documentSettingsRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
-  app.put<{ Body: DocumentSettingsBody }>("/documents", { schema: { body: documentSettingsSchema } }, async (request) => {
+  app.put<{ Body: DocumentSettingsBody }>("/documents", { schema: { body: documentSettingsSchema } }, async (request, reply) => {
     const { userId } = request.user;
-    const data = sanitize({ ...request.body, pdfTheme: "default" });
+    let data;
+    try {
+      data = sanitize({ ...request.body, pdfTheme: "default" });
+    } catch (error) {
+      if (error instanceof PdfAssetValidationError) return reply.code(422).send({ error: error.message });
+      throw error;
+    }
 
     return app.prisma.documentSettings.upsert({
       where: { userId },

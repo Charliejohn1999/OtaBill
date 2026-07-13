@@ -15,8 +15,10 @@ import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { EUR } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
-import { normalizeDocumentSettings, getCachedDocumentSettings } from "../utils/documentSettings";
+import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
+import { createLatestSaveQueue } from "../utils/saveQueue";
+import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 
@@ -75,7 +77,7 @@ function validitySummary(mode, customDate, issueDateInput) {
   return "Choisissez une date de validité personnalisée.";
 }
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {}, documentSettings = {}, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -85,15 +87,16 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     if (prefill?.lines?.length) return prefill.lines.map(l => ({ ...l, unit: normalizeUnit(l.unit) }));
     return [emptyLine()];
   });
-  const userProfile = (() => { try { return JSON.parse(localStorage.getItem("otabill_user") || "{}"); } catch { return {}; } })();
-  const [payment, setPayment] = useState(existing?.payment || prefill?.payment || userProfile.paymentTerms || "Paiement à réception par virement.");
-  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || userProfile.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
+  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   const [status, setStatus] = useState(existing?.status || "brouillon");
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
   const savedIdRef = useRef(existing?.id || null);
-  const creatingRef = useRef(false);
+  const versionRef = useRef(existing?.version ?? 0);
+  const [saveState, setSaveState] = useState("saved");
+  const [saveError, setSaveError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
@@ -103,8 +106,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
-  const globalDocSettings = getCachedDocumentSettings();
-  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || globalDocSettings));
+  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || documentSettings));
   const subtitle = existing?.subtitle || "";
   const showSubtitle = false;
   const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
@@ -114,13 +116,19 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   });
   const [validityError, setValidityError] = useState("");
 
-  useEffect(() => { api.services.list().then(setSuggestions).catch(() => {}); }, []);
+  useEffect(() => {
+    api.services.list().then(setSuggestions).catch((error) => {
+      console.error("Service suggestions unavailable:", error);
+      toast("Les suggestions de prestations sont indisponibles.");
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const client = clients.find(c => c.id === clientId);
   const savedDevis = existing || (savedId ? devis.find(d => d.id === savedId) : null);
   const issueDate = issueDateInput;
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
-  const { vatInfo, vatOptions } = useVatInfo();
+  const { vatInfo, vatOptions, vatError } = useVatInfo();
+  useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(lines, vatInfo);
   const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
 
@@ -192,39 +200,67 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   const { dragIdx, dragOverIdx, getDragHandlers } = useArticleDrag(lines, setLines);
 
-  const save = async (navigate = true, { silent = false } = {}) => {
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const queueRef = useRef(null);
+  if (!queueRef.current) {
+    queueRef.current = createLatestSaveQueue(async ({ draft }) => {
+      const targetId = savedIdRef.current;
+      const result = await onSaveRef.current({
+        ...draft,
+        id: targetId,
+        ...(targetId ? { version: versionRef.current } : {}),
+      });
+      if (!result?.id) throw new Error("Le devis n'a pas pu être enregistré.");
+      savedIdRef.current = result.id;
+      versionRef.current = result.version ?? versionRef.current;
+      setSavedId(result.id);
+      return result;
+    }, ({ running, pending }) => setSaving(running || pending));
+  }
+
+  const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
     if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
     if (!validateValidity({ silent })) return;
-    const targetId = existing?.id || savedId;
-    if (!targetId && creatingRef.current) return;
-    if (!targetId) creatingRef.current = true;
-    setSaving(true);
     const d = {
-      id: targetId, clientId, amount: total, status,
+      clientId, amount: total, status,
       date: issueDateInput, payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
       validityMode, validityDate: validityMode === "CUSTOM" ? (validityDate || null) : null,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
     };
+    const signature = formSignatureRef.current;
+    setSaveState("saving");
+    setSaveError("");
     try {
-      const result = await onSave(d);
-      if (!result?.id) throw new Error("Le devis n'a pas pu être enregistré.");
-      savedIdRef.current = result.id;
-      setSavedId(result.id);
-      if (!targetId && prefill?.aiDraftId && onAiDraftUsed) {
-        try { await onAiDraftUsed(prefill.aiDraftId, result.id); } catch {}
+      const outcome = await queueRef.current.enqueue({ draft: d, signature }, { priority });
+      if (outcome.superseded) return undefined;
+      const result = outcome.value;
+      if (prefill?.aiDraftId && onAiDraftUsed && !aiDraftMarkedRef.current) {
+        try {
+          await onAiDraftUsed(prefill.aiDraftId, result.id);
+          aiDraftMarkedRef.current = true;
+        } catch (error) {
+          console.error("AI draft linkage failed:", error);
+          toast("Devis sauvegardé, mais le brouillon IA n'a pas pu être marqué comme utilisé.");
+        }
       }
       setLastSaved(new Date());
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch(() => {});
+      setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
+      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch((error) => {
+        console.error("Service memorization failed:", error);
+        if (!silent) toast("Document sauvegardé, mais la mémorisation des prestations a échoué.");
+      });
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
+      setSaveState("error");
+      setSaveError(err.message || "Enregistrement impossible");
       toast("Erreur : " + (err.message || "impossible d’enregistrer le devis."));
       return undefined;
     }
-    finally { creatingRef.current = false; setSaving(false); }
   };
 
   const openSend = async () => {
@@ -258,14 +294,25 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
   };
 
   const autoSaveFirstRun = useRef(true);
+  const aiDraftMarkedRef = useRef(false);
   const formSignature = JSON.stringify({ clientId, status, issueDateInput, payment, legal, validityMode, validityDate, pdfSettings, lines });
+  const formSignatureRef = useRef(formSignature);
+  formSignatureRef.current = formSignature;
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    setSaveState("dirty");
+    setSaveError("");
     if (!clientId || validLines.length === 0) return;
     if (validityMode === "CUSTOM" && (!validityDate || validityDate < issueDateInput)) return;
-    const timer = setTimeout(() => { save(false, { silent: true }); }, 2000);
+    const timer = setTimeout(() => { save(false, { silent: true, priority: "auto" }); }, 2000);
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const hasUnsavedChanges = ["dirty", "saving", "error"].includes(saveState);
+  useUnsavedChanges(hasUnsavedChanges);
+  const guardedBack = () => {
+    if (confirmDiscardChanges(hasUnsavedChanges)) go("devis");
+  };
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
@@ -275,6 +322,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
 
   const previewParams = {
     docId: existing?.number || "APERÇU", date: issueDateInput,
+    currency: existing?.currency || null,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
     subtitle, showSubtitle, validityMode, validityDate,
@@ -297,11 +345,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
         title="Édition du devis"
-        onBack={() => go("devis")}
+        onBack={guardedBack}
         onSave={save}
         onPreview={openPreview}
         saving={saving}
         lastSaved={lastSaved}
+        saveState={saveState}
+        saveError={saveError}
+        onRetry={() => save(false, { priority: "manual" })}
         status={status}
         statusOptions={["brouillon", "envoyé", "accepté", "refusé"]}
         onStatusChange={setStatus}
@@ -444,8 +495,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <ToggleLine label="Afficher le titre du devis" checked={pdfSettings.showDocumentTitle !== false} onChange={v => setPdfSettings(p => ({ ...p, showDocumentTitle: v }))} />
                   <ToggleLine label="Bon pour accord" checked={pdfSettings.showApprovalMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showApprovalMention: v }))} />
                   <ToggleLine label="Mention TVA" checked={pdfSettings.showVatMention !== false} onChange={v => setPdfSettings(p => ({ ...p, showVatMention: v }))} />
-                  <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (globalDocSettings.termsAndConditions || " ") : "" }))} />
-                  <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (globalDocSettings.mediatorMention || " ") : "" }))} />
+                  <ToggleLine label="Conditions générales" checked={!!pdfSettings.termsAndConditions} onChange={v => setPdfSettings(p => ({ ...p, termsAndConditions: v ? (documentSettings.termsAndConditions || " ") : "" }))} />
+                  <ToggleLine label="Mention médiateur" checked={!!pdfSettings.mediatorMention} onChange={v => setPdfSettings(p => ({ ...p, mediatorMention: v ? (documentSettings.mediatorMention || " ") : "" }))} />
 
                   <div className="text-[12px] font-semibold uppercase tracking-wide mt-2 mb-1" style={{ color: "var(--faint)" }}>Coordonnées</div>
                   <ToggleLine label="Email" checked={pdfSettings.showEmail !== false} onChange={v => setPdfSettings(p => ({ ...p, showEmail: v }))} />
@@ -460,7 +511,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
                     <Palette size={14} /> Apparence
                   </div>
-                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={globalDocSettings} />
+                  <ApparenceTab pdfSettings={pdfSettings} setPdfSettings={setPdfSettings} globalSettings={documentSettings} />
                 </div>
               </div>
             </EditorOptionsPanel>
@@ -487,7 +538,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, onSave, on
           docType="devis"
           doc={sendDoc}
           client={client}
-          emitter={userProfile}
+          emitter={user}
           onClose={() => setSendDoc(null)}
           onSend={handleSend}
           loadTimeline={() => api.devis.timeline(sendDoc.id)}

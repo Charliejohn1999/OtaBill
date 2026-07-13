@@ -21,17 +21,31 @@ On the backend runtime, confirm:
 
 - `NODE_ENV=production`
 - `DATABASE_URL` points to the intended PostgreSQL database
-- `JWT_SECRET` is set to a strong production value and is not `otabill-dev-secret-change-in-production`
+- `REGISTRATION_MODE=closed` tant que l'inscription publique n'est pas
+  explicitement lancée ; les sessions sont des jetons opaques hashés en base et
+  n'utilisent aucun secret JWT.
 - `CORS_ORIGIN` is set explicitly, is not `*`, and exactly matches the browser origin that will call the API
 - `PDF_SERVICE_URL` points to the reachable WeasyPrint service
 - `OLLAMA_BASE_URL` and `OLLAMA_MODEL` are correct if AI drafting is enabled
+- `ATTACHMENT_STORAGE_BACKEND=postgres` jusqu'à ce qu'un adaptateur et une
+  migration R2 aient été réellement validés ; les quatre quotas attachment sont
+  définis selon la capacité du VPS ;
 - TLS is enabled on the public frontend/API entrypoints
+- `OTABILL_IMAGE_TAG` correspond au commit revu et apparaît dans `/health` et
+  dans les événements Sentry ; aucune image `latest` n'est utilisée ;
+- `node scripts/check-compose-environment.mjs` et `docker compose config
+  --quiet` réussissent avec l'environnement de production ;
 
 Optional but recommended for production tuning:
 
 - `PDF_SERVICE_TIMEOUT_MS`
 - `PDF_RATE_LIMIT_MAX`
 - `PDF_RATE_LIMIT_WINDOW_MS`
+- `PDF_PREVIEW_CACHE_MAX_ENTRIES`, `PDF_PREVIEW_CACHE_MAX_BYTES` et
+  `PDF_PREVIEW_CACHE_TTL_MS`
+- `PDF_MAX_CONCURRENCY` sur le service Python, dimensionné selon la RAM/CPU VPS
+- `AI_TIMEOUT_MS`, `AI_MAX_OUTPUT_TOKENS` et `AI_RATE_LIMIT_MAX` ; confirmer que
+  `OLLAMA_BASE_URL` reste local ou que le fournisseur distant a été approuvé
 
 ## 3. Cookie and domain topology
 
@@ -54,7 +68,21 @@ Validation steps:
 - state-changing API calls with an unexpected `Origin` header are rejected;
 - refresh keeps the session through `/api/auth/me`;
 - logout clears the cookie;
-- browser storage does not recreate `localStorage.otabill_token`.
+- une inscription fermée échoue avec `REGISTRATION_CLOSED`, par mot de passe et
+  pour une nouvelle identité Google ; une identité Google existante fonctionne ;
+- si l'inscription est ouverte, un nouveau compte ne reçoit aucune session
+  avant d'avoir consommé son lien de vérification ;
+- un renvoi de vérification répond uniformément sans révéler l'existence du
+  compte ;
+- avant le premier déploiement de cette règle, la requête d'inventaire des
+  comptes non vérifiés de
+  [Authentification et isolation](authentication-and-tenancy.md) a été revue et
+  chaque compte légitime dispose d'un parcours de vérification ;
+- les réponses `/api/*`, y compris publiques, portent `Cache-Control: private,
+  no-store` et `X-Content-Type-Options: nosniff` ;
+- browser storage ne recrée ni `otabill_token`, ni `otabill_user`, ni
+  `otabill_document_settings`; les coordonnées bancaires et le profil restent
+  uniquement en mémoire après leur chargement API.
 
 ## 4. Database validation
 
@@ -67,8 +95,41 @@ Minimum signoff:
 - `npx prisma migrate status` has been reviewed;
 - `npx prisma migrate deploy` has succeeded, or the documented existing-database strategy has been completed;
 - no drift, failed migration, or unexpected table history remains unresolved.
+- `npm run storage:backfill-attachments` puis
+  `npm run storage:verify-attachments` ont réussi après la migration des
+  métadonnées de pièces jointes ;
+
+## 4 bis. Storage and backups
+
+Follow [private storage policy](storage.md) and [backup runbook](backups.md).
+
+- un fichier avec MIME usurpé est refusé et un upload valide expose un SHA-256
+  sans exposer sa `storageKey` ;
+- deux uploads concurrents ne dépassent pas le quota du tenant ;
+- le dernier dump local possède un checksum valide et a moins de 25 heures ;
+- l'objet hors site correspondant est lisible depuis un compte/fournisseur
+  distinct et son dead-man switch est vert ;
+- le dernier restore automatisé a moins de huit jours et sa base jetable a été
+  supprimée ;
+- la date, le hash, le RPO et le résultat du restore sont consignés dans le
+  signoff de déploiement.
+
+## 4 ter. Tenant et rétention
+
+- l'offre déployée est annoncée comme solo ; aucun écran ne promet membres,
+  rôles d'organisation ou transfert de propriété ;
+- la migration restrictive `20260713010000_restrict_document_tenant_deletion`
+  est appliquée ; une suppression de tenant avec devis/facture échoue ;
+- aucune commande d'exploitation ne fait `User.delete` ou cascade l'historique ;
+- la clôture suit [le runbook tenant/rétention](tenant-v1-and-retention.md),
+  avec suspension, inventaire, export et traitement légal par catégorie.
 
 ## 5. Browser smoke test
+
+La CI doit d'abord avoir passé le job `Critical Playwright flows` décrit dans
+[Tests E2E critiques](testing-e2e.md). Le smoke staging ci-dessous complète ce
+gate automatisé avec le DNS, TLS, provider email et stockage réels ; il ne le
+remplace pas.
 
 Validate these flows in a real browser against the deployed frontend:
 
@@ -84,7 +145,15 @@ Validate these flows in a real browser against the deployed frontend:
 - generate/download a PDF for a saved quote;
 - generate/download a PDF for a saved invoice;
 - open the live PDF preview;
-- run AI draft generation if AI is enabled;
+- avec plus de 50 documents, charger la page suivante et ouvrir directement
+  par URL un document absent de la première page ;
+- modifier rapidement un brouillon, attendre l'autosave et vérifier que l'état
+  passe de « modifications » à « enregistré » ; simuler un `409` et vérifier
+  que l'erreur et le bouton réessayer restent visibles ;
+- si l'IA est activée, générer un brouillon dans la devise du compte, vérifier
+  le refus d'une autre devise et d'un champ `action` supplémentaire ;
+- confirmer que `/api/tools` répond 404 et qu'ouvrir un brouillon ne le marque
+  pas utilisé avant la sauvegarde réelle du devis ;
 - confirm errors shown to the user are understandable when the backend or PDF service is unavailable.
 
 For multi-tenant safety, repeat at least one read/write check with two different users and confirm user A cannot see or modify user B's clients, quotes, invoices, document settings, or AI drafts.
@@ -122,6 +191,17 @@ Also confirm service health checks and restart behavior for:
 - `pdf-service`;
 - Ollama, if enabled.
 
+Puis suivre [le runbook observabilité](observability.md) :
+
+- `/health` reste vert pendant une panne simulée du PDF mais `/ready` devient
+  rouge, puis redevient vert à la reprise ;
+- `/ready` annonce exactement le nombre de migrations du commit ;
+- `/metrics` n'est pas exposé par le domaine public et ses labels ne contiennent
+  ni ID, URL concrète, email, IP, query ni token ;
+- les dashboards/alertes 5xx, PDF, disque et backup ont un propriétaire ;
+- un événement Sentry de test ne contient ni URL `/p/:token`, corps, cookie,
+  query string ni header d'authentification.
+
 ## 8. Rollback readiness
 
 Before production cutover, confirm:
@@ -130,6 +210,17 @@ Before production cutover, confirm:
 - database backup restore path is known;
 - rollback owner is identified;
 - migration rollback expectations are explicit. Prisma migrations are forward-only by default, so database rollback may require restoring the verified backup.
+- la commande applicative `OTABILL_IMAGE_TAG=<ancien> docker compose up -d
+  --no-build pdf-service backend frontend` a été répétée en staging ;
+- aucune procédure n'utilise `down -v`, `migrate reset`, `db push` ou seed en
+  production ; voir [déploiement et rollback](deployment.md).
+
+## 9. Proxy et navigateur
+
+Suivre [la checklist Nginx/Cloudflare](security-headers-cloudflare.md) : Full
+(strict), HTTPS, ports internes fermés, bypass cache documents/API, CSP/HSTS et
+Permissions-Policy observés depuis Internet. Exécuter localement
+`sh scripts/check-nginx-security.sh` contre l'image du commit.
 
 ## Signoff
 

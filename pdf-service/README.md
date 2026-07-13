@@ -57,7 +57,9 @@ Corps JSON = payload sérialisé par `backend/src/services/pdfService.ts` :
 
 ```json
 {
+  "contractVersion": 2,
   "docType": "devis",
+  "currency": "CHF",
   "theme": "default",
   "document": {
     "number": "D-2026-0013",
@@ -93,11 +95,11 @@ Réponse : `application/pdf`.
 | `due_label` | « Date de validité » | « Date d'échéance » |
 | Date affichée | `validityDate`, ou émission + `validityDays`, ou émission + `validityMonths`, sinon 1 mois | `dueDate`, sinon `due`, sinon « À réception » |
 | « Bon pour accord » | oui selon `showApprovalMention` | non |
-| QR suisse | non | oui si `paymentSection.type == "qr_bill"` et données valides ; jamais sur avoir |
+| QR suisse | non | obligatoire à l'émission CH si `paymentSection.type == "qr_bill"` ; jamais sur avoir |
 
 ## Formatage
 
-- Montants : `format_money` → `1 200,00 €` (espace insécable U+00A0, virgule décimale).
+- Montants : `format_money` applique la devise contractuelle (`CHF`, `EUR`, `USD`, `GBP`) à chaque ligne et total.
 - Quantités : `format_qty` → `1`, `1,5`.
 - Dates : `format_date` → `JJ/MM/AAAA` (accepte ISO, datetime, ou passthrough FR).
 - Validité devis : `add_days` pour 1 semaine, `add_months` pour 1 mois calendrier.
@@ -121,4 +123,9 @@ pytest tests/test_context.py    # mapper seul (pas besoin de WeasyPrint)
 - `base_url` calé sur `templates/` pour résoudre `fonts/*.ttf` (`render.py`).
 - Couleurs des motifs injectées via Jinja, pas `var(--…)` dans les `<svg>`.
 - Décorations en `position: fixed` (répétées à chaque page) — ne pas passer en `absolute`.
-- La génération QR suisse est volontairement non bloquante : une spec invalide logue l'erreur et sort le document sans section QR.
+- Une section QR absente est autorisée hors facture CH et sur les avoirs. Une
+  section QR explicitement fournie mais invalide fait échouer le rendu : aucun
+  artefact légal n'est figé silencieusement sans son QR.
+- Le chargeur WeasyPrint interdit `http:`, `https:` et les fichiers arbitraires.
+  Seules les images PNG/JPEG/WebP en data URI et les polices versionnées sous
+  `templates/fonts/` sont lisibles.

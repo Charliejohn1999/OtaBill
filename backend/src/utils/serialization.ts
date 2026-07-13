@@ -66,9 +66,12 @@ type RawEmail = {
   replyTo?: string | null;
   subject: string;
   status: string;
+  provider?: string | null;
   providerId?: string | null;
+  attempts?: number;
   error?: string | null;
   createdAt: Date;
+  updatedAt?: Date;
 };
 
 // Historique d'envoi exposé à l'API : jamais le corps complet du message (déjà
@@ -83,16 +86,38 @@ export function serializeEmail<T extends RawEmail>(email: T) {
     replyTo: email.replyTo ?? null,
     subject: email.subject,
     status: email.status,
+    provider: email.provider ?? null,
     providerId: email.providerId ?? null,
+    attempts: email.attempts ?? 0,
     error: email.error ?? null,
     createdAt: email.createdAt,
+    updatedAt: email.updatedAt ?? email.createdAt,
   };
 }
 
 export function serializeFacture<T extends { amountCts: number; status: string; lines?: RawLine[] }>(facture: T) {
   // Le snapshot d'émission est interne (lourd et redondant avec le PDF figé) :
-  // il ne sort jamais dans l'API.
-  const { amountCts, snapshot: _snapshot, ...rest } = facture as T & { snapshot?: unknown };
+  // il ne sort jamais dans l'API. Les jetons de réservation sont également
+  // internes et ne révèlent pas l'état de verrouillage au client.
+  const {
+    amountCts,
+    snapshot: _snapshot,
+    issuanceToken: _issuanceToken,
+    issuanceStartedAt: _issuanceStartedAt,
+    paymentIdempotencyKey: _paymentIdempotencyKey,
+    paymentPayloadHash: _paymentPayloadHash,
+    creditRequestKey: _creditRequestKey,
+    creditPayloadHash: _creditPayloadHash,
+    ...rest
+  } = facture as T & {
+    snapshot?: unknown;
+    issuanceToken?: unknown;
+    issuanceStartedAt?: unknown;
+    paymentIdempotencyKey?: unknown;
+    paymentPayloadHash?: unknown;
+    creditRequestKey?: unknown;
+    creditPayloadHash?: unknown;
+  };
   return {
     ...rest,
     status: statusLabel("facture", facture.status),

@@ -63,6 +63,7 @@ export function buildPreviewBody(type, params = {}) {
 
   const body = {
     number: params.docId && params.docId !== "APERÇU" ? params.docId : "",
+    currency: params.currency || null,
     date: params.date || null,
     payment: params.payment || null,
     legal: params.legal || null,

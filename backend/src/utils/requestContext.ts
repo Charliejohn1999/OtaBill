@@ -9,6 +9,13 @@ export function buildLoggerOptions(nodeEnv: string) {
   if (nodeEnv === "test") return false;
 
   return {
+    // Le logger Fastify reçoit l'URL avant le matching de route. Ne jamais la
+    // sérialiser : elle peut contenir IDs, recherches ou tokens publics.
+    serializers: {
+      req(request: { method?: unknown }) {
+        return { method: typeof request.method === "string" ? request.method : "UNKNOWN" };
+      },
+    },
     redact: {
       censor: "[redacted]",
       paths: [
@@ -60,7 +67,11 @@ export function handleRequestError(error: FastifyError, request: FastifyRequest,
 
   if (statusCode >= 500) {
     request.log.error(logPayload, "Unhandled request error");
-    captureException(error, { requestId: request.id, method: request.method, url: request.url });
+    captureException(error, {
+      requestId: request.id,
+      method: request.method,
+      route: request.routeOptions?.url || "unmatched",
+    });
   } else {
     request.log.warn(logPayload, "Request failed");
   }

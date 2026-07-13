@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import jwt from "@fastify/jwt";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
@@ -39,15 +38,8 @@ async function buildAdminApp(prisma: any, userId = "admin-1") {
 
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
-  await app.register(jwt, { secret: "test-secret", sign: { expiresIn: "7d" } });
   app.decorate("prisma", prisma);
-  app.decorate("authenticate", async function (request: any, reply: any) {
-    try {
-      await request.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: "Non authentifié." });
-    }
-  });
+  app.decorate("authenticate", async function () {});
   await app.register(authRoutes, { prefix: "/api/auth" });
   return app;
 }

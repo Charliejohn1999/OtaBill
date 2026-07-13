@@ -9,10 +9,12 @@
 
 ### Regles
 
-- Sequence auto-incrementee par utilisateur et par annee
+- Séquence atomique par utilisateur, type et année via `DocumentCounter`
 - Padding sur 4 chiffres (0001 → 9999)
 - Contrainte d'unicite : `(userId, number)` en base
-- En cas de collision concurrente : retry automatique (max 3 tentatives)
+- Réservation du compteur et création du document dans la même transaction
+- Amorçage sûr depuis le plus grand numéro historique ; cinq retries défensifs
+  restent présents pour une collision externe au compteur
 - Code : `backend/src/utils/documentNumbers.ts`
 
 ## Statuts et workflow
@@ -20,31 +22,87 @@
 ### Devis
 
 ```
-brouillon → envoye → accepte
-                   → refuse (implicite, pas de statut explicite dans le code)
+brouillon → envoyé → accepté
+                     → refusé
+                     → annulé
 ```
 
-- Seul un devis en statut **`accepte`** peut etre converti en facture
-- Un devis ne peut produire qu'**une seule** facture (contrainte `devisId` unique sur Facture)
+- Seul un devis en statut **`ACCEPTED`** peut être converti en facture.
+- `ACCEPTED`, `REFUSED` et `CANCELLED` sont terminaux : aucune route normale ne
+  peut les ramener à un état antérieur.
+- Un devis ne peut produire qu'**une seule** facture (contrainte `devisId`
+  unique sur `Facture`).
+- Toute transition passe par `backend/src/domain/status.ts` et
+  `statusCommands.ts`, avec incrément de `version` et `DocumentEvent` dans la
+  même transaction.
 
-### Facture
+### Facture : brouillon, émission et suivi
 
 ```
-brouillon → envoyee → payee
-                    → impaye (retard si dueDate < aujourd'hui)
+brouillon --[POST /api/factures/:id/issue]--> émise
+émise --[envoi email distinct]--> envoyée → impayée → payée
+  └──[règlement intégral]──────────────────────→ payée
+émise / envoyée / impayée / payée --[avoir total]--> annulée
 ```
 
-- Le statut `impaye` est deduit : facture envoyee dont `dueDate` est depassee
-- La mise a jour du statut peut inclure `paidAt`, `paymentMethod`, `dueDate`
-- Mise a jour en masse possible via `/api/factures/bulk/status`
+- Une création, une conversion ou un autosave produit **toujours `DRAFT`**.
+- Modifier le champ `status` ne peut jamais émettre une facture.
+- L'émission explicite valide le document, réserve l'opération, rend un seul PDF,
+  stocke l'artefact et un snapshot versionné, puis pose `issuedAt`.
+- Deux émissions concurrentes ne rendent pas deux PDF : la seconde reçoit un
+  conflit temporaire contrôlé ; tout appel après succès réutilise l'artefact.
+- Une facture émise n'est plus modifiable par la route de contenu. Les champs de
+  suivi ne peuvent être modifiés que par leurs commandes métier dédiées.
+- L'envoi email refuse un brouillon et réutilise exclusivement le PDF figé.
+- La route générique de statut ne peut ni émettre, ni marquer payé, ni annuler.
+- Les commandes comparent la `version` attendue et refusent un dernier-écrivain
+  silencieux en cas de concurrence.
+- La mise à jour en masse ne couvre que les transitions de suivi autorisées ;
+  les règlements restent une commande atomique par facture.
+
+### Règlement intégral — périmètre V1
+
+- OtaBill V1 ne prétend pas gérer acomptes, paiements partiels,
+  remboursements ou rapprochement bancaire. L'interface annonce explicitement
+  **« règlement intégral reçu »**.
+- `POST /api/factures/:id/pay` exige un `Idempotency-Key`, une date, un moyen de
+  paiement et accepte une `expectedVersion`.
+- Le backend accepte uniquement une facture émise dans un état compatible,
+  écrit `PAID`, les métadonnées de règlement et l'événement `PAID` dans une
+  transaction sérialisable.
+- Rejouer exactement la même commande retourne le même résultat sans second
+  événement ; réutiliser la clé pour un autre payload ou tenter un deuxième
+  règlement est rejeté avec un conflit.
+- Les champs techniques d'idempotence ne sont jamais exposés par l'API.
+
+### Avoirs
+
+- `POST /api/factures/:id/avoir` exige un `Idempotency-Key` stable par
+  intention.
+- Un avoir ne peut viser qu'une facture émise et porte un montant négatif dans
+  la même devise. Il est d'abord réservé en brouillon puis émis par le pipeline
+  légal commun.
+- La réservation verrouille la facture originale et somme **tous** les avoirs
+  déjà réservés dans une transaction sérialisable. Deux commandes concurrentes
+  ne peuvent donc jamais dépasser le montant original.
+- Le retry de la même intention réutilise le même avoir. Un avoir brouillon
+  compte volontairement dans le reliquat : en cas de rendu momentanément en
+  panne, le retry reprend cette réservation au lieu de créer un doublon.
+- Quand le cumul des avoirs émis atteint exactement le total, la facture
+  originale devient `CANCELLED` et un `STATUS_CHANGED` est écrit atomiquement.
+  Un éventuel historique de règlement reste conservé.
 
 ### Conversion devis → facture
 
 1. Verifier statut = `accepte`
-2. Creer Facture en statut `brouillon`
+2. Créer la facture en statut `brouillon` (jamais émise implicitement)
 3. Copier toutes les lignes du devis vers la facture
-4. Lier via `devisId` (relation 1:1)
-5. Endpoint : `POST /api/devis/bulk/convert`
+4. Copier la devise contractuelle du devis vers la facture
+5. Lier via `devisId` (relation 1:1)
+6. Endpoint : `POST /api/devis/bulk/convert`
+
+L'utilisateur doit ensuite déclencher explicitement
+`POST /api/factures/:id/issue`, puis l'envoi email s'il le souhaite.
 
 ## TVA
 
@@ -135,11 +193,14 @@ transmet et le backend le stocke par document.
 | `vatMention` | « TVA non applicable, art. 293 B du CGI » | Sous le total |
 | `approvalMention` | « Bon pour accord » | Case signature (devis, optionnel sur facture) |
 | `termsAndConditions` | — | CGV |
-| `headerNotes` | — | Notes en haut du document |
-| `footerNotes` | — | Notes en bas |
 | `footerText` | « Document genere avec OtaBill » | Pied de page |
 | `mediatorMention` | — | Mediateur de la consommation |
-| `agaMention` | — | Mention AGA |
+
+Les anciennes options sans chemin de rendu (`pdfTypography`, notes historiques,
+colonnes detaillees, AGA, etc.) ont ete archivees dans
+`DocumentSettings.legacySettings` par la migration du lot 2 puis retirees du
+contrat actif. Elles restent disponibles pour audit ou rollback mais ne sont
+jamais envoyees au service PDF.
 
 ### Visibilite RIB par type de document
 
@@ -152,9 +213,12 @@ transmet et le backend le stocke par document.
 
 ## Devise
 
-- Devise par defaut : **EUR** (champ `defaultCurrency` sur User)
-- Formatage : `Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" })`
-- Affichage : `48 250,00 EUR`
+- `User.defaultCurrency` sert uniquement de valeur initiale.
+- Chaque `Devis` et `Facture` stocke sa propre `currency` (`CHF`, `EUR`, `USD`, `GBP`).
+- Une conversion ou un avoir recopie la devise du document source.
+- La devise est incluse dans le snapshot et devient inalterable a l'emission.
+- Une QR-facture suisse accepte uniquement CHF ou EUR.
+- Tous les montants d'un PDF, y compris le QR, utilisent la meme devise.
 
 ## Memoire des prestations (LineSuggestion)
 

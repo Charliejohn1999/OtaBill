@@ -1,7 +1,23 @@
 node_modules
 backend
+pdf-service
+docs
+scripts
+.github
 dist
 .git
 .env
 .npm-cache
 npm-debug.log
+src/**/*.test.*
+OtaBill Design System/Refonte landing page
+OtaBill Design System/review
+OtaBill Design System/screenshots
+OtaBill Design System/ui_kits
+OtaBill Design System/guidelines
+OtaBill Design System/_ds_bundle.js
+OtaBill Design System/_ds_manifest.json
+OtaBill Design System/_adherence.oxlintrc.json
+OtaBill Design System/**/*.d.ts
+OtaBill Design System/**/*.prompt.md
+OtaBill Design System/**/*.card.html

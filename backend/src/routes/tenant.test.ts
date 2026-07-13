@@ -244,6 +244,24 @@ test("document settings write is keyed by the authenticated user and active PDF 
   });
 });
 
+test("document settings reject a remote logo before Prisma is called", async () => {
+  const upsert = mockFn(async () => ({}));
+  const app = await buildRouteApp(documentSettingsRoutes, "/api/settings", {
+    documentSettings: { upsert },
+  });
+
+  await withApp(app, async () => {
+    const response = await app.inject({
+      method: "PUT",
+      url: "/api/settings/documents",
+      payload: { logoImage: "http://169.254.169.254/latest/meta-data" },
+    });
+    assert.equal(response.statusCode, 422);
+    assert.match(JSON.parse(response.body).error, /jamais une URL/);
+    assert.equal(upsert.calls.length, 0);
+  });
+});
+
 test("global search scopes every queried model to the authenticated user", async () => {
   const clientFindMany = mockFn(async () => [{ id: "client-a", name: "Acme" }]);
   const devisFindMany = mockFn(async () => []);

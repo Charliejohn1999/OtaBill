@@ -3,7 +3,7 @@ import { Building2, Check, Loader2, Search, UserPlus } from "lucide-react";
 import { Btn, InputField } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
-import { COLORS } from "../data/mock";
+import { CLIENT_COLORS } from "../data/clientColors";
 import { api } from "../utils/api";
 
 const COUNTRIES = [
@@ -142,7 +142,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
       vatNumber: vatNumber.trim(), legalForm: legalForm.trim(),
       registrySource: registrySource.trim(), registryExternalId: registryExternalId.trim(),
       registryFetchedAt: registryFetchedAt || null, type: type.trim(),
-      color: initial?.color || COLORS[Math.floor(Math.random() * COLORS.length)],
+      color: initial?.color || CLIENT_COLORS[Math.floor(Math.random() * CLIENT_COLORS.length)],
     });
   };
 

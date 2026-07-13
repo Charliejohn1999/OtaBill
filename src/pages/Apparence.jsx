@@ -82,8 +82,8 @@ function ImageUploader({ value, onChange, label, hint }) {
   const handleFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith("image/")) return;
-    if (file.size > 2 * 1024 * 1024) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return;
+    if (file.size > 512 * 1024) return;
     const reader = new FileReader();
     reader.onload = () => onChange(reader.result);
     reader.readAsDataURL(file);
@@ -107,7 +107,7 @@ function ImageUploader({ value, onChange, label, hint }) {
         </button>
       )}
       {hint && <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>{hint}</p>}
-      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={handleFile} className="hidden" />
+      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" onChange={handleFile} className="hidden" />
     </div>
   );
 }
@@ -118,7 +118,7 @@ function LivePdfPreview({ type, settings }) {
     <PdfCanvasPreview
       getBlob={({ signal }) => renderPreviewBlob(type, buildSampleParams(type, settings), { signal })}
       serialized={serialized}
-      debounce={700}
+      debounce={1200}
       className="rounded-xl"
       style={{ background: "#e9edf2", aspectRatio: "210/297", minHeight: 400 }}
     />
@@ -149,7 +149,7 @@ function TabLogo({ settings, set }) {
     <div className="flex flex-col gap-4">
       <ToggleLine label="Afficher le logo" checked={settings.showLogo !== false} onChange={v => set("showLogo", v)} />
       {settings.showLogo !== false && (
-        <ImageUploader value={settings.logoImage} onChange={v => set("logoImage", v)} label="Logo personnalisé" hint="PNG, JPG ou SVG — max 2 Mo. Idéalement sur fond transparent." />
+        <ImageUploader value={settings.logoImage} onChange={v => set("logoImage", v)} label="Logo personnalisé" hint="PNG, JPG ou WebP — max 512 Kio. Idéalement sur fond transparent." />
       )}
     </div>
   );

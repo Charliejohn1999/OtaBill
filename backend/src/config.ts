@@ -25,7 +25,39 @@ export function resolveCorsOrigin(env: NodeJS.ProcessEnv = process.env, environm
   return value || "http://localhost:5173";
 }
 
+export type RegistrationMode = "open" | "closed";
+
+export function resolveRegistrationMode(
+  env: NodeJS.ProcessEnv = process.env,
+  environment = nodeEnv,
+): RegistrationMode {
+  const value = env.REGISTRATION_MODE?.trim().toLowerCase();
+  if (!value) return environment === "production" ? "closed" : "open";
+  if (value !== "open" && value !== "closed") {
+    throw new Error("REGISTRATION_MODE must be either 'open' or 'closed'");
+  }
+  return value;
+}
+
 requireProductionEnv("DATABASE_URL");
+
+export function validateEmailConfiguration(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const providerConfigured = Boolean(env.RESEND_API_KEY?.trim() || env.POSTMARK_SERVER_TOKEN?.trim());
+  if (environment === "production" && !providerConfigured) {
+    throw new Error("RESEND_API_KEY or POSTMARK_SERVER_TOKEN is required in production");
+  }
+  const publicLinkSecret = env.PUBLIC_LINK_SECRET?.trim();
+  if (environment === "production" && (
+    !publicLinkSecret
+    || publicLinkSecret.length < 32
+    || /^CHANGE_ME/i.test(publicLinkSecret)
+  )) {
+    throw new Error("PUBLIC_LINK_SECRET must be a non-placeholder random secret of at least 32 characters in production");
+  }
+  return { providerConfigured, publicLinkSecret: publicLinkSecret || "development-only-public-link-secret" };
+}
+
+const emailConfiguration = validateEmailConfiguration();
 
 const sessionTtlDays = (() => {
   const value = Number(process.env.SESSION_TTL_DAYS);
@@ -35,6 +67,33 @@ const sessionTtlDays = (() => {
 function positiveEnvNumber(name: string, fallback: number) {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function positiveIntegerEnvNumber(name: string, fallback: number) {
+  const value = Number(process.env[name]);
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
+export function resolveAiLimits(env: NodeJS.ProcessEnv = process.env) {
+  const bounded = (name: string, fallback: number, minimum: number, maximum: number) => {
+    const value = Number(env[name]);
+    return Number.isSafeInteger(value) && value >= minimum && value <= maximum ? value : fallback;
+  };
+  return {
+    aiTimeoutMs: bounded("AI_TIMEOUT_MS", 60_000, 1_000, 120_000),
+    aiMaxOutputTokens: bounded("AI_MAX_OUTPUT_TOKENS", 1_400, 64, 4_096),
+    aiRateLimitMax: bounded("AI_RATE_LIMIT_MAX", 20, 1, 100),
+  };
+}
+
+export function resolveAttachmentStorageBackend(env: NodeJS.ProcessEnv = process.env) {
+  const backend = env.ATTACHMENT_STORAGE_BACKEND?.trim().toLowerCase() || "postgres";
+  if (backend !== "postgres") {
+    throw new Error(
+      "ATTACHMENT_STORAGE_BACKEND currently supports only 'postgres'; R2 must not be enabled before migration verification",
+    );
+  }
+  return backend as "postgres";
 }
 
 function firstCorsOrigin(origin: string) {
@@ -51,21 +110,32 @@ function emailDomain(from: string) {
 
 export const config = {
   nodeEnv,
+  appVersion: process.env.APP_VERSION?.trim() || "development",
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
   corsOrigin: resolveCorsOrigin(),
+  registrationMode: resolveRegistrationMode(),
   sessionTtlDays,
   sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
+  ...resolveAiLimits(),
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
   pdfServiceTimeoutMs: positiveEnvNumber("PDF_SERVICE_TIMEOUT_MS", 15000),
   pdfRateLimitMax: positiveEnvNumber("PDF_RATE_LIMIT_MAX", 30),
   pdfRateLimitWindowMs: positiveEnvNumber("PDF_RATE_LIMIT_WINDOW_MS", 60000),
+  pdfPreviewCacheMaxEntries: positiveIntegerEnvNumber("PDF_PREVIEW_CACHE_MAX_ENTRIES", 16),
+  pdfPreviewCacheMaxBytes: positiveIntegerEnvNumber("PDF_PREVIEW_CACHE_MAX_BYTES", 32 * 1024 * 1024),
+  pdfPreviewCacheTtlMs: positiveIntegerEnvNumber("PDF_PREVIEW_CACHE_TTL_MS", 30_000),
   companyRegistryTimeoutMs: positiveEnvNumber("COMPANY_REGISTRY_TIMEOUT_MS", 4000),
   companyRegistryCacheTtlMs: positiveEnvNumber("COMPANY_REGISTRY_CACHE_TTL_MS", 5 * 60 * 1000),
   companyRegistryRateLimitMax: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_MAX", 30),
   companyRegistryRateLimitWindowMs: positiveEnvNumber("COMPANY_REGISTRY_RATE_LIMIT_WINDOW_MS", 60 * 1000),
+  attachmentStorageBackend: resolveAttachmentStorageBackend(),
+  attachmentMaxFileBytes: positiveIntegerEnvNumber("ATTACHMENT_MAX_FILE_BYTES", 10 * 1024 * 1024),
+  attachmentMaxFilesPerDevis: positiveIntegerEnvNumber("ATTACHMENT_MAX_FILES_PER_DEVIS", 20),
+  attachmentMaxFilesPerTenant: positiveIntegerEnvNumber("ATTACHMENT_MAX_FILES_PER_TENANT", 100),
+  attachmentMaxBytesPerTenant: positiveIntegerEnvNumber("ATTACHMENT_MAX_BYTES_PER_TENANT", 250 * 1024 * 1024),
   // Swiss company lookup: federal UID register (BFS) PublicServices SOAP web
   // service. Public and anonymous — no credentials required.
   swissUidWsdlUrl: process.env.SWISS_UID_WSDL_URL ?? "https://www.uid-wse.admin.ch/V5.0/PublicServices.svc?wsdl",
@@ -81,6 +151,10 @@ export const config = {
     `documents@${emailDomain(process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>")}`,
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
+  emailProviderConfigured: emailConfiguration.providerConfigured,
+  emailProviderTimeoutMs: positiveEnvNumber("EMAIL_PROVIDER_TIMEOUT_MS", 10000),
+  emailProviderMaxAttempts: Math.min(3, positiveEnvNumber("EMAIL_PROVIDER_MAX_ATTEMPTS", 2)),
+  publicLinkSecret: emailConfiguration.publicLinkSecret,
   // Secrets de vérification des webhooks email (événements delivered/opened/
   // bounced). Sans secret, l'endpoint correspondant refuse les requêtes.
   resendWebhookSecret: process.env.RESEND_WEBHOOK_SECRET ?? "",

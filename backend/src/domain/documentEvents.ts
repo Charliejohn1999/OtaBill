@@ -4,6 +4,7 @@
 
 export const DOCUMENT_EVENT_TYPES = [
   "CREATED",
+  "ISSUED",
   "SENT",
   "DELIVERED",
   "OPENED",
@@ -13,6 +14,7 @@ export const DOCUMENT_EVENT_TYPES = [
   "BOUNCED",
   "PAID",
   "REMINDER_SENT",
+  "STATUS_CHANGED",
 ] as const;
 
 export type DocumentEventType = (typeof DOCUMENT_EVENT_TYPES)[number];
@@ -89,6 +91,8 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
   switch (type) {
     case "CREATED":
       return docType === "devis" ? "Devis créé" : "Facture créée";
+    case "ISSUED":
+      return "Facture émise";
     case "SENT": {
       const to = readString(metadata, "toEmail");
       return to ? `${noun} envoyé${docType === "devis" ? "" : "e"} à ${to}` : `${noun} envoyé${docType === "devis" ? "" : "e"}`;
@@ -113,6 +117,8 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
       const stage = readString(metadata, "stageLabel");
       return stage ? `${stage} envoyée` : "Relance envoyée";
     }
+    case "STATUS_CHANGED":
+      return `${noun} : statut mis à jour`;
     default:
       return "Événement";
   }

@@ -7,9 +7,9 @@ export function BulkActionBar({ kind, count, selected, rows, clients, onAction, 
   const [paying, setPaying] = useState(false);
   const isDevis = kind === "devis";
 
-  const handlePaid = ({ paidAt, paymentMethod }) => {
+  const handlePaid = (payment) => {
     setPaying(false);
-    onAction("markPaid", { paidAt, paymentMethod });
+    onAction("markPaid", payment);
   };
 
   return (

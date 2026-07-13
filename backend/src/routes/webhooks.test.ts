@@ -17,10 +17,11 @@ function buildApp() {
   const events: any[] = [];
   const prisma = {
     emailMessage: {
-      findFirst: async ({ where }: any) =>
-        where.providerId === "email_123"
+      findUnique: async ({ where }: any) =>
+        where.provider_providerId?.providerId === "email_123"
           ? { id: "em1", userId: "u1", docType: "devis", devisId: "d1", factureId: null }
           : null,
+      findFirst: async () => null,
     },
     documentEvent: {
       create: async ({ data }: any) => {
@@ -117,6 +118,8 @@ test("postmark webhook requires the shared token", async () => {
   const body = JSON.stringify({ RecordType: "Delivery", MessageID: "email_123" });
   const bad = await app.inject({ method: "POST", url: "/api/webhooks/email/postmark", headers: { "content-type": "application/json" }, payload: body });
   assert.equal(bad.statusCode, 401);
+  const querySecret = await app.inject({ method: "POST", url: "/api/webhooks/email/postmark?token=pm-token", headers: { "content-type": "application/json" }, payload: body });
+  assert.equal(querySecret.statusCode, 401);
   const ok = await app.inject({ method: "POST", url: "/api/webhooks/email/postmark", headers: { "content-type": "application/json", authorization: "Bearer pm-token" }, payload: body });
   assert.equal(ok.statusCode, 200);
   assert.equal(events.length, 1);

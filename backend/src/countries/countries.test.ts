@@ -147,7 +147,7 @@ test("fixture — QR-facture avec QR-IBAN : référence QRR, créancier structur
   const spec = chPack.paymentSection({
     emitter: emitterCH,
     client: { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "Suisse" },
-    document: { number: "F-2026-0042", amountCts: 232425 },
+    document: { number: "F-2026-0042", amountCts: 232425, currency: "CHF" },
   });
 
   assert.ok(spec);
@@ -167,7 +167,7 @@ test("IBAN classique : QR-facture sans référence ; sans IBAN : pas de section"
   const noQrIban = chPack.paymentSection({
     emitter: { ...emitterCH, qrIban: null },
     client: null,
-    document: { number: "F-2026-0042", amountCts: 10000 },
+    document: { number: "F-2026-0042", amountCts: 10000, currency: "CHF" },
   });
   assert.ok(noQrIban);
   assert.equal(noQrIban.reference, null);
@@ -176,7 +176,7 @@ test("IBAN classique : QR-facture sans référence ; sans IBAN : pas de section"
   const noIban = chPack.paymentSection({
     emitter: { ...emitterCH, iban: null, qrIban: null },
     client: null,
-    document: { number: "F-2026-0042", amountCts: 10000 },
+    document: { number: "F-2026-0042", amountCts: 10000, currency: "CHF" },
   });
   assert.equal(noIban, null);
 });
@@ -185,7 +185,7 @@ test("un QR-IBAN invalide se replie sur l'IBAN suisse valide", () => {
   const spec = chPack.paymentSection({
     emitter: { ...emitterCH, qrIban: "CH00 3199 9123 0008 8901 2" },
     client: null,
-    document: { number: "F-2026-0042", amountCts: 10000 },
+    document: { number: "F-2026-0042", amountCts: 10000, currency: "CHF" },
   });
 
   assert.ok(spec);
@@ -195,20 +195,49 @@ test("un QR-IBAN invalide se replie sur l'IBAN suisse valide", () => {
 
 test("pas de QR pour un montant négatif (avoir) et pas de section paiement en France", () => {
   assert.equal(
-    chPack.paymentSection({ emitter: emitterCH, client: null, document: { number: "A-2026-0001", amountCts: -35000 } }),
+    chPack.paymentSection({ emitter: emitterCH, client: null, document: { number: "A-2026-0001", amountCts: -35000, currency: "CHF" } }),
     null,
   );
   assert.equal(
-    packFor("FR").paymentSection({ emitter: emitterCH, client: null, document: { number: "F-2026-0042", amountCts: 10000 } }),
+    packFor("FR").paymentSection({ emitter: emitterCH, client: null, document: { number: "F-2026-0042", amountCts: 10000, currency: "CHF" } }),
     null,
   );
 });
 
-test("la devise suit le profil : EUR autorisé sur une QR-facture", () => {
+test("la devise suit le document : EUR autorisé sur une QR-facture", () => {
   const spec = chPack.paymentSection({
     emitter: { ...emitterCH, defaultCurrency: "EUR" },
     client: null,
-    document: { number: "F-2026-0042", amountCts: 10000 },
+    document: { number: "F-2026-0042", amountCts: 10000, currency: "EUR" },
   });
   assert.equal(spec?.currency, "EUR");
+});
+
+test("l'émission CH explique précisément les champs QR invalides", () => {
+  const issues = chPack.validateForIssue({
+    emitter: {
+      ...emitterCH,
+      qrIban: "CH00 3199 9123 0008 8901 2",
+      iban: null,
+      vatRegime: "FRANCHISE",
+    },
+    client: { name: "Client SA", addressLine1: "Grand-Rue 10", city: "Genève", country: "Atlantide" },
+    lines: [{ label: "Conseil", vatRatePpm: 0 }],
+    document: { number: "F-2026-0042", kind: "INVOICE", amountCts: 10000, currency: "USD" },
+  });
+
+  assert.ok(issues.some((issue) => issue.includes("QR-IBAN")));
+  assert.ok(issues.some((issue) => issue.includes("code postal")));
+  assert.ok(issues.some((issue) => issue.includes("pays du client")));
+  assert.ok(issues.some((issue) => issue.includes("CHF ou en EUR")));
+});
+
+test("un avoir CH n'exige pas de compte QR", () => {
+  const issues = chPack.validateForIssue({
+    emitter: { ...emitterCH, iban: null, qrIban: null, vatRegime: "FRANCHISE" },
+    client: { name: "Client SA", addressLine1: "Grand-Rue 10", city: "Genève" },
+    lines: [{ label: "Correction", vatRatePpm: 0 }],
+    document: { number: "A-2026-0001", kind: "CREDIT_NOTE", amountCts: -10000, currency: "CHF" },
+  });
+  assert.equal(issues.length, 0);
 });

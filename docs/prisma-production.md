@@ -82,3 +82,10 @@ Validate the critical flows before considering the deployment complete:
 ## Notes
 
 The duplicate baseline migration `20260616000000_init` was removed because it recreated tables already produced by the existing migration history and caused fresh deployments to fail with `P3018 / 42P07` (`relation "User" already exists`).
+
+The historical copy under `backend/backend/prisma/` was also removed: only
+`backend/prisma/migrations/` is canonical. Migration
+`20260713010000_restrict_document_tenant_deletion` changes only the two foreign
+keys from `User` to `Devis`/`Facture` from cascade to restrict; it deletes no
+row. After deployment, verify a dry-run account closure according to
+[tenant V1 and retention](tenant-v1-and-retention.md).

@@ -1,11 +1,10 @@
 import type { Mailer } from "../services/mailer.js";
-import { MailerError } from "../services/mailer.js";
 import { config } from "../config.js";
 import { fromCents } from "./money.js";
 import { resolveCommercialEmailIdentity } from "./emailIdentity.js";
 import { recordDocumentEvent } from "./documentEvents.js";
-import { textToHtml } from "./documentEmail.js";
-import { generatePublicToken, hashPublicToken, publicDocumentUrl } from "./publicToken.js";
+import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "./publicToken.js";
+import { sendDocumentEmail } from "./sendDocument.js";
 import { buildReminderEmail } from "./reminderTemplates.js";
 import {
   DEFAULT_REMINDER_POLICY,
@@ -47,7 +46,7 @@ function formatDate(value: Date | null | undefined): string {
 }
 
 export type ExecuteReminderParams = {
-  facture: { id: string; userId: string; number: string; amountCts: number; dueDate: Date | null; client?: { name?: string | null; email?: string | null } | null };
+  facture: { id: string; userId: string; number: string; amountCts: number; currency?: string | null; dueDate: Date | null; client?: { name?: string | null; email?: string | null } | null };
   user: any;
   stage: number;
   tone: ReminderTone;
@@ -94,9 +93,15 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
     return { status: "failed", reason: "client sans email" };
   }
 
-  // 4. Lien public frais (token rotaté, seul le hash est stocké).
-  const token = generatePublicToken();
-  await prisma.facture.update({ where: { id: facture.id }, data: { publicTokenHash: hashPublicToken(token) } });
+  // 4. Lien versionné stable pour ce palier. Un retry conserve ce lien et les
+  // liens des emails précédents restent valides.
+  const idempotencyKey = `reminder:${facture.id}:${stage}`;
+  const token = derivePublicToken(config.publicLinkSecret, {
+    userId: facture.userId,
+    docType: "facture",
+    docId: facture.id,
+    idempotencyKey,
+  });
   const publicUrl = publicDocumentUrl(config.frontendUrl, token);
 
   // 5. Construction (déterministe) + envoi via l'identité commerciale existante.
@@ -105,27 +110,43 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
     senderName: identity.senderName,
     clientName: facture.client?.name || "",
     number: facture.number,
-    amountLabel: formatMoney(facture.amountCts, user?.defaultCurrency),
+    amountLabel: formatMoney(facture.amountCts, facture.currency || user?.defaultCurrency),
     dueDateLabel: formatDate(facture.dueDate),
     daysOverdue,
     publicUrl,
   });
 
-  const baseEmail = {
-    userId: facture.userId,
-    docType: "facture",
-    factureId: facture.id,
-    toEmail: to,
-    fromHeader: identity.from,
-    replyTo: identity.replyTo,
-    subject,
-    bodyText: text,
-  };
-
   try {
-    const result = await mailer.send({ to, from: identity.from, replyTo: identity.replyTo, subject, text, html: textToHtml(text, { footer: true }) });
-    const email = await prisma.emailMessage.create({ data: { ...baseEmail, status: "sent", providerId: result.id } });
-    await prisma.reminder.update({ where: { id: reminder.id }, data: { status: "sent", sentAt: now, providerId: result.id ?? null, emailMessageId: email.id, attempts: { increment: 1 } } });
+    const result = await sendDocumentEmail(prisma, facture.userId, mailer, {
+      docType: "facture",
+      doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, currency: facture.currency },
+      emitter: user ?? {},
+      client: facture.client ?? {},
+      body: { to, subject, message: text, ccSelf: false },
+      idempotencyKey,
+      publicUrl: null,
+      publicAccess: { tokenHash: hashPublicToken(token) },
+    });
+    if (!result.sent) {
+      await prisma.reminder.update({
+        where: { id: reminder.id },
+        data: { status: "failed", error: result.record.error, attempts: { increment: 1 } },
+      });
+      return {
+        status: "failed",
+        reason: result.record.status === "unknown" ? "résultat provider inconnu" : "provider email",
+      };
+    }
+    await prisma.reminder.update({
+      where: { id: reminder.id },
+      data: {
+        status: "sent",
+        sentAt: now,
+        providerId: result.record.providerId ?? null,
+        emailMessageId: result.record.id,
+        attempts: { increment: 1 },
+      },
+    });
     // REMINDER_SENT uniquement après succès réel ; dédupliqué par facture+palier.
     await recordDocumentEvent(prisma, {
       userId: facture.userId,
@@ -139,8 +160,7 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
     });
     return { status: "sent" };
   } catch (error) {
-    const message = error instanceof MailerError ? error.message : "Envoi de la relance impossible.";
-    await prisma.emailMessage.create({ data: { ...baseEmail, status: "failed", error: message } });
+    const message = error instanceof Error ? error.message : "Envoi de la relance impossible.";
     await prisma.reminder.update({ where: { id: reminder.id }, data: { status: "failed", error: message, attempts: { increment: 1 } } });
     // Pas de REMINDER_SENT : la relance reste « failed » et retryable.
     return { status: "failed", reason: message };

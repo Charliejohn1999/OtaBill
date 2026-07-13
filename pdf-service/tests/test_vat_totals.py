@@ -4,7 +4,9 @@ from context import build_context
 from render import render_pdf_bytes
 
 BASE = {
+    "contractVersion": 2,
     "docType": "facture",
+    "currency": "CHF",
     "document": {"number": "F-2026-0050", "date": "2026-07-08", "amount": 1250,
                  "lines": [{"label": "Conseil", "quantity": 1, "unitPrice": 1200}]},
     "client": {"name": "Client SA", "postalCode": "1201", "city": "Genève"},
@@ -34,6 +36,6 @@ def test_exempt_invoice_shows_single_total_and_mention():
 
 
 def test_no_vat_block_falls_back_to_single_total():
-    ctx = build_context({"docType": "devis", "document": {"number": "D-1", "amount": 500,
+    ctx = build_context({"contractVersion": 2, "docType": "devis", "currency": "CHF", "document": {"number": "D-1", "amount": 500,
                          "lines": [{"label": "X", "quantity": 1, "unitPrice": 500}]}, "settings": {}})
     assert len(ctx["total_rows"]) == 1

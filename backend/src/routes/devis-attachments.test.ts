@@ -26,7 +26,20 @@ async function withApp(app: FastifyInstance, run: (app: FastifyInstance) => Prom
 
 async function buildApp(prisma: any, userId = "user-a") {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  const tx = {
+    ...prisma,
+    devis: { findFirst: mockFn(async () => ({ id: "d1" })), ...prisma.devis },
+    devisAttachment: {
+      aggregate: mockFn(async () => ({ _count: { _all: 0 }, _sum: { size: null } })),
+      count: mockFn(async () => 0),
+      ...prisma.devisAttachment,
+    },
+    $executeRaw: mockFn(async () => 1),
+  };
+  app.decorate("prisma", {
+    ...tx,
+    $transaction: async (callback: (transaction: any) => Promise<unknown>) => callback(tx),
+  });
   app.addHook("onRequest", async (request) => {
     (request as any).user = { userId };
   });
@@ -37,6 +50,22 @@ async function buildApp(prisma: any, userId = "user-a") {
 // 1px PNG (base64). Decodes to a small valid binary payload.
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+function storedAttachment(overrides: Record<string, unknown> = {}) {
+  const data = new Uint8Array([1, 2, 3]);
+  return {
+    id: "a1",
+    filename: "proof.png",
+    mimeType: "image/png",
+    size: data.length,
+    data,
+    sha256: null,
+    storageBackend: "postgres",
+    storageKey: "tenants/user-a/devis/d1/attachments/a1",
+    createdAt: new Date("2026-01-01T00:00:00.000Z"),
+    ...overrides,
+  };
+}
 
 test("upload rejects SVG (script-capable type)", async () => {
   const create = mockFn(async () => ({}));
@@ -96,6 +125,8 @@ test("upload accepts PNG and stores decoded bytes", async () => {
     assert.equal(arg.data.size, expected.length, "size matches decoded length");
     assert.ok(arg.data.data instanceof Uint8Array, "binary stored as Uint8Array");
     assert.equal(arg.data.devisId, "d1");
+    assert.match(arg.data.sha256, /^[0-9a-f]{64}$/);
+    assert.match(arg.data.storageKey, /^tenants\/user-a\/devis\/d1\/attachments\//);
   });
 });
 
@@ -122,9 +153,7 @@ test("upload is scoped to the owner (404 on someone else's devis)", async () => 
 test("download serves a safe image inline with nosniff", async () => {
   const app = await buildApp({
     devisAttachment: {
-      findFirst: mockFn(async () => ({
-        id: "a1", filename: "proof.png", mimeType: "image/png", data: new Uint8Array([1, 2, 3]),
-      })),
+      findFirst: mockFn(async () => storedAttachment()),
     },
   });
 
@@ -140,9 +169,7 @@ test("download serves a safe image inline with nosniff", async () => {
 test("download forces attachment when ?download=1", async () => {
   const app = await buildApp({
     devisAttachment: {
-      findFirst: mockFn(async () => ({
-        id: "a1", filename: "proof.png", mimeType: "image/png", data: new Uint8Array([1, 2, 3]),
-      })),
+      findFirst: mockFn(async () => storedAttachment()),
     },
   });
 
@@ -154,11 +181,43 @@ test("download forces attachment when ?download=1", async () => {
   });
 });
 
+test("PDF attachments are never rendered inline", async () => {
+  const data = new Uint8Array(Buffer.from("%PDF-1.4"));
+  const app = await buildApp({
+    devisAttachment: {
+      findFirst: mockFn(async () => storedAttachment({
+        filename: "preuve.pdf", mimeType: "application/pdf", size: data.length, data,
+      })),
+    },
+  });
+
+  await withApp(app, async () => {
+    const res = await app.inject({ method: "GET", url: "/api/devis/d1/attachments/a1" });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers["content-type"], "application/octet-stream");
+    assert.match(String(res.headers["content-disposition"]), /^attachment/);
+  });
+});
+
+test("download refuses bytes that do not match the stored SHA-256", async () => {
+  const app = await buildApp({
+    devisAttachment: {
+      findFirst: mockFn(async () => storedAttachment({ sha256: "0".repeat(64) })),
+    },
+  });
+
+  await withApp(app, async () => {
+    const res = await app.inject({ method: "GET", url: "/api/devis/d1/attachments/a1" });
+    assert.equal(res.statusCode, 500);
+    assert.match(res.json().error, /intégrité/i);
+  });
+});
+
 test("download never serves a non-safe stored type inline (defense in depth)", async () => {
   const app = await buildApp({
     devisAttachment: {
-      findFirst: mockFn(async () => ({
-        id: "a1", filename: "x.html", mimeType: "text/html", data: new Uint8Array([60, 33]),
+      findFirst: mockFn(async () => storedAttachment({
+        filename: "x.html", mimeType: "text/html", size: 2, data: new Uint8Array([60, 33]),
       })),
     },
   });
