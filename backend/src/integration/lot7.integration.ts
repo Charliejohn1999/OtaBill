@@ -5,6 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../app.js";
 import { hashSessionToken } from "../services/sessions.js";
+import { deleteIntegrationTenants } from "./testCleanup.js";
 
 const enabled = process.env.RUN_DB_INTEGRATION === "1" && Boolean(process.env.DATABASE_URL);
 const prisma = new PrismaClient();
@@ -67,7 +68,7 @@ before(async () => {
 after(async () => {
   if (!enabled) return;
   await app?.close();
-  if (userId) await prisma.user.delete({ where: { id: userId } });
+  await deleteIntegrationTenants(prisma, userId ? [userId] : []);
   await prisma.$disconnect();
 });
 

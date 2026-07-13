@@ -7,6 +7,7 @@ import {
   PostgresAttachmentStorage,
   validateAttachmentUpload,
 } from "../services/attachmentStorage.js";
+import { deleteIntegrationTenants } from "./testCleanup.js";
 
 const enabled = process.env.RUN_DB_INTEGRATION === "1" && Boolean(process.env.DATABASE_URL);
 const prisma = new PrismaClient();
@@ -19,7 +20,7 @@ before(async () => {
 
 after(async () => {
   if (enabled) {
-    if (createdUsers.length) await prisma.user.deleteMany({ where: { id: { in: createdUsers } } });
+    await deleteIntegrationTenants(prisma, createdUsers);
     await prisma.$disconnect();
   }
 });

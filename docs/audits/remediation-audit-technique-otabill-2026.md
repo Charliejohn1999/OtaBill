@@ -266,6 +266,24 @@ Dependabot restent bloquants et couvrent les trois écosystèmes réellement
 utilisés. Si GitHub Advanced Security est activé plus tard, Dependency Review
 pourra être réintroduit comme défense différentielle supplémentaire.
 
+## Journal de validation PR #155 — deuxième exécution et correction des fixtures
+
+| Check / commande | Résultat réel |
+|---|---|
+| `Frontend build` GitHub Actions | vert |
+| `PDF service tests` GitHub Actions | vert ; `pip-audit` confirme les versions corrigées |
+| `Backend build, tests & migrations` GitHub Actions | 18 assertions d'intégration vertes, puis échec de trois hooks de teardown : suppression directe du tenant désormais refusée par les FK de rétention |
+| correction ciblée des fixtures lots 6, 7 et 8 | helper transactionnel de test : suppression explicite factures → devis → utilisateur ; aucune modification de la contrainte de production |
+| `npm run build && npm test` backend | TypeScript strict vert ; 325/325 |
+| `prisma migrate deploy` sur PostgreSQL 16 neuf | 45/45 migrations appliquées |
+| `npm run prisma:drift` | aucune différence |
+| `RUN_DB_INTEGRATION=1 npm run test:integration` | 18/18, hooks inclus ; garde de rétention et nettoyages explicites verts |
+
+Cette panne CI était une preuve positive du nouveau comportement légal : une
+suppression de tenant ne cascade plus vers ses documents. Le correctif reste
+strictement dans les fixtures d'intégration et ne crée aucun contournement dans
+le runtime applicatif.
+
 ## Conclusion intermédiaire
 
 Les dix lots sont implémentés dans le dépôt. Les statuts TECH-023 et TECH-025
