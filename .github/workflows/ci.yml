@@ -309,6 +309,9 @@ jobs:
       - name: Build application images
         run: docker compose build backend pdf-service frontend
 
+      - name: Validate Compose container creation
+        run: docker compose up --no-start --no-build --no-deps migrate backend frontend
+
       - name: Verify application images are non-root
         run: |
           test "$(docker run --rm --entrypoint id otabill/backend:local -u)" != "0"
