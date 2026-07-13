@@ -43,7 +43,7 @@ jobs:
         run: npm sbom --sbom-format=cyclonedx > "$RUNNER_TEMP/otabill-frontend-sbom.json"
 
       - name: Retain frontend SBOM
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: otabill-frontend-sbom
           path: ${{ runner.temp }}/otabill-frontend-sbom.json
@@ -112,7 +112,7 @@ jobs:
         run: npm sbom --sbom-format=cyclonedx > "$RUNNER_TEMP/otabill-backend-sbom.json"
 
       - name: Retain backend SBOM
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: otabill-backend-sbom
           path: ${{ runner.temp }}/otabill-backend-sbom.json
@@ -164,7 +164,7 @@ jobs:
         run: cyclonedx-py requirements requirements.txt --output-file "$RUNNER_TEMP/otabill-pdf-sbom.json"
 
       - name: Retain PDF service SBOM
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: otabill-pdf-sbom
           path: ${{ runner.temp }}/otabill-pdf-sbom.json
@@ -279,7 +279,7 @@ jobs:
 
       - name: Retain E2E evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: otabill-playwright-evidence
           path: |
