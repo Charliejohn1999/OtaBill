@@ -37,3 +37,12 @@ def test_pdf_rendering_never_exceeds_configured_concurrency(monkeypatch):
 def test_health_exposes_pdf_capacity():
     health = app_module.health()
     assert health["maxConcurrency"] == app_module.PDF_MAX_CONCURRENCY
+    assert "inFlight" in health
+
+
+def test_metrics_expose_capacity_without_document_data():
+    response = app_module.metrics()
+    body = response.body.decode("utf-8")
+    assert "otabill_pdf_render_total" in body
+    assert "otabill_pdf_render_duration_seconds_sum" in body
+    assert "number" not in body

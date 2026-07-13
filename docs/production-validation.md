@@ -31,6 +31,10 @@ On the backend runtime, confirm:
   migration R2 aient été réellement validés ; les quatre quotas attachment sont
   définis selon la capacité du VPS ;
 - TLS is enabled on the public frontend/API entrypoints
+- `OTABILL_IMAGE_TAG` correspond au commit revu et apparaît dans `/health` et
+  dans les événements Sentry ; aucune image `latest` n'est utilisée ;
+- `node scripts/check-compose-environment.mjs` et `docker compose config
+  --quiet` réussissent avec l'environnement de production ;
 
 Optional but recommended for production tuning:
 
@@ -172,6 +176,17 @@ Also confirm service health checks and restart behavior for:
 - `pdf-service`;
 - Ollama, if enabled.
 
+Puis suivre [le runbook observabilité](observability.md) :
+
+- `/health` reste vert pendant une panne simulée du PDF mais `/ready` devient
+  rouge, puis redevient vert à la reprise ;
+- `/ready` annonce exactement le nombre de migrations du commit ;
+- `/metrics` n'est pas exposé par le domaine public et ses labels ne contiennent
+  ni ID, URL concrète, email, IP, query ni token ;
+- les dashboards/alertes 5xx, PDF, disque et backup ont un propriétaire ;
+- un événement Sentry de test ne contient ni URL `/p/:token`, corps, cookie,
+  query string ni header d'authentification.
+
 ## 8. Rollback readiness
 
 Before production cutover, confirm:
@@ -180,6 +195,17 @@ Before production cutover, confirm:
 - database backup restore path is known;
 - rollback owner is identified;
 - migration rollback expectations are explicit. Prisma migrations are forward-only by default, so database rollback may require restoring the verified backup.
+- la commande applicative `OTABILL_IMAGE_TAG=<ancien> docker compose up -d
+  --no-build pdf-service backend frontend` a été répétée en staging ;
+- aucune procédure n'utilise `down -v`, `migrate reset`, `db push` ou seed en
+  production ; voir [déploiement et rollback](deployment.md).
+
+## 9. Proxy et navigateur
+
+Suivre [la checklist Nginx/Cloudflare](security-headers-cloudflare.md) : Full
+(strict), HTTPS, ports internes fermés, bypass cache documents/API, CSP/HSTS et
+Permissions-Policy observés depuis Internet. Exécuter localement
+`sh scripts/check-nginx-security.sh` contre l'image du commit.
 
 ## Signoff
 

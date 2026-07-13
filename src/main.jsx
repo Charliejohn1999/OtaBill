@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import * as Sentry from '@sentry/react'
 import App from './App.jsx'
 import { PublicDocument } from './public/PublicDocument.jsx'
+import { sanitizeSentryEvent } from './utils/sentryPrivacy.js'
 import './index.css'
 
 // Page publique d'un document (client sans compte) : montée avant toute
@@ -23,6 +24,9 @@ if (import.meta.env.VITE_SENTRY_DSN) {
   Sentry.init({
     dsn: import.meta.env.VITE_SENTRY_DSN,
     environment: import.meta.env.MODE,
+    release: import.meta.env.VITE_APP_VERSION || undefined,
+    sendDefaultPii: false,
+    beforeSend: sanitizeSentryEvent,
     tracesSampleRate: 0,
   })
 }

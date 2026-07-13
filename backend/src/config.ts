@@ -110,6 +110,7 @@ function emailDomain(from: string) {
 
 export const config = {
   nodeEnv,
+  appVersion: process.env.APP_VERSION?.trim() || "development",
   port: Number(process.env.PORT ?? 3001),
   host: process.env.HOST ?? "0.0.0.0",
   corsOrigin: resolveCorsOrigin(),

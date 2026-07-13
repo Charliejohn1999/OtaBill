@@ -1,6 +1,5 @@
-FROM python:3.12-slim
+FROM python:3.12.8-slim-bookworm AS base
 
-# Dépendances système WeasyPrint (Pango / Cairo / GDK-PixBuf / FFI)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpango-1.0-0 \
     libpangocairo-1.0-0 \
@@ -9,18 +8,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libffi8 \
     libharfbuzz0b \
     fonts-liberation \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 otabill \
+    && useradd --system --uid 10001 --gid otabill --home-dir /app --shell /usr/sbin/nologin otabill \
+    && mkdir -p /app \
+    && chown otabill:otabill /app
 
 WORKDIR /app
-
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+COPY --chown=otabill:otabill *.py ./
+COPY --chown=otabill:otabill templates ./templates
 
-# Tous les modules Python : une liste énumérée avait déjà oublié un fichier
-# (qr_section.py), ce qui crashait le service au démarrage.
-COPY *.py ./
-COPY templates ./templates
+FROM base AS test
+RUN pip install --no-cache-dir pytest==8.3.5
+COPY --chown=otabill:otabill tests ./tests
+USER otabill
+CMD ["pytest", "-q"]
 
+FROM base AS runtime
+USER otabill
 EXPOSE 8000
-
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

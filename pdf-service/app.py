@@ -10,6 +10,7 @@ Lancement :
 
 import asyncio
 import os
+import time
 
 from fastapi import FastAPI, Response
 from pydantic import BaseModel, ConfigDict
@@ -32,12 +33,29 @@ def _positive_int_env(name: str, fallback: int) -> int:
 
 PDF_MAX_CONCURRENCY = _positive_int_env("PDF_MAX_CONCURRENCY", 2)
 render_slots = asyncio.Semaphore(PDF_MAX_CONCURRENCY)
+render_in_flight = 0
+render_total = 0
+render_failures = 0
+render_duration_seconds = 0.0
 
 
 async def render_with_limit(context: dict[str, Any], theme: str) -> bytes:
     """Run the CPU-heavy WeasyPrint renderer off-loop with bounded concurrency."""
-    async with render_slots:
-        return await run_in_threadpool(render_pdf_bytes, context, theme)
+    global render_in_flight, render_total, render_failures, render_duration_seconds
+    started = time.monotonic()
+    try:
+        async with render_slots:
+            render_in_flight += 1
+            try:
+                return await run_in_threadpool(render_pdf_bytes, context, theme)
+            finally:
+                render_in_flight -= 1
+    except Exception:
+        render_failures += 1
+        raise
+    finally:
+        render_total += 1
+        render_duration_seconds += time.monotonic() - started
 
 
 class RenderRequest(BaseModel):
@@ -62,7 +80,29 @@ class RenderRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok", "themes": sorted(THEMES.keys()), "maxConcurrency": PDF_MAX_CONCURRENCY}
+    return {
+        "status": "ok",
+        "themes": sorted(THEMES.keys()),
+        "maxConcurrency": PDF_MAX_CONCURRENCY,
+        "inFlight": render_in_flight,
+    }
+
+
+@app.get("/metrics")
+def metrics() -> Response:
+    body = "\n".join([
+        "# TYPE otabill_pdf_render_in_flight gauge",
+        f"otabill_pdf_render_in_flight {render_in_flight}",
+        "# TYPE otabill_pdf_render_total counter",
+        f"otabill_pdf_render_total {render_total}",
+        "# TYPE otabill_pdf_render_failures_total counter",
+        f"otabill_pdf_render_failures_total {render_failures}",
+        "# TYPE otabill_pdf_render_duration_seconds summary",
+        f"otabill_pdf_render_duration_seconds_count {render_total}",
+        f"otabill_pdf_render_duration_seconds_sum {render_duration_seconds:.6f}",
+        "",
+    ])
+    return Response(content=body, media_type="text/plain; version=0.0.4")
 
 
 @app.post("/render")

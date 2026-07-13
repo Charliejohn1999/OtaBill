@@ -2,27 +2,19 @@
 
 ## Vue d'ensemble
 
-```text
-┌─────────────┐       REST /api/*        ┌──────────────┐       Prisma       ┌────────────┐
-│  React SPA  │ ◄──────────────────────► │  Fastify API │ ◄────────────────► │ PostgreSQL │
-│  (Vite)     │   cookie httpOnly auth   │ (TypeScript) │                    └────────────┘
-└──────┬──────┘                          └──────┬───────┘
-       │                                        │
-       │ live preview / PDF final              │ HTTP
-       │ via Fastify                           │
-       │                                 ┌──────▼───────┐
-       │                                 │ pdf-service  │
-       │                                 │ WeasyPrint   │
-       │                                 └──────────────┘
-       │                                        │
-       │                                        │ HTTP
-       │                                 ┌──────▼───────┐
-       │                                 │   Ollama     │
-       │                                 │ (Hermes 3)   │
-       │                                 └──────────────┘
+```mermaid
+flowchart LR
+  Browser["Navigateur / React SPA"] -->|HTTPS, cookie httpOnly| Edge["Cloudflare → Nginx non-root"]
+  Edge -->|/api/*| API["Fastify TypeScript non-root"]
+  API -->|Prisma| DB[("PostgreSQL 16")]
+  API -->|Contrat PDF v2 interne| PDF["FastAPI / WeasyPrint non-root"]
+  API -->|Brouillons IA bornés| LLM["Ollama / Hermes"]
+  API -->|HTTPS| Email["Resend ou Postmark"]
+  Backup["Dump + rclone + restore check"] --> DB
+  Backup --> Offsite["Stockage hors site chiffré"]
 ```
 
-Le frontend est une SPA React servie par Nginx. Le backend est un serveur Fastify TypeScript. L'authentification navigateur utilise le cookie httpOnly `otabill_session`. Les donnees applicatives sont dans PostgreSQL via Prisma. Les PDF sont rendus par le microservice Python `pdf-service/` avec WeasyPrint ; le frontend ne contient plus de moteur PDF jsPDF actif.
+Le frontend est une SPA React servie par Nginx. Le backend est un serveur Fastify TypeScript. L'authentification navigateur utilise le cookie httpOnly `otabill_session`. Les donnees applicatives sont dans PostgreSQL via Prisma. Les PDF sont rendus par le microservice Python `pdf-service/` avec WeasyPrint ; le frontend ne contient plus de moteur PDF jsPDF actif. Ollama et le service PDF sont deux dépendances indépendantes du backend : le PDF n'appelle jamais le LLM.
 
 ## Arborescence
 
@@ -43,11 +35,13 @@ Le frontend est une SPA React servie par Nginx. Le backend est un serveur Fastif
 │   │   ├── domain/              # money, units, validity, vat
 │   │   ├── countries/           # country packs, dont CH pour QR-facture
 │   │   ├── services/            # pdfService, Ollama integration
-│   │   ├── tools/               # Registre d'outils AI
+│   │   ├── tools/               # Contrat et unique outil IA draft_devis
 │   │   ├── utils/               # documentNumbers, serialization, http
 │   │   └── plugins/             # Prisma plugin Fastify
 │   └── prisma/schema.prisma     # Schema de donnees
 ├── pdf-service/                 # FastAPI + WeasyPrint + template Jinja PDF
+├── scripts/                     # Déploiement, sauvegarde, restore et gates infra
+├── docker-compose.yml           # Réseaux internes, limites, healthchecks, migration one-shot
 ├── OtaBill Design System/       # DS autonome (tokens, composants, assets)
 └── docs/                        # Documentation interne
 ```
@@ -188,6 +182,22 @@ Voir [performance et concurrence](performance-and-concurrency.md).
    d'usage `POST /api/devis` normal. Alors seulement le brouillon est associé.
 
 Voir [périmètre et garde-fous IA](ai-safety.md).
+
+### Déploiement et signaux opérateurs
+
+1. `scripts/deploy.sh` construit un tag issu du commit, vérifie un dump puis
+   exécute le service one-shot `migrate`.
+2. Les conteneurs applicatifs sont non-root, read-only avec `/tmp` borné, sans
+   capabilities Linux et sous limites CPU/RAM/PID.
+3. `edge`, `app_internal`, `data_internal` et `egress` séparent exposition,
+   service PDF, base et sorties nécessaires. PostgreSQL, backend et Ollama sont
+   liés uniquement à loopback côté hôte ; Nginx est l'entrée publique.
+4. `/health` est une liveness ; `/ready` contrôle DB, historique complet des
+   migrations, PDF et email. `/metrics` publie des routes-template sans PII.
+5. Nginx porte CSP/HSTS/cache et Cloudflare termine TLS selon le
+   [runbook dédié](security-headers-cloudflare.md).
+
+Voir [déploiement](deployment.md) et [observabilité](observability.md).
 
 ## API routes
 

@@ -37,6 +37,14 @@ test("logger options redact sensitive request data outside tests", () => {
   assert.ok(loggerOptions.redact.paths.includes("req.headers.authorization"));
   assert.ok(loggerOptions.redact.paths.includes("req.headers.cookie"));
   assert.ok(loggerOptions.redact.paths.includes("body.password"));
+  const sensitiveRequest = {
+    method: "GET",
+    url: "/p/private-token?email=person@example.test",
+    headers: { cookie: "otabill_session=secret" },
+  };
+  const serialized = loggerOptions.serializers.req(sensitiveRequest);
+  assert.deepEqual(serialized, { method: "GET" });
+  assert.doesNotMatch(JSON.stringify(serialized), /private-token|person@example|secret/);
 });
 
 test("unhandled errors include the request id without exposing internals", async () => {

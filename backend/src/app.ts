@@ -8,6 +8,8 @@ import { createAuthenticate } from "./utils/authenticate.js";
 import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGuard.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
 import { setSensitiveResponseHeaders } from "./utils/sensitiveHeaders.js";
+import { RuntimeMetrics } from "./services/runtimeMetrics.js";
+import { checkDatabaseReadiness } from "./services/readiness.js";
 
 function parseCorsOrigin(origin: string): string | string[] | boolean {
   if (origin === "*") return true;
@@ -36,10 +38,13 @@ export function buildApp() {
     trustProxy: true,
   });
   const pdfRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const runtimeMetrics = new RuntimeMetrics();
 
   app.setErrorHandler(handleRequestError);
   app.addHook("onRequest", setRequestIdHeader);
   app.addHook("onRequest", setSensitiveResponseHeaders);
+  app.addHook("onRequest", async (request) => { runtimeMetrics.onRequest(request); });
+  app.addHook("onResponse", async (request, reply) => { runtimeMetrics.onResponse(request, reply); });
 
   app.addHook("onRequest", async (request, reply) => {
     if (!request.url.startsWith("/api/") || !isStateChangingMethod(request.method)) return;
@@ -122,20 +127,30 @@ export function buildApp() {
 
   app.register(registerRoutes);
 
-  app.get("/health", async () => ({ status: "ok" }));
+  app.get("/health", async () => ({
+    status: "ok",
+    version: config.appVersion,
+    uptimeSeconds: Math.floor(process.uptime()),
+  }));
+
+  app.get("/metrics", async (_request, reply) => reply
+    .type("text/plain; version=0.0.4; charset=utf-8")
+    .send(runtimeMetrics.render()));
 
   app.get("/ready", async (_request, reply) => {
-    const checks: Record<string, string> = {
+    const checks: Record<string, string | number> = {
       database: "error",
+      migrations: "error",
       pdf: "error",
       email: config.emailProviderConfigured ? "configured" : "development-console",
     };
-    try {
-      await (app as any).prisma.$queryRawUnsafe("SELECT 1");
-      checks.database = "ok";
-    } catch {
-      checks.database = "error";
-    }
+    const database = await checkDatabaseReadiness(app.prisma);
+    checks.database = database.database;
+    checks.migrations = database.migrations;
+    checks.expectedMigrations = database.expectedMigrations;
+    checks.appliedMigrations = database.appliedMigrations;
+    checks.missingMigrations = database.missingMigrations.length;
+    checks.failedMigrations = database.failedMigrations.length;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.min(config.pdfServiceTimeoutMs, 3000));
@@ -148,7 +163,7 @@ export function buildApp() {
       clearTimeout(timer);
     }
 
-    const ready = checks.database === "ok" && checks.pdf === "ok"
+    const ready = checks.database === "ok" && checks.migrations === "ok" && checks.pdf === "ok"
       && (config.nodeEnv !== "production" || checks.email === "configured");
     return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not-ready", checks });
   });
