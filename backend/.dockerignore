@@ -3,3 +3,6 @@ dist
 .env
 .npm-cache
 npm-debug.log
+docs
+src/integration
+src/**/*.test.ts

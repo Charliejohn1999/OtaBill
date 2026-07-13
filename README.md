@@ -3,7 +3,7 @@
 ## Local Docker
 
 ```bash
-docker compose up --build
+FRONTEND_PORT=8080 docker compose up --build
 ```
 
 - Frontend: http://localhost:8080
@@ -19,6 +19,13 @@ The Fastify API authenticates browser sessions with the `otabill_session` httpOn
 Prisma migrations are the source of truth for production schema changes. Read [docs/prisma-production.md](docs/prisma-production.md) before running migrations on a production or staging database, especially if the database already has tables but no `_prisma_migrations` history.
 
 Before calling a staging or production deploy ready, complete [docs/production-validation.md](docs/production-validation.md). It covers environment variables, cookie/domain topology, Prisma signoff, browser smoke tests, PDF validation, observability, and rollback readiness.
+
+Production uses the forward-only [deployment runbook](docs/deployment.md). The
+V1 is deliberately solo (`User = tenant`); account closure and the database
+guard against cascading document deletion are documented in
+[tenant V1 and retention](docs/tenant-v1-and-retention.md).
+The ten critical full-stack paths are automated with a guarded PostgreSQL 16
+fixture and Chromium; see [E2E testing](docs/testing-e2e.md).
 
 ## PDF rendering
 

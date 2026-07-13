@@ -30,6 +30,9 @@ jobs:
       - name: Audit frontend dependencies
         run: npm audit --audit-level=high
 
+      - name: Verify runtime reachability and legacy cleanup
+        run: npm run check:reachability
+
       - name: Test
         run: npm test
 
@@ -181,10 +184,114 @@ jobs:
           docker build --target test -t otabill/pdf-service:test .
           docker run --rm otabill/pdf-service:test
 
+  e2e:
+    name: Critical Playwright flows
+    runs-on: ubuntu-latest
+    needs: [frontend, backend, pdf-service]
+    services:
+      postgres:
+        image: postgres:16.9-alpine3.21
+        env:
+          POSTGRES_USER: e2e
+          POSTGRES_PASSWORD: e2e
+          POSTGRES_DB: otabill_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CI: "1"
+      NODE_ENV: test
+      DATABASE_URL: postgresql://e2e:e2e@127.0.0.1:5432/otabill_e2e
+      PRISMA_HIDE_UPDATE_MESSAGE: "1"
+      NO_COLOR: "1"
+      HOST: 127.0.0.1
+      PORT: "3001"
+      CORS_ORIGIN: http://127.0.0.1:4173
+      FRONTEND_URL: http://127.0.0.1:4173
+      PDF_SERVICE_URL: http://127.0.0.1:8000
+      PUBLIC_LINK_SECRET: e2e-${{ github.run_id }}-${{ github.run_attempt }}-public-link-secret
+      REMINDERS_WORKER_ENABLED: "0"
+      E2E_API_URL: http://127.0.0.1:3001
+      E2E_WEB_URL: http://127.0.0.1:4173
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+
+      - name: Install locked Node dependencies
+        run: |
+          npm ci
+          npm --prefix backend ci
+
+      - name: Generate client and apply all migrations
+        run: |
+          npm --prefix backend run prisma:generate
+          npm --prefix backend run prisma:deploy
+
+      - name: Build frontend and backend
+        run: |
+          npm run build
+          npm --prefix backend run build
+
+      - name: Install locked Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Build and start isolated PDF service
+        run: |
+          mkdir -p test-results/services
+          docker build -t otabill/pdf-service:e2e pdf-service
+          docker run --detach --name otabill-e2e-pdf --publish 8000:8000 otabill/pdf-service:e2e
+
+      - name: Start backend and frontend preview
+        run: |
+          npm --prefix backend start > test-results/services/backend.log 2>&1 &
+          echo "$!" > test-results/services/backend.pid
+          npm run preview -- --host 127.0.0.1 --port 4173 > test-results/services/frontend.log 2>&1 &
+          echo "$!" > test-results/services/frontend.pid
+
+      - name: Wait for the real stack
+        run: |
+          node scripts/wait-for-url.mjs http://127.0.0.1:8000/health 90000
+          node scripts/wait-for-url.mjs http://127.0.0.1:3001/ready 90000
+          node scripts/wait-for-url.mjs http://127.0.0.1:4173/ 90000
+
+      - name: Run the ten critical Playwright assertions
+        run: npm run test:e2e
+
+      - name: Stop isolated services
+        if: always()
+        run: |
+          if test -f test-results/services/backend.pid; then kill "$(cat test-results/services/backend.pid)" || true; fi
+          if test -f test-results/services/frontend.pid; then kill "$(cat test-results/services/frontend.pid)" || true; fi
+          docker rm --force otabill-e2e-pdf || true
+
+      - name: Retain E2E evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: otabill-playwright-evidence
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: ignore
+          retention-days: 30
+
   infrastructure:
     name: Container and Compose validation
     runs-on: ubuntu-latest
-    needs: [frontend, backend, pdf-service]
+    needs: [frontend, backend, pdf-service, e2e]
     env:
       POSTGRES_PASSWORD: ci-compose-only
       PUBLIC_LINK_SECRET: ci-compose-public-link-secret-32-chars

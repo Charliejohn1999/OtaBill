@@ -331,7 +331,9 @@ model Devis {
   clientId  String
   userId    String
   client    Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Une suppression de compte ne doit jamais cascader un document pouvant
+  // avoir une valeur contractuelle. Clôture = suspension puis rétention.
+  user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   lines     DevisLine[]
   facture   Facture?
   aiDrafts  AiDraft[]
@@ -599,7 +601,7 @@ model Facture {
   userId        String
   client        Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
   devis         Devis?        @relation(fields: [devisId], references: [id], onDelete: SetNull)
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   lines         FactureLine[]
   emailMessages EmailMessage[]
   publicAccesses PublicDocumentAccess[]

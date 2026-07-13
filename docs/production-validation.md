@@ -114,7 +114,22 @@ Follow [private storage policy](storage.md) and [backup runbook](backups.md).
 - la date, le hash, le RPO et le résultat du restore sont consignés dans le
   signoff de déploiement.
 
+## 4 ter. Tenant et rétention
+
+- l'offre déployée est annoncée comme solo ; aucun écran ne promet membres,
+  rôles d'organisation ou transfert de propriété ;
+- la migration restrictive `20260713010000_restrict_document_tenant_deletion`
+  est appliquée ; une suppression de tenant avec devis/facture échoue ;
+- aucune commande d'exploitation ne fait `User.delete` ou cascade l'historique ;
+- la clôture suit [le runbook tenant/rétention](tenant-v1-and-retention.md),
+  avec suspension, inventaire, export et traitement légal par catégorie.
+
 ## 5. Browser smoke test
+
+La CI doit d'abord avoir passé le job `Critical Playwright flows` décrit dans
+[Tests E2E critiques](testing-e2e.md). Le smoke staging ci-dessous complète ce
+gate automatisé avec le DNS, TLS, provider email et stockage réels ; il ne le
+remplace pas.
 
 Validate these flows in a real browser against the deployed frontend:
 

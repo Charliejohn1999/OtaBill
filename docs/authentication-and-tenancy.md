@@ -55,6 +55,11 @@ paiement, avoir, pièces jointes, paramètres, services, recherche et brouillons
 IA. Ce test est un garde-fou obligatoire, pas une preuve d'un futur modèle
 multi-utilisateur.
 
+La suppression d'un `User` ne cascade plus vers `Devis` ou `Facture` : les
+clés étrangères la bloquent tant qu'un document existe. La clôture, les durées
+et la trajectoire `Organization` sont définies dans
+[Tenant V1 et rétention](tenant-v1-and-retention.md).
+
 ## Cache et stockage navigateur
 
 Toutes les réponses `/api/*` reçoivent `Cache-Control: private, no-store`,

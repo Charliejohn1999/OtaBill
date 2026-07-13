@@ -11,8 +11,8 @@ import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
-// RegisterPage reste disponible pour un rebranchement ultérieur (paiement Stripe).
-// Tant que le paiement n'est pas en ligne, l'inscription est bloquée via RegisterClosed.
+// Tant que le parcours produit d'inscription n'est pas lancé, la SPA expose
+// uniquement l'écran fermé et le backend reste fermé par défaut.
 import { RegisterClosed } from "./pages/RegisterClosed";
 import { Dashboard } from "./pages/Dashboard";
 import { Clients, ClientDetail } from "./pages/Clients";

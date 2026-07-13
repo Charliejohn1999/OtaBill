@@ -42,7 +42,7 @@ Le frontend est une SPA React servie par Nginx. Le backend est un serveur Fastif
 ├── pdf-service/                 # FastAPI + WeasyPrint + template Jinja PDF
 ├── scripts/                     # Déploiement, sauvegarde, restore et gates infra
 ├── docker-compose.yml           # Réseaux internes, limites, healthchecks, migration one-shot
-├── OtaBill Design System/       # DS autonome (tokens, composants, assets)
+├── OtaBill Design System/       # DS actif (tokens, composants, logos), sans prototypes landing dupliqués
 └── docs/                        # Documentation interne
 ```
 
@@ -198,6 +198,14 @@ Voir [périmètre et garde-fous IA](ai-safety.md).
    [runbook dédié](security-headers-cloudflare.md).
 
 Voir [déploiement](deployment.md) et [observabilité](observability.md).
+
+### Tenant et rétention
+
+La V1 est strictement solo : `User = tenant`. Les clés étrangères empêchent
+une suppression utilisateur de cascader vers devis/factures ; une clôture passe
+par suspension puis traitement explicite des obligations de conservation. Voir
+[Tenant V1 et rétention](tenant-v1-and-retention.md). `Organization` ne sera
+introduit qu'avant une offre équipe, pas comme abstraction anticipée.
 
 ## API routes
 

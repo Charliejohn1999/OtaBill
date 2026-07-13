@@ -5,8 +5,8 @@ import "../styles/landing.css";
  * RegisterClosed — écran affiché à la place de l'inscription tant que le
  * paiement (Stripe) n'est pas branché. La création de compte est volontairement
  * bloquée : on invite les visiteurs à se connecter s'ils ont déjà un compte, ou
- * à revenir au lancement. Le composant RegisterPage reste en place et pourra
- * être re-branché une fois le paiement en ligne.
+ * à revenir au lancement. Une future inscription devra être réimplémentée sur
+ * le contrat backend vérification-email/feature flag, pas réactiver un prototype.
  */
 export function RegisterClosed({ onGoLogin, onGoLanding }) {
   return (

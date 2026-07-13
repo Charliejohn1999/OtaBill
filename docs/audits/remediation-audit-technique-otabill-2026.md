@@ -7,7 +7,7 @@
 
 | Ticket | Statut | Vérification effectuée | Fichiers modifiés | Migrations | Tests ajoutés | Commandes exécutées / résultat | Risques restants | Décision |
 |---|---|---|---|---|---|---|---|---|
-| TECH-001 | Corrigé | Migration canonique appliquée sur PostgreSQL 16 neuf ; zéro drift ; insertion réelle du journal | schéma, CI, docs migrations | `20260712100000_remediation_lot1` | intégration `DocumentEvent` réelle | 38 migrations OK ; drift nul ; intégration 4/4 | État exact de la base VPS à contrôler avant déploiement | Roll-forward, ne pas appliquer l'ancienne migration égarée |
+| TECH-001 | Corrigé | Migration canonique appliquée sur PostgreSQL 16 neuf ; zéro drift ; insertion réelle du journal ; copie hors chemin supprimée après gate d'atteignabilité | schéma, CI, docs migrations, nettoyage lot 10 | `20260712100000_remediation_lot1` | intégration `DocumentEvent` réelle | 38 migrations OK ; drift nul ; intégration 4/4 ; build après suppression vert | État exact de la base VPS à contrôler avant déploiement | Roll-forward ; l'ancienne migration égarée n'existe plus dans le dépôt |
 | TECH-002 | Partiellement corrigé | Création/PUT forcent DRAFT ; endpoint `/issue` et UI explicites ; émission DB réelle verte | routes facture, App/API, FactureEditor, EditorShared | lot 1 | routes + intégration émission | frontend 38/38 ; backend 264/264 ; DB 4/4 | E2E navigateur complet prévu lot 10 | autosave=DRAFT, émission et email séparés |
 | TECH-003 | Corrigé | Devise stockée par document, recopiée conversion/avoir, snapshot et contrat PDF v2 | Prisma, routes, PDF TS/Python, public/email/relances | `20260712130000_document_currency_pdf_contract` | CHF/EUR et contrat | PDF Docker 33/33 ; backend vert ; backfill EUR prouvé | Documents historiques prennent la devise du profil au jour de migration | artefacts émis non régénérés |
 | TECH-004 | Corrigé | Validation IBAN/QR-IBAN, QRR, devise, montant/adresses ; erreur QR bloquante | Country Pack CH, issuance, qr_section | lot 2 | QR-IBAN, IBAN, erreurs, rendu complet | PDF Docker 33/33 ; backend QR vert | SCOR non applicable sans champ référence créancier ; scan e-banking manuel reste requis | ne jamais fabriquer une SCOR |
@@ -29,14 +29,14 @@
 | TECH-020 | Corrigé | Builds multi-stage ; Node/Python/Nginx et services épinglés ; UID non-root ; rootfs read-only ; capabilities retirées ; réseaux/ressources/PID/logs bornés ; migrations one-shot après backup | trois Dockerfiles, Compose, deploy, CI, docs | — | image PDF hermétique, runtime Nginx | images construites ; UID backend 1000/PDF 10001/Nginx 101 ; health/readiness réels | Limites à calibrer sur le VPS ; registre d'images et firewall externes non vérifiables localement | monolithe modulaire + sidecar PDF conservés, aucune orchestration supplémentaire |
 | TECH-021 | Partiellement corrigé | Dump atomique validé/hashé ; sidecar rclone immutable ; restore hebdomadaire protégé ; marqueurs, healthchecks et dead-man switches | scripts backup/offsite/restore/freshness, Compose, docs | — | dump + restore PostgreSQL 16 réels ; copie rclone locale simulée | archive 88 Ko restaurée, historique Prisma valide, base test supprimée ; 3 marqueurs frais | Remote chiffré hors site, lifecycle, alertes et restore depuis objet distant à prouver sur VPS | aucune prétention de backup hors site actif sans signoff opérateur |
 | TECH-022 | Corrigé | API privée `private, no-store` ; Nginx CSP/HSTS/Permissions/Referrer/frame/nosniff ; assets immuables et HTML non caché ; règles Cloudflare documentées | Fastify headers, Nginx, include sécurité, script de gate, docs Cloudflare | — | runtime Nginx read-only et contrôle headers | image réelle HTTP 200 avec tous headers ; gate CI dédié | `style-src 'unsafe-inline'` limité aux styles ; configuration Cloudflare à signer manuellement | pas de `unsafe-inline` script ni preload HSTS irréversible |
-| TECH-023 | Reporté avec justification | Audit lu, décision V1 préparée | plan de remédiation | — | — | — | limite mono-utilisateur | conserver userId=tenant, documenter lot 10 |
+| TECH-023 | Partiellement corrigé | Modèle V1 solo explicitement conservé ; suppression User→devis/factures passée de cascade à restrict ; schéma/diff statiques verts | Prisma, migration, architecture, auth, runbook tenant/rétention | `20260713010000_restrict_document_tenant_deletion` | intégration PostgreSQL de suppression restrictive | schéma valide ; SQL généré avec deux `ON DELETE RESTRICT` ; test DB non exécuté localement au lot 10 | Application de la 45e migration et test réel attendent le gate CI ; politique publique à valider juridiquement | pas d'Organization prématurée ; suspension et traitement légal explicite avant suppression |
 | TECH-024 | Partiellement corrigé | Frontière storage réellement utilisée ; métadonnées/hash/clés privées en DB ; bytes nullable pour migration ; backfill/vérification par pages et plan R2 réversible | Prisma, migration, storage service, maintenance, docs | `20260712210000_attachment_storage_metadata` | hash/clé/intégrité + backfill fixture legacy | fixture corrigée de 7→8 octets, SHA-256 vérifié, drift nul | Blobs pièces jointes et artefacts PDF restent en PostgreSQL ; aucun bucket R2 vérifiable | conserver PostgreSQL sûr maintenant, migration R2 progressive sans faux flag actif |
-| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance, tenant, stockage, pagination/dashboard, autosave, IA et infra | tests, package, CI, fixtures, image PDF test | lots 1/2/3/4/6/7 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation + quota + conflits version + frontière IA + readiness/métriques | PDF 36/36 ; backend 324/324 ; frontend 45/45 ; DB 17/17 | Playwright navigateur reste lot 10 | étendre à chaque lot, aucun faux succès |
+| TECH-025 | Partiellement corrigé | PostgreSQL 16 réel, drift, concurrence, PDF/QR, email/public/webhook, statuts, finance, tenant, stockage, pagination/dashboard, autosave, IA, infra et suite Playwright des dix parcours | tests, package/lock, CI, fixtures, image PDF test, configuration Playwright | lots 1/2/3/4/6/7/10 | intégration DB + PDF/QR + outbox/liens/webhooks + finance + isolation + quota + conflits version + frontière IA + readiness/métriques + E2E critique | PDF 36/36 ; backend 324/324 ; frontend 45/45 ; DB 17/17 ; syntaxe/lock E2E verts | Playwright et migration lot 10 écrits mais non exécutés localement faute de réseau npm/accès Docker ; le job CI est le gate restant | aucun faux succès : conserver partiel jusqu'au résultat GitHub Actions |
 | TECH-026 | Corrigé | JWT legacy supprimé ; Vitest vulnérable remplacé par 4.1.7 ; audits npm/pip, dependency-review, SBOM conservés, actions CI figées par SHA et Dependabot mensuel | packages/locks, CI, Dependabot, image test PDF | — | suites sous Vitest 4 + privacy Sentry | installation npm : 0 vulnérabilité ; backend image : 0 vulnérabilité ; SBOM npm générables | Gouvernance continue : toute nouvelle alerte exige triage ; scan Python/Dependency Review s'exécute sur GitHub | mise à jour majeure Vitest ciblée sur CVE, validée par 45 tests et build ; aucune mise à jour globale automatique |
 | TECH-027 | Corrigé | Liveness séparée ; readiness DB/migrations/PDF/email ; métriques HTTP/PDF bornées ; version release ; request ID ; Sentry sans PII/token ; runbook et seuils | app, readiness, runtimeMetrics, FastAPI, Sentry frontend/backend, Compose, docs | — | migrations réelles, labels template, sanitation, métriques PDF | `/ready` réel 44/44 et PDF/email verts ; endpoints Prometheus inspectés | Dashboards, DSN, canaux et URLs d'alerte externes nécessitent signoff VPS | signaux complets dans le dépôt, aucune prétention de fournisseur externe configuré |
 | TECH-028 | Corrigé | Secret Postmark header-only ; signature Resend ; corrélation unique provider/id ; événements rejoués dédupliqués | webhooks, schéma, docs | lot 3 | signature, query rejetée, replay mock + PostgreSQL | webhooks unitaires verts ; intégration réelle verte | Configuration du webhook dans dashboards externes non vérifiable localement | legacy corrélé séparément sans ambiguïté |
 | TECH-029 | Corrigé | Profil, IBAN/BIC/adresse, logo et réglages documents restent en mémoire ; anciennes clés sensibles purgées ; CSP script same-origin ; Sentry retire URL/token/corps/cookies | App, éditeurs, storage, Nginx, Sentry privacy | — | purge legacy + sanitation Sentry | frontend 45/45 ; CSP réelle ; aucune persistance sensible | Une dépendance same-origin exécutée dans la SPA peut lire les données affichées en mémoire : revue supply-chain continue obligatoire | préférence de thème seule persistée ; défense stockage + CSP + dependency review |
-| TECH-030 | Reporté avec justification | Imports identifiés, suppression interdite avant lot 10 | — | — | builds prévus | — | bloat/legacy | nettoyage en dernier uniquement |
+| TECH-030 | Corrigé | Graphe statique prouve 73/73 modules frontend et 80/80 backend atteignables ; imports, build et suites vérifiés après suppression | dépendances/lock, `.dockerignore`, CI, ADR, composants/data, prototypes Design System | — | gate `check:reachability` en CI | lock npm dry-run reproductible ; frontend 45/45 + build ; backend 324/324 + build ; reachability 153/153 | Le bundle principal reste volumineux (warning Vite connu), sans lien avec le legacy supprimé | 119 fichiers/~49 Mo et 86 paquets transitifs retirés ; prototype et chemins dupliqués interdits par CI |
 
 ## Journal des commandes — lot 1
 
@@ -212,8 +212,42 @@ template Fastify. Les dashboards, règles Cloudflare et canaux d'alerte restent
 des preuves opérateur à fournir au déploiement, pas des états simulés dans le
 dépôt.
 
+## Journal des commandes — lot 10
+
+| Commande | Résultat réel |
+|---|---|
+| `npm run check:reachability` | frontend 73/73 et backend 80/80 fichiers runtime atteignables ; aucun chemin prototype interdit |
+| `npm ci --ignore-scripts --offline --dry-run` | lock cohérent ; résolution exacte de Playwright 1.60.0, playwright-core et fsevents |
+| `node --check` sur config/setup/spec Playwright et wait helper | quatre fichiers valides |
+| `npm test && npm run build` frontend | 45/45 ; build Vite vert ; CSS 70,76 Ko, warning chunk principal connu |
+| `npm run build && npm test` backend | TypeScript strict ; 324/324 |
+| `prisma validate` | schéma valide avec la 45e migration |
+| `prisma migrate diff --from-empty --to-schema-datamodel ... --script` | SQL générable ; deux FK User→Devis/Facture en `ON DELETE RESTRICT` |
+| parsing Ruby de `.github/workflows/ci.yml`, `git diff --check`, parsing JSON du lock | trois gates statiques verts |
+| installation locale `@playwright/test@1.60.0` | **non aboutie** : `ENOTFOUND registry.npmjs.org` dans la sandbox ; l'escalade a été refusée car la limite d'usage Codex est atteinte jusqu'au 19/07/2026 |
+| migration PostgreSQL neuve + `RUN_DB_INTEGRATION=1 npm run test:integration` | **non exécuté au lot 10** : l'accès Docker/PostgreSQL local exige la même escalade indisponible ; dernier état réel avant migration : 44 migrations et 17/17 |
+| `npm run test:e2e` | **non exécuté localement** : paquet/navigateur Playwright non installables sans réseau et base `_e2e` réelle inaccessible ; job GitHub Actions ajouté comme gate obligatoire |
+| build Docker après réduction des contextes | **non exécuté au lot 10** pour la même limite d'escalade ; dernier build réel des trois images vert au lot 9 |
+
+La suite E2E n'emploie aucun mot de passe versionné. Son setup génère le secret
+en mémoire et la fixture refuse toute base distante ou dont le nom ne termine
+pas par `_e2e`. Elle couvre dans un scénario séquentiel les dix exigences :
+client, devis/autosave, conversion, émission/QR CHF, idempotence email, page
+publique Chromium, accès croisé, avoir et erreur QR. GitHub conserve rapport,
+trace, capture, vidéo d'échec et logs pendant 30 jours.
+
+Le nettoyage a retiré les implémentations dont l'inaccessibilité avait été
+prouvée : prototype racine, pages/composants/hooks/data morts, migration
+dupliquée et le sous-répertoire de refonte de landing non importé (119 fichiers,
+environ 49 Mo). Les sept paquets Radix directs, `class-variance-authority` et
+`recharts` ont été retirés, soit 86 paquets installés transitifs. Le gate CI
+empêche le retour des trois chemins legacy et échoue sur tout nouveau module
+runtime inaccessible.
+
 ## Conclusion intermédiaire
 
-Les lots 1 à 9 sont implémentés. Le parcours navigateur de bout en bout reste
-un gate final et les tickets du lot 10 restent ouverts ; aucune conclusion
-de mise en production n'est encore formulée.
+Les dix lots sont implémentés dans le dépôt. Les statuts TECH-023 et TECH-025
+restent volontairement `Partiellement corrigé` tant que GitHub Actions n'a pas
+exécuté la 45e migration, l'intégration PostgreSQL lot 10 et Playwright. Aucune
+conclusion de mise en production ne sera formulée avant ces résultats et les
+signoffs externes (VPS, backup hors site, Cloudflare et provider email).
