@@ -10,23 +10,29 @@ SaaS de facturation / devis pour freelances et petites entreprises, avec assista
 | Backend | Fastify 5, TypeScript 5.7 strict |
 | DB | PostgreSQL 16 via Prisma 6.19 |
 | PDF | Fastify -> pdf-service FastAPI -> WeasyPrint/Jinja |
-| AI | Ollama (Hermes 3), custom tool registry |
+| AI | Ollama (Hermes 3), un seul tool lecture seule (`draft_devis`) |
 | Deploy | Docker multi-container (Nginx, Fastify, Postgres, pdf-service, Ollama) |
 
 ## Commandes
 
 ```bash
 # Frontend (racine)
-npm run dev          # Vite dev server
-npm run build        # Production build
-npm run test         # Vitest
+npm run dev                  # Vite dev server
+npm run build                # Production build
+npm run test                 # Vitest
+npm run test:e2e             # Playwright (base PostgreSQL dediee *_e2e requise)
+npm run check:reachability   # Gate CI : aucun module runtime inaccessible
 
 # Backend (backend/)
 npm run dev              # tsx watch
-npm run test             # Node test runner
-npm run build            # tsc
+npm run test             # Node test runner (unitaires + API)
+npm run test:integration # Integration PostgreSQL reelle (RUN_DB_INTEGRATION=1)
+npm run build            # tsc strict
 npm run prisma:migrate   # Prisma migrate dev
 npm run prisma:generate  # Prisma generate
+npm run prisma:deploy    # Prisma migrate deploy (production, forward-only)
+npm run prisma:drift     # Controle de drift schema vs base
+npm run check:country    # Gate isolation Country Pack
 
 # PDF service (pdf-service/)
 pytest                   # Mapper + rendu si WeasyPrint disponible
@@ -42,6 +48,9 @@ pytest tests/test_context.py
 5. **UI / ecrans** — avant toute modification de composant ou d'ecran, lire **`docs/ui-conventions.md`** et **`docs/design-system.md`**.
 6. **Regles metier** — numerotation, TVA, echeances, statuts : voir **`docs/business-rules.md`**.
 7. **Le Design System** (`OtaBill Design System/`) est la source de verite pour l'UI. Le PDF a ses propres tokens, documentes dans `docs/pdf-spec.md`.
+8. **Invariants backend** — l'emission d'un document est explicite et atomique (`/issue`, jamais via autosave) ; les transitions d'etat passent par des commandes versionnees (compare-and-swap sur `version`, conflit = 409) ; les migrations sont forward-only, jamais de `migrate reset`/`db push` en production.
+9. **Inscription fermee** par defaut en production (feature flag) ; le modele V1 est `User = tenant`. Voir `docs/authentication-and-tenancy.md`.
+10. **IA bornee** — un seul tool `draft_devis` en lecture seule ; aucun outil write/send/delete/pay ne doit etre ajoute sans lire `docs/ai-safety.md`.
 
 ## Documentation detaillee
 
@@ -52,7 +61,21 @@ pytest tests/test_context.py
 | `docs/pdf-spec.md` | Spec du PDF facture/devis actif |
 | `docs/ui-conventions.md` | Patterns d'ecran, etats, responsive |
 | `docs/business-rules.md` | Numerotation, TVA, echeances, mentions |
+| `docs/authentication-and-tenancy.md` | Auth, inscription fermee, frontiere tenant V1 |
+| `docs/ai-safety.md` | Perimetre et garde-fous de l'assistant IA |
+| `docs/storage.md` | Pieces jointes : validation, quotas, plan R2 |
+| `docs/email-provider-setup.md` | Provider email, webhooks signes, identite d'envoi |
+| `docs/performance-and-concurrency.md` | Pagination curseur, cache preview PDF, concurrence |
+| `docs/deployment.md` | Procedure de deploiement VPS (ordre obligatoire) |
+| `docs/production-validation.md` | Checklist de signoff post-deploiement |
+| `docs/production-prisma-migrations.md` | Strategie migrations production (roll-forward) |
+| `docs/backups.md` | Dump/restore, copie hors site rclone, fraicheur |
+| `docs/observability.md` | Readiness, metriques, Sentry, runbook |
+| `docs/security-headers-cloudflare.md` | CSP/HSTS Nginx + regles Cloudflare |
+| `docs/tenant-v1-and-retention.md` | Retention et suppression de tenant |
+| `docs/testing-e2e.md` | Suite Playwright des parcours critiques |
 | `docs/decisions/` | ADR — une decision architecturale par fichier |
+| `docs/audits/` | Audit technique 2026 + plan et suivi de remediation |
 
 ## Fichiers cles
 
@@ -63,8 +86,15 @@ pytest tests/test_context.py
 | `backend/src/services/pdfService.ts` | Pont Fastify -> pdf-service (Prisma/preview -> payload -> PDF) |
 | `pdf-service/` | Microservice WeasyPrint (Python/FastAPI), template Jinja actif |
 | `src/App.jsx` | Routeur + state global |
+| `src/utils/saveQueue.js` | File d'autosave mono-document (coalescence, retry) |
 | `backend/prisma/schema.prisma` | Schema de donnees |
+| `backend/src/domain/issuance.ts` | Emission atomique (numero, snapshot, artefact PDF) |
+| `backend/src/domain/status.ts` + `statusCommands.ts` | Machines d'etats devis/facture/avoir |
+| `backend/src/domain/credits.ts` | Avoirs : reservation, cumul borne a 100 % |
+| `backend/src/domain/sendDocument.ts` | Outbox email idempotente |
 | `backend/src/domain/units.ts` | Domaine unites |
 | `backend/src/domain/validity.ts` | Domaine validite devis |
-| `backend/src/utils/documentNumbers.ts` | Numerotation D-/F- |
+| `backend/src/utils/documentNumbers.ts` | Numerotation D-/F- transactionnelle |
+| `backend/src/integration/` | Tests d'integration PostgreSQL reelle |
+| `e2e/` | Suite Playwright des dix parcours critiques |
 | `OtaBill Design System/tokens/` | Tokens design UI |
