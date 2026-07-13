@@ -1,4 +1,4 @@
-FROM node:22.14.0-alpine3.21 AS build
+FROM node:25.2.1-alpine3.21 AS build
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -9,7 +9,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
-FROM node:22.14.0-alpine3.21 AS runtime
+FROM node:25.2.1-alpine3.21 AS runtime
 
 ENV NODE_ENV=production
 WORKDIR /app
