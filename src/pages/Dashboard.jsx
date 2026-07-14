@@ -1,18 +1,11 @@
 import React, { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { getDashboardStats } from "../utils/dashboardStats";
+import { money } from "../utils";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { AreaChart } from "../components/charts/AreaChart";
 import { Donut } from "../components/charts/Donut";
 import { Bars } from "../components/charts/Bars";
-
-const eur = (n) => {
-  if (typeof n === "string") {
-    const cleaned = n.replace(/[^0-9,.]/g, "").replace(",", ".");
-    n = parseFloat(cleaned) || 0;
-  }
-  return Number(n).toLocaleString("fr-FR") + " €";
-};
 
 const parseAmount = (val) => {
   if (typeof val === "number") return val;
@@ -82,6 +75,7 @@ function monthlyRevenueFromSummary(summary) {
 }
 
 function dashboardFromSummary(summary, user, go) {
+  const displayCurrency = user?.defaultCurrency || "EUR";
   const paid = summary.paid || { count: 0, amountCts: 0, averageCts: 0 };
   const unpaid = summary.unpaid || { count: 0, amountCts: 0 };
   const sent = groupFor(summary.devis, "SENT");
@@ -102,8 +96,8 @@ function dashboardFromSummary(summary, user, go) {
   const firstSent = movements.find((movement) => movement.kind === "Devis" && movement.status === "envoyé");
   const firstAccepted = movements.find((movement) => movement.kind === "Devis" && movement.status === "accepté");
   const actions = [];
-  if (firstLate) actions.push({ label: `Relancer ${firstLate.number}`, detail: `${firstLate.client} · ${eur(firstLate.amount)}`, tone: "red", onClick: () => go("factures") });
-  if (firstSent) actions.push({ label: `Relancer ${firstSent.number}`, detail: `${firstSent.client} · ${eur(firstSent.amount)}`, tone: "accent", onClick: () => go("devis-edit", firstSent.id) });
+  if (firstLate) actions.push({ label: `Relancer ${firstLate.number}`, detail: `${firstLate.client} · ${money(firstLate.amount, firstLate.currency || displayCurrency)}`, tone: "red", onClick: () => go("factures") });
+  if (firstSent) actions.push({ label: `Relancer ${firstSent.number}`, detail: `${firstSent.client} · ${money(firstSent.amount, firstSent.currency || displayCurrency)}`, tone: "accent", onClick: () => go("devis-edit", firstSent.id) });
   if (firstAccepted) actions.push({ label: "Créer une facture depuis un devis accepté", detail: `${firstAccepted.number} · ${firstAccepted.client}`, tone: "green", onClick: () => go("facture-new") });
 
   return {
@@ -112,15 +106,15 @@ function dashboardFromSummary(summary, user, go) {
     pipeline,
     topClients: (summary.topClients || []).map((client) => ({ name: client.name, revenue: client.revenueCts / 100 })),
     cards: [
-      { key: "cashed", value: eur(paid.amountCts / 100), detail: `${paid.count} facture${paid.count > 1 ? "s" : ""} payée${paid.count > 1 ? "s" : ""}` },
-      { key: "to_cash", value: eur(unpaid.amountCts / 100), detail: `${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à suivre` },
+      { key: "cashed", value: money(paid.amountCts / 100, displayCurrency), detail: `${paid.count} facture${paid.count > 1 ? "s" : ""} payée${paid.count > 1 ? "s" : ""}` },
+      { key: "to_cash", value: money(unpaid.amountCts / 100, displayCurrency), detail: `${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à suivre` },
       { key: "quotes", value: String(sent.count), detail: sent.count ? "Une réponse peut débloquer la suite" : "Aucun devis en attente" },
       { key: "late", value: String(summary.overdueCount || 0), detail: summary.overdueCount ? "À relancer tranquillement" : "Rien à relancer aujourd'hui" },
     ],
     actions,
     movements,
     summary: [
-      unpaid.count ? `Tu as ${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à encaisser pour ${eur(unpaid.amountCts / 100)}.` : "Rien à encaisser pour l'instant. Respire, c'est propre.",
+      unpaid.count ? `Tu as ${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à encaisser pour ${money(unpaid.amountCts / 100, displayCurrency)}.` : "Rien à encaisser pour l'instant. Respire, c'est propre.",
       summary.overdueCount ? `${summary.overdueCount} facture${summary.overdueCount > 1 ? "s" : ""} en retard à relancer.` : "Aucun retard de paiement. Nickel.",
       ...(sent.count ? [`${sent.count} devis ${sent.count > 1 ? "sont" : "est"} encore en attente de réponse.`] : []),
     ],
@@ -527,13 +521,14 @@ function KpisCard({ devis, factures, serverKpis }) {
   );
 }
 
-function Activity({ movements, go }) {
+function Activity({ movements, go, displayCurrency }) {
   const events = movements.slice(0, 8).map((m) => ({
     id: `${m.kind}-${m.id}`,
     title: `${m.kind === "devis" ? "Devis" : "Facture"} ${m.number}`,
     client: m.client,
     time: m.date,
     amount: parseAmount(m.amount),
+    currency: m.currency || displayCurrency,
     pos: ["payé", "payée", "paye", "paid", "réglée"].includes((m.status || "").toLowerCase()),
     initials: getInitials(m.client),
     color: getEventColor(m.status),
@@ -566,7 +561,7 @@ function Activity({ movements, go }) {
                 </button>
                 {e.amount > 0 && (
                   <span className={"ev__amt" + (e.pos ? " pos" : "")}>
-                    {e.pos ? "+" : ""}{eur(e.amount)}
+                    {e.pos ? "+" : ""}{money(e.amount, e.currency)}
                   </span>
                 )}
               </div>
@@ -582,7 +577,7 @@ function Activity({ movements, go }) {
   );
 }
 
-function PipelineCard({ pipeline }) {
+function PipelineCard({ pipeline, displayCurrency }) {
   const total = pipeline.reduce((s, p) => s + p.count, 0) || 1;
   return (
     <div className="card">
@@ -599,7 +594,7 @@ function PipelineCard({ pipeline }) {
               <span className="pipe__dot" style={{ background: p.color }} />
               <span className="pipe__count">{p.count}</span>
               <span style={{ color: "var(--text-body)" }}>{p.label}</span>
-              <span className="pipe__amt">({eur(p.amount)})</span>
+              <span className="pipe__amt">({money(p.amount, displayCurrency)})</span>
             </div>
           ))}
         </div>
@@ -633,7 +628,7 @@ function ActionsCard({ actions }) {
   );
 }
 
-function TopClientsCard({ topClients, go }) {
+function TopClientsCard({ topClients, go, displayCurrency }) {
   if (!topClients.length) return null;
   return (
     <div className="card">
@@ -643,7 +638,7 @@ function TopClientsCard({ topClients, go }) {
           <div key={i} className="tc__row">
             <span className="tc__rank">{i + 1}</span>
             <span className="tc__name">{c.name}</span>
-            <span className="tc__rev">{eur(c.revenue)}</span>
+            <span className="tc__rev">{money(c.revenue, displayCurrency)}</span>
           </div>
         ))}
       </div>
@@ -652,6 +647,7 @@ function TopClientsCard({ topClients, go }) {
 }
 
 export function Dashboard({ go, clients, devis, factures, summary = null, user = {}, onUpdateFactureStatus, toast }) {
+  const displayCurrency = user?.defaultCurrency || "EUR";
   const dashboard = summary ? dashboardFromSummary(summary, user, go) : getDashboardStats({ clients, devis, factures, user, go });
   const monthlyRevenue = summary ? monthlyRevenueFromSummary(summary) : getMonthlyRevenue(factures);
 
@@ -665,7 +661,7 @@ export function Dashboard({ go, clients, devis, factures, summary = null, user =
         <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} companyName={user.company || ""} />
         <AIZone dashboard={dashboard} go={go} toast={toast} />
         <div className="r4">
-          <PipelineCard pipeline={dashboard.pipeline} />
+          <PipelineCard pipeline={dashboard.pipeline} displayCurrency={displayCurrency} />
           <ActionsCard actions={dashboard.actions} />
         </div>
         <div className="r3">
@@ -676,9 +672,9 @@ export function Dashboard({ go, clients, devis, factures, summary = null, user =
               <KpisCard devis={devis} factures={factures} serverKpis={dashboard.kpis} />
             </div>
           </div>
-          <Activity movements={dashboard.movements} go={go} />
+          <Activity movements={dashboard.movements} go={go} displayCurrency={displayCurrency} />
         </div>
-        <TopClientsCard topClients={dashboard.topClients} go={go} />
+        <TopClientsCard topClients={dashboard.topClients} go={go} displayCurrency={displayCurrency} />
       </div>
     </div>
   );

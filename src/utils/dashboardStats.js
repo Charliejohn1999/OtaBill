@@ -1,8 +1,20 @@
-const EURO_FORMATTER = new Intl.NumberFormat("fr-FR", {
-  style: "currency",
-  currency: "EUR",
-  maximumFractionDigits: 0,
-});
+// Un formateur par devise, mémorisé. Un code inconnu retombe sur EUR plutôt
+// que de casser l'affichage (Intl lève sur les codes invalides).
+const MONEY_FORMATTERS = new Map();
+
+function moneyFormatter(currency) {
+  const code = String(currency || "EUR").trim().toUpperCase();
+  if (!MONEY_FORMATTERS.has(code)) {
+    let formatter;
+    try {
+      formatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: code, maximumFractionDigits: 0 });
+    } catch {
+      formatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+    }
+    MONEY_FORMATTERS.set(code, formatter);
+  }
+  return MONEY_FORMATTERS.get(code);
+}
 
 const STATUS = {
   PAID: new Set(["payé", "payée", "paye", "paid", "réglée", "reglee"]),
@@ -67,8 +79,8 @@ export function toMoneyNumber(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
-export function formatEUR(value) {
-  return EURO_FORMATTER.format(toMoneyNumber(value));
+export function formatMoney(value, currency) {
+  return moneyFormatter(currency).format(toMoneyNumber(value));
 }
 
 export function safeText(value, fallback = "—") {
@@ -178,14 +190,14 @@ function hasIncompleteCompanySettings(user = {}) {
   return required.some((field) => !safeText(user[field], ""));
 }
 
-function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, settingsIncomplete, clients, go }) {
+function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, settingsIncomplete, clients, go, displayCurrency }) {
   const actions = [];
 
   if (overdueInvoices[0]) {
     const invoice = overdueInvoices[0];
     actions.push({
       label: `Relancer ${safeText(invoice.number, "la facture")}`,
-      detail: `${findClientName(clients, invoice.clientId)} · ${formatEUR(invoice.amount)}`,
+      detail: `${findClientName(clients, invoice.clientId)} · ${formatMoney(invoice.amount, invoice.currency || displayCurrency)}`,
       tone: "red",
       onClick: () => go("factures"),
     });
@@ -195,7 +207,7 @@ function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, sett
     const quote = sentQuotes[0];
     actions.push({
       label: `Relancer ${safeText(quote.number, "le devis")}`,
-      detail: `${findClientName(clients, quote.clientId)} · ${formatEUR(quote.amount)}`,
+      detail: `${findClientName(clients, quote.clientId)} · ${formatMoney(quote.amount, quote.currency || displayCurrency)}`,
       tone: "accent",
       onClick: () => go("devis-edit", quote.id),
     });
@@ -222,11 +234,11 @@ function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, sett
   return actions;
 }
 
-function makeSummary({ unpaidInvoices, unpaidTotal, overdueInvoices, sentQuotes }) {
+function makeSummary({ unpaidInvoices, unpaidTotal, overdueInvoices, sentQuotes, displayCurrency }) {
   const lines = [];
 
   if (unpaidInvoices.length > 0) {
-    lines.push(`Tu as ${unpaidInvoices.length} facture${unpaidInvoices.length > 1 ? "s" : ""} à encaisser pour ${formatEUR(unpaidTotal)}.`);
+    lines.push(`Tu as ${unpaidInvoices.length} facture${unpaidInvoices.length > 1 ? "s" : ""} à encaisser pour ${formatMoney(unpaidTotal, displayCurrency)}.`);
   } else {
     lines.push("Rien à encaisser pour l'instant. Respire, c'est propre.");
   }
@@ -251,7 +263,7 @@ function makeMotivation({ overdueInvoices, sentQuotes, unpaidInvoices }) {
   return "Ça avance. Garde le rythme, sans te cramer.";
 }
 
-function makeMovements({ devis, factures, clients, now }) {
+function makeMovements({ devis, factures, clients, now, displayCurrency }) {
   const quoteMovements = devis.map((quote) => ({ doc: quote, kind: "Devis" }));
   const invoiceMovements = factures.map((invoice) => ({ doc: invoice, kind: "Facture" }));
 
@@ -263,7 +275,8 @@ function makeMovements({ devis, factures, clients, now }) {
       kind,
       number: safeText(doc?.number),
       client: findClientName(clients, doc?.clientId),
-      amount: formatEUR(doc?.amount),
+      amount: formatMoney(doc?.amount, doc?.currency || displayCurrency),
+      currency: doc?.currency || displayCurrency,
       status: getMovementStatus(doc, kind, now),
       date: safeText(doc?.date),
       route: kind === "Devis" ? "devis-edit" : "facture-edit",
@@ -280,6 +293,9 @@ export function getDashboardUserName(user = {}) {
 }
 
 export function getDashboardStats({ clients = [], devis = [], factures = [], user = {}, go = () => {}, now = new Date() }) {
+  // Les agrégats sont affichés dans la devise du compte ; chaque document
+  // individuel garde la sienne.
+  const displayCurrency = user?.defaultCurrency || "EUR";
   const paidInvoices = factures.filter(isPaid);
   const unpaidInvoices = factures.filter((invoice) => !isPaid(invoice) && !isDraft(invoice));
   const sentQuotes = devis.filter(isSentQuote);
@@ -322,14 +338,14 @@ export function getDashboardStats({ clients = [], devis = [], factures = [], use
       {
         key: "cashed",
         label: "CA encaissé",
-        value: formatEUR(cashedTotal),
+        value: formatMoney(cashedTotal, displayCurrency),
         detail: `${paidInvoices.length} facture${paidInvoices.length > 1 ? "s" : ""} payée${paidInvoices.length > 1 ? "s" : ""}`,
         tone: "green",
       },
       {
         key: "to_cash",
         label: "À encaisser",
-        value: formatEUR(unpaidTotal),
+        value: formatMoney(unpaidTotal, displayCurrency),
         detail: `${unpaidInvoices.length} facture${unpaidInvoices.length > 1 ? "s" : ""} à suivre`,
         tone: "accent",
       },
@@ -348,8 +364,8 @@ export function getDashboardStats({ clients = [], devis = [], factures = [], use
         tone: "red",
       },
     ],
-    actions: makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, settingsIncomplete, clients, go }),
-    movements: makeMovements({ devis, factures, clients, now }),
-    summary: makeSummary({ unpaidInvoices, unpaidTotal, overdueInvoices, sentQuotes }),
+    actions: makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, settingsIncomplete, clients, go, displayCurrency }),
+    movements: makeMovements({ devis, factures, clients, now, displayCurrency }),
+    summary: makeSummary({ unpaidInvoices, unpaidTotal, overdueInvoices, sentQuotes, displayCurrency }),
   };
 }

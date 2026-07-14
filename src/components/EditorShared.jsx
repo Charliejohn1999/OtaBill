@@ -4,7 +4,7 @@ import {
   Loader2, AlertCircle, ChevronDown, Pen, Check
 } from "lucide-react";
 import { Btn, Badge } from "./primitives";
-import { EUR } from "../utils";
+import { money } from "../utils";
 import { api } from "../utils/api";
 import { isAssujetti } from "../utils/vat";
 import { UNIT_OPTIONS } from "../utils/units";
@@ -276,7 +276,7 @@ function Field({ label, children, className = "" }) {
   );
 }
 
-export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver, vatOptions }) {
+export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver, vatOptions, currency }) {
   const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
   const ctrl = { background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" };
   const hasVat = vatOptions && vatOptions.length > 0;
@@ -307,7 +307,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         </span>
         <span className="text-[11px] font-bold w-6 h-6 rounded-md grid place-items-center shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>{index + 1}</span>
         <div className="flex-1" />
-        <span className="text-[15px] font-bold font-mono" style={{ color: "var(--text)" }}>{EUR(lineTotal)}</span>
+        <span className="text-[15px] font-bold font-mono" style={{ color: "var(--text)" }}>{money(lineTotal, currency)}</span>
         <button onClick={onDuplicate} aria-label={`Dupliquer la ligne ${index + 1}`} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)" }} title="Dupliquer"><Copy size={13} /></button>
         <button onClick={onRemove} aria-label={`Supprimer la ligne ${index + 1}`} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--red)", border: "1px solid var(--border)" }} title="Supprimer"><Trash2 size={13} /></button>
       </div>
@@ -364,24 +364,24 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
   );
 }
 
-export function FinancialSummary({ total, validCount, breakdown }) {
+export function FinancialSummary({ total, validCount, breakdown, currency }) {
   // Assujetti (TVA due) : ventilation HT / TVA par taux / TTC.
   if (breakdown && !breakdown.exempt) {
     return (
       <div className="rounded-xl p-4 mt-3" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
         <div className="flex justify-between items-center mb-1.5">
           <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total HT</span>
-          <span className="text-sm font-semibold font-mono" style={{ color: "var(--text)" }}>{EUR(breakdown.net)}</span>
+          <span className="text-sm font-semibold font-mono" style={{ color: "var(--text)" }}>{money(breakdown.net, currency)}</span>
         </div>
         {breakdown.byRate.map((r, i) => (
           <div key={i} className="flex justify-between items-center text-[12px] mb-0.5" style={{ color: "var(--faint)" }}>
             <span>{r.label}</span>
-            <span className="font-mono">{EUR(r.amount)}</span>
+            <span className="font-mono">{money(r.amount, currency)}</span>
           </div>
         ))}
         <div className="flex justify-between items-center mt-1.5 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
           <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total TTC</span>
-          <span className="text-lg font-bold font-mono" style={{ color: "var(--accent)" }}>{EUR(breakdown.total)}</span>
+          <span className="text-lg font-bold font-mono" style={{ color: "var(--accent)" }}>{money(breakdown.total, currency)}</span>
         </div>
       </div>
     );
@@ -391,14 +391,14 @@ export function FinancialSummary({ total, validCount, breakdown }) {
     <div className="rounded-xl p-4 mt-3" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
       <div className="flex justify-between items-center mb-2">
         <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total HT</span>
-        <span className="text-lg font-bold font-mono" style={{ color: "var(--accent)" }}>{EUR(total)}</span>
+        <span className="text-lg font-bold font-mono" style={{ color: "var(--accent)" }}>{money(total, currency)}</span>
       </div>
       <div className="flex justify-between items-center text-[12px]" style={{ color: "var(--faint)" }}>
         <span>TVA non applicable</span>
       </div>
       <div className="flex justify-between items-center mt-1 pt-2" style={{ borderTop: "1px solid var(--border)" }}>
         <span className="text-[12px] font-medium" style={{ color: "var(--muted)" }}>Total TTC</span>
-        <span className="text-sm font-bold font-mono" style={{ color: "var(--text)" }}>{EUR(total)}</span>
+        <span className="text-sm font-bold font-mono" style={{ color: "var(--text)" }}>{money(total, currency)}</span>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPayload, PDF_CONTRACT_VERSION, serializePreviewLines } from "./pdfService.js";
+import { buildPayload, PDF_CONTRACT_VERSION, resolveDocumentCurrency, serializePreviewLines } from "./pdfService.js";
 import { serializeLine } from "../utils/serialization.js";
 
 // Régression : l'aperçu PDF reçoit des lignes au format API (unités
@@ -61,4 +61,20 @@ test("preview and final share a versioned currency-aware PDF contract builder", 
   assert.equal(payload.contractVersion, 2);
   assert.equal(payload.currency, "CHF");
   assert.equal((payload.document as any).number, "F-2026-0042");
+});
+
+// Régression : l'aperçu d'un brouillon sans devise retombait sur la devise du
+// Country Pack (CH → CHF) au lieu de la devise des réglages — éditeur en EUR,
+// preview en CHF. La chaîne de repli doit être document → réglages → pays.
+test("document currency falls back to account settings before country pack", () => {
+  // Brouillon non enregistré, compte suisse configuré en EUR : l'aperçu doit
+  // montrer EUR, la devise que le document recevra à l'enregistrement.
+  assert.equal(resolveDocumentCurrency(null, "EUR", "CHF"), "EUR");
+  // La devise explicite du document gagne toujours sur les réglages.
+  assert.equal(resolveDocumentCurrency("CHF", "EUR", "CHF"), "CHF");
+  // Sans réglage de devise, la devise du Country Pack reste le dernier repli.
+  assert.equal(resolveDocumentCurrency(null, null, "CHF"), "CHF");
+  assert.equal(resolveDocumentCurrency(undefined, "  eur ", "CHF"), "EUR");
+  // Un réglage invalide ne doit pas produire une devise hors contrat.
+  assert.equal(resolveDocumentCurrency(null, "BTC", "CHF"), "CHF");
 });

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { Search, Star, Plus, Clock, TrendingUp, Heart, X } from "lucide-react";
-import { EUR } from "../utils";
+import { money } from "../utils";
 
 const SECTIONS = [
   { id: "frequent", label: "Fréquentes", icon: TrendingUp },
@@ -29,7 +29,7 @@ function filterAndSort(suggestions, search, section) {
   }
 }
 
-function SuggestionItem({ s, onSelect, compact }) {
+function SuggestionItem({ s, onSelect, compact, currency }) {
   return (
     <button onClick={() => onSelect(s)}
       className="w-full text-left rounded-lg transition-colors hover:opacity-80 group"
@@ -47,16 +47,16 @@ function SuggestionItem({ s, onSelect, compact }) {
         <Plus size={compact ? 12 : 14} className="shrink-0 mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity" style={{ color: "var(--accent)" }} />
       </div>
       <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 ${compact ? "text-[9px]" : "text-[10px]"}`} style={{ color: "var(--faint)" }}>
-        <span className="font-mono font-medium" style={{ color: "var(--text)" }}>{EUR(s.lastPrice)}</span>
-        <span>Moy. {EUR(s.averagePrice)}</span>
-        {s.minPrice !== s.maxPrice && <span>{EUR(s.minPrice)}–{EUR(s.maxPrice)}</span>}
+        <span className="font-mono font-medium" style={{ color: "var(--text)" }}>{money(s.lastPrice, currency)}</span>
+        <span>Moy. {money(s.averagePrice, currency)}</span>
+        {s.minPrice !== s.maxPrice && <span>{money(s.minPrice, currency)}–{money(s.maxPrice, currency)}</span>}
         <span>{s.usageCount}×</span>
       </div>
     </button>
   );
 }
 
-export function SuggestionPanel({ suggestions, onSelect, compact = false }) {
+export function SuggestionPanel({ suggestions, onSelect, compact = false, currency }) {
   const [search, setSearch] = useState("");
   const [section, setSection] = useState("frequent");
 
@@ -96,14 +96,14 @@ export function SuggestionPanel({ suggestions, onSelect, compact = false }) {
              "Les lignes de vos documents apparaîtront ici."}
           </div>
         ) : items.map(s => (
-          <SuggestionItem key={s.id} s={s} onSelect={onSelect} compact={compact} />
+          <SuggestionItem key={s.id} s={s} onSelect={onSelect} compact={compact} currency={currency} />
         ))}
       </div>
     </div>
   );
 }
 
-export function SuggestionDrawer({ suggestions, onSelect, onClose }) {
+export function SuggestionDrawer({ suggestions, onSelect, onClose, currency }) {
   return (
     <div className="otb-suggestion-drawer fixed inset-0 z-50 grid p-4" style={{ background: "rgba(0,0,0,.4)" }} onClick={onClose}>
       <style>{`

@@ -7,7 +7,7 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { BulkConfirmModal } from "../modals/BulkConfirmModal";
 import { PaymentModal } from "../modals/PaymentModal";
-import { EUR } from "../utils";
+import { money } from "../utils";
 import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../utils/invoiceActions";
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
@@ -318,7 +318,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         </span>
         <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
         <span className="otb-doc-muted">{d.date}</span>
-        <Money className="text-right">{EUR(d.amount)}</Money>
+        <Money className="text-right">{money(d.amount, d.currency)}</Money>
         <span className="flex justify-end">
           <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </span>
@@ -351,7 +351,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
             </div>
             <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
           </div>
-          <Money>{EUR(d.amount)}</Money>
+          <Money>{money(d.amount, d.currency)}</Money>
         </div>
         <div className="otb-doc-mobile-card__actions">
           <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>

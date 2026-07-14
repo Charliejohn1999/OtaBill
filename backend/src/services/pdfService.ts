@@ -123,6 +123,22 @@ const userSelect = {
 const ACTIVE_PDF_THEME = "default";
 export const PDF_CONTRACT_VERSION = 2;
 
+// Chaîne de repli unique pour la devise d'un rendu PDF : devise du document
+// (ou du brouillon d'aperçu), sinon devise des réglages du compte, sinon
+// devise du Country Pack. Identique à celle appliquée à la création d'un
+// document (routes devis/factures) : un aperçu non enregistré affiche donc la
+// devise que le document aura réellement à l'enregistrement.
+export function resolveDocumentCurrency(
+  documentCurrency: string | null | undefined,
+  emitterDefaultCurrency: string | null | undefined,
+  packCurrency: string,
+): DocumentCurrency {
+  return normalizeDocumentCurrency(
+    documentCurrency,
+    normalizeDocumentCurrency(emitterDefaultCurrency, packCurrency),
+  );
+}
+
 function normalizePdfTheme(_theme?: string | null) {
   return ACTIVE_PDF_THEME;
 }
@@ -349,7 +365,7 @@ export async function generateDocumentPdf(
     });
     if (!devis) throw new PdfDocumentNotFoundError(docType);
     client = devis.client;
-    documentCurrency = normalizeDocumentCurrency(devis.currency, packFor((user as any)?.countryCode ?? "CH").currency);
+    documentCurrency = resolveDocumentCurrency(devis.currency, (user as any)?.defaultCurrency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (devis.pdfSettings as Record<string, any>) ?? {};
     const validity = resolveValidity(parseValidityMode(devis.validityMode), devis.validityDate);
     document = {
@@ -374,7 +390,7 @@ export async function generateDocumentPdf(
     if (!facture) throw new PdfDocumentNotFoundError(docType);
     loadedFacture = facture;
     client = facture.client;
-    documentCurrency = normalizeDocumentCurrency(facture.currency, packFor((user as any)?.countryCode ?? "CH").currency);
+    documentCurrency = resolveDocumentCurrency(facture.currency, (user as any)?.defaultCurrency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (facture.pdfSettings as Record<string, any>) ?? {};
     document = {
       number: facture.number,
@@ -444,7 +460,7 @@ export async function generateDocumentPdfPreview(
   const { userId, docType, input } = opts;
   const [user, settings] = await loadEmitterAndSettings(prisma, userId);
   const previewPack = packFor(((user as any)?.countryCode as string) ?? "CH");
-  const documentCurrency = normalizeDocumentCurrency(input.currency, previewPack.currency);
+  const documentCurrency = resolveDocumentCurrency(input.currency, (user as any)?.defaultCurrency, previewPack.currency);
 
   const document: Record<string, unknown> = {
     number: input.number ?? "",

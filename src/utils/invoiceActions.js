@@ -1,4 +1,4 @@
-import { EUR } from "./index";
+import { money } from "./index";
 import { downloadDocumentPdfRouted } from "./pdfRender";
 
 export const PAYMENT_METHODS = ["Virement", "Carte", "Espèces", "Chèque", "Autre"];
@@ -81,7 +81,7 @@ export function buildReminderMailto(invoice, client) {
   const body = [
     `Bonjour ${client.name || ""},`,
     "",
-    `Je me permets de revenir vers vous concernant la facture ${invoice.number} d'un montant de ${EUR(Number(invoice.amount) || 0)}.${due}`,
+    `Je me permets de revenir vers vous concernant la facture ${invoice.number} d'un montant de ${money(Number(invoice.amount) || 0, invoice.currency)}.${due}`,
     "",
     "Pouvez-vous me confirmer que le paiement est bien en cours ?",
     "",

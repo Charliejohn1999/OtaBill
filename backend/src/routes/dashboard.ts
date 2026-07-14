@@ -64,11 +64,11 @@ export const dashboardRoutes: FastifyPluginAsync = async (app) => {
       `),
       app.prisma.devis.findMany({
         where: { userId }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 6,
-        select: { id: true, number: true, status: true, amountCts: true, date: true, updatedAt: true, client: { select: { name: true } } },
+        select: { id: true, number: true, status: true, amountCts: true, currency: true, date: true, updatedAt: true, client: { select: { name: true } } },
       }),
       app.prisma.facture.findMany({
         where: { userId }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 6,
-        select: { id: true, number: true, status: true, amountCts: true, date: true, paidAt: true, updatedAt: true, client: { select: { name: true } } },
+        select: { id: true, number: true, status: true, amountCts: true, currency: true, date: true, paidAt: true, updatedAt: true, client: { select: { name: true } } },
       }),
       app.prisma.facture.groupBy({
         by: ["clientId"], where: { userId, kind: "INVOICE", status: "PAID" },
@@ -84,12 +84,12 @@ export const dashboardRoutes: FastifyPluginAsync = async (app) => {
     const movements = [
       ...recentDevis.map((doc) => ({
         id: doc.id, kind: "Devis", number: doc.number, client: doc.client.name,
-        amount: fromCents(doc.amountCts), status: statusLabel("devis", doc.status),
+        amount: fromCents(doc.amountCts), currency: doc.currency, status: statusLabel("devis", doc.status),
         date: doc.date || doc.updatedAt.toISOString(), route: "devis-edit", updatedAt: doc.updatedAt,
       })),
       ...recentFactures.map((doc) => ({
         id: doc.id, kind: "Facture", number: doc.number, client: doc.client.name,
-        amount: fromCents(doc.amountCts), status: statusLabel("facture", doc.status),
+        amount: fromCents(doc.amountCts), currency: doc.currency, status: statusLabel("facture", doc.status),
         date: doc.date || doc.updatedAt.toISOString(), route: "facture-edit", updatedAt: doc.updatedAt,
       })),
     ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, 8).map(({ updatedAt: _updatedAt, ...movement }) => movement);

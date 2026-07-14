@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Search, User, FileText, Receipt, Plus, Sparkles, X, Loader2 } from "lucide-react";
 import { api } from "../utils/api";
-import { EUR } from "../utils";
+import { money } from "../utils";
 import { Badge } from "./primitives";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 
@@ -142,7 +142,7 @@ export function SearchPanel({ go, onClose }) {
                     <span className="otb-search-panel__item-number">{d.number}</span>
                     <span className="otb-search-panel__item-text">{d.client?.name || "—"}</span>
                   </div>
-                  <span className="otb-search-panel__item-amount">{EUR(d.amount)}</span>
+                  <span className="otb-search-panel__item-amount">{money(d.amount, d.currency)}</span>
                   <Badge kind={d.status}>{d.status}</Badge>
                 </button>
               ))}
@@ -161,7 +161,7 @@ export function SearchPanel({ go, onClose }) {
                       <span className="otb-search-panel__item-number">{f.number}</span>
                       <span className="otb-search-panel__item-text">{f.client?.name || "—"}</span>
                     </div>
-                    <span className="otb-search-panel__item-amount">{EUR(f.amount)}</span>
+                    <span className="otb-search-panel__item-amount">{money(f.amount, f.currency)}</span>
                     <Badge kind={displayStatus}>{displayStatus}</Badge>
                   </button>
                 );
