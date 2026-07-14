@@ -7,10 +7,10 @@ import { Avatar, Badge, Button, Card, IconButton } from "../design-system";
 import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
-import { EUR } from "../utils";
+import { money } from "../utils";
 import { isInvoicePaid } from "../utils/invoiceActions";
 
-export function Clients({ go, clients, devis, factures, onAdd, onDelete, hasMore = false, onLoadMore, loadingMore = false, toast }) {
+export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDelete, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [modal, setModal] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const clientDevis = (cId) => devis.filter(d => d.clientId === cId);
@@ -75,7 +75,7 @@ export function Clients({ go, clients, devis, factures, onAdd, onDelete, hasMore
                 <div className="otb-client-stats">
                   <span><b>{clientDevis(c.id).length}</b> devis</span>
                   <span><b>{clientFactures(c.id).length}</b> factures</span>
-                  <Money>{EUR(clientCA(c.id))}</Money>
+                  <Money>{money(clientCA(c.id), user.defaultCurrency)}</Money>
                 </div>
                 <Button variant="ghost" size="sm" iconRight={<ChevronRight />} onClick={() => go("client", c.id)}>
                   Détails
@@ -101,7 +101,7 @@ export function Clients({ go, clients, devis, factures, onAdd, onDelete, hasMore
   );
 }
 
-export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDelete, toast }) {
+export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUpdate, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const c = clients.find(x => x.id === id);
@@ -154,7 +154,7 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
         </div>
 
         <div className="otb-profile-stats">
-          {[["Devis", cd.length], ["Factures", cf.length], ["CA total", EUR(ca)]].map(([k, v]) => (
+          {[["Devis", cd.length], ["Factures", cf.length], ["CA total", money(ca, user.defaultCurrency)]].map(([k, v]) => (
             <div key={k} className="otb-profile-stat">
               <div className="otb-profile-stat__value">{k === "CA total" ? <Money>{v}</Money> : v}</div>
               <div className="otb-profile-stat__label">{k}</div>
@@ -171,7 +171,7 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
                 <div className="otb-history-row__title">{d.lines?.length || 0} ligne{(d.lines?.length || 0) > 1 ? "s" : ""}</div>
                 <div className="otb-history-row__meta">{d.number} · {d.date}</div>
               </div>
-              <Money>{EUR(d.amount)}</Money>
+              <Money>{money(d.amount, d.currency)}</Money>
               <StatusBadge status={d.status} />
             </button>
           )) : (
@@ -186,7 +186,7 @@ export function ClientDetail({ id, go, clients, devis, factures, onUpdate, onDel
                 <div className="otb-history-row__title">Facture</div>
                 <div className="otb-history-row__meta">{f.number} · {f.date}</div>
               </div>
-              <Money>{EUR(f.amount)}</Money>
+              <Money>{money(f.amount, f.currency)}</Money>
               <StatusBadge status={f.status} />
             </button>
           )) : (

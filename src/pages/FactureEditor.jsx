@@ -10,7 +10,7 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
-import { EUR, today } from "../utils";
+import { money, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
@@ -257,9 +257,10 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
   // le backend re-ancre sur la date de création à l'enregistrement).
   const duePreview = resolveDuePreview(dueMode, new Date(), dueCustomDate);
 
+  const docCurrency = existing?.currency || srcDevis?.currency || user.defaultCurrency || null;
   const previewParams = {
     docId: existing?.number || "APERÇU", date: existing?.date || today(),
-    currency: existing?.currency || srcDevis?.currency || null,
+    currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
     lines: validLines, payment, legal, pdfSettings,
@@ -352,7 +353,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
                           {acceptedDevis.length === 0 && <option>Aucun devis accepté</option>}
                           {acceptedDevis.map(d => (
                             <option key={d.id} value={d.id} disabled={alreadyConverted(d.id)}>
-                              {d.number} — {clients.find(c => c.id === d.clientId)?.name} · {EUR(d.amount)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}
+                              {d.number} — {clients.find(c => c.id === d.clientId)?.name} · {money(d.amount, d.currency)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}
                             </option>
                           ))}
                         </select>
@@ -448,8 +449,8 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
                         <span className="text-[11px] font-bold w-5 text-center" style={{ color: "var(--muted)" }}>{i + 1}</span>
                         <span className="flex-1 truncate" style={{ color: "var(--text)" }}>{l.label}</span>
                         <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{l.qty} ×</span>
-                        <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{EUR(l.price)}</span>
-                        <span className="font-mono text-[12px] font-medium" style={{ color: "var(--text)" }}>{EUR((Number(l.qty) || 0) * (Number(l.price) || 0))}</span>
+                        <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{money(l.price, srcDevis?.currency)}</span>
+                        <span className="font-mono text-[12px] font-medium" style={{ color: "var(--text)" }}>{money((Number(l.qty) || 0) * (Number(l.price) || 0), srcDevis?.currency)}</span>
                       </div>
                     ))}
                   </div>
@@ -470,6 +471,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
                           isDragging={dragIdx === i}
                           isDragOver={dragOverIdx === i && dragIdx !== i}
                           vatOptions={vatOptions}
+                          currency={docCurrency}
                         />
                       ))}
                     </div>
@@ -484,7 +486,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
                   </>
                 )}
 
-                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
+                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
                 {qrBillHint(user) && (
                   <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
@@ -564,7 +566,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
 
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}
       {sendDoc && (
         <SendDocumentModal
           docType="facture"

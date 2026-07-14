@@ -5,7 +5,7 @@ import { StatusBadge } from "../components/ListFoundations";
 import { PaymentModal } from "../modals/PaymentModal";
 import { DocPreview } from "../modals/DocPreview";
 import {
-  formatEUR,
+  formatMoney,
   toMoneyNumber,
   safeText,
 } from "../utils/dashboardStats";
@@ -196,7 +196,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
           <span className="kb__card-num">{safeText(doc.number)}</span>
           <span className="kb__card-client">{name}</span>
         </div>
-        <span className="kb__card-amt">{formatEUR(doc.amount)}</span>
+        <span className="kb__card-amt">{formatMoney(doc.amount, doc.currency)}</span>
       </div>
       <div className="kb__card-foot">
         <StatusBadge status={status} />
@@ -215,7 +215,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
   );
 }
 
-export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, hasMoreDevis = false, hasMoreFactures = false, onLoadMoreDevis, onLoadMoreFactures, loadingMore = null, toast }) {
+export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, hasMoreDevis = false, hasMoreFactures = false, onLoadMoreDevis, onLoadMoreFactures, loadingMore = null, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
@@ -229,6 +229,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
     ? (preview.kind === "devis" ? devis : factures).find((x) => x.id === preview.id)
     : null;
 
+  const displayCurrency = user?.defaultCurrency || "EUR";
   const buckets = useMemo(() => {
     const sentQuotes = devis.filter((d) => SENT_SET.has(norm(d.status)));
     const acceptedQuotes = devis.filter((d) => ACCEPTED_SET.has(norm(d.status)));
@@ -402,10 +403,10 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
   ];
 
   const kpis = [
-    { key: "envoyes", label: "Devis envoyés", icon: Icons.send, accent: "var(--info)", value: String(buckets.sentQuotes.length), detail: `${formatEUR(total(buckets.sentQuotes))} en attente` },
-    { key: "acceptes", label: "Devis signés", icon: Icons.check, accent: "var(--accent-fg)", value: String(buckets.acceptedQuotes.length), detail: `${formatEUR(total(buckets.acceptedQuotes))} à facturer` },
-    { key: "encaisser", label: "Factures envoyées", icon: Icons.paiements, accent: "var(--warning)", value: formatEUR(total(buckets.unpaidInvoices)), detail: `${buckets.unpaidInvoices.length} facture${buckets.unpaidInvoices.length > 1 ? "s" : ""}${overdueCount ? ` · ${overdueCount} en retard` : ""}` },
-    { key: "recus", label: "Encaissé", icon: Icons.rapports, accent: "var(--success)", value: formatEUR(total(buckets.paidInvoices)), detail: `${buckets.paidInvoices.length} paiement${buckets.paidInvoices.length > 1 ? "s" : ""}` },
+    { key: "envoyes", label: "Devis envoyés", icon: Icons.send, accent: "var(--info)", value: String(buckets.sentQuotes.length), detail: `${formatMoney(total(buckets.sentQuotes), displayCurrency)} en attente` },
+    { key: "acceptes", label: "Devis signés", icon: Icons.check, accent: "var(--accent-fg)", value: String(buckets.acceptedQuotes.length), detail: `${formatMoney(total(buckets.acceptedQuotes), displayCurrency)} à facturer` },
+    { key: "encaisser", label: "Factures envoyées", icon: Icons.paiements, accent: "var(--warning)", value: formatMoney(total(buckets.unpaidInvoices), displayCurrency), detail: `${buckets.unpaidInvoices.length} facture${buckets.unpaidInvoices.length > 1 ? "s" : ""}${overdueCount ? ` · ${overdueCount} en retard` : ""}` },
+    { key: "recus", label: "Encaissé", icon: Icons.rapports, accent: "var(--success)", value: formatMoney(total(buckets.paidInvoices), displayCurrency), detail: `${buckets.paidInvoices.length} paiement${buckets.paidInvoices.length > 1 ? "s" : ""}` },
   ];
 
   const devisCount = buckets.sentQuotes.length + buckets.acceptedQuotes.length;
@@ -430,7 +431,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
             <span className="kb__col-name">{col.title}</span>
             <span className="kb__col-cnt">{col.items.length}</span>
           </div>
-          <div className="kb__col-amt">{formatEUR(col.total)}</div>
+          <div className="kb__col-amt">{formatMoney(col.total, displayCurrency)}</div>
         </div>
         <div className="kb__col-body">
           {col.items.length === 0 ? (
@@ -475,7 +476,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
             <span className="kb-zone__ic">{Icons.devis({ size: 16 })}</span>
             <span className="kb-zone__t">Devis</span>
             <span className="kb-zone__sp" />
-            <span className="kb-zone__meta">{devisCount} · {formatEUR(devisTotal)}</span>
+            <span className="kb-zone__meta">{devisCount} · {formatMoney(devisTotal, displayCurrency)}</span>
           </div>
           <div className="kb-zone__cols">{cols.slice(0, 2).map(renderCol)}</div>
         </section>
@@ -485,7 +486,7 @@ export function SuiviFinancier({ go, clients, devis, factures, onUpdateDevisStat
             <span className="kb-zone__ic">{Icons.factures({ size: 16 })}</span>
             <span className="kb-zone__t">Factures</span>
             <span className="kb-zone__sp" />
-            <span className="kb-zone__meta">{factureCount} · {formatEUR(factureTotal)}</span>
+            <span className="kb-zone__meta">{factureCount} · {formatMoney(factureTotal, displayCurrency)}</span>
           </div>
           <div className="kb-zone__cols">{cols.slice(2, 4).map(renderCol)}</div>
         </section>

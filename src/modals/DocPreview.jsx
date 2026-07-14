@@ -6,7 +6,7 @@ import { StatusBadge } from "../components/ListFoundations";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { getDocumentPdfBlob } from "../utils/pdfRender";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
-import { formatEUR } from "../utils/dashboardStats";
+import { formatMoney } from "../utils/dashboardStats";
 
 const DP_CSS = `
 .dp__meta{display:flex; align-items:center; gap:12px; margin:-4px 0 14px; flex-wrap:wrap}
@@ -77,7 +77,7 @@ export function DocPreview({ kind, doc, client, go, onClose, onUploadAttachment,
         <span className="dp__meta-num">{doc.number}</span>
         <StatusBadge status={status} />
         <span className="dp__meta-client">{client?.name || "—"}</span>
-        <span className="dp__meta-amt">{formatEUR(doc.amount)}</span>
+        <span className="dp__meta-amt">{formatMoney(doc.amount, doc.currency)}</span>
       </div>
 
       <div className="dp__pdf">

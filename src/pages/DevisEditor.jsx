@@ -12,7 +12,7 @@ import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
-import { EUR } from "../utils";
+import { money } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
@@ -320,9 +320,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
+  const docCurrency = existing?.currency || user.defaultCurrency || null;
   const previewParams = {
     docId: existing?.number || "APERÇU", date: issueDateInput,
-    currency: existing?.currency || null,
+    currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
     subtitle, showSubtitle, validityMode, validityDate,
@@ -458,6 +459,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
                     isDragging={dragIdx === i}
                     isDragOver={dragOverIdx === i && dragIdx !== i}
                     vatOptions={vatOptions}
+                    currency={docCurrency}
                   />
                 ))}
               </div>
@@ -469,7 +471,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
                   <History size={13} /> Réutiliser
                 </button>
               </div>
-              <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} />
+              <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
@@ -532,7 +534,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
           saving={creatingClient}
         />
       )}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}
       {sendDoc && (
         <SendDocumentModal
           docType="devis"
