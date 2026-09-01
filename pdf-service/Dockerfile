@@ -1,4 +1,4 @@
-FROM python:3.12.8-slim-bookworm AS base
+FROM python:3.14.7-slim-bookworm AS base
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpango-1.0-0 \
