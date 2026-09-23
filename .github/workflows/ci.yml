@@ -88,7 +88,9 @@ jobs:
         run: npm ci
 
       - name: Audit dependencies
-        run: npm audit --audit-level=moderate
+        # Même seuil que `npm audit --audit-level=moderate`, avec exceptions
+        # ciblées et datées : voir docs/dependency-audit.md.
+        run: node ../scripts/npm-audit-gate.mjs --level moderate --exceptions npm-audit-exceptions.json
 
       - name: Check country isolation
         run: npm run check:country
