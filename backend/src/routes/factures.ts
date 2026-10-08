@@ -150,6 +150,8 @@ function resolveDueFields(body: FactureBody, anchor: Date) {
   return { dueMode: resolved.dueMode, dueDays: resolved.dueDays, dueDate: resolved.dueDate, due: resolved.due };
 }
 
+const NOT_ACCEPTED_SOURCE_MESSAGE = "Seul un devis accepté peut être converti en facture.";
+
 const includeRelations = {
   client: true,
   lines: { orderBy: { id: "asc" as const } },
@@ -285,7 +287,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
     if (!client) return reply.code(400).send({ error: "Client not found" });
 
-    let sourceDevis: { clientId: string; currency: string; facture: { id: string } | null } | null = null;
+    let sourceDevis: { clientId: string; currency: string; status: string; facture: { id: string } | null } | null = null;
     if (body.devisId) {
       sourceDevis = await app.prisma.devis.findFirst({
         where: { id: body.devisId, userId },
@@ -294,6 +296,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (!sourceDevis) return reply.code(400).send({ error: "Devis not found" });
       if (sourceDevis.clientId !== body.clientId) {
         return reply.code(400).send({ error: "Le client de la facture doit correspondre au devis source." });
+      }
+      if (sourceDevis.status !== "ACCEPTED") {
+        return reply.code(409).send({ error: NOT_ACCEPTED_SOURCE_MESSAGE });
       }
       if (sourceDevis.facture) {
         return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });
@@ -583,6 +588,11 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         if (!sourceDevis) return reply.code(400).send({ error: "Devis not found" });
         if (sourceDevis.clientId !== body.clientId) {
           return reply.code(400).send({ error: "Le client de la facture doit correspondre au devis source." });
+        }
+        // Un brouillon déjà lié garde son lien ; seul un nouveau lien exige
+        // un devis accepté.
+        if (body.devisId !== existing.devisId && sourceDevis.status !== "ACCEPTED") {
+          return reply.code(409).send({ error: NOT_ACCEPTED_SOURCE_MESSAGE });
         }
         if (sourceDevis.facture && sourceDevis.facture.id !== existing.id) {
           return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });

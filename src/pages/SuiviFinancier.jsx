@@ -291,8 +291,9 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
         if (factures.some((f) => f.fromDevis === dragged.id)) {
           toast("Ce devis est déjà facturé");
         } else {
-          await onConvertDevis(dragged.id);
-          toast("Facture créée");
+          const result = await onConvertDevis(dragged.id);
+          const outcome = result?.results?.[0];
+          toast(outcome?.success ? "Facture créée" : outcome?.error || "Aucune conversion effectuée");
         }
       } else if (action === "unpay") {
         await onUpdateFactureStatus(dragged.id, { status: "envoyée" });
