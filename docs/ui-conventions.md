@@ -40,6 +40,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Dates des listes au format unique « 1 oct. 2026 »
 - Toute la ligne ouvre le document (le titre est le bouton clavier) ; case, statut et menu ne declenchent pas l'ouverture
 - Actions secondaires dans un menu « … » (`RowActionsMenu`) : Dupliquer, Telecharger le PDF, Supprimer en dernier et en rouge
+- Onglets de statut : chaque onglet charge ses pages cote serveur (`/page?status=`), fusionnees dans la liste globale ; « En retard » suit la meme definition que le tableau de bord (`backend/src/domain/followUp.ts`), « Emise » et « Envoyee » excluent les factures en retard
 - Actions en masse : `BulkActionBar` en bas de l'ecran
 - Recherche globale : `SearchPanel` (Cmd+K / Ctrl+K), overlay z-90
 
@@ -58,6 +59,13 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Devis : action principale Envoyer, puis Relancer une fois envoye. « Marquer accepte » (accord hors ligne) et « Marquer refuse » passent par une confirmation. Accepte, refuse ou annule : formulaire en lecture seule (`EditorFieldset`), bandeau d'etat, action principale « Creer la facture » ou « Voir la facture » ; les pieces jointes restent modifiables (preuve de signature)
 - Facture : « Emettre » ouvre une confirmation qui explique ce que fige l'emission, avec « Emettre seulement » ou « Emettre et envoyer » ; emise : Envoyer, puis Relancer (email de relance pre-rempli) et « Marquer payee » ; l'echeance est dans Informations generales, la date au format « 1 oct. 2026 »
  ouvre un editeur pre-rempli (client, lignes, conditions, mentions, objet, apparence) ; rien n'est cree avant Enregistrer ; numero, dates, statut, paiement, pieces jointes et lien devis ne sont jamais repris ; un avoir ne se duplique pas
+
+### Tableau de bord et suivi financier
+
+- Chiffres serveur (`/api/dashboard/summary`) sur tout le compte, jamais sur les seuls documents charges ; le suivi financier affiche les memes totaux que le tableau de bord
+- Bloc « A faire » : factures en retard (les plus anciennes d'abord), devis envoyes qui expirent sous 7 jours ou ont expire, devis acceptes sans facture ; 3 lignes par groupe, « Voir les N » ouvre la liste filtree
+- Pipeline devis : brouillon, envoye, accepte ; les refus sont comptes a part, ce n'est pas une etape
+- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 
 ### Settings (Apparence, Settings)
 

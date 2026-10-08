@@ -17,6 +17,12 @@ mais aucun nouveau consommateur ne doit les utiliser.
 `GET /api/dashboard/summary` calcule en base les compteurs, montants payés et
 impayés, retards, six mois de chiffre d'affaires, mouvements récents et meilleurs
 clients. Les chiffres ne dépendent donc jamais de la page actuellement chargée.
+Il fournit aussi le bloc « À faire » (`todo` : factures en retard, devis qui
+expirent sous 7 jours, devis acceptés sans facture) et le total des retards
+(`overdue`). Le retard a une seule définition (`backend/src/domain/followUp.ts`),
+partagée avec le filtre `status=en retard` de `GET /api/factures/page` ; pour
+les factures, `status` filtre le statut affiché (« émise » et « envoyée »
+excluent les factures dont l'échéance est passée).
 
 ## Liens profonds
 

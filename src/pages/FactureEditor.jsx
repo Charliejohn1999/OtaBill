@@ -204,7 +204,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   useEffect(() => {
     if (!openSendOnMount.current || !existing?.issuedAt) return;
     openSendOnMount.current = false;
-    setSendDoc(sendPayload(existing));
+    // Depuis « Émettre et envoyer » : premier envoi ; depuis « Relancer »
+    // (suivi financier) : facture déjà envoyée, donc email de relance.
+    setSendDoc(sendPayload(existing, canRemind));
   }, [existing?.issuedAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const requestIssue = () => {

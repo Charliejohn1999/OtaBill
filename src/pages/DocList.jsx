@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download } from "lucide-react";
 import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
@@ -44,7 +44,7 @@ function Deadline({ kind, doc, factures }) {
 // Les zones interactives d'une ligne ne doivent pas déclencher son ouverture.
 const stop = (e) => e.stopPropagation();
 
-export function DocList({ kind, initialTab = null, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
+export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [tab, setTab] = useState(initialTab || "tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
@@ -57,6 +57,32 @@ export function DocList({ kind, initialTab = null, go, devis, factures, clients,
   const mobile = useMediaQuery(isDevis ? "(max-width: 1023px)" : "(max-width: 1320px)");
   const data = isDevis ? devis : factures;
   const tabs = isDevis ? ["tous", "brouillon", "envoyé", "accepté", "refusé"] : ["tous", "brouillon", "émise", "envoyée", "payée", "en retard"];
+
+  // Onglets filtrés : la liste « Tous » ne contient que les documents les plus
+  // récents. Chaque onglet charge ses propres pages côté serveur (même
+  // définition du statut affiché, « en retard » compris), fusionnées dans la
+  // liste globale pour que les actions (statut, suppression) restent à jour.
+  const [tabPages, setTabPages] = useState({});
+  const loadTab = useCallback(async (tb, cursor = null) => {
+    if (tb === "tous" || !onMergeDocs) return;
+    setTabPages(p => ({ ...p, [tb]: { ...p[tb], loading: true } }));
+    try {
+      const page = await api[isDevis ? "devis" : "factures"].listPage({ limit: 50, status: tb, cursor });
+      onMergeDocs(page.items);
+      setTabPages(p => ({ ...p, [tb]: { cursor: page.nextCursor, loading: false, loaded: true } }));
+    } catch (err) {
+      setTabPages(p => ({ ...p, [tb]: { ...p[tb], loading: false } }));
+      toast("Erreur : " + (err.message || "chargement de l'onglet impossible"));
+    }
+  }, [isDevis, onMergeDocs, toast]);
+  useEffect(() => {
+    if (tab !== "tous" && !tabPages[tab]?.loaded && !tabPages[tab]?.loading) loadTab(tab);
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tabState = tab === "tous" ? null : tabPages[tab];
+  const tabLoading = Boolean(tabState && !tabState.loaded && tabState.loading) || (tab !== "tous" && onMergeDocs && !tabState);
+  const listHasMore = tab === "tous" ? hasMore : Boolean(tabState?.cursor);
+  const listLoadingMore = tab === "tous" ? loadingMore : Boolean(tabState?.loaded && tabState?.loading);
+  const listLoadMore = tab === "tous" ? onLoadMore : () => loadTab(tab, tabState?.cursor);
 
   const rows = useMemo(() => data.filter(d => {
     if (tab === "tous") return true;
@@ -295,10 +321,15 @@ export function DocList({ kind, initialTab = null, go, devis, factures, clients,
 
   const CheckIcon = allVisibleSelected ? CheckSquare : someVisibleSelected ? MinusSquare : Square;
   const pageIcon = isDevis ? FileText : ReceiptText;
-  const emptyTitle = isDevis ? "Aucun devis" : "Aucune facture";
-  const emptyDescription = isDevis
-    ? "Créez un devis pour commencer à structurer vos prestations."
-    : "Créez une facture ou convertissez un devis accepté.";
+  const filtered = tab !== "tous";
+  const emptyTitle = filtered
+    ? `${isDevis ? "Aucun devis" : "Aucune facture"} ${tab}`
+    : isDevis ? "Aucun devis" : "Aucune facture";
+  const emptyDescription = filtered
+    ? "Rien dans cet onglet pour le moment."
+    : isDevis
+      ? "Créez un devis pour commencer à structurer vos prestations."
+      : "Créez une facture ou convertissez un devis accepté.";
 
   const handleStatusChange = async (doc, newStatus) => {
     try {
@@ -419,13 +450,17 @@ export function DocList({ kind, initialTab = null, go, devis, factures, clients,
         <Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Nouveau devis" : "Nouvelle facture"}</Button>
       </div>
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && tabLoading ? (
+        <Card>
+          <div className="py-10 text-center text-sm" style={{ color: "var(--text-muted)" }}>Chargement…</div>
+        </Card>
+      ) : rows.length === 0 ? (
         <Card>
           <EmptyState
             icon={pageIcon}
             title={emptyTitle}
             description={emptyDescription}
-            action={<Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Créer un devis" : "Créer une facture"}</Button>}
+            action={filtered ? null : <Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Créer un devis" : "Créer une facture"}</Button>}
           />
         </Card>
       ) : (
@@ -451,10 +486,10 @@ export function DocList({ kind, initialTab = null, go, devis, factures, clients,
         )
       )}
 
-      {hasMore && (
+      {listHasMore && (
         <div className="flex justify-center mt-5">
-          <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? "Chargement…" : `Charger les ${isDevis ? "devis suivants" : "factures suivantes"}`}
+          <Button variant="secondary" disabled={listLoadingMore} onClick={listLoadMore}>
+            {listLoadingMore ? "Chargement…" : `Charger les ${isDevis ? "devis suivants" : "factures suivantes"}`}
           </Button>
         </div>
       )}

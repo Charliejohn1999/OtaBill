@@ -114,6 +114,16 @@ test("dashboard summary aggregates the whole tenant independently from list page
   assert.equal(summary.paid.amountCts, 30000);
   assert.equal(summary.monthlyRevenue.reduce((sum: number, month: { amountCts: number }) => sum + month.amountCts, 0), 30000);
   assert.ok(summary.movements.length >= 3);
+  // Bloc « À faire » : mêmes définitions que les filtres de liste.
+  assert.equal(summary.overdue.count, summary.overdueCount);
+  assert.equal(summary.todo.overdueCount, summary.overdueCount);
+  assert.ok(Array.isArray(summary.todo.overdue));
+  assert.ok(Array.isArray(summary.todo.expiring));
+  assert.equal(typeof summary.todo.toInvoiceCount, "number");
+
+  const late = await inject({ method: "GET", url: `/api/factures/page?limit=100&status=${encodeURIComponent("en retard")}` });
+  assert.equal(late.statusCode, 200);
+  assert.equal(late.json().items.length, summary.overdueCount);
 });
 
 const quotePayload = (label: string) => ({
