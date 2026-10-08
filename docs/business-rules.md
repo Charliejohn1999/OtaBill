@@ -113,17 +113,26 @@ L'utilisateur doit ensuite déclencher explicitement
 
 ## TVA
 
-### Regime par defaut
+### Regime et mention
 
-**TVA non applicable, art. 293 B du CGI** — regime de franchise en base de TVA pour les micro-entrepreneurs et petites structures.
+Le regime TVA vient du profil emetteur (`User.vatRegime`) et du Country Pack
+(`backend/src/countries/`). Le backend calcule le bloc `vat` (exonere ou non,
+ventilation par taux) ; aucun texte saisi n'influence le calcul.
 
-### Logique dans le code
+Mention d'exoneration imprimee sous le total (`documentVatMention`) :
 
-- Le texte de mention TVA est configurable dans `DocumentSettings.vatMention`
-- Le generateur PDF detecte automatiquement le regime :
-  - Si le texte contient « 293 B » ou « non applicable » → TVA = 0, pas de ligne TVA
-  - Sinon → TVA = 20 % du total HT
-- Toggle `showVatMention` pour afficher/masquer la mention sur le document
+| Situation | Mention |
+|---|---|
+| TVA facturee (montant TVA > 0) | aucune |
+| Franchise, Suisse | « TVA non applicable — prestataire non assujetti (art. 10 LTVA). » |
+| Franchise, France | « TVA non applicable, art. 293 B du CGI. » |
+| Assujetti avec lignes a 0 % | aucune mention automatique |
+| `DocumentSettings.vatMention` personnalise | remplace la mention du pays, uniquement quand la TVA est a 0 |
+
+L'ancien texte par defaut « TVA non applicable, art. 293 B du CGI » enregistre
+dans les reglages est traite comme « non personnalise » : il ne masque plus la
+mention du pays de l'emetteur. Toggle `showVatMention` pour afficher/masquer la
+mention.
 
 ## Echeances et paiement
 
@@ -197,7 +206,7 @@ transmet et le backend le stocke par document.
 
 | Champ | Defaut | Usage |
 |---|---|---|
-| `vatMention` | « TVA non applicable, art. 293 B du CGI » | Sous le total |
+| `vatMention` | Mention du Country Pack (voir TVA) | Sous le total, seulement si la TVA est a 0 |
 | `approvalMention` | « Bon pour accord » | Case signature (devis, optionnel sur facture) |
 | `termsAndConditions` | — | CGV |
 | `footerText` | « Document genere avec OtaBill » | Pied de page |

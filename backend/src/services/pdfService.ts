@@ -2,7 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { fromCents, fromMilli } from "../domain/money.js";
-import { packFor } from "../countries/index.js";
+import { documentIdLabelFor, documentVatMention, packFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
@@ -289,10 +289,17 @@ export function buildPayload(args: {
       country: args.client.country ?? null,
       siret: args.client.siret ?? null,
       vatNumber: args.client.vatNumber ?? null,
+      // Libellé de l'identifiant selon le pays du client (« N° IDE », « N° SIRET »).
+      idLabel: documentIdLabelFor(args.client.country),
     },
-    emitter: args.emitter ?? {},
+    emitter: {
+      ...(args.emitter ?? {}),
+      idLabel: packFor((args.emitter as any)?.countryCode ?? "CH").documentIdLabel,
+    },
     settings: {
-      vatMention: args.settings.vatMention,
+      // Mention du pays et du régime de l'émetteur ; jamais de mention
+      // d'exonération sous une TVA facturée (voir countries/index.ts).
+      vatMention: documentVatMention(args.vat, args.settings.vatMention),
       showVatMention: args.settings.showVatMention,
       approvalMention: args.settings.approvalMention,
       showApprovalMention: args.settings.showApprovalMention,

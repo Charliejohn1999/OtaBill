@@ -14,9 +14,9 @@ export function Badge({ kind, children }) {
   const dot = { brouillon: CircleDot, envoyé: Send, envoyée: Send, accepté: Check, refusé: X, payé: CircleCheck, payée: CircleCheck, impayé: Clock, retard: AlertCircle, "en retard": AlertCircle }[kind] || CircleDot;
   const Ico = dot;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize"
+    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
       style={{ color: `var(${c})`, background: `var(${bg})` }}>
-      <Ico size={12} /> {children}
+      <Ico size={12} /> {typeof children === "string" ? children.charAt(0).toUpperCase() + children.slice(1) : children}
     </span>
   );
 }

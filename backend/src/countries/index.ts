@@ -15,4 +15,35 @@ export function packFor(country: CountryCode | string): CountryPack {
   return pack;
 }
 
+// Pack correspondant à un pays saisi librement (adresse client : « CH »,
+// « Suisse », « France »…), ou null s'il n'est pas couvert.
+export function packForCountryName(country: string | null | undefined): CountryPack | null {
+  const name = String(country ?? "").trim().toLowerCase();
+  if (!name) return null;
+  return Object.values(PACKS).find((pack) => pack.countryNames.includes(name)) ?? null;
+}
+
+// Libellé de l'identifiant entreprise imprimé sur un PDF pour ce pays.
+export function documentIdLabelFor(country: string | null | undefined): string {
+  return packForCountryName(country)?.documentIdLabel ?? "N° d'identification";
+}
+
+// Ancien texte par défaut des réglages PDF, identique pour tous les pays :
+// il ne doit plus masquer la mention légale du pays de l'émetteur.
+const LEGACY_DEFAULT_VAT_MENTION = /^tva non applicable,? art\.? 293 ?b du cgi\.?$/i;
+
+// Mention TVA imprimée sous les totaux. Une TVA facturée n'a jamais de
+// mention d'exonération ; sinon la mention du pays et du régime, sauf texte
+// personnalisé par l'utilisateur (différent de l'ancien défaut).
+export function documentVatMention(
+  vat: { exempt: boolean; mention: string | null } | null | undefined,
+  custom: string | null | undefined,
+): string | null {
+  const text = String(custom ?? "").trim();
+  if (!vat) return text || null;
+  if (!vat.exempt) return null;
+  if (!text || LEGACY_DEFAULT_VAT_MENTION.test(text)) return vat.mention;
+  return text;
+}
+
 export type { CountryCode, CountryPack, VatRate, VatRegime } from "./types.js";

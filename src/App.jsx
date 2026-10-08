@@ -280,6 +280,24 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate, route.id, route.view, user]);
 
+  // Facture ouverte depuis un devis accepté (tableau de bord) : le devis source
+  // peut être hors de la page chargée, on le récupère pour la conversion.
+  const sourceDevisId = route.view === "facture-new" ? route.prefill?.fromDevis : null;
+  useEffect(() => {
+    if (!user || !sourceDevisId || devis.some((item) => item.id === sourceDevisId)) return undefined;
+    let cancelled = false;
+    void api.devis.get(sourceDevisId).then(async (item) => {
+      const relatedClient = item.clientId && !clients.some((client) => client.id === item.clientId)
+        ? await api.clients.get(item.clientId)
+        : null;
+      if (cancelled) return;
+      setDevis((current) => current.some((entry) => entry.id === item.id) ? current : [item, ...current]);
+      if (relatedClient) setClients((current) => current.some((entry) => entry.id === relatedClient.id) ? current : [relatedClient, ...current]);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceDevisId, user]);
+
   const anonymousFallback = (
     <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
       <AppLoader />
@@ -554,17 +572,17 @@ export default function App() {
       case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} hasMoreDevis={Boolean(pageCursors.devis)} hasMoreFactures={Boolean(pageCursors.factures)} onLoadMoreDevis={() => loadMoreResource("devis")} onLoadMoreFactures={() => loadMoreResource("factures")} loadingMore={loadingMore} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} user={user} onAdd={addClient} onDelete={deleteClient} hasMore={Boolean(pageCursors.clients)} onLoadMore={() => loadMoreResource("clients")} loadingMore={loadingMore === "clients"} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList kind="devis" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
+      case "devis": return <DocList key="devis-list" kind="devis" initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
       // Clé par route : passer d'un document à sa copie (ou à un autre)
       // remonte l'éditeur au lieu de garder l'état du précédent.
       case "devis-new": return <DevisEditor key={`devis-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
       case "devis-edit": return <DevisEditor key={`devis-edit-${route.id}`} go={go} toast={toast} id={route.id} clients={clients} devis={devis} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
-      case "factures": return <DocList kind="factures" go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
+      case "factures": return <DocList key="factures-list" kind="factures" initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
       case "facture-new": return <FactureEditor key={`facture-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} />;
       case "facture-edit": return <FactureEditor key={`facture-edit-${route.id}`} go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
-      case "assistant": return <Assistant go={go} user={user} />;
+      case "assistant": return <Assistant key={`assistant-${location.key}`} go={go} user={user} prefill={route.prefill} />;
       // Protection visuelle : un non-administrateur est renvoyé au tableau de
       // bord. La sécurité réelle reste assurée côté Fastify (requireAdmin).
       case "admin": return user.role === "ADMIN"

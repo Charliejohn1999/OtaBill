@@ -29,8 +29,10 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
 
-  const [mode, setMode] = useState(existing?.fromDevis ? "convert" : "manual");
-  const [src, setSrc] = useState(existing?.fromDevis || acceptedDevis[0]?.id || "");
+  // prefill.fromDevis / prefill.mode : ouverture depuis le tableau de bord,
+  // directement en conversion d'un devis accepté.
+  const [mode, setMode] = useState(existing?.fromDevis || (!existing && (prefill?.fromDevis || prefill?.mode === "convert")) ? "convert" : "manual");
+  const [src, setSrc] = useState(existing?.fromDevis || prefill?.fromDevis || acceptedDevis[0]?.id || "");
   const [clientId, setClientId] = useState(existing?.clientId || prefill?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(normalizeEditorLine);

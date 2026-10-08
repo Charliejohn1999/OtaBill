@@ -74,6 +74,8 @@ def _emitter_block(emitter: dict, settings: dict) -> dict:
         "phone": (emitter.get("phone") or None) if show_phone else None,
         "address_lines": _address_lines(emitter) if show_address else [],
         "siret": (emitter.get("siret") or None) if show_siret else None,
+        # Libellé fourni par le backend selon le pays (« N° IDE », « N° SIRET »).
+        "id_label": emitter.get("idLabel") or "N° d'identification",
         "vat_number": (emitter.get("vatNumber") or None) if show_vat else None,
     }
 
@@ -90,6 +92,7 @@ def _client_block(client: dict) -> dict:
         "name": client.get("name") or "",
         "address_lines": list(address_lines),
         "siret": client.get("siret") or None,
+        "id_label": client.get("idLabel") or "N° d'identification",
         "vat_number": client.get("vatNumber") or None,
     }
 

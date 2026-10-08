@@ -191,3 +191,20 @@ def test_empty_document_preview_invites_to_add_lines(fixture, label):
 
     payload["style"] = {"showColumnNumber": False}
     assert 'colspan="5"' in _render_html(build_context(payload), theme="default")
+
+
+def test_identifier_labels_follow_the_payload():
+    # Le libellé de l'identifiant vient du Country Pack (IDE suisse, SIRET
+    # français) ; sans libellé, un intitulé neutre remplace « N° SIRET ».
+    payload = json.loads((FIXTURES / "devis.json").read_text(encoding="utf-8"))
+    payload["emitter"]["idLabel"] = "N° IDE"
+    payload["client"]["idLabel"] = "N° SIRET"
+    html = _render_html(build_context(payload), theme="default")
+    assert f"N° IDE : {payload['emitter']['siret']}" in html
+    assert f"N° SIRET : {payload['client']['siret']}" in html
+
+    payload["emitter"].pop("idLabel")
+    payload["client"].pop("idLabel")
+    html = _render_html(build_context(payload), theme="default")
+    assert "N° SIRET" not in html
+    assert "N° d'identification" in html or "N° d&#39;identification" in html

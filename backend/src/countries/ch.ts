@@ -74,6 +74,8 @@ export const chPack: CountryPack = {
   currency: "CHF",
   locale: "fr-CH",
   companyIdLabel: "IDE/UID",
+  documentIdLabel: "N° IDE",
+  countryNames: ["ch", "suisse", "switzerland", "schweiz", "svizzera"],
 
   vatRates(prisma, at = new Date()) {
     return vatRatesFor(prisma, "CH", at, this.locale);
