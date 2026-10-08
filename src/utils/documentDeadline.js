@@ -18,6 +18,7 @@ const strip = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().re
 // minuit, ou null.
 export function parseDocumentDate(value) {
   if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : new Date(value.getFullYear(), value.getMonth(), value.getDate());
   const text = String(value).trim();
   let m = text.match(/^(\d{4})-(\d{2})-(\d{2})(T.*)?$/);
   if (m && !m[4]) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));

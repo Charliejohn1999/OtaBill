@@ -32,7 +32,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ### Listes (Clients, Devis, Factures)
 
 - Toolbar : titre + meta a gauche, bouton action primaire a droite
-- Clients : grille responsive (`auto-fit`, min 280px)
+- Clients : tableau (client, activite, a encaisser, encaisse, derniere activite, menu « … ») avec recherche et tri ; tri par defaut : retards puis montants dus puis activite (`src/utils/clientStats.js`) ; montants jamais additionnes entre devises
+- Fiche client : actions Nouveau devis / Nouvelle facture (editeur pre-rempli avec le client), chiffres Encaisse / A encaisser / En retard / Devis en cours, coordonnees completes, historique avec titres et echeances
 - Devis / Factures : tableau avec colonnes triables
 - Ligne de liste devis / factures : titre (objet, sinon premiere prestation + nombre d'autres) au-dessus de « client · numero » (`src/utils/documentTitle.js`), puis validite ou echeance, date, montant dans la devise du document, statut ; meme titre sur les cartes du suivi financier
 - Colonne validite / echeance (`src/utils/documentDeadline.js`) : ce qui appelle une action (« Expire dans 3 jours », « A facturer », « Facture F-… », « En retard de 5 jours », « Payee le … ») ; tons warning / danger / success du DS
