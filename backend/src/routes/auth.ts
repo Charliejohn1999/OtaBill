@@ -185,18 +185,10 @@ const profileSchema = {
   },
 };
 
-const REQUIRED_PROFILE_FIELDS = [
-  ["company", "Renseignez le nom de l'entreprise."],
-  ["address", "Renseignez l'adresse de l'entreprise."],
-  ["postalCode", "Renseignez le code postal."],
-  ["city", "Renseignez la ville."],
-  ["country", "Renseignez le pays."],
-  ["email", "Renseignez une adresse e-mail professionnelle."],
-  ["siret", "Renseignez le numéro d'identification de l'entreprise."],
-  ["defaultCurrency", "Choisissez la devise utilisée."],
-] as const;
-
-type ProfileFieldName = typeof REQUIRED_PROFILE_FIELDS[number][0];
+// Les champs d'entreprise requis pour émettre un document ne bloquent pas
+// l'enregistrement des réglages : l'émission les contrôle
+// (countries/shared.ts) et l'écran Réglages liste ceux qui manquent.
+type ProfileFieldName = "email" | "siret";
 type ProfileFieldErrors = Partial<Record<ProfileFieldName, string>>;
 const GOOGLE_STATE_COOKIE = "otabill_google_state";
 const GOOGLE_STATE_TTL_SECONDS = 10 * 60;
@@ -206,12 +198,10 @@ function textField(source: Record<string, unknown>, key: ProfileFieldName) {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function validateProfessionalProfile(source: Record<string, unknown>) {
+// Valeurs renseignées mais mal formées : seules erreurs qui empêchent
+// d'enregistrer. Un champ vide reste enregistrable (profil en cours).
+function validateProfileFormat(source: Record<string, unknown>) {
   const fieldErrors: ProfileFieldErrors = {};
-
-  REQUIRED_PROFILE_FIELDS.forEach(([key, message]) => {
-    if (!textField(source, key)) fieldErrors[key] = message;
-  });
 
   const email = textField(source, "email");
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -649,7 +639,7 @@ export function makeAuthRoutes(
     }
 
     const merged = { ...existing, ...body } as Record<string, unknown>;
-    const fieldErrors: Record<string, string> = validateProfessionalProfile(merged);
+    const fieldErrors: Record<string, string> = validateProfileFormat(merged);
     // L'adresse de réponse est optionnelle mais, si fournie, doit être valide.
     const replyTo = typeof body.emailReplyTo === "string" ? body.emailReplyTo.trim() : "";
     if (replyTo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {
@@ -657,7 +647,7 @@ export function makeAuthRoutes(
     }
     if (Object.keys(fieldErrors).length > 0) {
       return reply.code(422).send({
-        error: "Complétez les informations obligatoires de l'entreprise.",
+        error: "Certaines informations sont mal renseignées.",
         fieldErrors,
       });
     }

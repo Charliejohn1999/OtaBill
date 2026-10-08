@@ -1,91 +1,146 @@
 import React, { useState, useEffect } from "react";
-import { Save, Loader2, Palette, ArrowRight, LogOut } from "lucide-react";
+import { Save, Loader2, Palette, ArrowRight, LogOut, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
+import { profileFormatErrors, missingProfileFields, PROFILE_FIELD_LABELS } from "../utils/profileSettings";
 
-const REQUIRED_PROFILE_LABELS = {
-  name: "Nom complet",
-  initials: "Initiales",
-  company: "Nom de l'entreprise",
-  email: "Email",
-  address: "Adresse",
-  postalCode: "Code postal",
-  city: "Ville",
-  country: "Pays",
-  siret: "Numéro d'identification",
-  defaultCurrency: "Devise par défaut",
-};
+const fieldId = (key) => `settings-${key}`;
 
-const REQUIRED_PROFILE_FIELDS = Object.keys(REQUIRED_PROFILE_LABELS);
-
-function validateProfileForm(form) {
-  const errors = {};
-  REQUIRED_PROFILE_FIELDS.forEach((key) => {
-    if (!String(form[key] || "").trim()) {
-      errors[key] = `${REQUIRED_PROFILE_LABELS[key]} est obligatoire.`;
-    }
-  });
-  if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(form.email).trim())) {
-    errors.email = "Adresse e-mail invalide.";
-  }
-  if (form.siret && String(form.siret).trim().length < 3) {
-    errors.siret = "Le numéro d'identification est trop court.";
-  }
-  return errors;
+function focusField(key) {
+  const el = typeof document !== "undefined" && document.getElementById(fieldId(key));
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.focus({ preventScroll: true });
 }
 
-function Field({ label, value, onChange, placeholder, type = "text", half, disabled, required, error, help }) {
+function FieldShell({ label, required, half, help, error, hint, children }) {
   return (
-    <label className={half ? "flex-1 min-w-[200px]" : "w-full"} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>
-        {label}{required && <span aria-hidden="true" style={{ color: "var(--red)", marginLeft: 3 }}>*</span>}
+    <label className={half ? "flex-1 min-w-[130px]" : "w-full"} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
+        {label}{required && <span aria-hidden="true" style={{ color: "var(--warning-fg)", marginLeft: 3 }}>*</span>}
       </span>
+      {children}
+      {error
+        ? <span className="text-[11px] font-medium" style={{ color: "var(--danger)" }}>{error}</span>
+        : hint
+          ? <span className="text-[11px] font-medium" style={{ color: "var(--warning-fg)" }}>{hint}</span>
+          : help && <span className="text-[11px]" style={{ color: "var(--text-subtle)" }}>{help}</span>}
+    </label>
+  );
+}
+
+const controlStyle = (error, hint, disabled) => ({
+  background: "var(--surface2)",
+  border: `1px solid ${error ? "var(--danger)" : hint ? "var(--warning)" : "var(--border)"}`,
+  color: disabled ? "var(--text-subtle)" : "var(--text)",
+  opacity: disabled ? 0.6 : 1,
+});
+
+function Field({ name, label, value, onChange, placeholder, type = "text", half, disabled, required, error, hint, help }) {
+  return (
+    <FieldShell label={label} required={required} half={half} help={help} error={error} hint={hint}>
       <input
+        id={fieldId(name)}
         type={type}
         value={value || ""}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
-        className="px-3 py-2.5 rounded-xl text-sm outline-none"
+        className="px-3 py-2 rounded-xl text-sm outline-none"
         aria-invalid={Boolean(error)}
-        style={{ background: "var(--surface2)", border: `1px solid ${error ? "var(--red)" : "var(--border)"}`, color: disabled ? "var(--faint)" : "var(--text)", opacity: disabled ? 0.6 : 1 }}
+        style={controlStyle(error, hint, disabled)}
       />
-      {help && <span className="text-[11px]" style={{ color: "var(--faint)" }}>{help}</span>}
-      {error && <span className="text-[11px] font-medium" style={{ color: "var(--red)" }}>{error}</span>}
-    </label>
+    </FieldShell>
   );
 }
 
-function TextArea({ label, value, onChange, placeholder, rows = 3, help, error }) {
+function SelectField({ name, label, value, onChange, options, half, required, help }) {
   return (
-    <label className="w-full" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>{label}</span>
+    <FieldShell label={label} required={required} half={half} help={help}>
+      <select
+        id={fieldId(name)}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        className="px-3 py-2 rounded-xl text-sm outline-none"
+        style={controlStyle()}
+      >
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </FieldShell>
+  );
+}
+
+function TextArea({ name, label, value, onChange, placeholder, rows = 3, help }) {
+  return (
+    <FieldShell label={label} help={help}>
       <textarea
+        id={fieldId(name)}
         value={value || ""}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        className="px-3 py-2.5 rounded-xl text-sm outline-none resize-none"
-        aria-invalid={Boolean(error)}
-        style={{ background: "var(--surface2)", border: `1px solid ${error ? "var(--red)" : "var(--border)"}`, color: "var(--text)" }}
+        className="px-3 py-2 rounded-xl text-sm outline-none resize-none"
+        style={controlStyle()}
       />
-      {help && <span className="text-[11px]" style={{ color: "var(--faint)" }}>{help}</span>}
-      {error && <span className="text-[11px] font-medium" style={{ color: "var(--red)" }}>{error}</span>}
-    </label>
+    </FieldShell>
   );
 }
 
 function Section({ title, description, children }) {
   return (
     <Card>
-      <div className="flex items-start justify-between gap-3 mb-5">
-        <div>
-          <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>{title}</h3>
-          {description && <p className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>{description}</p>}
-        </div>
+      <div className="mb-4">
+        <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>{title}</h3>
+        {description && <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>{description}</p>}
       </div>
       <div className="flex flex-wrap gap-3">{children}</div>
     </Card>
+  );
+}
+
+function Column({ title, children }) {
+  return (
+    <div className="flex flex-col gap-4 min-w-0">
+      <div className="text-[11px] font-semibold uppercase tracking-wide px-1" style={{ color: "var(--text-subtle)" }}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function ProfileStatus({ missing }) {
+  if (missing.length === 0) {
+    return (
+      <div className="flex items-center gap-2 rounded-2xl px-4 py-3 text-sm" style={{ background: "var(--success-subtle)", color: "var(--success-fg)" }}>
+        <CheckCircle2 size={16} />
+        Profil complet : vos devis et factures peuvent être émis.
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-2xl px-4 py-3" style={{ background: "var(--warning-subtle)", border: "1px solid var(--warning)" }}>
+      <div className="flex items-start gap-2 text-sm" style={{ color: "var(--warning-fg)" }}>
+        <AlertTriangle size={16} className="shrink-0 mt-0.5" />
+        <div className="flex-1">
+          <div className="font-semibold">
+            {missing.length === 1 ? "1 information à compléter" : `${missing.length} informations à compléter`} pour émettre vos factures
+          </div>
+          <div className="text-xs mt-0.5">Vous pouvez enregistrer vos réglages dès maintenant et compléter le reste plus tard.</div>
+          <div className="flex flex-wrap gap-1.5 mt-2.5">
+            {missing.map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => focusField(key)}
+                className="px-2.5 py-1 rounded-full text-xs font-medium"
+                style={{ background: "var(--surface)", color: "var(--warning-fg)", border: "1px solid var(--warning)" }}
+              >
+                {PROFILE_FIELD_LABELS[key]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -129,18 +184,7 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         countryCode: user.countryCode || "CH",
         vatRegime: user.vatRegime || "FRANCHISE",
       });
-      setFieldErrors(validateProfileForm({
-        name: user.name || "",
-        initials: user.initials || "",
-        company: user.company || "",
-        email: user.email || "",
-        address: user.address || "",
-        postalCode: user.postalCode || "",
-        city: user.city || "",
-        country: user.country || "",
-        siret: user.siret || "",
-        defaultCurrency: user.defaultCurrency || "EUR",
-      }));
+      setFieldErrors({});
       setDirty(false);
     }
   }, [user]);
@@ -151,15 +195,18 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
     setDirty(true);
   };
 
+  const missing = missingProfileFields(form);
+  const hint = (key) => (missing.includes(key) ? "À compléter" : "");
+
   const save = async () => {
-    const errors = validateProfileForm(form);
-    const replyTo = String(form.emailReplyTo || "").trim();
-    if (replyTo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyTo)) {
-      errors.emailReplyTo = "Adresse de réponse invalide.";
-    }
+    // Seules les valeurs mal formées bloquent l'enregistrement ; les champs
+    // vides sont signalés mais n'empêchent pas d'enregistrer le reste.
+    const errors = profileFormatErrors(form);
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) {
-      toast("Complétez les champs obligatoires.");
+    const invalid = Object.keys(errors);
+    if (invalid.length > 0) {
+      toast(`Erreur : impossible d'enregistrer, vérifiez ${invalid.map((k) => `« ${PROFILE_FIELD_LABELS[k]} »`).join(", ")}.`);
+      focusField(invalid[0]);
       return;
     }
 
@@ -170,16 +217,20 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
       const updated = await api.auth.updateProfile(payload);
       onUserUpdate(updated);
       setDirty(false);
-      toast("Paramètres enregistrés");
+      toast(missing.length === 0
+        ? "Paramètres enregistrés"
+        : `Paramètres enregistrés. ${missing.length === 1 ? "Il reste 1 information" : `Il reste ${missing.length} informations`} à compléter pour émettre vos factures.`);
     } catch (err) {
-      if (err.fieldErrors) setFieldErrors(err.fieldErrors);
+      if (err.fieldErrors) {
+        setFieldErrors(err.fieldErrors);
+        const first = Object.keys(err.fieldErrors)[0];
+        if (first) focusField(first);
+      }
       toast("Erreur : " + err.message);
     } finally {
       setSaving(false);
     }
   };
-
-  const hasMissingRequiredProfile = Object.values(fieldErrors).some(Boolean);
 
   // Preview de l'identité d'envoi : mêmes règles de repli que le backend.
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -190,12 +241,13 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
   const resolvedReplyTo = (!replyToInvalid && replyToRaw) || form.email || "";
 
   return (
-    <div className="max-w-6xl mx-auto p-6 pb-24 flex flex-col gap-5" style={{ animation: "slideUp .25s ease" }}>
-      <div className="flex items-center justify-between gap-3">
+    <div className="max-w-[1400px] mx-auto px-6 pb-24 flex flex-col gap-5" style={{ animation: "slideUp .25s ease" }}>
+      <div className="sticky top-0 z-10 -mx-6 px-6 py-4 flex items-center justify-between gap-3"
+        style={{ background: "var(--bg-app)", borderBottom: "1px solid var(--border)" }}>
         <div>
-          <h2 className="text-lg font-bold" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>Paramètres</h2>
-          <p className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>
-            Profil, coordonnées et design de vos documents.
+          <h2 className="text-lg font-bold" style={{ color: "var(--text-strong)", fontFamily: "var(--display)" }}>Paramètres</h2>
+          <p className="text-xs mt-0.5" style={{ color: dirty ? "var(--warning-fg)" : "var(--text-subtle)" }}>
+            {dirty ? "Modifications non enregistrées" : "Profil, coordonnées et préférences de vos documents."}
           </p>
         </div>
         <Btn onClick={save} disabled={!dirty || saving}>
@@ -204,186 +256,158 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         </Btn>
       </div>
 
-      {hasMissingRequiredProfile && (
-        <div className="rounded-2xl px-4 py-3 text-sm" style={{ background: "var(--amber-soft)", color: "var(--amber)", border: "1px solid var(--amber)" }}>
-          Complétez les informations obligatoires de votre entreprise pour obtenir des devis et factures professionnels.
-        </div>
-      )}
+      <ProfileStatus missing={missing} />
 
-      <div className="grid xl:grid-cols-2 gap-5">
-        <Section title="Identité" description="Nom et entreprise affichés sur vos documents.">
-          <Field label="Nom complet" value={form.name} onChange={set("name")} placeholder="Votre nom" half required error={fieldErrors.name} />
-          <Field label="Initiales" value={form.initials} onChange={set("initials")} placeholder="Initiales" half required error={fieldErrors.initials} />
-          <Field label="Nom de l'entreprise" value={form.company} onChange={set("company")} placeholder="Nom de votre entreprise" required error={fieldErrors.company} />
-        </Section>
+      <div className="grid gap-5 xl:grid-cols-3 items-start">
+        <Column title="Entreprise">
+          <Section title="Identité" description="Nom et entreprise affichés sur vos documents.">
+            <Field name="name" label="Nom complet" value={form.name} onChange={set("name")} placeholder="Votre nom" half required error={fieldErrors.name} />
+            <Field name="initials" label="Initiales" value={form.initials} onChange={set("initials")} placeholder="Initiales" half required error={fieldErrors.initials} help="1 à 4 caractères." />
+            <Field name="company" label="Nom de l'entreprise" value={form.company} onChange={set("company")} placeholder="Nom de votre entreprise" required hint={hint("company")} />
+          </Section>
 
-        <Section title="Coordonnées" description="Adresse et contact.">
-          <Field label="Email" value={form.email} onChange={() => {}} placeholder="Adresse e-mail professionnelle" half disabled required error={fieldErrors.email} />
-          <Field label="Téléphone" value={form.phone} onChange={set("phone")} placeholder="Téléphone professionnel" half />
-          <Field label="Adresse" value={form.address} onChange={set("address")} placeholder="Adresse de l'entreprise" required error={fieldErrors.address} />
-          <Field label="Code postal" value={form.postalCode} onChange={set("postalCode")} placeholder="Code postal" half required error={fieldErrors.postalCode} />
-          <Field label="Ville" value={form.city} onChange={set("city")} placeholder="Ville" half required error={fieldErrors.city} />
-          <Field label="Pays" value={form.country} onChange={set("country")} placeholder="Pays" half required error={fieldErrors.country} />
-        </Section>
+          <Section title="Coordonnées" description="Adresse et contact.">
+            <Field name="email" label="Email" value={form.email} onChange={() => {}} placeholder="Adresse e-mail professionnelle" disabled required error={fieldErrors.email} />
+            <Field name="phone" label="Téléphone" value={form.phone} onChange={set("phone")} placeholder="Téléphone professionnel" />
+            <Field name="address" label="Adresse" value={form.address} onChange={set("address")} placeholder="Adresse de l'entreprise" required hint={hint("address")} />
+            <Field name="postalCode" label="Code postal" value={form.postalCode} onChange={set("postalCode")} placeholder="Code postal" half required hint={hint("postalCode")} />
+            <Field name="city" label="Ville" value={form.city} onChange={set("city")} placeholder="Ville" half required hint={hint("city")} />
+            <Field name="country" label="Pays" value={form.country} onChange={set("country")} placeholder="Pays" required hint={hint("country")} />
+          </Section>
 
-        <Section title="Identité d'envoi des emails" description="Ce que vos clients voient quand ils reçoivent un devis ou une facture.">
-          <Field
-            label="Nom affiché comme expéditeur"
-            value={form.emailSenderName}
-            onChange={set("emailSenderName")}
-            placeholder={form.company || form.name || "Votre entreprise"}
-            help="Vos clients verront ce nom lorsqu'ils recevront vos devis et factures."
-          />
-          <Field
-            label="Adresse de réponse"
-            value={form.emailReplyTo}
-            onChange={set("emailReplyTo")}
-            placeholder={form.email || "contact@votre-entreprise.com"}
-            type="email"
-            error={replyToInvalid ? "Adresse de réponse invalide." : fieldErrors.emailReplyTo}
-            help="Lorsqu'un client répond à un email, son message sera envoyé à cette adresse."
-          />
-          <div className="w-full rounded-xl p-4" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
-            <div className="text-[11px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Vos clients verront</div>
-            <div className="flex items-baseline gap-2 flex-wrap">
-              <span className="text-sm font-semibold" style={{ color: "var(--text)" }}>{resolvedSenderName}</span>
-              <span className="text-xs" style={{ color: "var(--faint)" }}>{commercialAddress}</span>
+          <Section title="Informations légales" description="Numéros d'identification.">
+            <Field name="siret" label="Numéro d'identification" value={form.siret} onChange={set("siret")} placeholder="Numéro d'identification" required error={fieldErrors.siret} hint={hint("siret")} help="SIRET, IDE ou identifiant équivalent selon le pays." />
+            <Field name="vatNumber" label="N° TVA intracommunautaire" value={form.vatNumber} onChange={set("vatNumber")} placeholder="Numéro de TVA si applicable" />
+          </Section>
+        </Column>
+
+        <Column title="Facturation">
+          <Section title="Facturation et TVA" description="Pays et régime de TVA appliqués à vos documents.">
+            <SelectField name="countryCode" label="Pays de facturation" value={form.countryCode || "CH"} onChange={set("countryCode")}
+              options={[["CH", "Suisse (QR-facture, TVA CH)"], ["FR", "France (TVA CGI)"]]} />
+            <SelectField name="vatRegime" label="Régime de TVA" value={form.vatRegime || "FRANCHISE"} onChange={set("vatRegime")}
+              options={[["FRANCHISE", "Non assujetti (franchise / exonéré)"], ["ASSUJETTI", "Assujetti à la TVA"]]}
+              help={form.vatRegime === "ASSUJETTI"
+                ? "Un taux de TVA est demandé sur chaque ligne. Renseignez votre numéro de TVA."
+                : "Vos documents ne portent pas de TVA. Nous vous préviendrons si vous approchez du seuil."} />
+            <SelectField name="defaultCurrency" label="Devise par défaut" value={form.defaultCurrency || "EUR"} onChange={set("defaultCurrency")} required
+              options={[["EUR", "EUR (€)"], ["CHF", "CHF (Fr.)"], ["USD", "USD ($)"], ["GBP", "GBP (£)"]]} />
+          </Section>
+
+          <Section title="Paiement" description="Coordonnées bancaires et conditions par défaut.">
+            <Field name="bankName" label="Banque" value={form.bankName} onChange={set("bankName")} placeholder="Nom de la banque" />
+            <Field name="iban" label="IBAN" value={form.iban} onChange={set("iban")} placeholder="IBAN professionnel" />
+            <Field name="qrIban" label="QR-IBAN (Suisse)" value={form.qrIban} onChange={set("qrIban")} placeholder="CHxx 3xxx … (références QRR)" half />
+            <Field name="bic" label="BIC" value={form.bic} onChange={set("bic")} placeholder="BIC" half />
+            <TextArea name="paymentTerms" label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Exemple : 30 jours" help="Modalités affichées sur vos documents." />
+          </Section>
+
+          <Section title="Mentions légales historiques" description="Conservées pour les anciens documents.">
+            <TextArea name="legalMentions" label="Mention légale" value={form.legalMentions} onChange={set("legalMentions")} placeholder="Mention légale à afficher" help="La page Apparence pilote l'affichage moderne des mentions." />
+          </Section>
+        </Column>
+
+        <Column title="Communication">
+          <Section title="Identité d'envoi des emails" description="Ce que vos clients voient quand ils reçoivent un devis ou une facture.">
+            <Field
+              name="emailSenderName"
+              label="Nom affiché comme expéditeur"
+              value={form.emailSenderName}
+              onChange={set("emailSenderName")}
+              placeholder={form.company || form.name || "Votre entreprise"}
+            />
+            <Field
+              name="emailReplyTo"
+              label="Adresse de réponse"
+              value={form.emailReplyTo}
+              onChange={set("emailReplyTo")}
+              placeholder={form.email || "contact@votre-entreprise.com"}
+              type="email"
+              error={replyToInvalid ? "Adresse de réponse invalide." : fieldErrors.emailReplyTo}
+              help="Les réponses de vos clients arrivent à cette adresse."
+            />
+            <div className="w-full rounded-xl p-3" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+              <div className="text-[11px] font-semibold uppercase tracking-wide mb-1.5" style={{ color: "var(--text-subtle)" }}>Vos clients verront</div>
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>{resolvedSenderName}</span>
+                <span className="text-xs" style={{ color: "var(--text-subtle)" }}>{commercialAddress}</span>
+              </div>
+              <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+                Répondre à : <span style={{ color: "var(--text-strong)" }}>{resolvedReplyTo || "—"}</span>
+              </div>
             </div>
-            <div className="text-xs mt-1.5" style={{ color: "var(--muted)" }}>
-              Répondre à : <span style={{ color: "var(--text)" }}>{resolvedReplyTo || "—"}</span>
+          </Section>
+
+          <Section title="Relances automatiques" description="Rappels de paiement pour vos factures impayées.">
+            <div className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)" }}>
+              <div>
+                <div className="text-sm font-medium" style={{ color: "var(--text-strong)" }}>Activer les relances</div>
+                <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>3, 7 et 14 jours après l'échéance, ton adapté à chaque palier.</div>
+              </div>
+              <Switch checked={!!form.remindersEnabled} onChange={set("remindersEnabled")} />
             </div>
-          </div>
-        </Section>
+            {reminderSummary && (
+              <div className="w-full grid grid-cols-3 gap-2">
+                {[
+                  { label: "À relancer", value: reminderSummary.toRemind, color: "var(--warning-fg)" },
+                  { label: "Envoyées", value: reminderSummary.sent, color: "var(--success-fg)" },
+                  { label: "Erreurs", value: reminderSummary.failed, color: reminderSummary.failed > 0 ? "var(--danger)" : "var(--text-muted)" },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-xl px-2 py-2 text-center" style={{ background: "var(--surface2)" }}>
+                    <div className="text-base font-bold" style={{ color: stat.color }}>{stat.value}</div>
+                    <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>{stat.label}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
 
-        <Section title="Relances automatiques" description="Rappels de paiement envoyés automatiquement pour vos factures impayées.">
-          <div className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)" }}>
-            <div>
-              <div className="text-sm font-medium" style={{ color: "var(--text)" }}>Activer les relances</div>
-              <div className="text-[11px]" style={{ color: "var(--faint)" }}>Paliers : 3, 7 et 14 jours après l'échéance. Ton adapté à chaque palier.</div>
-            </div>
-            <Switch checked={!!form.remindersEnabled} onChange={set("remindersEnabled")} />
-          </div>
-          {reminderSummary && (
-            <div className="w-full grid grid-cols-3 gap-2">
-              {[
-                { label: "À relancer", value: reminderSummary.toRemind, color: "var(--amber)" },
-                { label: "Envoyées", value: reminderSummary.sent, color: "var(--green)" },
-                { label: "Erreurs", value: reminderSummary.failed, color: reminderSummary.failed > 0 ? "var(--red)" : "var(--muted)" },
-              ].map((stat) => (
-                <div key={stat.label} className="rounded-xl px-3 py-2.5 text-center" style={{ background: "var(--surface2)" }}>
-                  <div className="text-lg font-bold" style={{ color: stat.color }}>{stat.value}</div>
-                  <div className="text-[11px]" style={{ color: "var(--faint)" }}>{stat.label}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Section>
-
-        <Section title="Informations légales" description="Numéros d'identification.">
-
-
-          <Field label="Numéro d'identification" value={form.siret} onChange={set("siret")} placeholder="Numéro d'identification" half required error={fieldErrors.siret} help="SIRET, IDE ou identifiant équivalent selon le pays." />
-          <Field label="N° TVA intracommunautaire" value={form.vatNumber} onChange={set("vatNumber")} placeholder="Numéro de TVA si applicable" half />
-        </Section>
-
-        <Section title="Facturation & TVA" description="Pays et régime de TVA appliqués à vos documents.">
-          <div className="flex-1 min-w-[200px]">
-            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Pays de facturation</span>
-            <select value={form.countryCode || "CH"} onChange={e => set("countryCode")(e.target.value)}
-              className="mt-1 w-full px-3 py-2.5 rounded-xl text-sm outline-none"
-              style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-              <option value="CH">Suisse (QR-facture, TVA CH)</option>
-              <option value="FR">France (TVA CGI)</option>
-            </select>
-          </div>
-          <div className="flex-1 min-w-[200px]">
-            <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>Régime de TVA</span>
-            <select value={form.vatRegime || "FRANCHISE"} onChange={e => set("vatRegime")(e.target.value)}
-              className="mt-1 w-full px-3 py-2.5 rounded-xl text-sm outline-none"
-              style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-              <option value="FRANCHISE">Non assujetti (franchise / exonéré)</option>
-              <option value="ASSUJETTI">Assujetti à la TVA</option>
-            </select>
-            <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>
-              {form.vatRegime === "ASSUJETTI"
-                ? "Un taux de TVA est demandé sur chaque ligne. Renseignez votre numéro de TVA ci-dessus."
-                : "Vos documents ne portent pas de TVA. Nous vous préviendrons si vous approchez du seuil."}
-            </p>
-          </div>
-        </Section>
-
-        <Section title="Paiement" description="Coordonnées bancaires et conditions par défaut.">
-          <Field label="Banque" value={form.bankName} onChange={set("bankName")} placeholder="Nom de la banque" />
-          <Field label="IBAN" value={form.iban} onChange={set("iban")} placeholder="IBAN professionnel" half />
-          <Field label="QR-IBAN (Suisse)" value={form.qrIban} onChange={set("qrIban")} placeholder="CHxx 3xxx … (références QRR)" half />
-          <Field label="BIC" value={form.bic} onChange={set("bic")} placeholder="BIC" half />
-          <TextArea label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Exemple : 30 jours" help="Indiquez ici les modalités affichées sur vos documents." />
-        </Section>
+        </Column>
       </div>
 
-      <Section title="Préférences générales" description="Devise et mentions héritées.">
-        <TextArea label="Mentions légales historiques" value={form.legalMentions} onChange={set("legalMentions")} placeholder="Mention légale à afficher" help="Conservé pour les anciens documents. La section PDF & Documents pilote l'affichage moderne." />
-        <div className="flex-1 min-w-[200px]">
-          <span className="text-xs font-medium" style={{ color: "var(--muted)" }}>
-            Devise par défaut<span aria-hidden="true" style={{ color: "var(--red)", marginLeft: 3 }}>*</span>
-          </span>
-          <select
-            value={form.defaultCurrency || "EUR"}
-            onChange={e => { set("defaultCurrency")(e.target.value); }}
-            className="mt-1 w-full px-3 py-2.5 rounded-xl text-sm outline-none"
-            aria-invalid={Boolean(fieldErrors.defaultCurrency)}
-            style={{ background: "var(--surface2)", border: `1px solid ${fieldErrors.defaultCurrency ? "var(--red)" : "var(--border)"}`, color: "var(--text)" }}
-          >
-            <option value="EUR">EUR (€)</option>
-            <option value="CHF">CHF (Fr.)</option>
-            <option value="USD">USD ($)</option>
-            <option value="GBP">GBP (£)</option>
-          </select>
-          {fieldErrors.defaultCurrency && <span className="text-[11px] font-medium" style={{ color: "var(--red)" }}>{fieldErrors.defaultCurrency}</span>}
-        </div>
-      </Section>
-
-      <Card>
-        <div className="flex items-center gap-3">
-          <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-            <Palette size={18} />
-          </div>
-          <div className="flex-1">
-            <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>Apparence des documents PDF</h3>
-            <p className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>Thème, couleurs, décorations, sections — avec preview PDF en temps réel.</p>
-          </div>
-          {go && (
-            <button
-              onClick={() => go("apparence")}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all"
-              style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}
-            >
-              Personnaliser <ArrowRight size={14} />
-            </button>
-          )}
-        </div>
-      </Card>
-
-      {onLogout && (
+      <div className="grid gap-5 md:grid-cols-2">
         <Card>
           <div className="flex items-center gap-3">
-            <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}>
-              <LogOut size={18} />
+            <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+              <Palette size={18} />
             </div>
-            <div className="flex-1">
-              <h3 className="text-sm font-semibold" style={{ color: "var(--text)" }}>Déconnexion</h3>
-              <p className="text-xs mt-0.5" style={{ color: "var(--faint)" }}>Mettre fin à votre session sur cet appareil.</p>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Apparence des PDF</h3>
+              <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>Couleurs, décorations et sections, avec aperçu en temps réel.</p>
             </div>
-            <button
-              onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium transition-all"
-              style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}
-            >
-              Se déconnecter
-            </button>
+            {go && (
+              <button
+                onClick={() => go("apparence")}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all"
+                style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}
+              >
+                Personnaliser <ArrowRight size={14} />
+              </button>
+            )}
           </div>
         </Card>
-      )}
+
+        {onLogout && (
+          <Card>
+            <div className="flex items-center gap-3">
+              <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}>
+                <LogOut size={18} />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Déconnexion</h3>
+                <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>Mettre fin à votre session sur cet appareil.</p>
+              </div>
+              <button
+                onClick={onLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium transition-all"
+                style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}
+              >
+                Se déconnecter
+              </button>
+            </div>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }
