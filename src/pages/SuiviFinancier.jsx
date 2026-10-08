@@ -4,6 +4,7 @@ import { Icons } from "../components/Icons";
 import { StatusBadge } from "../components/ListFoundations";
 import { PaymentModal } from "../modals/PaymentModal";
 import { DocPreview } from "../modals/DocPreview";
+import { documentTitle } from "../utils/documentTitle";
 import {
   formatMoney,
   toMoneyNumber,
@@ -142,6 +143,9 @@ const KANBAN_CSS = `
 .kb__card-num{font-size:12.5px; font-weight:600; color:var(--text-strong); letter-spacing:-.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .kb__card-client{font-size:12px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .kb__card-amt{font-family:var(--mono); font-weight:700; font-size:14px; color:var(--text-strong); font-variant-numeric:tabular-nums; letter-spacing:-.02em; white-space:nowrap}
+.kb__card-title{margin-top:10px; font-size:13px; font-weight:600; color:var(--text-strong); line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.kb__card-title.is-empty{color:var(--text-subtle); font-weight:400; font-style:italic}
+.kb__card-more{color:var(--text-muted); font-weight:500}
 .kb__card-foot{display:flex; align-items:center; gap:8px; row-gap:8px; margin-top:11px; flex-wrap:wrap}
 .kb__card-date{font-size:11.5px; color:var(--text-subtle); display:inline-flex; align-items:center; gap:5px; white-space:nowrap}
 .kb__card-att{display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; color:var(--accent-fg);
@@ -171,6 +175,7 @@ const KANBAN_CSS = `
 function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValue, quickAction, onOpen, delay, colKey, draggable, onDragStart, onDragEnd, dragging }) {
   const name = clientName(clients, doc.clientId);
   const attachmentCount = (doc.attachments || []).length;
+  const { title, more, empty } = documentTitle(doc);
 
   return (
     <div
@@ -197,6 +202,9 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
           <span className="kb__card-client">{name}</span>
         </div>
         <span className="kb__card-amt">{formatMoney(doc.amount, doc.currency)}</span>
+      </div>
+      <div className={"kb__card-title" + (empty ? " is-empty" : "")} title={title}>
+        {title}{more > 0 && <span className="kb__card-more"> +{more}</span>}
       </div>
       <div className="kb__card-foot">
         <StatusBadge status={status} />
