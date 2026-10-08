@@ -34,6 +34,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Toolbar : titre + meta a gauche, bouton action primaire a droite
 - Clients : grille responsive (`auto-fit`, min 280px)
 - Devis / Factures : tableau avec colonnes triables
+- Chaque devis / facture affiche un titre (objet, sinon premiere prestation + nombre d'autres) au-dessus du client, dans les listes et sur les cartes du suivi financier (`src/utils/documentTitle.js`)
 - Actions en masse : `BulkActionBar` en bas de l'ecran
 - Recherche globale : `SearchPanel` (Cmd+K / Ctrl+K), overlay z-90
 

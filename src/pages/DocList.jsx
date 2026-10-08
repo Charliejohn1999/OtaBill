@@ -12,6 +12,21 @@ import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
+import { documentTitle } from "../utils/documentTitle";
+
+// Titre du document (objet ou première prestation) au-dessus du client.
+function DocTitle({ doc, client }) {
+  const { title, more, empty } = documentTitle(doc);
+  return (
+    <span className="otb-doc-title">
+      <span className="otb-doc-title__main otb-doc-truncate" title={title} data-empty={empty ? "true" : undefined}>
+        {title}
+        {more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
+      </span>
+      <span className="otb-doc-title__client otb-doc-truncate">{client}</span>
+    </span>
+  );
+}
 
 export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [tab, setTab] = useState("tous");
@@ -315,10 +330,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
         <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number otb-doc-truncate">{d.number}</button>
-        <span className="otb-doc-truncate" style={{ color: "var(--text-strong)" }}>
-          {clientName(d.clientId)}
-          {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
-        </span>
+        <DocTitle doc={d} client={clientName(d.clientId)} />
         <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
         <span className="otb-doc-muted">{d.date}</span>
         <Money className="text-right">{money(d.amount, d.currency)}</Money>
@@ -355,10 +367,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         </div>
         <div className="otb-doc-mobile-card__meta">
           <div className="min-w-0">
-            <div className="otb-doc-truncate" style={{ color: "var(--text-strong)", fontWeight: "var(--fw-medium)" }}>
-              {clientName(d.clientId)}
-              {d.showSubtitle && d.subtitle && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> — {d.subtitle}</span>}
-            </div>
+            <DocTitle doc={d} client={clientName(d.clientId)} />
             <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
           </div>
           <Money>{money(d.amount, d.currency)}</Money>
@@ -413,7 +422,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
                 <CheckIcon size={16} style={{ color: allVisibleSelected || someVisibleSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
               </button>
               <span>Numéro</span>
-              <span>Client</span>
+              <span>Objet et client</span>
               <span>{isDevis ? "Lignes" : "Origine"}</span>
               <span>Date</span>
               <span className="text-right">Montant</span>

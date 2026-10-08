@@ -289,12 +289,39 @@
 
 .otb-doc-row--devis,
 .otb-doc-head--devis {
-  grid-template-columns: 32px 1.1fr 1.5fr .75fr .8fr .8fr auto 72px;
+  grid-template-columns: 32px 1.1fr 1.5fr .75fr .8fr .8fr 132px 72px;
 }
 
 .otb-doc-row--factures,
 .otb-doc-head--factures {
-  grid-template-columns: 32px 1.1fr 1.5fr .75fr .8fr .8fr auto 72px;
+  grid-template-columns: 32px 1.1fr 1.5fr .75fr .8fr .8fr 132px 72px;
+}
+
+.otb-doc-title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.otb-doc-title__main {
+  color: var(--text-strong);
+  font-weight: var(--fw-medium);
+}
+
+.otb-doc-title__main[data-empty="true"] {
+  color: var(--text-subtle);
+  font-weight: var(--fw-regular, 400);
+  font-style: italic;
+}
+
+.otb-doc-title__more,
+.otb-doc-title__client {
+  color: var(--text-muted);
+  font-weight: var(--fw-regular, 400);
+}
+
+.otb-doc-title__client {
+  font-size: var(--fs-caption, 12px);
 }
 
 .otb-doc-actions {
