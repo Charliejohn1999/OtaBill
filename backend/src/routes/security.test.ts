@@ -317,3 +317,57 @@ test("logout clears the session cookie", async () => {
     assert.match(String(response.headers["set-cookie"]), /otabill_session=.*Max-Age=0/);
   });
 });
+
+test("profile update saves a partial company profile and rejects only malformed values", async () => {
+  const user = {
+    id: "user-a",
+    email: "hello@example.com",
+    name: "Hello",
+    initials: "HE",
+    defaultCurrency: "EUR",
+    emailVerified: true,
+    company: null,
+    address: null,
+    siret: null,
+  };
+  const token = "opaque-profile-route-token";
+  const update = mockFn(async (args: any) => ({ ...user, ...args.data }));
+  const app = await buildAuthApp({
+    user: { findUnique: mockFn(async () => user), update },
+    session: {
+      findUnique: mockFn(async () => ({
+        id: "session-a",
+        userId: user.id,
+        tokenHash: hashSessionToken(token),
+        expiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        user: { status: "ACTIVE", emailVerified: true },
+      })),
+      update: mockFn(async () => ({})),
+    },
+  });
+
+  await withApp(app, async () => {
+    const headers = { cookie: createSessionCookie(token) };
+    // Entreprise, adresse et identifiant encore vides : l'enregistrement passe.
+    const partial = await app.inject({
+      method: "PUT",
+      url: "/api/auth/me",
+      headers,
+      payload: { name: "Hello", initials: "HE", iban: "CH9300762011623852957", remindersEnabled: true },
+    });
+    assert.equal(partial.statusCode, 200);
+    assert.equal(update.calls.length, 1);
+    assert.equal(update.calls[0][0].data.remindersEnabled, true);
+
+    const malformed = await app.inject({
+      method: "PUT",
+      url: "/api/auth/me",
+      headers,
+      payload: { siret: "12", emailReplyTo: "pas-une-adresse" },
+    });
+    assert.equal(malformed.statusCode, 422);
+    assert.deepEqual(Object.keys(JSON.parse(malformed.body).fieldErrors).sort(), ["emailReplyTo", "siret"]);
+    assert.equal(update.calls.length, 1);
+  });
+});

@@ -51,6 +51,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 
 ### Settings (Apparence, Settings)
 
+- Reglages : trois colonnes sur grand ecran (Entreprise, Facturation, Communication), une seule sur mobile ; en-tete et bouton Enregistrer collants
+- Un champ vide n'empeche jamais d'enregistrer : un bandeau liste les informations requises pour emettre (pastilles cliquables vers le champ) ; seules les valeurs mal formees bloquent, avec un message qui nomme le champ
 - Panneaux en grille : Design, Contenu, Preview
 - Toggles switch pour chaque option visible et supportee
 - Picker couleur pour accent
