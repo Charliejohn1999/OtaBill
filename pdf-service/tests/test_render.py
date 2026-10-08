@@ -135,3 +135,39 @@ def test_render_with_logo_bank_footer_single_template(theme):
     pdf = render_pdf_bytes(build_context(payload), theme=theme)
     assert _is_pdf(pdf)
     assert len(pdf) > 1000
+
+
+def _items_header_widths_mm(payload):
+    # Largeurs réelles des en-têtes du tableau des lignes, mesurées dans la
+    # mise en page WeasyPrint (px CSS -> mm).
+    from weasyprint import HTML
+    from render import TEMPLATES_DIR
+
+    html = _render_html(build_context(payload), theme="default")
+    doc = HTML(string=html, base_url=str(TEMPLATES_DIR), url_fetcher=safe_url_fetcher).render()
+
+    def walk(box):
+        for child in getattr(box, "children", []):
+            yield child
+            yield from walk(child)
+
+    widths = {}
+    for box in walk(doc.pages[0]._page_box):
+        if box.element_tag == "th":
+            widths.setdefault("".join(box.element.itertext()).strip(), round(box.border_width() / 96 * 25.4, 1))
+    return widths
+
+
+@pytest.mark.parametrize("show_num", [True, False])
+def test_designation_column_gets_the_remaining_width(show_num):
+    # Régression : avec table-layout:fixed, des largeurs posées sur les <td>
+    # du corps sont ignorées et les six colonnes faisaient toutes ~31 mm.
+    payload = json.loads((FIXTURES / "devis.json").read_text(encoding="utf-8"))
+    payload["style"] = {"showColumnNumber": show_num}
+    widths = _items_header_widths_mm(payload)
+
+    designation = widths["Désignation et description"]
+    assert designation > 85
+    assert designation > 3 * widths["Montant HT"]
+    assert widths["Montant HT"] > 25          # « 248 456,25 CHF » sur une ligne
+    assert ("#" in widths) is show_num

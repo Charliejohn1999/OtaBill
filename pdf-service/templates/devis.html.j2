@@ -89,12 +89,17 @@
     hyphens:auto;
   }
   table.items tbody tr.alt td{ background:var(--row); }
-  td.num{ text-align:center; font-weight:700; width:5%; }
-  td.desc{ width:56%; }
-  td.unit{ width:8%; }
-  td.qty{ width:8%; }
-  td.pu{ width:11%; text-align:right; }
-  td.amt{ width:12%; text-align:right; }
+  /* table-layout:fixed lit les largeurs sur les <col> (ou la première ligne,
+     l'en-tête), jamais sur les cellules du corps. La colonne désignation n'a
+     pas de largeur : elle prend tout l'espace restant, « # » masqué compris. */
+  table.items col.c-num{ width:5%; }
+  table.items col.c-unit{ width:9%; }
+  table.items col.c-qty{ width:9%; }
+  table.items col.c-pu{ width:14%; }
+  table.items col.c-amt{ width:15%; }
+  td.num{ text-align:center; font-weight:700; }
+  td.pu{ text-align:right; }
+  td.amt{ text-align:right; }
   .desc .d-title{ font-weight:700; font-size:9.5pt; }
   .desc .d-sub{ color:var(--soft); font-size:7.5pt; margin:1pt 0 4pt; }
   .desc ul{ margin:0; padding-left:11pt; }
@@ -208,6 +213,14 @@
 
   {% set show_num = style.get('showColumnNumber', True) %}
   <table class="items">
+    <colgroup>
+      {% if show_num %}<col class="c-num">{% endif %}
+      <col class="c-desc">
+      <col class="c-unit">
+      <col class="c-qty">
+      <col class="c-pu">
+      <col class="c-amt">
+    </colgroup>
     <thead>
       <tr>
         {% if show_num %}<th class="c">#</th>{% endif %}
