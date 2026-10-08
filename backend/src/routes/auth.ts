@@ -388,6 +388,11 @@ export function makeAuthRoutes(
     max: 10,
     timeWindow: "1 minute",
     keyGenerator: (request) => request.ip,
+    // La limite vise les routes anonymes sensibles (connexion, inscription,
+    // mots de passe, e-mails). /me et /logout exigent déjà une session :
+    // les compter déconnectait un utilisateur qui rechargeait quelques pages
+    // ou enregistrait ses réglages plusieurs fois dans la minute.
+    allowList: (request) => /\/auth\/(me|logout)$/.test(request.url.split("?")[0]),
   });
 
   app.post<{ Body: LoginBody }>("/login", { schema: { body: loginSchema } }, async (request, reply) => {

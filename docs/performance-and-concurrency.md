@@ -25,6 +25,27 @@ directe vers un client, devis ou facture plus ancien appelle son endpoint `/:id`
 et charge aussi son client si nécessaire. Il ne faut pas réintroduire un
 chargement exhaustif pour résoudre une route.
 
+Un rechargement (F5) d'une page interne attend la vérification de session
+(`/auth/me`) au lieu de rediriger vers la connexion : l'utilisateur reste sur la
+page rechargée.
+
+## Limites d'authentification
+
+`/api/auth/*` est limité à 10 requêtes par minute et par IP pour les routes
+anonymes sensibles (connexion, inscription, mots de passe, e-mails). `/auth/me`
+et `/auth/logout` exigent déjà une session et ne sont pas comptés : un
+utilisateur qui recharge plusieurs pages ou enregistre ses réglages ne doit
+jamais être déconnecté par la limite.
+
+## Fluidité du rendu
+
+Aucune animation infinie au repos dans l'application connectée. Une animation
+en boucle sur un élément flouté ou sur du SVG force un redessin à chaque image :
+l'orbe Otarie animée en permanence occupait ~85 % du CPU d'un portable moyen
+(mesure CPU x4 : 2,6 s de rendu toutes les 3 s au repos, défilement à 38 img/s ;
+après correction, 0 ms et 61 img/s). L'orbe s'anime seulement quand Otarie
+travaille ou au survol, et jamais avec `prefers-reduced-motion`.
+
 ## Édition et autosave
 
 Chaque devis et facture porte une `version`. Un `PUT` de brouillon sans version
@@ -41,7 +62,10 @@ d'une page sale. Un conflit n'est jamais transformé en succès local.
 ## Capacité PDF
 
 Le frontend attend 1,2 seconde avant un aperçu et annule la requête précédente.
-Fastify limite les appels, balaie les buckets expirés et met en cache uniquement
+Fastify limite les appels par utilisateur (`src/utils/pdfRateLimit.ts`) avec
+deux compteurs : `PDF_RATE_LIMIT_MAX` (30 par minute par défaut) pour les PDF de
+documents, et 4 fois cette valeur pour les aperçus de l'éditeur, qui suivent la
+saisie et sortent souvent du cache. Fastify balaie les buckets expirés et met en cache uniquement
 les previews selon `userId + SHA-256(payload)`. Le cache LRU est borné par :
 
 - `PDF_PREVIEW_CACHE_MAX_ENTRIES` (16 par défaut) ;

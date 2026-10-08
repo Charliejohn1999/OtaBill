@@ -241,6 +241,16 @@ export default function App() {
   }, [navigate, route.id, route.view, user]);
 
   if (!user) {
+    // Session en cours de vérification (F5, lien direct) : on attend la
+    // réponse de /auth/me au lieu de rediriger vers la connexion, sinon
+    // l'utilisateur connecté perd la page qu'il rechargeait.
+    if (loading) {
+      return (
+        <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
+          <AppLoader />
+        </div>
+      );
+    }
     // Les liens de réinitialisation/vérification d'email atterrissent sur
     // l'écran de connexion, quel que soit le chemin d'origine.
     const hasAuthToken = /[?&](reset_token|verify_token)=/.test(location.search);

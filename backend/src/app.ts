@@ -6,6 +6,7 @@ import { authRoutes } from "./routes/auth.js";
 import { registerRoutes } from "./routes/index.js";
 import { createAuthenticate } from "./utils/authenticate.js";
 import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGuard.js";
+import { createPdfRateLimiter } from "./utils/pdfRateLimit.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
 import { setSensitiveResponseHeaders } from "./utils/sensitiveHeaders.js";
 import { RuntimeMetrics } from "./services/runtimeMetrics.js";
@@ -37,7 +38,6 @@ export function buildApp() {
     // client instead of the proxy container address.
     trustProxy: true,
   });
-  const pdfRateBuckets = new Map<string, { count: number; resetAt: number }>();
   const runtimeMetrics = new RuntimeMetrics();
 
   app.setErrorHandler(handleRequestError);
@@ -61,35 +61,10 @@ export function buildApp() {
     }
   });
 
-  function rateLimitPdfRequest(request: any, reply: any) {
-    const max = positiveNumber(config.pdfRateLimitMax, 30);
-    const windowMs = positiveNumber(config.pdfRateLimitWindowMs, 60000);
-    const now = Date.now();
-    // Évite qu'un identifiant/IP vu une seule fois reste à vie dans le process.
-    if (pdfRateBuckets.size > 0) {
-      for (const [bucketKey, bucket] of pdfRateBuckets) {
-        if (bucket.resetAt <= now) pdfRateBuckets.delete(bucketKey);
-      }
-    }
-    const key = request.user?.userId || request.ip;
-    const current = pdfRateBuckets.get(key);
-
-    if (!current || current.resetAt <= now) {
-      pdfRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
-      return false;
-    }
-
-    if (current.count >= max) {
-      const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
-      request.log.warn({ keySource: request.user?.userId ? "user" : "ip", max, windowMs, retryAfter }, "PDF rate limit exceeded");
-      reply.header("Retry-After", String(retryAfter));
-      reply.code(429).send({ error: "Trop de demandes PDF. Réessaie dans un instant." });
-      return true;
-    }
-
-    current.count += 1;
-    return false;
-  }
+  const rateLimitPdfRequest = createPdfRateLimiter({
+    max: positiveNumber(config.pdfRateLimitMax, 30),
+    windowMs: positiveNumber(config.pdfRateLimitWindowMs, 60000),
+  });
 
   app.register(cors, {
     origin: parseCorsOrigin(config.corsOrigin),

@@ -371,3 +371,34 @@ test("profile update saves a partial company profile and rejects only malformed 
     assert.equal(update.calls.length, 1);
   });
 });
+
+test("auth rate limit spares session routes but still guards login", async () => {
+  const user = { id: "user-a", email: "hello@example.com", name: "Hello", initials: "HE", defaultCurrency: "EUR", emailVerified: true };
+  const token = "opaque-rate-limit-token";
+  const app = await buildAuthApp({
+    user: { findUnique: mockFn(async (args: any) => (args?.where?.email ? null : user)) },
+    session: {
+      findUnique: mockFn(async () => ({
+        id: "session-a", userId: user.id, tokenHash: hashSessionToken(token),
+        expiresAt: new Date(Date.now() + 60_000), revokedAt: null, user: { status: "ACTIVE", emailVerified: true },
+      })),
+      update: mockFn(async () => ({})),
+    },
+  });
+
+  await withApp(app, async () => {
+    const headers = { cookie: createSessionCookie(token) };
+    // Rechargements répétés : la vérification de session ne doit jamais être refusée.
+    for (let i = 0; i < 15; i++) {
+      const me = await app.inject({ method: "GET", url: "/api/auth/me", headers });
+      assert.equal(me.statusCode, 200);
+    }
+    const statuses = [];
+    for (let i = 0; i < 11; i++) {
+      const login = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "nobody@example.com", password: "wrong password" } });
+      statuses.push(login.statusCode);
+    }
+    assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401));
+    assert.equal(statuses[10], 429);
+  });
+});

@@ -79,15 +79,22 @@ export function OtarieOrb({ size = 40, state = "idle" }) {
   .orb{}
   .orb::after{content:"";position:absolute;inset:-30%;border-radius:50%;
     background:radial-gradient(circle at 38% 34%, var(--accent-glow), transparent 68%);
-    filter:blur(10px);opacity:.85;z-index:0;animation:orbBreathe 4.6s var(--ease) infinite}
-  .orb__ring{transform-box:fill-box;transform-origin:center;animation:orbSpin 9s linear infinite}
-  .orb__spark{animation:orbSparkIdle 4.6s var(--ease) infinite}
+    filter:blur(10px);opacity:.85;z-index:0}
+  .orb__ring{transform-box:fill-box;transform-origin:center}
   @keyframes orbBreathe{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.12);opacity:1}}
   @keyframes orbSpin{to{transform:rotate(360deg)}}
   @keyframes orbSparkIdle{0%,100%{opacity:.5;r:2.4px}50%{opacity:1;r:3.4px}}
-  .orb--thinking .orb__ring{animation-duration:3.4s}
+  /* Au repos l'orbe est immobile : une animation infinie sur un halo flouté
+     et sur du SVG force un redessin à chaque image (mesuré : ~85 % du CPU
+     d'un portable moyen, en permanence). Elle s'anime quand Otarie travaille
+     ou au survol. */
+  .orb--thinking::after,.orb--generating::after{animation:orbBreathe 4.6s var(--ease) infinite}
+  .orb--thinking .orb__ring,.orb--generating .orb__ring{animation:orbSpin 3.4s linear infinite}
+  .orb--thinking .orb__spark,.orb--generating .orb__spark{animation:orbSparkIdle 4.6s var(--ease) infinite}
   .orb--generating .orb__ring{animation-duration:1.5s}
   .orb--generating::after{animation-duration:1.6s}
+  .orb--idle:hover .orb__ring,:is(a,button,[role="button"]):hover .orb--idle .orb__ring{animation:orbSpin 9s linear infinite}
+  @media (prefers-reduced-motion: reduce){.orb::after,.orb__ring,.orb__spark{animation:none!important}}
     `;
     document.head.appendChild(s);
   }, []);
