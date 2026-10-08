@@ -11,6 +11,7 @@ describe("list dates", () => {
     expect(formatListDate("08 fév. 2026")).toBe("8 févr. 2026");
     expect(formatListDate("12/03/2026")).toBe("12 mars 2026");
     expect(formatListDate("")).toBe("—");
+    expect(formatListDate(new Date(2026, 9, 6, 23, 30))).toBe("6 oct. 2026");
     expect(parseDocumentDate("pas une date")).toBeNull();
   });
 });

@@ -1,21 +1,58 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  Plus, ChevronRight, ChevronLeft, Trash2,
-  Mail, Phone, Building2, MapPin, Pencil, FileText, ReceiptText, Users
+  Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
+  Pencil, FileText, ReceiptText, Users, FilePlus2,
 } from "lucide-react";
-import { Avatar, Badge, Button, Card, IconButton } from "../design-system";
+import { Avatar, Button, Card, Input, Select } from "../design-system";
 import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
+import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
 import { money } from "../utils";
-import { isInvoicePaid } from "../utils/invoiceActions";
+import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
+import { documentTitle } from "../utils/documentTitle";
+import { documentDeadline, formatListDate } from "../utils/documentDeadline";
+import { CLIENT_SORTS, clientStats, formatAmounts, hasAmount, matchesClientSearch, plural } from "../utils/clientStats";
+
+const SORT_OPTIONS = [
+  ["priority", "Priorité : retards d'abord"],
+  ["activity", "Activité récente"],
+  ["outstanding", "Montant à encaisser"],
+  ["name", "Nom"],
+];
+
+const avatarStyle = (c) => (c.color ? { background: c.color } : undefined);
+const clientSubtitle = (c) => [c.city, c.email].filter(Boolean).join(" · ") || "Aucune coordonnée";
+
+function DueAmount({ stats, fallbackCurrency }) {
+  if (!hasAmount(stats.outstanding)) return <span className="otb-client-amount" data-tone="muted">—</span>;
+  return (
+    <span className="otb-client-amount" data-tone={stats.overdueCount ? "danger" : "warning"}>
+      <span>{formatAmounts(stats.outstanding, fallbackCurrency)}</span>
+      {stats.overdueCount > 0 && <span className="otb-client-amount__late">dont {formatAmounts(stats.overdue, fallbackCurrency)} en retard</span>}
+    </span>
+  );
+}
 
 export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDelete, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [modal, setModal] = useState(false);
   const [confirm, setConfirm] = useState(null);
-  const clientDevis = (cId) => devis.filter(d => d.clientId === cId);
-  const clientFactures = (cId) => factures.filter(f => f.clientId === cId);
-  const clientCA = (cId) => clientFactures(cId).filter(isInvoicePaid).reduce((s, f) => s + f.amount, 0);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState("priority");
+  const currency = user.defaultCurrency;
+
+  const rows = useMemo(() => clients
+    .map((client) => ({ client, stats: clientStats(client.id, devis, factures) }))
+    .filter(({ client }) => matchesClientSearch(client, query))
+    .sort(CLIENT_SORTS[sort] || CLIENT_SORTS.priority), [clients, devis, factures, query, sort]);
+
+  const totalDue = useMemo(() => {
+    const totals = {};
+    for (const c of clients) {
+      for (const [code, v] of Object.entries(clientStats(c.id, devis, factures).outstanding)) totals[code] = (totals[code] || 0) + v;
+    }
+    return totals;
+  }, [clients, devis, factures]);
 
   const handleAdd = async (client) => {
     const saved = await onAdd(client);
@@ -30,12 +67,39 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
     toast("Client " + (client?.name || "") + " supprimé");
   };
 
+  const open = (c) => go("client", c.id);
+  const actions = (c) => [
+    { label: "Nouveau devis", icon: FilePlus2, onSelect: () => go("devis-new", null, { clientId: c.id }) },
+    { label: "Nouvelle facture", icon: ReceiptText, onSelect: () => go("facture-new", null, { clientId: c.id }) },
+    { label: "Voir la fiche", icon: User, onSelect: () => open(c) },
+    { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(c.id) },
+  ];
+  const stop = (e) => e.stopPropagation();
+
   return (
     <div className="otb-page">
-      <div className="otb-page__toolbar">
-        <div className="otb-page__meta">{`${clients.length} clients · ${devis.length} devis liés`}</div>
+      <div className="otb-page__toolbar otb-client-toolbar">
+        <div className="otb-client-toolbar__filters">
+          <Input
+            aria-label="Rechercher un client"
+            placeholder="Rechercher un client, une ville, un email…"
+            iconLeft={<Search size={16} />}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Select aria-label="Trier les clients" value={sort} onChange={(e) => setSort(e.target.value)}>
+            {SORT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+        </div>
         <Button iconLeft={<Plus />} onClick={() => setModal(true)}>Nouveau client</Button>
       </div>
+
+      {clients.length > 0 && (
+        <div className="otb-page__meta">
+          {plural(clients.length, "client")}
+          {hasAmount(totalDue) && <> · <span className="otb-client-total">{formatAmounts(totalDue, currency)} à encaisser</span></>}
+        </div>
+      )}
 
       {clients.length === 0 ? (
         <Card>
@@ -46,44 +110,44 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
             action={<Button iconLeft={<Plus />} onClick={() => setModal(true)}>Créer un client</Button>}
           />
         </Card>
+      ) : rows.length === 0 ? (
+        <Card>
+          <EmptyState icon={Search} title="Aucun client trouvé" description={`Aucun client ne correspond à « ${query} ».`}
+            action={<Button variant="secondary" onClick={() => setQuery("")}>Effacer la recherche</Button>} />
+        </Card>
       ) : (
-        <div className="otb-client-grid">
-          {clients.map((c) => (
-            <Card key={c.id} className="otb-client-card" interactive>
-              <div className="otb-client-card__head">
-                <Avatar name={c.name} size="lg" style={c.color ? { background: c.color } : undefined} />
-                <div className="flex-1 min-w-0">
-                  <div className="otb-client-card__name">{c.name}</div>
-                  <div className="otb-client-card__sub">{[c.type, c.city].filter(Boolean).join(" · ") || "Client"}</div>
-                </div>
-                <IconButton
-                  aria-label={`Supprimer ${c.name}`}
-                  title="Supprimer"
-                  size="sm"
-                  onClick={() => setConfirm(c.id)}
-                >
-                  <Trash2 />
-                </IconButton>
-              </div>
-
-              <div className="otb-client-contact">
-                <span className="otb-client-contact__item"><Mail size={14} /><span>{c.email || "Email non renseigné"}</span></span>
-                <span className="otb-client-contact__item"><Phone size={14} /><span>{c.phone || "Téléphone non renseigné"}</span></span>
-              </div>
-
-              <div className="otb-client-card__footer">
-                <div className="otb-client-stats">
-                  <span><b>{clientDevis(c.id).length}</b> devis</span>
-                  <span><b>{clientFactures(c.id).length}</b> factures</span>
-                  <Money>{money(clientCA(c.id), user.defaultCurrency)}</Money>
-                </div>
-                <Button variant="ghost" size="sm" iconRight={<ChevronRight />} onClick={() => go("client", c.id)}>
-                  Détails
-                </Button>
-              </div>
-            </Card>
+        <Card padding="none" className="otb-client-table">
+          <div className="otb-client-row otb-client-row--head" role="row">
+            <span>Client</span>
+            <span>Activité</span>
+            <span className="text-right">À encaisser</span>
+            <span className="text-right">Encaissé</span>
+            <span>Dernière activité</span>
+            <span />
+          </div>
+          {rows.map(({ client: c, stats }) => (
+            <div key={c.id} className="otb-client-row" onClick={() => open(c)}>
+              <span className="otb-client-row__who">
+                <Avatar name={c.name} size="md" style={avatarStyle(c)} />
+                <span className="min-w-0 grid">
+                  <button type="button" className="otb-client-row__name otb-doc-truncate" onClick={(e) => { stop(e); open(c); }}>{c.name}</button>
+                  <span className="otb-client-row__sub otb-doc-truncate">{clientSubtitle(c)}</span>
+                </span>
+              </span>
+              <span className="otb-client-row__activity">
+                {stats.devisCount || stats.factureCount
+                  ? `${stats.devisCount} devis · ${plural(stats.factureCount, "facture")}`
+                  : "Aucun document"}
+              </span>
+              <span className="otb-client-row__due"><DueAmount stats={stats} fallbackCurrency={currency} /></span>
+              <Money className="otb-client-row__paid text-right">{formatAmounts(stats.paid, currency)}</Money>
+              <span className="otb-client-row__last">{formatListDate(stats.lastActivity)}</span>
+              <span className="flex justify-end" onClick={stop}>
+                <RowActionsMenu label={`Actions pour ${c.name}`} actions={actions(c)} />
+              </span>
+            </div>
           ))}
-        </div>
+        </Card>
       )}
 
       {hasMore && (
@@ -101,6 +165,49 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
   );
 }
 
+function Stat({ label, value, tone, hint }) {
+  return (
+    <div className="otb-profile-stat" data-tone={tone}>
+      <div className="otb-profile-stat__value">{value}</div>
+      <div className="otb-profile-stat__label">{label}</div>
+      {hint && <div className="otb-profile-stat__hint">{hint}</div>}
+    </div>
+  );
+}
+
+function ContactLine({ icon: Icon, label, children }) {
+  if (!children) return null;
+  return (
+    <div className="otb-contact-line">
+      <Icon size={15} aria-hidden="true" />
+      <div className="min-w-0">
+        <div className="otb-contact-line__label">{label}</div>
+        <div className="otb-contact-line__value">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function HistoryRow({ kind, doc, factures, onOpen }) {
+  const { title, more, empty } = documentTitle(doc);
+  const { label, tone } = documentDeadline(kind, doc, { factures });
+  const status = kind === "devis" ? doc.status : getInvoiceDisplayStatus(doc);
+  return (
+    <button type="button" onClick={onOpen} className="otb-history-row">
+      <div className="min-w-0">
+        <div className="otb-history-row__title otb-doc-truncate" data-empty={empty ? "true" : undefined}>
+          {title}{more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
+        </div>
+        <div className="otb-history-row__meta">
+          <span className="otb-doc-title__number">{doc.number}</span> · {formatListDate(doc.date)} · <span className="otb-doc-deadline" data-tone={tone}>{label}</span>
+        </div>
+      </div>
+      <Money>{money(doc.amount, doc.currency)}</Money>
+      <StatusBadge status={status} />
+    </button>
+  );
+}
+
 export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUpdate, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -115,9 +222,12 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
     );
   }
 
+  const currency = user.defaultCurrency;
+  const stats = clientStats(c.id, devis, factures);
   const cd = devis.filter(d => d.clientId === c.id);
   const cf = factures.filter(f => f.clientId === c.id);
-  const ca = cf.filter(isInvoicePaid).reduce((s, f) => s + f.amount, 0);
+  const address = [c.addressLine1 || c.address, c.addressLine2, [c.postalCode, c.city].filter(Boolean).join(" "), c.country].filter(Boolean);
+
   const handleUpdate = async (client) => {
     await onUpdate(client);
     setEditing(false);
@@ -131,68 +241,72 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   };
 
   return (
-    <div className="otb-page otb-page--narrow">
+    <div className="otb-page">
       <div className="otb-page__toolbar">
         <Button variant="ghost" iconLeft={<ChevronLeft />} onClick={() => go("clients")}>Clients</Button>
       </div>
 
       <Card className="otb-profile-card">
         <div className="otb-profile-card__top">
-          <Avatar name={c.name} size="xl" style={c.color ? { background: c.color } : undefined} />
+          <Avatar name={c.name} size="xl" style={avatarStyle(c)} />
           <div className="flex-1 min-w-0">
             <div className="otb-client-profile__name">{c.name}</div>
             <div className="otb-client-meta">
-              {c.type && <span className="otb-client-meta__item"><Building2 size={14} /><span>{c.type}</span></span>}
-              {c.city && <span className="otb-client-meta__item"><MapPin size={14} /><span>{c.city}</span></span>}
-              {c.email && <span className="otb-client-meta__item"><Mail size={14} /><span>{c.email}</span></span>}
+              {[c.type, c.city].filter(Boolean).join(" · ") || "Client"}
             </div>
           </div>
           <div className="otb-profile-actions">
-            <Button variant="secondary" size="sm" iconLeft={<Pencil />} onClick={() => setEditing(true)}>Modifier</Button>
-            <Button variant="danger" size="sm" iconLeft={<Trash2 />} onClick={() => setConfirm(true)}>Supprimer</Button>
+            <Button iconLeft={<FilePlus2 />} onClick={() => go("devis-new", null, { clientId: c.id })}>Nouveau devis</Button>
+            <Button variant="secondary" iconLeft={<ReceiptText />} onClick={() => go("facture-new", null, { clientId: c.id })}>Nouvelle facture</Button>
+            <RowActionsMenu label={`Actions pour ${c.name}`} actions={[
+              { label: "Modifier le client", icon: Pencil, onSelect: () => setEditing(true) },
+              { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) },
+            ]} />
           </div>
         </div>
 
-        <div className="otb-profile-stats">
-          {[["Devis", cd.length], ["Factures", cf.length], ["CA total", money(ca, user.defaultCurrency)]].map(([k, v]) => (
-            <div key={k} className="otb-profile-stat">
-              <div className="otb-profile-stat__value">{k === "CA total" ? <Money>{v}</Money> : v}</div>
-              <div className="otb-profile-stat__label">{k}</div>
-            </div>
-          ))}
+        <div className="otb-profile-stats otb-profile-stats--4">
+          <Stat label="Encaissé" value={<Money>{formatAmounts(stats.paid, currency)}</Money>} />
+          <Stat label="À encaisser" value={<Money>{formatAmounts(stats.outstanding, currency)}</Money>} tone={hasAmount(stats.outstanding) ? "warning" : undefined} />
+          <Stat label="En retard" value={<Money>{formatAmounts(stats.overdue, currency)}</Money>} tone={stats.overdueCount ? "danger" : undefined}
+            hint={stats.overdueCount ? plural(stats.overdueCount, "facture") : undefined} />
+          <Stat label="Devis en cours" value={stats.openQuoteCount}
+            hint={stats.openQuoteCount ? formatAmounts(stats.openQuotes, currency) : undefined} />
         </div>
       </Card>
 
-      <div className="otb-history-grid mt-4">
-        <Card padding="none" title={<span className="otb-history-title"><FileText size={16} /> Historique des devis</span>}>
-          {cd.length ? cd.map((d) => (
-            <button key={d.id} onClick={() => go("devis-edit", d.id)} className="otb-history-row">
-              <div className="min-w-0">
-                <div className="otb-history-row__title">{d.lines?.length || 0} ligne{(d.lines?.length || 0) > 1 ? "s" : ""}</div>
-                <div className="otb-history-row__meta">{d.number} · {d.date}</div>
-              </div>
-              <Money>{money(d.amount, d.currency)}</Money>
-              <StatusBadge status={d.status} />
-            </button>
-          )) : (
-            <EmptyState icon={FileText} title="Aucun devis" description="Les devis liés à ce client apparaîtront ici." />
+      <div className="otb-client-detail-grid">
+        <Card title={<span className="otb-history-title"><User size={16} /> Coordonnées</span>} className="otb-contact-card">
+          <ContactLine icon={User} label="Contact">{c.contact}</ContactLine>
+          <ContactLine icon={Mail} label="Email">{c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}</ContactLine>
+          <ContactLine icon={Phone} label="Téléphone">{c.phone && <a href={`tel:${c.phone.replace(/\s+/g, "")}`}>{c.phone}</a>}</ContactLine>
+          <ContactLine icon={MapPin} label="Adresse">{address.length > 0 && address.map((l) => <div key={l}>{l}</div>)}</ContactLine>
+          <ContactLine icon={Building2} label="Identification">
+            {[c.legalForm, c.siret || c.registryNumber, c.vatNumber && `TVA ${c.vatNumber}`].filter(Boolean).join(" · ")}
+          </ContactLine>
+          {!c.contact && !c.email && !c.phone && address.length === 0 && (
+            <p className="otb-contact-card__empty">Aucune coordonnée. <button type="button" onClick={() => setEditing(true)}>Compléter la fiche</button></p>
           )}
         </Card>
 
-        <Card padding="none" title={<span className="otb-history-title"><ReceiptText size={16} /> Historique des factures</span>}>
-          {cf.length ? cf.map((f) => (
-            <button key={f.id} onClick={() => go("facture-edit", f.id)} className="otb-history-row">
-              <div className="min-w-0">
-                <div className="otb-history-row__title">Facture</div>
-                <div className="otb-history-row__meta">{f.number} · {f.date}</div>
-              </div>
-              <Money>{money(f.amount, f.currency)}</Money>
-              <StatusBadge status={f.status} />
-            </button>
-          )) : (
-            <EmptyState icon={ReceiptText} title="Aucune facture" description="Les factures liées à ce client apparaîtront ici." />
-          )}
-        </Card>
+        <div className="grid gap-4 min-w-0">
+          <Card padding="none" title={<span className="otb-history-title"><FileText size={16} /> Devis</span>}>
+            {cd.length ? cd.map((d) => (
+              <HistoryRow key={d.id} kind="devis" doc={d} factures={factures} onOpen={() => go("devis-edit", d.id)} />
+            )) : (
+              <EmptyState icon={FileText} title="Aucun devis" description="Créez un devis pour ce client."
+                action={<Button size="sm" iconLeft={<FilePlus2 />} onClick={() => go("devis-new", null, { clientId: c.id })}>Nouveau devis</Button>} />
+            )}
+          </Card>
+
+          <Card padding="none" title={<span className="otb-history-title"><ReceiptText size={16} /> Factures</span>}>
+            {cf.length ? cf.map((f) => (
+              <HistoryRow key={f.id} kind="factures" doc={f} factures={factures} onOpen={() => go("facture-edit", f.id)} />
+            )) : (
+              <EmptyState icon={ReceiptText} title="Aucune facture" description="Les factures de ce client apparaîtront ici." />
+            )}
+          </Card>
+        </div>
       </div>
 
       {editing && <ClientModal initial={c} onClose={() => setEditing(false)} onSave={handleUpdate} />}

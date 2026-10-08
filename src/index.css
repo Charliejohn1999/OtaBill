@@ -71,6 +71,13 @@
   --shadow-lg: 0 12px 48px rgba(0,0,0,.6);
 }
 
+/* Pastille neutre (ex. « brouillon ») : le gris clair du design system
+   reste clair en thème sombre et rendait le texte illisible. */
+[data-theme="dark"] .otb-badge--neutral {
+  background: var(--chip-bg);
+  color: var(--text-muted);
+}
+
 /* ─── Phase 1: focus visible & micro-interactions ─── */
 button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [role="switch"]:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--accent-fg); outline-offset: 2px;

@@ -127,7 +127,8 @@ function mapClient(c) {
     registrySource: c.registrySource || "",
     registryExternalId: c.registryExternalId || "",
     registryFetchedAt: c.registryFetchedAt || "",
-    color: c.color || "#5B57E0",
+    // Sans couleur choisie, l'avatar prend une couleur stable dérivée du nom.
+    color: c.color || null,
   };
 }
 
