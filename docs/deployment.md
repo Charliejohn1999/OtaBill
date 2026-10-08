@@ -38,11 +38,20 @@ variables lues par le backend avec celles transmises par Compose.
 ## Déploiement normal
 
 ```bash
+make deploy
+```
+
+`make deploy` équivaut exactement à :
+
+```bash
 set -a
 . ./.env
 set +a
 sh scripts/deploy.sh
 ```
+
+Le `.env` est chargé par le shell : toute valeur contenant des espaces ou des
+`*` doit être entre guillemets (par exemple `REMINDERS_CRON="0 * * * *"`).
 
 Le script exécute dans cet ordre :
 
@@ -60,6 +69,23 @@ diagnostic. Il ne déclenche jamais un rollback de base automatique.
 Après le script, exécuter la [checklist production](production-validation.md),
 notamment login, isolation de deux comptes, devis, émission, QR-facture, email
 et lien public.
+
+## Commandes courantes
+
+Le `Makefile` regroupe les opérations du VPS ; `make` seul affiche la liste.
+
+| Commande | Usage |
+|---|---|
+| `make update` | `git pull --ff-only` sur la branche courante puis `make deploy` ; refuse si des modifications locales existent |
+| `make deploy` | Rebuild complet et sûr via `scripts/deploy.sh` |
+| `make rebuild S=frontend` | Rebuild rapide d'un seul service, **sans** sauvegarde ni migration : uniquement si aucune migration Prisma n'a changé |
+| `make logs S=backend` | Suit les logs (tous les services si `S` est absent) |
+| `make ps` / `make status` | État des conteneurs / readiness du backend |
+| `make backup` | Sauvegarde PostgreSQL immédiate |
+| `make restart S=backend` | Redémarre un service sans rebuild |
+| `make down` | Arrête les conteneurs en conservant les volumes |
+
+Aucune cible n'exécute `down -v`, `migrate reset`, `db push` ou un seed.
 
 ## Rollback applicatif
 
