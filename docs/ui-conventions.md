@@ -48,6 +48,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Le preview est affiche des la creation, sans client ni ligne : le gabarit PDF invite a ajouter des elements
 - Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
 - Bouton telecharger PDF + plein ecran
+- Dupliquer (liste et barre de l'editeur) : ouvre un editeur pre-rempli (client, lignes, conditions, mentions, objet, apparence) ; rien n'est cree avant Enregistrer ; numero, dates, statut, paiement, pieces jointes et lien devis ne sont jamais repris ; un avoir ne se duplique pas
 
 ### Settings (Apparence, Settings)
 

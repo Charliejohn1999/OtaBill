@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
-  Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send
+  Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
 import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
@@ -19,26 +19,28 @@ import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
 import { createLatestSaveQueue } from "../utils/saveQueue";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
+import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
+export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
 
   const [mode, setMode] = useState(existing?.fromDevis ? "convert" : "manual");
   const [src, setSrc] = useState(existing?.fromDevis || acceptedDevis[0]?.id || "");
-  const [clientId, setClientId] = useState(existing?.clientId || clients[0]?.id || "");
+  const [clientId, setClientId] = useState(existing?.clientId || prefill?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(normalizeEditorLine);
+    if (prefill?.lines?.length) return prefill.lines.map(normalizeEditorLine);
     return [emptyLine()];
   });
-  const [payment, setPayment] = useState(existing?.payment || user.paymentTerms || "Paiement à réception par virement.");
-  const [dueMode, setDueMode] = useState(existing?.dueMode || "RECEPTION");
+  const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
+  const [dueMode, setDueMode] = useState(existing?.dueMode || prefill?.dueMode || "RECEPTION");
   const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
-  const [legal, setLegal] = useState(existing?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
   // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
   // jamais un raccourci d'émission depuis l'éditeur.
   const status = existing?.status || "brouillon";
@@ -57,9 +59,13 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
-  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || documentSettings));
-  const [subtitle, setSubtitle] = useState(existing?.subtitle || "");
-  const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : true);
+  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || prefill?.pdfSettings || documentSettings));
+  const [subtitle, setSubtitle] = useState(existing?.subtitle || prefill?.subtitle || "");
+  const [showSubtitle, setShowSubtitle] = useState(existing ? existing.showSubtitle !== false : prefill ? prefill.showSubtitle !== false : true);
+
+  useEffect(() => {
+    if (prefill?.duplicateOf) toast(`Copie de ${prefill.duplicateOf} : vérifiez puis enregistrez pour créer la nouvelle facture.`);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     api.services.list().then(setSuggestions).catch((error) => {
@@ -230,6 +236,9 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
   const guardedBack = () => {
     if (confirmDiscardChanges(hasUnsavedChanges)) go("factures");
   };
+  const duplicate = () => {
+    if (canDuplicate("factures", existing) && confirmDiscardChanges(hasUnsavedChanges)) go("facture-new", null, buildDuplicatePrefill("factures", existing));
+  };
 
   const [creatingAvoir, setCreatingAvoir] = useState(false);
   const creditIntentRef = useRef(globalThis.crypto?.randomUUID?.() || `credit-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -295,6 +304,11 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
         extraActions={
           <>
             <Badge kind={isIssued ? existing.status : "brouillon"}>{isIssued ? existing.status : "brouillon"}</Badge>
+            {canDuplicate("factures", existing) && (
+              <Btn variant="ghost" size="sm" icon={Copy} onClick={duplicate} disabled={saving || issuing}>
+                <span className="hidden sm:inline">Dupliquer</span>
+              </Btn>
+            )}
             {!isIssued && onIssue && (
               <Btn variant="soft" size="sm" icon={FileText} onClick={handleIssue} disabled={saving || issuing}>
                 <span className="hidden sm:inline">{issuing ? "Émission…" : "Émettre"}</span>
