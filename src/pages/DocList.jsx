@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText } from "lucide-react";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy } from "lucide-react";
 import { Button, Card, IconButton } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { StatusDropdown } from "../components/StatusDropdown";
@@ -11,6 +11,7 @@ import { money } from "../utils";
 import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../utils/invoiceActions";
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
+import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 
 export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [tab, setTab] = useState("tous");
@@ -297,6 +298,8 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
     }
   };
 
+  const duplicate = (d) => go(isDevis ? "devis-new" : "facture-new", null, buildDuplicatePrefill(kind, d));
+
   const renderRow = (d) => {
     const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
     const isSelected = selected.has(d.id);
@@ -322,9 +325,16 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         <span className="flex justify-end">
           <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </span>
-        <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
-          <Trash2 />
-        </IconButton>
+        <span className="otb-doc-actions">
+          {canDuplicate(kind, d) && (
+            <IconButton aria-label={`Dupliquer ${d.number}`} title="Dupliquer" size="sm" onClick={() => duplicate(d)}>
+              <Copy />
+            </IconButton>
+          )}
+          <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
+            <Trash2 />
+          </IconButton>
+        </span>
       </div>
     );
   };
@@ -354,6 +364,11 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <Money>{money(d.amount, d.currency)}</Money>
         </div>
         <div className="otb-doc-mobile-card__actions">
+          {canDuplicate(kind, d) && (
+            <IconButton aria-label={`Dupliquer ${d.number}`} title="Dupliquer" size="sm" onClick={() => duplicate(d)}>
+              <Copy />
+            </IconButton>
+          )}
           <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
             <Trash2 />
           </IconButton>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
-  Eye, EyeOff, RotateCcw, Trash2, Send
+  Eye, EyeOff, RotateCcw, Trash2, Send, Copy
 } from "lucide-react";
 import { Btn, Switch } from "../components/primitives";
 import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
@@ -11,6 +11,7 @@ import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
+import { buildDuplicatePrefill } from "../utils/duplicateDocument";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { money } from "../utils";
 import { api } from "../utils/api";
@@ -106,15 +107,19 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
-  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || documentSettings));
-  const subtitle = existing?.subtitle || "";
+  const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || prefill?.pdfSettings || documentSettings));
+  const subtitle = existing?.subtitle || prefill?.subtitle || "";
   const showSubtitle = false;
   const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
-  const [validityMode, setValidityMode] = useState(existing?.validityMode || "ONE_MONTH");
+  const [validityMode, setValidityMode] = useState(existing?.validityMode || prefill?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
     return existing?.validityDate ? toDateInput(existing.validityDate) : "";
   });
   const [validityError, setValidityError] = useState("");
+
+  useEffect(() => {
+    if (prefill?.duplicateOf) toast(`Copie de ${prefill.duplicateOf} : vérifiez puis enregistrez pour créer le nouveau devis.`);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     api.services.list().then(setSuggestions).catch((error) => {
@@ -313,6 +318,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
   const guardedBack = () => {
     if (confirmDiscardChanges(hasUnsavedChanges)) go("devis");
   };
+  const duplicate = () => {
+    if (savedDevis && confirmDiscardChanges(hasUnsavedChanges)) go("devis-new", null, buildDuplicatePrefill("devis", savedDevis));
+  };
 
   const confirmDelete = async () => {
     if (!existing?.id) return;
@@ -357,11 +365,20 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
         status={status}
         statusOptions={["brouillon", "envoyé", "accepté", "refusé"]}
         onStatusChange={setStatus}
-        extraActions={onSend && (
-          <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
-            <span className="hidden sm:inline">Envoyer</span>
-          </Btn>
-        )}
+        extraActions={
+          <>
+            {savedDevis && (
+              <Btn variant="ghost" size="sm" icon={Copy} onClick={duplicate} disabled={saving}>
+                <span className="hidden sm:inline">Dupliquer</span>
+              </Btn>
+            )}
+            {onSend && (
+              <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
+                <span className="hidden sm:inline">Envoyer</span>
+              </Btn>
+            )}
+          </>
+        }
       />
 
       <div className="flex flex-1 min-h-0">
