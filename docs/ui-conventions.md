@@ -54,7 +54,10 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Le preview est affiche des la creation, sans client ni ligne : le gabarit PDF invite a ajouter des elements
 - Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
 - Bouton telecharger PDF + plein ecran
-- Dupliquer (liste et barre de l'editeur) : ouvre un editeur pre-rempli (client, lignes, conditions, mentions, objet, apparence) ; rien n'est cree avant Enregistrer ; numero, dates, statut, paiement, pieces jointes et lien devis ne sont jamais repris ; un avoir ne se duplique pas
+- Barre de l'editeur : statut en badge (lu, jamais choisi : il decoule des actions), une seule action principale, « Enregistrer » secondaire (l'enregistrement est automatique), le reste dans le menu « … » (Dupliquer, Marquer accepte / refuse, Supprimer en dernier et en rouge) ; boutons a icone seule sur mobile avec un nom accessible (`Btn label`)
+- Devis : action principale Envoyer, puis Relancer une fois envoye. « Marquer accepte » (accord hors ligne) et « Marquer refuse » passent par une confirmation. Accepte, refuse ou annule : formulaire en lecture seule (`EditorFieldset`), bandeau d'etat, action principale « Creer la facture » ou « Voir la facture » ; les pieces jointes restent modifiables (preuve de signature)
+- Facture : « Emettre » ouvre une confirmation qui explique ce que fige l'emission, avec « Emettre seulement » ou « Emettre et envoyer » ; emise : Envoyer, puis Relancer (email de relance pre-rempli) et « Marquer payee » ; l'echeance est dans Informations generales, la date au format « 1 oct. 2026 »
+ ouvre un editeur pre-rempli (client, lignes, conditions, mentions, objet, apparence) ; rien n'est cree avant Enregistrer ; numero, dates, statut, paiement, pieces jointes et lien devis ne sont jamais repris ; un avoir ne se duplique pas
 
 ### Settings (Apparence, Settings)
 

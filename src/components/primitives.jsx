@@ -21,7 +21,9 @@ export function Badge({ kind, children }) {
   );
 }
 
-export function Btn({ children, variant = "primary", size = "md", icon: Ico, onClick, style, disabled }) {
+// `label` : nom accessible et info-bulle, utile quand le texte du bouton est
+// masqué sur mobile (icône seule).
+export function Btn({ children, variant = "primary", size = "md", icon: Ico, onClick, style, disabled, label }) {
   const base = "inline-flex items-center justify-center gap-2 rounded-xl font-medium transition-all active:scale-[.98] select-none cursor-pointer whitespace-nowrap";
   const sizes = { sm: "text-sm px-3 py-1.5", md: "text-sm px-3.5 py-2.5", lg: "text-[15px] px-5 py-3" };
   const variants = {
@@ -31,7 +33,7 @@ export function Btn({ children, variant = "primary", size = "md", icon: Ico, onC
     danger: { background: "var(--red-soft)", color: "var(--red)" },
   };
   return (
-    <button onClick={onClick} disabled={disabled} className={`${base} ${sizes[size]}`} style={{ ...variants[variant], ...style, opacity: disabled ? 0.5 : 1 }}>
+    <button onClick={onClick} disabled={disabled} aria-label={label} title={label} className={`${base} ${sizes[size]}`} style={{ ...variants[variant], ...style, opacity: disabled ? 0.5 : 1 }}>
       {Ico && <Ico size={size === "sm" ? 14 : 16} />}{children}
     </button>
   );

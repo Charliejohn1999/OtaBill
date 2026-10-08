@@ -454,7 +454,7 @@ export function DocList({ kind, initialTab = null, go, devis, factures, clients,
       {hasMore && (
         <div className="flex justify-center mt-5">
           <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? "Chargement…" : `Charger les ${isDevis ? "devis" : "factures"} suivants`}
+            {loadingMore ? "Chargement…" : `Charger les ${isDevis ? "devis suivants" : "factures suivantes"}`}
           </Button>
         </div>
       )}

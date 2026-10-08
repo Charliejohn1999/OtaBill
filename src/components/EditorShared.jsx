@@ -10,6 +10,7 @@ import { isAssujetti } from "../utils/vat";
 import { UNIT_OPTIONS } from "../utils/units";
 import { renderPreviewBlob } from "../utils/pdfRender";
 import { PdfCanvasPreview } from "./PdfCanvasPreview";
+import { RowActionsMenu } from "./RowActionsMenu";
 
 // Régime TVA du compte (taux disponibles, défaut, mention) chargé une fois.
 // Franchise = pas de sélecteur de taux ; assujetti = un select par ligne.
@@ -41,7 +42,13 @@ function getElapsed(date) {
   return `il y a ${Math.floor(mins / 60)}h`;
 }
 
-export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, saveState = "saved", saveError = "", onRetry, backLabel, status, statusOptions, onStatusChange, extraActions }) {
+// Barre de l'éditeur. Le statut se lit (badge), il ne se choisit pas : il
+// découle des actions (envoi, émission, acceptation, paiement). Hiérarchie :
+// une seule action principale (`primaryAction`), des actions secondaires
+// (`extraActions`), le reste dans le menu « … » (`menuActions`), suppression
+// en dernier. L'enregistrement est automatique : « Enregistrer » reste
+// disponible mais secondaire.
+export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, saveState = "saved", saveError = "", onRetry, badge, extraActions, primaryAction, menuActions = [] }) {
   const [elapsed, setElapsed] = useState(null);
   useEffect(() => {
     if (!lastSaved) { setElapsed(null); return; }
@@ -73,22 +80,20 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
             {elapsed}
           </div>
         )}
-        {status && statusOptions && (
-          <select value={status} onChange={e => onStatusChange(e.target.value)} aria-label="Statut du document" className="text-xs px-2 py-1 rounded-lg outline-none capitalize" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-            {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
-        )}
+        {badge}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {extraActions}
-        {onPreview && <Btn variant="ghost" size="sm" icon={Eye} onClick={onPreview}>
+        {onPreview && <Btn variant="ghost" size="sm" icon={Eye} onClick={onPreview} label="Aperçu PDF">
           <span className="hidden sm:inline">Aperçu PDF</span>
         </Btn>}
         {onSave && (
-          <Btn size="sm" onClick={() => onSave(false)} disabled={saving}>
-            {saving ? <><Loader2 size={14} className="animate-spin" /> Enregistrement…</> : "Enregistrer"}
+          <Btn variant="ghost" size="sm" onClick={() => onSave(false)} disabled={saving}>
+            {saving ? <><Loader2 size={14} className="animate-spin" /> <span className="hidden sm:inline">Enregistrement…</span></> : "Enregistrer"}
           </Btn>
         )}
+        {primaryAction}
+        {menuActions.length > 0 && <RowActionsMenu label="Plus d'actions" actions={menuActions} />}
         <button onClick={onBack} aria-label="Fermer l'éditeur" className="hidden md:grid place-items-center w-8 h-8 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)" }}>
           <X size={18} />
         </button>
@@ -452,4 +457,28 @@ export function useArticleDrag(lines, setLines) {
   });
 
   return { dragIdx, dragOverIdx, getDragHandlers };
+}
+
+// Document figé (devis accepté/refusé, facture émise) : tout le formulaire
+// passe en lecture seule d'un coup, sans dupliquer la logique champ par champ.
+export function EditorFieldset({ locked, children }) {
+  return (
+    <fieldset disabled={locked} className="otb-editor-fieldset space-y-4" data-locked={locked ? "true" : undefined}>
+      {children}
+    </fieldset>
+  );
+}
+
+// Bandeau d'état en tête de formulaire (document figé, prochaine étape).
+export function EditorNotice({ title, children, action }) {
+  return (
+    <div role="status" className="rounded-xl px-4 py-3 text-[13px] flex flex-wrap items-center gap-3"
+      style={{ background: "var(--chip-bg)", border: "1px solid var(--chip-border)", color: "var(--text-body)" }}>
+      <span style={{ flex: 1, minWidth: 220 }}>
+        <strong style={{ color: "var(--text-strong)" }}>{title}</strong>
+        {children ? <>{" — "}{children}</> : null}
+      </span>
+      {action}
+    </div>
+  );
 }

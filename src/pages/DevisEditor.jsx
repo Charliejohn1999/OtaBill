@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
-  Eye, EyeOff, RotateCcw, Trash2, Send, Copy
+  Eye, EyeOff, RotateCcw, Trash2, Send, Copy, CheckCircle2, XCircle, ArrowRight
 } from "lucide-react";
-import { Btn, Switch } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { Btn, Badge, Switch } from "../components/primitives";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
@@ -78,7 +78,10 @@ function validitySummary(mode, customDate, issueDateInput) {
   return "Choisissez une date de validité personnalisée.";
 }
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {}, documentSettings = {}, onSave, onSend, onDelete, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+// Statuts définitifs : le serveur refuse toute modification du contenu.
+const LOCKED_STATUSES = new Set(["accepté", "refusé", "annulé"]);
+
+export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -90,7 +93,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
   });
   const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
   const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
-  const [status, setStatus] = useState(existing?.status || "brouillon");
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
@@ -99,6 +101,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
   const [saveState, setSaveState] = useState("saved");
   const [saveError, setSaveError] = useState("");
   const [confirm, setConfirm] = useState(false);
+  // Changement de statut manuel (accord signé hors ligne, refus) : confirmé.
+  const [statusConfirm, setStatusConfirm] = useState(null);
+  const [changingStatus, setChangingStatus] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
@@ -129,7 +134,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const client = clients.find(c => c.id === clientId);
-  const savedDevis = existing || (savedId ? devis.find(d => d.id === savedId) : null);
+  const savedDevis = (savedId ? devis.find(d => d.id === savedId) : null) || existing || null;
+  // Le statut se lit sur le devis enregistré : il découle des actions (envoi,
+  // acceptation en ligne ou marquée), jamais d'un champ du formulaire.
+  const status = savedDevis?.status || "brouillon";
+  const locked = LOCKED_STATUSES.has(status);
+  const invoice = savedDevis ? factures.find(f => f.fromDevis === savedDevis.id) : null;
   const issueDate = issueDateInput;
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
@@ -225,6 +235,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
   }
 
   const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
+    if (locked) { if (!silent) toast(`Ce devis est ${status} : son contenu ne peut plus être modifié.`); return; }
     if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
     if (!validateValidity({ silent })) return;
@@ -275,7 +286,27 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
     const saved = await save(false, { silent: true });
     const resolved = saved || existing || (savedIdRef.current ? devis.find(d => d.id === savedIdRef.current) : null);
     if (!resolved?.id) { toast("Erreur : enregistre le devis avant de l'envoyer."); return; }
-    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment });
+    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment, currency: resolved.currency, reminder: status === "envoyé" });
+  };
+
+  const changeStatus = async (next) => {
+    if (!savedDevis?.id || !onUpdateStatus || changingStatus) return;
+    setChangingStatus(true);
+    try {
+      // Les dernières saisies partent avant que le devis ne soit figé.
+      if (["dirty", "error"].includes(saveState)) {
+        const saved = await save(false, { silent: true });
+        if (!saved) throw new Error("la dernière modification n'a pas pu être enregistrée.");
+      }
+      await onUpdateStatus(savedDevis.id, next);
+      setStatusConfirm(null);
+      setSaveState("saved");
+      toast(next === "accepté" ? "Devis marqué accepté" : "Devis marqué refusé");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "changement de statut impossible"));
+    } finally {
+      setChangingStatus(false);
+    }
   };
 
   const handleSend = async (payload) => {
@@ -300,11 +331,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
 
   const autoSaveFirstRun = useRef(true);
   const aiDraftMarkedRef = useRef(false);
-  const formSignature = JSON.stringify({ clientId, status, issueDateInput, payment, legal, validityMode, validityDate, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, issueDateInput, payment, legal, validityMode, validityDate, pdfSettings, lines });
   const formSignatureRef = useRef(formSignature);
   formSignatureRef.current = formSignature;
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    if (locked) return;
     setSaveState("dirty");
     setSaveError("");
     if (!clientId || validLines.length === 0) return;
@@ -313,7 +345,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const hasUnsavedChanges = ["dirty", "saving", "error"].includes(saveState);
+  const hasUnsavedChanges = !locked && ["dirty", "saving", "error"].includes(saveState);
   useUnsavedChanges(hasUnsavedChanges);
   const guardedBack = () => {
     if (confirmDiscardChanges(hasUnsavedChanges)) go("devis");
@@ -350,40 +382,84 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
 
   const pdfParams = previewParams;
 
+  // Pièces jointes : toujours modifiables, y compris sur un devis accepté
+  // (preuve de signature, bon de commande), donc hors de la zone figée.
+  const attachmentsPanel = (
+    <AttachmentsPanel
+      devisId={savedDevis?.id || null}
+      attachments={savedDevis?.attachments || []}
+      onUpload={onUploadAttachment}
+      onDelete={onDeleteAttachment}
+      toast={toast}
+    />
+  );
+
   return (
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
         title="Édition du devis"
         onBack={guardedBack}
-        onSave={save}
+        onSave={locked ? null : save}
         onPreview={openPreview}
         saving={saving}
         lastSaved={lastSaved}
         saveState={saveState}
         saveError={saveError}
         onRetry={() => save(false, { priority: "manual" })}
-        status={status}
-        statusOptions={["brouillon", "envoyé", "accepté", "refusé"]}
-        onStatusChange={setStatus}
-        extraActions={
-          <>
-            {savedDevis && (
-              <Btn variant="ghost" size="sm" icon={Copy} onClick={duplicate} disabled={saving}>
-                <span className="hidden sm:inline">Dupliquer</span>
+        badge={<Badge kind={status}>{status}</Badge>}
+        primaryAction={
+          status === "accepté" ? (
+            invoice ? (
+              <Btn size="sm" icon={ArrowRight} onClick={() => go("facture-edit", invoice.id)} label="Voir la facture">
+                <span className="hidden sm:inline">Voir la facture</span>
               </Btn>
-            )}
-            {onSend && (
-              <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
-                <span className="hidden sm:inline">Envoyer</span>
+            ) : (
+              <Btn size="sm" icon={ArrowRight} onClick={() => go("facture-new", null, { fromDevis: savedDevis.id })} label="Créer la facture">
+                <span className="hidden sm:inline">Créer la facture</span>
               </Btn>
-            )}
-          </>
+            )
+          ) : !locked && onSend ? (
+            <Btn size="sm" icon={Send} onClick={openSend} disabled={saving || sending} label={status === "envoyé" ? "Relancer" : "Envoyer"}>
+              <span className="hidden sm:inline">{status === "envoyé" ? "Relancer" : "Envoyer"}</span>
+            </Btn>
+          ) : null
         }
+        menuActions={[
+          ...(savedDevis ? [{ label: "Dupliquer", icon: Copy, onSelect: duplicate, disabled: saving }] : []),
+          ...(savedDevis && !locked && onUpdateStatus ? [
+            { label: "Marquer accepté", icon: CheckCircle2, onSelect: () => setStatusConfirm("accepté") },
+            { label: "Marquer refusé", icon: XCircle, onSelect: () => setStatusConfirm("refusé") },
+          ] : []),
+          ...(existing && onDelete ? [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) }] : []),
+        ]}
       />
 
       <div className="flex flex-1 min-h-0">
         <div className="w-full lg:w-[52%] xl:w-[50%] 2xl:w-[48%] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)", background: "var(--bg)" }}>
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {status === "accepté" && (
+              <EditorNotice
+                title="Devis accepté"
+                action={invoice ? null : (
+                  <Btn size="sm" icon={ArrowRight} onClick={() => go("facture-new", null, { fromDevis: savedDevis.id })}>Créer la facture</Btn>
+                )}
+              >
+                {invoice
+                  ? <>son contenu est figé. Il est facturé par {invoice.number}.</>
+                  : <>son contenu est figé. Prochaine étape : créer la facture, pré-remplie avec ses lignes.</>}
+              </EditorNotice>
+            )}
+            {(status === "refusé" || status === "annulé") && (
+              <EditorNotice title={`Devis ${status}`}>
+                il ne peut plus être modifié. Dupliquez-le pour repartir de son contenu.
+              </EditorNotice>
+            )}
+            {locked && (
+              <section className="rounded-2xl p-4 sm:p-5" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-sm)" }}>
+                {attachmentsPanel}
+              </section>
+            )}
+            <EditorFieldset locked={locked}>
             {isAiPrefill && !existing && (
               <div className="mb-4 rounded-xl px-3 py-2.5 text-[12px]" style={{ background: "var(--accent-soft)", color: "var(--accent-text)", border: "1px solid var(--accent)" }}>
                 <span className="font-semibold">Brouillon IA</span> — vérifiez puis enregistrez.
@@ -397,7 +473,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
                   clients={clients}
                   clientId={clientId}
                   onChangeClient={setClientId}
-                  onCreate={onCreateClient ? () => setShowClientModal(true) : undefined}
+                  onCreate={onCreateClient && !locked ? () => setShowClientModal(true) : undefined}
                 />
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div>
@@ -436,21 +512,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
                     {validityError || validitySummary(validityMode, validityDate, issueDateInput)}
                   </p>
                 </div>
-                <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>
-                  <AttachmentsPanel
-                    devisId={savedDevis?.id || null}
-                    attachments={savedDevis?.attachments || []}
-                    onUpload={onUploadAttachment}
-                    onDelete={onDeleteAttachment}
-                    toast={toast}
-                  />
-                </div>
+                {!locked && <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>{attachmentsPanel}</div>}
 
-                {existing && (
-                  <div className="mt-5">
-                    <Btn variant="danger" size="sm" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer ce devis</Btn>
-                  </div>
-                )}
               </div>
             </EditorSection>
 
@@ -472,7 +535,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
                     onUpdate={(field, val) => updateLine(i, field, val)}
                     onRemove={() => removeLine(i)}
                     onDuplicate={() => duplicateLine(i)}
-                    dragHandlers={getDragHandlers(i)}
+                    dragHandlers={locked ? undefined : getDragHandlers(i)}
                     isDragging={dragIdx === i}
                     isDragOver={dragOverIdx === i && dragIdx !== i}
                     vatOptions={vatOptions}
@@ -534,6 +597,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
                 </div>
               </div>
             </EditorOptionsPanel>
+            </EditorFieldset>
           </div>
         </div>
 
@@ -542,6 +606,20 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
         </div>
       </div>
 
+      {statusConfirm && (
+        <ConfirmModal
+          title={statusConfirm === "accepté" ? "Marquer le devis accepté" : "Marquer le devis refusé"}
+          message={statusConfirm === "accepté"
+            ? `À utiliser si le client a donné son accord hors d'OtaBill (signature papier, email). ${savedDevis?.number || "Le devis"} sera figé et pourra être facturé.`
+            : `${savedDevis?.number || "Le devis"} sera figé et ne pourra plus être envoyé ni modifié.`}
+          confirmLabel={statusConfirm === "accepté" ? "Marquer accepté" : "Marquer refusé"}
+          danger={statusConfirm === "refusé"}
+          icon={statusConfirm === "accepté" ? CheckCircle2 : XCircle}
+          busy={changingStatus}
+          onCancel={() => setStatusConfirm(null)}
+          onConfirm={() => changeStatus(statusConfirm)}
+        />
+      )}
       {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showClientModal && (

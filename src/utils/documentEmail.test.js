@@ -47,3 +47,20 @@ describe("defaultEmailBody", () => {
     expect(body).not.toMatch(/\n\n\n/);
   });
 });
+
+describe("relance", () => {
+  it("annonce une relance dans le sujet et rappelle l'échéance de la facture", () => {
+    const doc = { number: "F-2026-0007", amount: 800, reminder: true, dueLabel: "2 oct. 2026" };
+    expect(defaultEmailSubject("facture", doc, emitter)).toBe("Relance : facture F-2026-0007 — Studio Otarie");
+    const body = defaultEmailBody("facture", doc, emitter, { contact: "Jean Dupont" });
+    expect(body).toContain("la facture F-2026-0007");
+    expect(body).toContain("arrivée à échéance le 2 oct. 2026");
+    expect(body).toContain("reste à régler");
+  });
+
+  it("relance un devis sans réponse sur un ton de suivi", () => {
+    const doc = { number: "D-2026-0003", amount: 900, reminder: true };
+    expect(defaultEmailSubject("devis", doc, emitter)).toBe("Relance : devis D-2026-0003 — Studio Otarie");
+    expect(defaultEmailBody("devis", doc, emitter, {})).toContain("revenir vers vous au sujet du devis D-2026-0003");
+  });
+});
