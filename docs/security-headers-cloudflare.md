@@ -10,6 +10,8 @@ Referrer-Policy et Permissions-Policy. Les réponses `/api/*` ajoutent en plus
 - `default-src 'self'`, scripts uniquement same-origin, objets interdits ;
 - images limitées à same-origin, `data:` et `blob:` pour logos/previews ;
 - connexions same-origin et ingestion Sentry HTTPS ;
+- cadres same-origin/`blob:` pour les aperçus PDF affichés en iframe (suivi
+  financier, aperçu plein écran des éditeurs) ;
 - workers same-origin/`blob:` pour PDF.js ;
 - `frame-ancestors 'self'` et `X-Frame-Options: SAMEORIGIN` ;
 - HSTS 180 jours avec sous-domaines ;
