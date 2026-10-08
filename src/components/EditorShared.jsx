@@ -415,7 +415,7 @@ export function DocPreview({ type, params, disabled }) {
         <PdfCanvasPreview
           getBlob={({ signal }) => renderPreviewBlob(type, params, { signal })}
           serialized={serialized}
-          debounce={1200}
+          debounce={700}
           className="rounded-lg"
           style={{ background: "#e9edf2", aspectRatio: "210/297" }}
           placeholder={

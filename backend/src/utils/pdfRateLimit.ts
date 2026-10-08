@@ -2,7 +2,7 @@
 //
 // Deux compteurs distincts : les PDF de documents gardent la limite
 // configurée, les aperçus de l'éditeur (POST …/preview-pdf) ont une limite
-// 4 fois plus large. Ils suivent la saisie (anti-rebond de 1,2 s) et sont
+// 4 fois plus large. Ils suivent la saisie (anti-rebond de 0,7 s) et sont
 // souvent servis par le cache ; un compteur commun rendait l'aperçu
 // « indisponible » après une minute d'édition soutenue.
 export const PREVIEW_RATE_FACTOR = 4;

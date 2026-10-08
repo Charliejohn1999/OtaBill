@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken, onAuthError } from "./utils/api";
 import { EDITOR_VIEWS, pathForView, routeFromPath } from "./utils/routing";
@@ -9,21 +9,43 @@ import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
-import { LandingPage } from "./pages/LandingPage";
-import { LoginPage } from "./pages/LoginPage";
-// Tant que le parcours produit d'inscription n'est pas lancé, la SPA expose
-// uniquement l'écran fermé et le backend reste fermé par défaut.
-import { RegisterClosed } from "./pages/RegisterClosed";
 import { Dashboard } from "./pages/Dashboard";
-import { Clients, ClientDetail } from "./pages/Clients";
-import { DocList } from "./pages/DocList";
-import { DevisEditor } from "./pages/DevisEditor";
-import { FactureEditor } from "./pages/FactureEditor";
-import { Assistant } from "./pages/Assistant";
-import { Settings } from "./pages/Settings";
-import { Apparence } from "./pages/Apparence";
-import { SuiviFinancier } from "./pages/SuiviFinancier";
-import { Admin } from "./pages/Admin";
+
+// Pages chargées à la demande : le bundle initial ne contient plus la page
+// d'accueil publique (et sa librairie d'animation), les éditeurs, l'admin…
+// Une fois connecté, elles sont préchargées en tâche de fond (voir plus bas)
+// pour que la navigation reste instantanée.
+const pageLoaders = {
+  landing: () => import("./pages/LandingPage"),
+  login: () => import("./pages/LoginPage"),
+  // Tant que le parcours produit d'inscription n'est pas lancé, la SPA expose
+  // uniquement l'écran fermé et le backend reste fermé par défaut.
+  register: () => import("./pages/RegisterClosed"),
+  clients: () => import("./pages/Clients"),
+  docList: () => import("./pages/DocList"),
+  devisEditor: () => import("./pages/DevisEditor"),
+  factureEditor: () => import("./pages/FactureEditor"),
+  assistant: () => import("./pages/Assistant"),
+  settings: () => import("./pages/Settings"),
+  apparence: () => import("./pages/Apparence"),
+  suivi: () => import("./pages/SuiviFinancier"),
+  admin: () => import("./pages/Admin"),
+};
+const lazyPage = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
+const LandingPage = lazyPage(pageLoaders.landing, "LandingPage");
+const LoginPage = lazyPage(pageLoaders.login, "LoginPage");
+const RegisterClosed = lazyPage(pageLoaders.register, "RegisterClosed");
+const Clients = lazyPage(pageLoaders.clients, "Clients");
+const ClientDetail = lazyPage(pageLoaders.clients, "ClientDetail");
+const DocList = lazyPage(pageLoaders.docList, "DocList");
+const DevisEditor = lazyPage(pageLoaders.devisEditor, "DevisEditor");
+const FactureEditor = lazyPage(pageLoaders.factureEditor, "FactureEditor");
+const Assistant = lazyPage(pageLoaders.assistant, "Assistant");
+const Settings = lazyPage(pageLoaders.settings, "Settings");
+const Apparence = lazyPage(pageLoaders.apparence, "Apparence");
+const SuiviFinancier = lazyPage(pageLoaders.suivi, "SuiviFinancier");
+const Admin = lazyPage(pageLoaders.admin, "Admin");
+const ANONYMOUS_PAGES = new Set(["landing", "login", "register"]);
 
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
@@ -169,6 +191,24 @@ export default function App() {
     });
   }, [clearLocalSession, loadAll]);
 
+  // Préchargement en tâche de fond une fois connecté et les données chargées :
+  // pages de l'app et pdf.js (aperçus des éditeurs).
+  useEffect(() => {
+    if (!user || loading) return undefined;
+    const run = () => {
+      for (const [name, load] of Object.entries(pageLoaders)) {
+        if (!ANONYMOUS_PAGES.has(name)) load().catch(() => {});
+      }
+      import("./utils/pdfRaster").then((m) => m.preloadPdfjs()).catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(run, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const timer = setTimeout(run, 1500);
+    return () => clearTimeout(timer);
+  }, [user, loading]);
+
   const login = (u) => { setUser(u); loadAll(); navigate("/", { replace: true }); };
   const logout = doLogout;
 
@@ -240,6 +280,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate, route.id, route.view, user]);
 
+  const anonymousFallback = (
+    <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
+      <AppLoader />
+    </div>
+  );
+
   if (!user) {
     // Session en cours de vérification (F5, lien direct) : on attend la
     // réponse de /auth/me au lieu de rediriger vers la connexion, sinon
@@ -258,14 +304,14 @@ export default function App() {
       return <Navigate to={`/connexion${location.search}`} replace />;
     }
     if (location.pathname === "/connexion") {
-      return <LoginPage onLogin={login} onGoRegister={() => navigate("/inscription")} dark={dark} setDark={setDark} />;
+      return <Suspense fallback={anonymousFallback}><LoginPage onLogin={login} onGoRegister={() => navigate("/inscription")} dark={dark} setDark={setDark} /></Suspense>;
     }
     if (location.pathname === "/inscription") {
       // Inscription bloquée tant que le paiement n'est pas branché.
-      return <RegisterClosed onGoLogin={() => navigate("/connexion")} onGoLanding={() => navigate("/")} />;
+      return <Suspense fallback={anonymousFallback}><RegisterClosed onGoLogin={() => navigate("/connexion")} onGoLanding={() => navigate("/")} /></Suspense>;
     }
     if (location.pathname === "/") {
-      return <LandingPage onGoLogin={() => navigate("/connexion")} onGoRegister={() => navigate("/inscription")} />;
+      return <Suspense fallback={anonymousFallback}><LandingPage onGoLogin={() => navigate("/connexion")} onGoRegister={() => navigate("/inscription")} /></Suspense>;
     }
     return <Navigate to="/connexion" replace />;
   }
@@ -543,7 +589,9 @@ export default function App() {
             <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
           )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
-            {page()}
+            <Suspense fallback={<div className="otb-page" aria-busy="true" />}>
+              {page()}
+            </Suspense>
           </main>
         </div>
       </div>
