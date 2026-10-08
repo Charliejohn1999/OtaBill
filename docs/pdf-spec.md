@@ -69,6 +69,11 @@ Les largeurs sont portees par le `<colgroup>` du tableau : avec
 `table-layout:fixed`, une largeur posee sur les cellules du corps est ignoree.
 Les colonnes de montant tiennent `248 456,25 CHF` sur une ligne.
 
+Sans aucune ligne (apercu a la creation d'un document), le tableau affiche une
+seule ligne d'invitation : « Ajoutez des elements a votre devis/facture pour les
+voir apparaitre ici. ». Un document enregistre a toujours au moins une ligne,
+donc cette invitation n'apparait jamais sur un PDF emis.
+
 La cellule designation gere les descriptions longues avec retour a la ligne, listes a puces et `overflow-wrap:anywhere`.
 
 ### 5. Totaux et TVA

@@ -97,6 +97,11 @@
   table.items col.c-qty{ width:9%; }
   table.items col.c-pu{ width:14%; }
   table.items col.c-amt{ width:15%; }
+  /* Aperçu d'un document encore vide : invite à ajouter des lignes. */
+  table.items tbody td.empty{
+    text-align:center; color:var(--soft); font-size:9pt; padding:24pt 7pt;
+    border-bottom:0.6pt dashed var(--line);
+  }
   td.num{ text-align:center; font-weight:700; }
   td.pu{ text-align:right; }
   td.amt{ text-align:right; }
@@ -232,6 +237,11 @@
       </tr>
     </thead>
     <tbody>
+      {% if not items %}
+      <tr>
+        <td class="empty" colspan="{{ 6 if show_num else 5 }}">Ajoutez des éléments à votre {{ doc_type | lower }} pour les voir apparaître ici.</td>
+      </tr>
+      {% endif %}
       {% for it in items %}
       <tr class="{{ 'alt' if loop.index0 % 2 == 1 else '' }}">
         {% if show_num %}<td class="num">{{ it.num }}</td>{% endif %}

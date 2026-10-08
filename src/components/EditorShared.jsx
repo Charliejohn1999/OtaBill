@@ -405,8 +405,9 @@ export function FinancialSummary({ total, validCount, breakdown, currency }) {
 }
 
 export function DocPreview({ type, params, disabled }) {
-  const canGenerate = !disabled && params?.client?.name && params?.lines?.length > 0;
-  const serialized = canGenerate ? JSON.stringify({ type, ...params }) : null;
+  // Dès la création, le gabarit est rendu : sans ligne, le PDF affiche une
+  // invitation à ajouter des éléments (cf. pdf-service, tableau des lignes).
+  const serialized = !disabled && params ? JSON.stringify({ type, ...params }) : null;
 
   return (
     <div className="flex-1 flex flex-col items-center justify-start p-4 lg:p-6 overflow-y-auto" style={{ background: "var(--surface2)" }}>
@@ -419,7 +420,7 @@ export function DocPreview({ type, params, disabled }) {
           style={{ background: "#e9edf2", aspectRatio: "210/297" }}
           placeholder={
             <div className="text-center px-6">
-              <div className="text-sm" style={{ color: "var(--faint)" }}>Sélectionnez un client et ajoutez des lignes pour voir l'aperçu.</div>
+              <div className="text-sm" style={{ color: "var(--faint)" }}>Corrigez la date de validité pour voir l'aperçu.</div>
             </div>
           }
         />
