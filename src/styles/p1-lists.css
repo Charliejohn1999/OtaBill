@@ -682,3 +682,23 @@
 .otb-doc-mobile-card__top .otb-doc-title {
   flex: 1;
 }
+
+/* Éditeurs : formulaire en lecture seule quand le document est figé. */
+.otb-editor-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.otb-editor-fieldset[data-locked="true"] :is(input, textarea, select):disabled {
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+/* Les boutons d'édition (ajouter, supprimer, changer de client) s'effacent :
+   rien ne doit sembler cliquable sur un document figé. */
+.otb-editor-fieldset[data-locked="true"] button:disabled {
+  cursor: not-allowed;
+  opacity: 0.3;
+}

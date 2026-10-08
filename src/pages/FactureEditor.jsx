@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
-  Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy
+  Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy, CheckCircle2
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { DialogShell } from "../components/DialogShell";
+import { PaymentModal } from "../modals/PaymentModal";
+import { formatListDate } from "../utils/documentDeadline";
+import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
@@ -24,7 +28,7 @@ import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument"
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir }) {
+export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
@@ -46,6 +50,13 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
   // jamais un raccourci d'émission depuis l'éditeur.
   const status = existing?.status || "brouillon";
+  // Statut affiché (dont « en retard », dérivé de l'échéance) et étapes
+  // possibles : émettre, envoyer, relancer, marquer payée.
+  const displayStatus = existing ? getInvoiceDisplayStatus(existing) : "brouillon";
+  const isCreditNote = existing?.kind === "CREDIT_NOTE";
+  const isClosed = ["payée", "annulée"].includes(displayStatus);
+  const canRemind = isIssued && !isCreditNote && ["envoyée", "en retard"].includes(displayStatus);
+  const canMarkPaid = isIssued && !isCreditNote && !isClosed && Boolean(onUpdateStatus);
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
@@ -58,6 +69,8 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
   const [issuing, setIssuing] = useState(false);
+  const [issueDialog, setIssueDialog] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestions, setSuggestions] = useState([]);
   const [showOptions, setShowOptions] = useState(false);
@@ -170,6 +183,11 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
   };
 
+  const sendPayload = (doc, reminder = false) => ({
+    id: doc.id, number: doc.number, amount: doc.amount ?? total, currency: doc.currency, payment,
+    reminder, dueLabel: doc.dueDate ? formatListDate(doc.dueDate) : null,
+  });
+
   const openSend = async () => {
     if (!isIssued) {
       toast("Émettez explicitement la facture avant de l'envoyer.");
@@ -177,10 +195,24 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
     const resolved = existing;
     if (!resolved?.id) { toast("Erreur : enregistre la facture avant de l'envoyer."); return; }
-    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment });
+    setSendDoc(sendPayload(resolved, canRemind));
   };
 
-  const handleIssue = async () => {
+  // Facture émise depuis un nouveau brouillon avec « Émettre et envoyer » :
+  // l'éditeur est rouvert sur la facture émise, on enchaîne sur l'envoi.
+  const openSendOnMount = useRef(Boolean(prefill?.openSend));
+  useEffect(() => {
+    if (!openSendOnMount.current || !existing?.issuedAt) return;
+    openSendOnMount.current = false;
+    setSendDoc(sendPayload(existing));
+  }, [existing?.issuedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const requestIssue = () => {
+    if (!canSave) { toast("Complète la facture avant de l'émettre."); return; }
+    setIssueDialog(true);
+  };
+
+  const handleIssue = async ({ andSend = false } = {}) => {
     if (!onIssue || issuing) return;
     if (!canSave) { toast("Complète la facture avant de l'émettre."); return; }
     setIssuing(true);
@@ -189,12 +221,25 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       const targetId = saved?.id;
       if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
       const issued = await onIssue(targetId);
+      setIssueDialog(false);
       toast(`Facture ${issued.number} émise — son contenu est maintenant définitif.`);
-      if (!existing?.id) go("facture-edit", issued.id);
+      if (!existing?.id) go("facture-edit", issued.id, andSend ? { openSend: true } : null);
+      else if (andSend) setSendDoc(sendPayload(issued));
     } catch (err) {
       toast("Erreur : " + (err.message || "Émission impossible"));
     } finally {
       setIssuing(false);
+    }
+  };
+
+  const handlePayment = async (payment) => {
+    if (!existing?.id || !onUpdateStatus) return;
+    try {
+      await onUpdateStatus(existing.id, { status: "payée", ...payment });
+      setPaying(false);
+      toast(`Facture ${existing.number} marquée payée`);
+    } catch {
+      // Le message d'erreur est déjà affiché par App (updateFactureStatus).
     }
   };
 
@@ -294,7 +339,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   return (
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
-        title="Édition de la facture"
+        title={isCreditNote ? "Avoir" : "Édition de la facture"}
         onBack={guardedBack}
         onSave={isIssued ? null : save}
         onPreview={openPreview}
@@ -303,26 +348,27 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
         saveState={saveState}
         saveError={saveError}
         onRetry={() => save(false, { priority: "manual" })}
-        extraActions={
-          <>
-            <Badge kind={isIssued ? existing.status : "brouillon"}>{isIssued ? existing.status : "brouillon"}</Badge>
-            {canDuplicate("factures", existing) && (
-              <Btn variant="ghost" size="sm" icon={Copy} onClick={duplicate} disabled={saving || issuing}>
-                <span className="hidden sm:inline">Dupliquer</span>
-              </Btn>
-            )}
-            {!isIssued && onIssue && (
-              <Btn variant="soft" size="sm" icon={FileText} onClick={handleIssue} disabled={saving || issuing}>
-                <span className="hidden sm:inline">{issuing ? "Émission…" : "Émettre"}</span>
-              </Btn>
-            )}
-            {isIssued && onSend && (
-              <Btn variant="soft" size="sm" icon={Send} onClick={openSend} disabled={saving || sending}>
-                <span className="hidden sm:inline">Envoyer</span>
-              </Btn>
-            )}
-          </>
+        badge={<Badge kind={displayStatus}>{displayStatus}</Badge>}
+        extraActions={canMarkPaid && (
+          <Btn variant="soft" size="sm" icon={CheckCircle2} onClick={() => setPaying(true)} label="Marquer payée">
+            <span className="hidden sm:inline">Marquer payée</span>
+          </Btn>
+        )}
+        primaryAction={
+          !isIssued && onIssue ? (
+            <Btn size="sm" icon={FileText} onClick={requestIssue} disabled={saving || issuing} label={issuing ? "Émission…" : "Émettre"}>
+              <span className="hidden sm:inline">{issuing ? "Émission…" : "Émettre"}</span>
+            </Btn>
+          ) : isIssued && !isClosed && onSend && (canRemind || displayStatus === "émise") ? (
+            <Btn size="sm" icon={Send} onClick={openSend} disabled={saving || sending} label={canRemind ? "Relancer" : "Envoyer"}>
+              <span className="hidden sm:inline">{canRemind ? "Relancer" : "Envoyer"}</span>
+            </Btn>
+          ) : null
         }
+        menuActions={[
+          ...(canDuplicate("factures", existing) ? [{ label: "Dupliquer", icon: Copy, onSelect: duplicate, disabled: saving || issuing }] : []),
+          ...(existing && !isIssued && onDelete ? [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) }] : []),
+        ]}
       />
 
       <div className="flex flex-1 min-h-0">
@@ -348,6 +394,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                 )}
               </div>
             )}
+            <EditorFieldset locked={isIssued}>
             <EditorSection icon={Pen} title="Informations générales">
               <div className="grid gap-4">
                 {!existing && (
@@ -420,8 +467,26 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Date</label>
                     <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {existing?.date || today()}
+                      {formatListDate(existing?.date || today())}
                     </div>
+                  </div>
+                  {/* Échéance : information clé d'une facture, au premier plan. */}
+                  <div>
+                    <label htmlFor="facture-due-mode" className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Échéance</label>
+                    <select id="facture-due-mode" value={dueMode} onChange={e => setDueMode(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={selStyle}>
+                      {DUE_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                    {dueMode === "CUSTOM" && (
+                      <input type="date" aria-label="Date d'échéance" value={dueCustomDate} onChange={e => setDueCustomDate(e.target.value)}
+                        className="w-full mt-2 px-3 py-2 rounded-xl text-sm outline-none"
+                        style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                    )}
+                    <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                      {isIssued
+                        ? (existing?.dueDate ? `Due le ${formatListDate(existing.dueDate)}.` : "Payable dès réception.")
+                        : dueMode === "RECEPTION" ? "Payable dès réception de la facture." : `Due le ${duePreview.dueLabel}.`}
+                    </p>
                   </div>
                   {existing?.fromDevisNumber && (
                     <div>
@@ -440,11 +505,6 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                     <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>Masqué sur le document — réactivable dans les options.</p>
                   )}
                 </div>
-                {existing && (
-                  <div className="mt-5">
-                    <Btn variant="danger" size="sm" icon={Trash2} onClick={() => setConfirm(true)}>Supprimer cette facture</Btn>
-                  </div>
-                )}
               </div>
             </EditorSection>
 
@@ -483,7 +543,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                           onUpdate={(field, val) => updateLine(i, field, val)}
                           onRemove={() => removeLine(i)}
                           onDuplicate={() => duplicateLine(i)}
-                          dragHandlers={getDragHandlers(i)}
+                          dragHandlers={isIssued ? undefined : getDragHandlers(i)}
                           isDragging={dragIdx === i}
                           isDragOver={dragOverIdx === i && dragIdx !== i}
                           vatOptions={vatOptions}
@@ -518,23 +578,6 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>
                     <CreditCard size={14} /> Paiement
                   </div>
-                <div>
-                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Échéance de paiement</label>
-                  <select value={dueMode} onChange={e => setDueMode(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
-                    {DUE_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-                  </select>
-                  {dueMode === "CUSTOM" && (
-                    <input type="date" value={dueCustomDate} onChange={e => setDueCustomDate(e.target.value)}
-                      className="w-full mt-2 px-3 py-2.5 rounded-xl text-sm outline-none"
-                      style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
-                  )}
-                  <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
-                    {dueMode === "RECEPTION"
-                      ? "Payable dès réception de la facture."
-                      : `Date d'échéance : ${duePreview.dueLabel}`}
-                  </p>
-                </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
                   <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : virement bancaire"
@@ -572,6 +615,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                 </div>
               </div>
             </EditorOptionsPanel>
+            </EditorFieldset>
           </div>
         </div>
 
@@ -580,6 +624,27 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
         </div>
       </div>
 
+      {issueDialog && (
+        <DialogShell
+          open
+          onClose={() => !issuing && setIssueDialog(false)}
+          title="Émettre la facture"
+          width={540}
+          footer={
+            <>
+              <Btn variant="ghost" onClick={() => setIssueDialog(false)} disabled={issuing}>Annuler</Btn>
+              <Btn variant="soft" icon={FileText} onClick={() => handleIssue()} disabled={issuing}>Émettre seulement</Btn>
+              {onSend && <Btn icon={Send} onClick={() => handleIssue({ andSend: true })} disabled={issuing}>{issuing ? "Émission…" : "Émettre et envoyer"}</Btn>}
+            </>
+          }
+        >
+          <div className="grid gap-2 text-[13px]" style={{ color: "var(--text-muted)" }}>
+            <p style={{ margin: 0 }}>L'émission attribue le numéro définitif et fige le contenu et le PDF de la facture.</p>
+            <p style={{ margin: 0 }}>Pour corriger une facture émise, il faudra créer un avoir.</p>
+          </div>
+        </DialogShell>
+      )}
+      {paying && existing && <PaymentModal invoice={existing} onSave={handlePayment} onCancel={() => setPaying(false)} />}
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}

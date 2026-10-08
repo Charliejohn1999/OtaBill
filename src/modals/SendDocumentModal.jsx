@@ -48,14 +48,14 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
     <DialogShell
       open
       onClose={sending ? undefined : onClose}
-      title={`Envoyer ${label} par email`}
+      title={doc?.reminder ? `Relancer ${label} par email` : `Envoyer ${label} par email`}
       description={doc?.number ? `Document ${doc.number}` : undefined}
       width={560}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={sending}>Annuler</Btn>
           <Btn icon={sending ? undefined : Send} onClick={submit} disabled={sending}>
-            {sending ? <><Loader2 size={14} className="animate-spin" /> Envoi…</> : "Envoyer"}
+            {sending ? <><Loader2 size={14} className="animate-spin" /> Envoi…</> : doc?.reminder ? "Envoyer la relance" : "Envoyer"}
           </Btn>
         </>
       }

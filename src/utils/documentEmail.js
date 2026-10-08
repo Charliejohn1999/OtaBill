@@ -13,7 +13,8 @@ export function defaultEmailSubject(docType, doc, emitter) {
   const label = docType === "devis" ? "Devis" : "Facture";
   const from = senderName(emitter);
   const number = doc?.number || "";
-  const head = number ? `${label} ${number}` : label;
+  const base = number ? `${label} ${number}` : label;
+  const head = doc?.reminder ? `Relance : ${base.charAt(0).toLowerCase()}${base.slice(1)}` : base;
   return from ? `${head} — ${from}` : head;
 }
 
@@ -24,6 +25,31 @@ export function defaultEmailBody(docType, doc, emitter, client) {
   const greeting = (client?.contact || client?.name || "Madame, Monsieur").toString().trim() || "Madame, Monsieur";
   const from = senderName(emitter) || "Votre prestataire";
   const number = doc?.number || "";
+
+  // Relance : même document, ton de rappel (devis sans réponse, facture due).
+  if (doc?.reminder) {
+    const due = doc?.dueLabel ? `, arrivée à échéance le ${doc.dueLabel},` : "";
+    const reminderLines = docType === "devis"
+      ? [
+          `Bonjour ${greeting},`,
+          "",
+          `Je me permets de revenir vers vous au sujet du devis ${number} d'un montant de ${amount}, que vous trouverez de nouveau ci-joint.`,
+          "Avez-vous pu en prendre connaissance ? Je reste disponible pour toute question ou ajustement.",
+          "",
+          "Bien cordialement,",
+          from,
+        ]
+      : [
+          `Bonjour ${greeting},`,
+          "",
+          `Sauf erreur de ma part, la facture ${number} d'un montant de ${amount}${due} reste à régler. Vous la trouverez de nouveau ci-joint.`,
+          "Si le règlement est déjà parti, merci de ne pas tenir compte de ce message.",
+          "",
+          "Bien cordialement,",
+          from,
+        ];
+    return reminderLines.join("\n");
+  }
 
   const lines =
     docType === "devis"

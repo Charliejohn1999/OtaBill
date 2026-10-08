@@ -3,7 +3,9 @@ import { Trash2 } from "lucide-react";
 import { Btn } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 
-export function ConfirmModal({ title, message, onConfirm, onCancel }) {
+// Confirmation générique. Par défaut : suppression (bouton rouge). Pour une
+// action non destructive, passer `confirmLabel`, `danger={false}` et `icon`.
+export function ConfirmModal({ title, message, onConfirm, onCancel, confirmLabel = "Supprimer", danger = true, icon = danger ? Trash2 : null, busy = false }) {
   return (
     <DialogShell
       open
@@ -13,7 +15,7 @@ export function ConfirmModal({ title, message, onConfirm, onCancel }) {
       footer={
         <>
           <Btn variant="ghost" onClick={onCancel}>Annuler</Btn>
-          <Btn variant="danger" icon={Trash2} onClick={onConfirm}>Supprimer</Btn>
+          <Btn variant={danger ? "danger" : "primary"} icon={icon} onClick={onConfirm} disabled={busy}>{confirmLabel}</Btn>
         </>
       }
     >
