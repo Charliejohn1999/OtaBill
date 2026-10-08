@@ -39,6 +39,7 @@ describe("quote to invoice conversion API", () => {
             devisId: "devis-1",
             devis: { id: "devis-1", number: "D-2026-0001" },
             amount: 1080,
+            currency: "CHF",
             status: "brouillon",
             date: "08 oct. 2026",
             subtitle: "Refonte",
@@ -57,6 +58,7 @@ describe("quote to invoice conversion API", () => {
     const facture = results[0].facture;
 
     expect(facture.version).toBe(0);
+    expect(facture.currency).toBe("CHF");
     expect(facture.fromDevis).toBe("devis-1");
     expect(facture.fromDevisNumber).toBe("D-2026-0001");
     expect(facture.subtitle).toBe("Refonte");
