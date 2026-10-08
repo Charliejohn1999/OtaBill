@@ -45,6 +45,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Selection client avec autocomplete (`ServicePicker`)
 - Preview PDF live a droite via `DocPreview` + `PdfCanvasPreview`
 - Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
+- Le preview est affiche des la creation, sans client ni ligne : le gabarit PDF invite a ajouter des elements
 - Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
 - Bouton telecharger PDF + plein ecran
 

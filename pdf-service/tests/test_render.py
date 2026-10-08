@@ -171,3 +171,23 @@ def test_designation_column_gets_the_remaining_width(show_num):
     assert designation > 3 * widths["Montant HT"]
     assert widths["Montant HT"] > 25          # « 248 456,25 CHF » sur une ligne
     assert ("#" in widths) is show_num
+
+
+@pytest.mark.parametrize("fixture,label", [("devis", "devis"), ("facture", "facture")])
+def test_empty_document_preview_invites_to_add_lines(fixture, label):
+    # Aperçu à la création : le gabarit est rendu et le tableau invite à
+    # ajouter des éléments ; la ligne disparaît dès qu'une ligne existe.
+    payload = json.loads((FIXTURES / f"{fixture}.json").read_text(encoding="utf-8"))
+    hint = f"Ajoutez des éléments à votre {label} pour les voir apparaître ici."
+    assert hint not in _render_html(build_context(payload), theme="default")
+
+    payload["document"]["lines"] = []
+    payload["document"]["amount"] = 0
+    payload["client"] = {"name": "—"}
+    html = _render_html(build_context(payload), theme="default")
+    assert hint in html
+    assert 'colspan="6"' in html
+    assert _is_pdf(render_pdf_bytes(build_context(payload), theme="default"))
+
+    payload["style"] = {"showColumnNumber": False}
+    assert 'colspan="5"' in _render_html(build_context(payload), theme="default")

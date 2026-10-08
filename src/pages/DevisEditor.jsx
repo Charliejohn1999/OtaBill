@@ -521,7 +521,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, user = {},
         </div>
 
         <div className="hidden lg:flex flex-1 min-w-0">
-          <DocPreview type="devis" params={pdfParams} disabled={!clientId || validLines.length === 0 || Boolean(validityError)} />
+          <DocPreview type="devis" params={pdfParams} disabled={Boolean(validityError)} />
         </div>
       </div>
 

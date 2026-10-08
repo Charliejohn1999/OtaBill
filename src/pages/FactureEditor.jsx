@@ -560,7 +560,7 @@ export function FactureEditor({ go, toast, id, clients, devis, factures, user = 
         </div>
 
         <div className="hidden lg:flex flex-1 min-w-0">
-          <DocPreview type="facture" params={pdfParams} disabled={!effectiveClient || validLines.length === 0} />
+          <DocPreview type="facture" params={pdfParams} />
         </div>
       </div>
 
