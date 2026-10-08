@@ -16,6 +16,15 @@ async function getPdfjs() {
   return _pdfjsPromise;
 }
 
+// Préchargement en tâche de fond (après la connexion) : la librairie pdf.js
+// et son worker sont prêts avant la première ouverture d'un éditeur, au lieu
+// d'être téléchargés et analysés à ce moment-là.
+export async function preloadPdfjs() {
+  await getPdfjs();
+  const workerUrl = (await import("pdfjs-dist/build/pdf.worker.min.mjs?url")).default;
+  await fetch(workerUrl, { priority: "low" }).catch(() => {});
+}
+
 /**
  * Rend chaque page du PDF en image (dataURL).
  * @param {ArrayBuffer} data  octets du PDF

@@ -46,6 +46,18 @@ l'orbe Otarie animée en permanence occupait ~85 % du CPU d'un portable moyen
 après correction, 0 ms et 61 img/s). L'orbe s'anime seulement quand Otarie
 travaille ou au survol, et jamais avec `prefers-reduced-motion`.
 
+## Chargement du frontend
+
+Le bundle initial ne contient que le socle (React, routeur, tableau de bord) :
+les autres pages sont chargées à la demande (`React.lazy` dans `App.jsx`) et
+préchargées en tâche de fond une fois l'utilisateur connecté, avec pdf.js et son
+worker. JSZip n'est chargé qu'à l'export groupé. Mesure : bundle initial
+933 Ko → 360 Ko (270 → 110 Ko compressés).
+
+Les listes devis / factures ne construisent qu'une variante, bureau ou mobile
+(`useMediaQuery`, mêmes seuils que `p1-lists.css`), au lieu des deux dont une
+masquée en CSS.
+
 ## Édition et autosave
 
 Chaque devis et facture porte une `version`. Un `PUT` de brouillon sans version
@@ -61,7 +73,7 @@ d'une page sale. Un conflit n'est jamais transformé en succès local.
 
 ## Capacité PDF
 
-Le frontend attend 1,2 seconde avant un aperçu et annule la requête précédente.
+Les éditeurs attendent 0,7 seconde après la dernière saisie avant un aperçu (la page Apparence 1,2 s) et annulent la requête précédente.
 Fastify limite les appels par utilisateur (`src/utils/pdfRateLimit.ts`) avec
 deux compteurs : `PDF_RATE_LIMIT_MAX` (30 par minute par défaut) pour les PDF de
 documents, et 4 fois cette valeur pour les aperçus de l'éditeur, qui suivent la

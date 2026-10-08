@@ -16,6 +16,7 @@ import { documentTitle } from "../utils/documentTitle";
 import { documentDeadline, formatListDate } from "../utils/documentDeadline";
 import { downloadDocumentPdfRouted } from "../utils/pdfRender";
 import { RowActionsMenu } from "../components/RowActionsMenu";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 
 // Titre du document (objet ou première prestation), puis client et numéro.
 // Le titre est un vrai bouton : la ligne entière est cliquable à la souris,
@@ -52,6 +53,8 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
   const [payingInvoice, setPayingInvoice] = useState(null);
 
   const isDevis = kind === "devis";
+  // Mêmes seuils que p1-lists.css (la liste des factures a plus de colonnes).
+  const mobile = useMediaQuery(isDevis ? "(max-width: 1023px)" : "(max-width: 1320px)");
   const data = isDevis ? devis : factures;
   const tabs = isDevis ? ["tous", "brouillon", "envoyé", "accepté", "refusé"] : ["tous", "brouillon", "émise", "envoyée", "payée", "en retard"];
 
@@ -426,7 +429,11 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           />
         </Card>
       ) : (
-        <>
+        mobile ? (
+          <div className={`otb-doc-mobile otb-doc-mobile--${kind}`}>
+            {rows.map(renderMobileCard)}
+          </div>
+        ) : (
           <Card className={`otb-doc-card otb-doc-desktop otb-doc-desktop--${kind}`}>
             <div className={`otb-doc-table-head otb-doc-head--${kind}`}>
               <button onClick={toggleSelectAll} className="grid place-items-center" aria-label="Tout sélectionner">
@@ -441,11 +448,7 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
             </div>
             {rows.map(renderRow)}
           </Card>
-
-          <div className={`otb-doc-mobile otb-doc-mobile--${kind}`}>
-            {rows.map(renderMobileCard)}
-          </div>
-        </>
+        )
       )}
 
       {hasMore && (
