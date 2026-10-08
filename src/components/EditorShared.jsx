@@ -63,7 +63,8 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
         <ChevronLeft size={18} />
       </button>
       <div className="flex items-center gap-3 flex-1 min-w-0">
-        <h1 className="text-[15px] font-semibold truncate" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>{title}</h1>
+        {/* Sur mobile, le badge de statut suffit : la place va aux actions. */}
+        <h1 className="hidden sm:block text-[15px] font-semibold truncate" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>{title}</h1>
         {saveState === "dirty" && (
           <div className="hidden sm:flex items-center gap-1.5 text-[11px] shrink-0 px-2 py-0.5 rounded-md" style={{ color: "var(--warning)", background: "var(--warning-subtle)" }}>
             Modifications non enregistrées
@@ -87,10 +88,13 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
         {onPreview && <Btn variant="ghost" size="sm" icon={Eye} onClick={onPreview} label="Aperçu PDF">
           <span className="hidden sm:inline">Aperçu PDF</span>
         </Btn>}
+        {/* Enregistrement automatique : bouton secondaire, masqué sur mobile. */}
         {onSave && (
-          <Btn variant="ghost" size="sm" onClick={() => onSave(false)} disabled={saving}>
-            {saving ? <><Loader2 size={14} className="animate-spin" /> <span className="hidden sm:inline">Enregistrement…</span></> : "Enregistrer"}
-          </Btn>
+          <span className="hidden sm:inline-flex">
+            <Btn variant="ghost" size="sm" onClick={() => onSave(false)} disabled={saving}>
+              {saving ? <><Loader2 size={14} className="animate-spin" /> Enregistrement…</> : "Enregistrer"}
+            </Btn>
+          </span>
         )}
         {primaryAction}
         {menuActions.length > 0 && <RowActionsMenu label="Plus d'actions" actions={menuActions} />}
