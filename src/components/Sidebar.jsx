@@ -172,7 +172,7 @@ export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
       <div className="sb__ia">
         <button className={"iaBtn" + (active === "assistant" ? " on" : "")} onClick={() => go("assistant")} title="Assistant Otarie IA">
           <span className="iaBtn__shine" />
-          <OtarieOrb size={26} state={active === "assistant" ? "generating" : "idle"} />
+          <OtarieOrb size={26} state="idle" />
           <span className="iaBtn__lb">
             Otarie IA
             {!rail && <small>Votre copilote</small>}

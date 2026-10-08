@@ -148,7 +148,7 @@ Calme et confiant. Entrees ease-out (`cubic-bezier(0.22,1,0.36,1)`), 120–320ms
 - Pas de bounce, pas de spring sur l'UI
 - Hover : shift de fond/contraste subtil ; cartes lift 2px
 - Press : nudge 0.5px vers le bas (boutons)
-- Mascotte : respiration lente (scale 1→1.045), jamais de wiggle
+- Mascotte : respiration lente (scale 1→1.045), jamais de wiggle ; dans l'application, uniquement pendant une activité d'Otarie ou au survol, jamais en boucle au repos (cout de rendu, voir `docs/performance-and-concurrency.md`)
 - Respecter `prefers-reduced-motion`
 
 ## PDF
