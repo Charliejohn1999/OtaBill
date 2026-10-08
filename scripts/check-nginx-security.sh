@@ -37,6 +37,13 @@ for expected in \
   }
 done
 
+# Les aperçus PDF (suivi financier, plein écran des éditeurs) sont des iframes
+# sur une URL blob: ; sans frame-src, default-src 'self' les bloque.
+printf '%s\n' "$headers" | grep -i "^Content-Security-Policy:" | grep -q "frame-src 'self' blob:" || {
+  echo "CSP: frame-src 'self' blob: requis pour les aperçus PDF" >&2
+  exit 1
+}
+
 uid="$(docker run --rm --entrypoint id otabill/frontend:local -u)"
 [ "$uid" != "0" ] || { echo "Le frontend s'exécute en root" >&2; exit 1; }
 
