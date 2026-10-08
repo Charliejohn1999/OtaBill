@@ -56,14 +56,18 @@ Dates :
 
 Colonnes dans cet ordre :
 
-| # | Colonne | Source |
-|---|---|---|
-| 1 | `#` | Index, masquable via `style.showColumnNumber` |
-| 2 | Designation et description | `line.label`, `line.description` |
-| 3 | Unite | Libelle d'unite fourni par le backend |
-| 4 | Quantite | `line.quantity` formatee FR |
-| 5 | Prix unitaire | `line.unitPrice` formatte FR |
-| 6 | Montant HT | `quantity * unitPrice` |
+| # | Colonne | Source | Largeur |
+|---|---|---|---|
+| 1 | `#` | Index, masquable via `style.showColumnNumber` | 5 % |
+| 2 | Designation et description | `line.label`, `line.description` | reste (48 %, 53 % sans `#`) |
+| 3 | Unite | Libelle d'unite fourni par le backend | 9 % |
+| 4 | Quantite | `line.quantity` formatee FR | 9 % |
+| 5 | Prix unitaire | `line.unitPrice` formatte FR | 14 % |
+| 6 | Montant HT | `quantity * unitPrice` | 15 % |
+
+Les largeurs sont portees par le `<colgroup>` du tableau : avec
+`table-layout:fixed`, une largeur posee sur les cellules du corps est ignoree.
+Les colonnes de montant tiennent `248 456,25 CHF` sur une ligne.
 
 La cellule designation gere les descriptions longues avec retour a la ligne, listes a puces et `overflow-wrap:anywhere`.
 
