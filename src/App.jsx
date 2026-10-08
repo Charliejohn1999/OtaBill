@@ -434,18 +434,9 @@ export default function App() {
     });
   };
   const bulkConvertResult = (results) => {
+    // Factures déjà normalisées par api.devis.bulkConvert (mapFacture).
     const newFactures = results.filter(r => r.success && r.facture).map(r => r.facture);
-    if (newFactures.length) {
-      setFactures(prev => [...newFactures.map(f => ({
-        id: f.id, number: f.number, clientId: f.clientId,
-        fromDevis: f.devisId || null, fromDevisNumber: f.devis?.number || "",
-        amount: f.amount, status: f.status, date: f.date || "",
-        due: f.due || "", dueDate: f.dueDate || "", paidAt: f.paidAt || "",
-        paymentMethod: f.paymentMethod || "", payment: f.payment || "",
-        legal: f.legal || "", pdfSettings: f.pdfSettings || null,
-        lines: (f.lines || []).map(l => ({ label: l.label, description: l.description || "", qty: Number(l.quantity), price: Number(l.unitPrice) })),
-      })), ...prev]);
-    }
+    if (newFactures.length) setFactures(prev => [...newFactures, ...prev]);
   };
   const convertDevis = async (id) => {
     const result = await api.devis.bulkConvert([id]);

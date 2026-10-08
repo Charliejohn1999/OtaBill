@@ -96,10 +96,17 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 
 1. Verifier statut = `accepte`
 2. Créer la facture en statut `brouillon` (jamais émise implicitement)
-3. Copier toutes les lignes du devis vers la facture
+3. Copier toutes les lignes du devis vers la facture, avec unité, code et taux
+   de TVA figés
 4. Copier la devise contractuelle du devis vers la facture
-5. Lier via `devisId` (relation 1:1)
-6. Endpoint : `POST /api/devis/bulk/convert`
+5. Dater la facture du jour de conversion (`date` et `issueDate`), jamais de la
+   date du devis
+6. Lier via `devisId` (relation 1:1) ; deux conversions concurrentes du même
+   devis ne produisent qu'une facture
+7. Endpoint : `POST /api/devis/bulk/convert`
+
+`POST /api/factures` et `PUT /api/factures/:id` appliquent la même règle : un
+nouveau lien `devisId` exige un devis `ACCEPTED` (sinon 409).
 
 L'utilisateur doit ensuite déclencher explicitement
 `POST /api/factures/:id/issue`, puis l'envoi email s'il le souhaite.

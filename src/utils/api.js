@@ -314,7 +314,13 @@ export const api = {
     remove: (id) => request(`/devis/${id}`, { method: "DELETE" }),
     bulkStatus: (ids, status) => request("/devis/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, status }) })
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
-    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) }),
+    // Chaque facture créée passe par mapFacture, comme partout ailleurs : sans
+    // cela, version, unité et taux de TVA des lignes seraient perdus côté client.
+    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) })
+      .then((data) => ({
+        ...data,
+        results: data.results.map((r) => (r.facture ? { ...r, facture: mapFacture(r.facture) } : r)),
+      })),
     bulkDelete: (ids) => request("/devis/bulk/delete", { method: "POST", body: JSON.stringify({ ids }) }),
     send: (id, payload = {}) => sendDocument(`/devis/${id}/send`, payload)
       .then((data) => ({ email: data.email, devis: mapDevis(data.devis) })),

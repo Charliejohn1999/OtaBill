@@ -3,7 +3,7 @@ import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
-import { createWithDocumentNumber, DocumentNumberCollisionError } from "../utils/documentNumbers.js";
+import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
@@ -17,6 +17,7 @@ import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { formatDocumentDate } from "../domain/documentDate.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import {
   AttachmentIntegrityError,
@@ -525,6 +526,9 @@ export function makeDevisRoutes(
       }
 
       try {
+        // Une facture est datée du jour où elle est créée, comme dans
+        // l'éditeur, jamais de la date du devis source.
+        const factureIssueDate = new Date();
         const facture = await createWithDocumentNumber({
           prisma: app.prisma,
           userId,
@@ -536,7 +540,8 @@ export function makeDevisRoutes(
               status: "DRAFT",
               amountCts: d.amountCts,
               currency: d.currency,
-              date: d.date,
+              date: formatDocumentDate(factureIssueDate),
+              issueDate: factureIssueDate,
               payment: d.payment,
               legal: d.legal,
               subtitle: d.subtitle ?? null,
@@ -567,6 +572,7 @@ export function makeDevisRoutes(
           }),
         });
 
+        await recordDocumentEvent(app.prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
         results.push({
           devisId: d.id,
           devisNumber: d.number,
@@ -583,7 +589,11 @@ export function makeDevisRoutes(
           success: false,
           error: error instanceof DocumentNumberCollisionError
             ? "Impossible de créer la facture. Un numéro existe déjà, réessaie."
-            : error.message || "Erreur inconnue",
+            // Conversion concurrente du même devis : la contrainte unique
+            // `devisId` garantit une seule facture.
+            : uniqueConstraintFields(error).includes("devisId")
+              ? "Ce devis est déjà lié à une facture"
+              : error.message || "Erreur inconnue",
         });
       }
     }
