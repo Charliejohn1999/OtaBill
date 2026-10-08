@@ -19,7 +19,7 @@ export function StatusBadge({ status }) {
   const label = status || "brouillon";
   return (
     <Badge variant={STATUS_VARIANTS[label] || "neutral"} size="sm" dot>
-      {label}
+      {label.charAt(0).toUpperCase() + label.slice(1)}
     </Badge>
   );
 }

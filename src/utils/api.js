@@ -173,6 +173,8 @@ function mapDevis(d) {
   return {
     id: d.id,
     version: d.version ?? 0,
+    // Ordre des listes (pages serveur triées par création, la plus récente d'abord).
+    createdAt: d.createdAt || null,
     number: d.number,
     clientId: d.clientId,
     amount: d.amount,
@@ -220,6 +222,7 @@ function mapFacture(f) {
   return {
     id: f.id,
     version: f.version ?? 0,
+    createdAt: f.createdAt || null,
     number: f.number,
     kind: f.kind || "INVOICE",
     issuedAt: f.issuedAt || null,

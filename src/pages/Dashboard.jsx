@@ -84,7 +84,6 @@ function dashboardFromSummary(summary, user, go) {
     ["DRAFT", "Brouillon", "var(--text-muted)"],
     ["SENT", "Envoyé", "var(--info)"],
     ["ACCEPTED", "Accepté", "var(--success)"],
-    ["REFUSED", "Refusé", "var(--danger)"],
   ].map(([status, label, color]) => {
     const group = groupFor(summary.devis, status);
     return { key: status.toLowerCase(), label, color, count: group.count, amount: group.amountCts / 100 };
@@ -104,6 +103,8 @@ function dashboardFromSummary(summary, user, go) {
     userName: user?.name?.split(/\s+/)[0] || user?.email?.split("@")[0] || "vous",
     paidRatio,
     pipeline,
+    refused: groupFor(summary.devis, "REFUSED").count,
+    todo: summary.todo || null,
     topClients: (summary.topClients || []).map((client) => ({ name: client.name, revenue: client.revenueCts / 100 })),
     cards: [
       { key: "cashed", amount: paid.amountCts / 100, value: money(paid.amountCts / 100, displayCurrency), detail: `${paid.count} facture${paid.count > 1 ? "s" : ""} payée${paid.count > 1 ? "s" : ""}` },
@@ -191,7 +192,6 @@ const PANELS_CSS = `
 .hero__metric .l{font-size:12px; color:rgba(255,255,255,.74); display:flex; align-items:center; gap:7px}
 .hero__metric .v{font-family:var(--mono); font-weight:700; font-size:23px; letter-spacing:-.03em; margin-top:8px; font-variant-numeric:tabular-nums; color:#fff}
 .hero__metric .m{font-size:11.5px; color:rgba(255,255,255,.6); margin-top:3px}
-.hero__cta{display:flex; gap:10px; margin-top:22px; flex-wrap:wrap}
 .btn{display:inline-flex; align-items:center; gap:8px; height:44px; padding:0 18px; border-radius:13px; cursor:pointer;
   font-family:inherit; font-size:14px; font-weight:600; letter-spacing:-.01em; border:1px solid transparent; transition:.18s}
 .btn--light{background:#fff; color:#1A2240; box-shadow:0 10px 24px -10px rgba(0,0,0,.4)}
@@ -289,7 +289,27 @@ const PANELS_CSS = `
 .tc__rank{flex:none; width:22px; font-family:var(--mono); font-size:12px; font-weight:600; color:var(--text-subtle); text-align:center}
 .tc__name{flex:1; font-size:13.5px; font-weight:550; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .tc__rev{font-family:var(--mono); font-weight:600; font-size:13px; color:var(--text-strong); font-variant-numeric:tabular-nums; white-space:nowrap}
-.r4{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap)}
+.r4{display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:var(--gap); align-items:start}
+.todo{display:flex; flex-direction:column; gap:14px; padding:10px var(--pad) var(--pad)}
+.todo__empty{padding:14px var(--pad) var(--pad); font-size:13px; color:var(--text-muted)}
+.todo__g{--todo-c:var(--info)}
+.todo__g--danger{--todo-c:var(--danger)}
+.todo__g--warning{--todo-c:var(--warning)}
+.todo__g--success{--todo-c:var(--success)}
+.todo__gh{display:flex; align-items:center; gap:8px; margin-bottom:4px}
+.todo__gh .sp{flex:1}
+.todo__dot{width:8px; height:8px; border-radius:50%; background:var(--todo-c); flex:none}
+.todo__gt{font-size:12.5px; font-weight:650; color:var(--text-strong); letter-spacing:-.01em}
+.todo__gc{font-family:var(--mono); font-size:11px; font-weight:600; padding:1px 7px; border-radius:99px; background:var(--chip-bg); color:var(--text-muted)}
+.todo__more{border:none; background:none; padding:0; cursor:pointer; font-family:inherit; font-size:12px; font-weight:600; color:var(--accent-fg)}
+.todo__more:hover{text-decoration:underline}
+.todo__row{width:100%; display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; align-items:center; gap:12px;
+  padding:9px 10px; margin:0 -10px; border:none; border-radius:10px; background:none; cursor:pointer; text-align:left; font-family:inherit; transition:background .16s}
+.todo__row:hover{background:var(--chip-bg)}
+.todo__num{font-family:var(--mono); font-size:12px; font-weight:600; color:var(--text-strong); white-space:nowrap}
+.todo__client{font-size:13px; color:var(--text-body); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.todo__detail{font-size:12px; font-weight:550; color:color-mix(in srgb, var(--todo-c) 80%, var(--text-strong)); white-space:nowrap}
+.todo__amt{font-family:var(--mono); font-size:12.5px; font-weight:600; color:var(--text-strong); white-space:nowrap; font-variant-numeric:tabular-nums; text-align:right; min-width:84px}
 .enc{display:flex; gap:20px; align-items:center; padding:14px var(--pad) var(--pad)}
 @media (max-width:1080px){
   .hero__grid{grid-template-columns:minmax(0,1fr)} .r3{grid-template-columns:minmax(0,1fr)} .r3 .lcol .sub2{grid-template-columns:minmax(0,1fr)} .r4{grid-template-columns:minmax(0,1fr)}
@@ -299,7 +319,6 @@ const PANELS_CSS = `
   .hero__hi{font-size:25px}
   .hero__ca b{font-size:clamp(30px,9vw,40px)}
   .hero__metric{min-width:0; flex-basis:100%}
-  .hero__cta .btn{flex:1 0 auto; justify-content:center; white-space:nowrap}
   .ai__top{align-items:flex-start}
   .ai__chips{gap:8px}
   .chip{height:auto; min-height:40px; padding:8px 12px; white-space:normal; text-align:left}
@@ -307,6 +326,9 @@ const PANELS_CSS = `
   .legend{flex-basis:100%}
   .ev__top{flex-wrap:wrap}
   .ev__meta{flex-wrap:wrap; row-gap:3px}
+  .todo__row{grid-template-columns:auto minmax(0,1fr) auto; row-gap:2px}
+  .todo__detail{grid-column:1 / 3; grid-row:2}
+  .todo__amt{grid-row:1 / 3; grid-column:3; min-width:0}
   .pipe__legend{gap:10px 16px}
 }
 `;
@@ -344,14 +366,6 @@ function Hero({ dashboard, monthlyRevenue, go, companyName = "" }) {
               <div className="v">{quotesCard?.value || "0"}</div>
               <div className="m">{quotesCard?.detail || ""}</div>
             </div>
-          </div>
-          <div className="hero__cta">
-            <button className="btn btn--light" onClick={() => go("devis-new")}>
-              {Icons.plus({ size: 17 })} Nouveau devis
-            </button>
-            <button className="btn btn--ghostW" onClick={() => go("facture-new")}>
-              {Icons.factures({ size: 16 })} Nouvelle facture
-            </button>
           </div>
         </div>
         <div className="hero__chart">
@@ -455,26 +469,6 @@ function AIZone({ dashboard, go, displayCurrency }) {
         </div>
       )}
     </section>
-  );
-}
-
-function RevenusCard({ monthlyRevenue }) {
-  return (
-    <div className="card">
-      <div className="card__h">
-        <div>
-          <h3>Revenus</h3>
-          <div className="sub">Évolution sur 6 mois</div>
-        </div>
-        <div className="sp" />
-      </div>
-      <div style={{ padding: "10px var(--pad) var(--pad)" }}>
-        <AreaChart
-          data={monthlyRevenue.data.length > 0 ? monthlyRevenue.data : [0, 0, 0, 0, 0, 0]}
-          labels={monthlyRevenue.labels} height={210}
-        />
-      </div>
-    </div>
   );
 }
 
@@ -601,11 +595,15 @@ function Activity({ movements, go, displayCurrency }) {
   );
 }
 
-function PipelineCard({ pipeline, displayCurrency }) {
-  const total = pipeline.reduce((s, p) => s + p.count, 0) || 1;
+function PipelineCard({ pipeline, refused = 0, displayCurrency }) {
+  const count = pipeline.reduce((s, p) => s + p.count, 0);
+  const total = count || 1;
   return (
     <div className="card">
-      <div className="card__h"><h3>Pipeline devis</h3><div className="sp" /><div className="sub">{pipeline.reduce((s, p) => s + p.count, 0)} devis</div></div>
+      <div className="card__h">
+        <h3>Pipeline devis</h3><div className="sp" />
+        <div className="sub">{count} en cours{refused ? ` · ${refused} refusé${refused > 1 ? "s" : ""}` : ""}</div>
+      </div>
       <div className="pipe">
         <div className="pipe__bar">
           {pipeline.map((p) => (
@@ -627,12 +625,92 @@ function PipelineCard({ pipeline, displayCurrency }) {
   );
 }
 
+const plural2 = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+// Trois lignes par groupe : le reste est un clic plus loin (« Voir les N »).
+const TODO_ROWS = 3;
+
+// « À faire » : ce qui appelle une action aujourd'hui, calculé par le serveur
+// sur tout le compte (mêmes définitions que les filtres de liste).
+function TodoCard({ todo, go }) {
+  const groups = [
+    {
+      key: "overdue",
+      title: "Factures en retard",
+      tone: "danger",
+      count: todo.overdueCount,
+      items: todo.overdue.slice(0, TODO_ROWS).map((f) => ({
+        id: f.id, number: f.number, client: f.client, amount: money(f.amountCts / 100, f.currency),
+        detail: f.daysLate ? `En retard de ${plural2(f.daysLate, "jour", "jours")}` : "Échue",
+        onOpen: () => go("facture-edit", f.id),
+      })),
+      more: () => go("factures", null, { tab: "en retard" }),
+    },
+    {
+      key: "expiring",
+      title: "Devis qui expirent",
+      tone: "warning",
+      count: todo.expiringCount,
+      items: todo.expiring.slice(0, TODO_ROWS).map((d) => ({
+        id: d.id, number: d.number, client: d.client, amount: money(d.amountCts / 100, d.currency),
+        detail: d.daysLeft < 0 ? `Expiré depuis ${plural2(-d.daysLeft, "jour", "jours")}` : d.daysLeft === 0 ? "Expire aujourd'hui" : `Expire dans ${plural2(d.daysLeft, "jour", "jours")}`,
+        onOpen: () => go("devis-edit", d.id),
+      })),
+      more: () => go("devis", null, { tab: "envoyé" }),
+    },
+    {
+      key: "toInvoice",
+      title: "Devis acceptés à facturer",
+      tone: "success",
+      count: todo.toInvoiceCount,
+      items: todo.toInvoice.slice(0, TODO_ROWS).map((d) => ({
+        id: d.id, number: d.number, client: d.client, amount: money(d.amountCts / 100, d.currency),
+        detail: "Créer la facture",
+        onOpen: () => go("facture-new", null, { fromDevis: d.id }),
+      })),
+      more: () => go("devis", null, { tab: "accepté" }),
+    },
+  ].filter((g) => g.count > 0);
+
+  return (
+    <div className="card">
+      <div className="card__h"><h3>À faire</h3></div>
+      {groups.length === 0 ? (
+        <div className="todo__empty">Rien à relancer ni à facturer. Tout est à jour.</div>
+      ) : (
+        <div className="todo">
+          {groups.map((g) => (
+            <div key={g.key} className={`todo__g todo__g--${g.tone}`}>
+              <div className="todo__gh">
+                <span className="todo__dot" />
+                <span className="todo__gt">{g.title}</span>
+                <span className="todo__gc">{g.count}</span>
+                <span className="sp" />
+                {g.count > g.items.length && (
+                  <button type="button" className="todo__more" onClick={g.more}>Voir les {g.count}</button>
+                )}
+              </div>
+              {g.items.map((it) => (
+                <button type="button" key={it.id} className="todo__row" onClick={it.onOpen}>
+                  <span className="todo__num">{it.number}</span>
+                  <span className="todo__client">{it.client}</span>
+                  <span className="todo__detail">{it.detail}</span>
+                  <span className="todo__amt">{it.amount}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ActionsCard({ actions }) {
   const TONE_ICONS = { red: Icons.send, accent: Icons.devis, green: Icons.swap, amber: Icons.parametres };
   if (!actions.length) return null;
   return (
     <div className="card">
-      <div className="card__h"><h3>Moteurs d'action</h3></div>
+      <div className="card__h"><h3>À faire</h3></div>
       <div className="acts">
         {actions.map((a, i) => {
           const ic = TONE_ICONS[a.tone] || Icons.devis;
@@ -685,12 +763,15 @@ export function Dashboard({ go, clients, devis, factures, summary = null, user =
         <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} companyName={user.company || ""} />
         <AIZone dashboard={dashboard} go={go} displayCurrency={displayCurrency} />
         <div className="r4">
-          <PipelineCard pipeline={dashboard.pipeline} displayCurrency={displayCurrency} />
-          <ActionsCard actions={dashboard.actions} />
+          {dashboard.todo ? <TodoCard todo={dashboard.todo} go={go} /> : <ActionsCard actions={dashboard.actions} />}
+          <PipelineCard
+            pipeline={dashboard.pipeline.filter((p) => p.key !== "refusé")}
+            refused={dashboard.refused ?? dashboard.pipeline.find((p) => p.key === "refusé")?.count ?? 0}
+            displayCurrency={displayCurrency}
+          />
         </div>
         <div className="r3">
           <div className="lcol">
-            <RevenusCard monthlyRevenue={monthlyRevenue} />
             <div className="sub2">
               <EncaissementsCard dashboard={dashboard} />
               <KpisCard devis={devis} factures={factures} serverKpis={dashboard.kpis} displayCurrency={displayCurrency} />

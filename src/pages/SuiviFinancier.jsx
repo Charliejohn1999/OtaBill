@@ -15,10 +15,9 @@ import {
   isInvoiceDraft,
   isInvoiceOverdue,
   getInvoiceDisplayStatus,
-  buildReminderMailto,
 } from "../utils/invoiceActions";
 
-const PAID_SET = new Set(["payé", "payée", "paye", "paid", "réglée", "reglee"]);
+const DRAFT_SET = new Set(["brouillon", "draft"]);
 const SENT_SET = new Set(["envoyé", "envoyée", "envoye", "sent"]);
 const ACCEPTED_SET = new Set(["accepté", "accepte", "accepted"]);
 
@@ -55,16 +54,24 @@ function getInitials(str) {
 }
 
 // Transitions autorisées par glisser-déposer : source -> { cible: type }.
-// Chaque transition correspond à une vraie mutation métier déjà câblée.
+// Uniquement des transitions acceptées par le serveur (un devis accepté ou
+// une facture payée ne reviennent pas en arrière). L'envoi d'un brouillon
+// passe par l'éditeur (email), pas par un glisser-déposer.
 const MOVES = {
   envoyes: { acceptes: "accept" },
-  acceptes: { envoyes: "unaccept", encaisser: "convert" },
+  acceptes: { fbrouillons: "convert" },
   encaisser: { recus: "pay" },
-  recus: { encaisser: "unpay" },
+  retard: { recus: "pay" },
 };
 
+// Totaux d'une colonne : ceux du serveur (tout le compte) quand ils sont
+// disponibles, sinon ceux des cartes chargées.
+function groupFor(groups = [], status) {
+  return groups.find((group) => group.status === status) || { count: 0, amountCts: 0 };
+}
+
 const KANBAN_CSS = `
-.kb-page{height:100%; display:flex; flex-direction:column; padding:22px 30px 22px; position:relative; z-index:1; min-height:0}
+.kb-page{display:flex; flex-direction:column; padding:22px 30px 40px; position:relative; z-index:1}
 .kb-head{flex:none; margin-bottom:16px}
 .kb-head__t{font-size:22px; font-weight:700; letter-spacing:-.04em; color:var(--text-strong); line-height:1.1}
 .kb-head__s{font-size:13.5px; color:var(--text-muted); margin-top:3px}
@@ -78,7 +85,7 @@ const KANBAN_CSS = `
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
 .kb-kpi__d{font-size:11.5px; color:var(--text-subtle); margin-top:5px}
 
-.kb{flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:20px; padding-bottom:6px}
+.kb{display:grid; grid-template-columns:minmax(0,1fr); gap:20px}
 
 /* Zones : enveloppent les colonnes par type (devis / factures) */
 .kb-zone{position:relative; display:flex; flex-direction:column; min-height:0; min-width:0;
@@ -106,7 +113,7 @@ const KANBAN_CSS = `
 .kb-zone__sp{flex:1}
 .kb-zone__meta{font-family:var(--mono); font-size:12px; font-weight:600; color:color-mix(in srgb, var(--kb-zone-fg) 72%, var(--text-body));
   font-variant-numeric:tabular-nums; padding:4px 10px; border-radius:99px; background:color-mix(in srgb, var(--kb-zone-fg) 12%, transparent)}
-.kb-zone__cols{flex:1; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:12px}
+.kb-zone__cols{display:grid; grid-template-columns:repeat(var(--kb-cols, 3), minmax(0,1fr)); gap:12px}
 
 .kb__col{display:flex; flex-direction:column; min-height:0; min-width:0;
   background:var(--card-bg); border:1px solid var(--card-border); border-radius:16px; box-shadow:var(--glass-shadow);
@@ -124,10 +131,13 @@ const KANBAN_CSS = `
 .kb__col-amt{font-family:var(--mono); font-size:13px; font-weight:600; color:var(--text-body); margin-top:7px;
   font-variant-numeric:tabular-nums; letter-spacing:-.01em}
 
-.kb__col-body{flex:1; min-height:0; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:9px;
+.kb__col-body{flex:1; min-height:120px; max-height:460px; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:9px;
   border-radius:0 0 16px 16px; transition:background .16s var(--ease)}
 .kb__empty{padding:26px 14px; text-align:center; color:var(--text-subtle); font-size:12.5px; line-height:1.5}
 .kb__hint{margin-top:7px; font-size:11px; color:var(--text-subtle); opacity:.85}
+.kb__more{flex:none; display:block; width:100%; padding:9px 12px; border:none; border-top:1px solid var(--hairline); background:none;
+  font-family:inherit; font-size:12px; font-weight:600; color:var(--accent-fg); cursor:pointer; text-align:center; border-radius:0 0 16px 16px}
+.kb__more:hover{background:var(--chip-bg)}
 
 .kb__card{position:relative; background:var(--bg-app); border:1px solid var(--card-border); border-radius:14px;
   padding:12px 13px; cursor:grab; transition:transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease), opacity .16s var(--ease);
@@ -140,7 +150,7 @@ const KANBAN_CSS = `
 .kb__av{flex:none; width:30px; height:30px; border-radius:9px; display:grid; place-items:center; color:#fff;
   font-weight:700; font-size:11px; letter-spacing:-.02em; box-shadow:0 5px 12px -6px rgba(20,30,70,.35)}
 .kb__card-id{flex:1; min-width:0; display:flex; flex-direction:column}
-.kb__card-num{font-size:12.5px; font-weight:600; color:var(--text-strong); letter-spacing:-.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.kb__card-num{font-family:var(--mono); font-size:12px; font-weight:600; color:var(--text-strong); letter-spacing:-.01em; white-space:nowrap}
 .kb__card-client{font-size:12px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .kb__card-amt{font-family:var(--mono); font-weight:700; font-size:14px; color:var(--text-strong); font-variant-numeric:tabular-nums; letter-spacing:-.02em; white-space:nowrap}
 .kb__card-title{margin-top:10px; font-size:13px; font-weight:600; color:var(--text-strong); line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
@@ -160,14 +170,12 @@ const KANBAN_CSS = `
 
 @media (max-width:1180px){
   .kb-kpi{grid-template-columns:repeat(2, 1fr)}
-  .kb-page{height:auto; padding-bottom:24px}
-  .kb{grid-template-columns:1fr; gap:16px}
-  .kb__col-body{max-height:56vh}
+  .kb-zone__cols{grid-template-columns:repeat(2, minmax(0,1fr))}
 }
 @media (max-width:767px){
-  .kb-page{height:auto; padding:18px 14px 100px}
-  .kb-zone__cols{grid-template-columns:1fr; gap:10px}
-  .kb__col-body{overflow-y:visible; max-height:none}
+  .kb-page{padding:18px 14px 100px}
+  .kb-zone__cols{grid-template-columns:minmax(0,1fr); gap:10px}
+  .kb__col-body{max-height:none; overflow-y:visible}
   .kb__card{cursor:default}
 }
 `;
@@ -223,7 +231,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
   );
 }
 
-export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, hasMoreDevis = false, hasMoreFactures = false, onLoadMoreDevis, onLoadMoreFactures, loadingMore = null, toast }) {
+export function SuiviFinancier({ go, clients, devis, factures, summary = null, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
@@ -238,22 +246,44 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
     : null;
 
   const displayCurrency = user?.defaultCurrency || "EUR";
+  const invoiced = useMemo(() => new Set(factures.map((f) => f.fromDevis).filter(Boolean)), [factures]);
   const buckets = useMemo(() => {
-    const sentQuotes = devis.filter((d) => SENT_SET.has(norm(d.status)));
-    const acceptedQuotes = devis.filter((d) => ACCEPTED_SET.has(norm(d.status)));
-    const unpaidInvoices = factures
-      .filter((f) => f.kind !== "CREDIT_NOTE")
-      .filter((f) => !isInvoicePaid(f) && !isInvoiceDraft(f))
-      .sort((a, b) => new Date(a.dueDate || 0) - new Date(b.dueDate || 0));
-    const paidInvoices = factures
-      .filter((f) => f.kind !== "CREDIT_NOTE")
-      .filter((f) => isInvoicePaid(f))
-      .sort((a, b) => new Date(b.paidAt || b.date || 0) - new Date(a.paidAt || a.date || 0));
-    return { sentQuotes, acceptedQuotes, unpaidInvoices, paidInvoices };
-  }, [devis, factures]);
+    const invoices = factures.filter((f) => f.kind !== "CREDIT_NOTE");
+    return {
+      draftQuotes: devis.filter((d) => DRAFT_SET.has(norm(d.status))),
+      sentQuotes: devis.filter((d) => SENT_SET.has(norm(d.status))),
+      // Devis acceptés pas encore facturés en premier : c'est l'action à faire.
+      acceptedQuotes: devis.filter((d) => ACCEPTED_SET.has(norm(d.status)))
+        .sort((a, b) => Number(invoiced.has(a.id)) - Number(invoiced.has(b.id))),
+      draftInvoices: invoices.filter((f) => isInvoiceDraft(f)),
+      pendingInvoices: invoices.filter((f) => !isInvoicePaid(f) && !isInvoiceDraft(f) && !isInvoiceOverdue(f, now) && norm(f.status) !== "annulée")
+        .sort((a, b) => new Date(a.dueDate || 0) - new Date(b.dueDate || 0)),
+      lateInvoices: invoices.filter((f) => isInvoiceOverdue(f, now))
+        .sort((a, b) => new Date(a.dueDate || 0) - new Date(b.dueDate || 0)),
+      paidInvoices: invoices.filter((f) => isInvoicePaid(f))
+        .sort((a, b) => new Date(b.paidAt || b.date || 0) - new Date(a.paidAt || a.date || 0)),
+    };
+  }, [devis, factures, invoiced, now]);
 
-  const total = (list) => list.reduce((s, x) => s + toMoneyNumber(x.amount), 0);
-  const overdueCount = buckets.unpaidInvoices.filter((f) => isInvoiceOverdue(f, now)).length;
+  const localTotal = (list) => list.reduce((s, x) => s + toMoneyNumber(x.amount), 0);
+  // Chiffres du serveur (tout le compte), comme le tableau de bord.
+  const server = useMemo(() => {
+    if (!summary) return null;
+    const unpaid = summary.unpaid || { count: 0, amountCts: 0 };
+    const overdue = summary.overdue || { count: summary.overdueCount || 0, amountCts: 0 };
+    const fromGroup = (g) => ({ count: g.count, amount: g.amountCts / 100 });
+    return {
+      draftQuotes: fromGroup(groupFor(summary.devis, "DRAFT")),
+      sentQuotes: fromGroup(groupFor(summary.devis, "SENT")),
+      acceptedQuotes: fromGroup(groupFor(summary.devis, "ACCEPTED")),
+      draftInvoices: fromGroup(groupFor(summary.factures, "DRAFT")),
+      pendingInvoices: { count: Math.max(0, unpaid.count - overdue.count), amount: Math.max(0, unpaid.amountCts - overdue.amountCts) / 100 },
+      lateInvoices: { count: overdue.count, amount: overdue.amountCts / 100 },
+      paidInvoices: { count: summary.paid?.count || 0, amount: (summary.paid?.amountCts || 0) / 100 },
+      toInvoice: summary.todo?.toInvoiceCount ?? null,
+    };
+  }, [summary]);
+  const stat = (key) => server?.[key] || { count: buckets[key].length, amount: localTotal(buckets[key]) };
 
   const onDragStart = useCallback((e, doc, col) => {
     setDrag({ id: doc.id, col });
@@ -282,7 +312,7 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
 
     // Le paiement passe par la modale (date + moyen) avant toute mutation.
     if (action === "pay") {
-      const invoice = buckets.unpaidInvoices.find((f) => f.id === dragged.id);
+      const invoice = factures.find((f) => f.id === dragged.id);
       if (invoice) setPayingInvoice(invoice);
       return;
     }
@@ -292,20 +322,14 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
       if (action === "accept") {
         await onUpdateDevisStatus(dragged.id, "accepté");
         toast("Devis accepté");
-      } else if (action === "unaccept") {
-        await onUpdateDevisStatus(dragged.id, "envoyé");
-        toast("Devis remis en attente");
       } else if (action === "convert") {
-        if (factures.some((f) => f.fromDevis === dragged.id)) {
+        if (invoiced.has(dragged.id)) {
           toast("Ce devis est déjà facturé");
         } else {
           const result = await onConvertDevis(dragged.id);
           const outcome = result?.results?.[0];
-          toast(outcome?.success ? "Facture créée" : outcome?.error || "Aucune conversion effectuée");
+          toast(outcome?.success ? "Facture créée en brouillon" : outcome?.error || "Aucune conversion effectuée");
         }
-      } else if (action === "unpay") {
-        await onUpdateFactureStatus(dragged.id, { status: "envoyée" });
-        toast("Paiement annulé");
       }
     } catch (err) {
       toast("Erreur : " + (err?.message || "action impossible"));
@@ -329,102 +353,100 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
     const s = document.createElement("style"); s.id = "kb-css"; s.textContent = KANBAN_CSS; document.head.appendChild(s);
   }
 
-  const cols = [
+  const card = (doc, i, { docType, colKey, accent, status, dateLabel, dateValue, quickAction }) => (
+    <KanbanCard
+      key={doc.id} doc={doc} docType={docType} clients={clients} accent={accent}
+      status={status} dateLabel={dateLabel} dateValue={dateValue}
+      onOpen={(d) => openPreview(docType === "devis" ? "devis" : "factures", d)} delay={Math.min(i, 12) * 30}
+      colKey={colKey} draggable={!busy && Boolean(MOVES[colKey])} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === doc.id}
+      quickAction={quickAction}
+    />
+  );
+
+  const devisCols = [
     {
-      key: "envoyes",
-      title: "Devis envoyés",
-      accent: "var(--info)",
-      items: buckets.sentQuotes,
-      total: total(buckets.sentQuotes),
-      empty: "Aucun devis en attente de réponse.",
-      hint: "Glissez vers Devis signés.",
-      render: (q, i) => (
-        <KanbanCard
-          key={q.id} doc={q} docType="devis" clients={clients} accent="linear-gradient(135deg,#39A9FF,#2E6BFF)"
-          status="envoyé" dateLabel="Émis" dateValue={formatShortDate(q.date)} onOpen={(d) => openPreview("devis", d)} delay={i * 30}
-          colKey="envoyes" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === q.id}
-        />
-      ),
+      key: "dbrouillons", bucket: "draftQuotes", title: "Brouillons", accent: "var(--text-muted)",
+      empty: "Aucun devis en préparation.", hint: "Envoyez-les depuis l'éditeur.",
+      list: { view: "devis", tab: "brouillon" },
+      render: (q, i) => card(q, i, { docType: "devis", colKey: "dbrouillons", accent: "linear-gradient(135deg,#9AA3B2,#6B7385)", status: "brouillon", dateLabel: "Créé", dateValue: formatShortDate(q.date) }),
     },
     {
-      key: "acceptes",
-      title: "Devis signés",
-      accent: "var(--accent-fg)",
-      items: buckets.acceptedQuotes,
-      total: total(buckets.acceptedQuotes),
-      empty: "Aucun devis signé.",
-      hint: "Glissez vers Factures envoyées pour facturer.",
-      render: (q, i) => {
-        const alreadyInvoiced = factures.some((f) => f.fromDevis === q.id);
-        return (
-          <KanbanCard
-            key={q.id} doc={q} docType="devis" clients={clients} accent="linear-gradient(135deg,#7C6BF5,#5B3FE0)"
-            status="signé" dateLabel="Signé" dateValue={formatShortDate(q.date)} onOpen={(d) => openPreview("devis", d)} delay={i * 30}
-            colKey="acceptes" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === q.id}
-            quickAction={alreadyInvoiced ? (
-              <span className="kb__card-date">{Icons.check({ size: 13 })} Facturé</span>
-            ) : null}
-          />
-        );
-      },
+      key: "envoyes", bucket: "sentQuotes", title: "Envoyés", accent: "var(--info)",
+      empty: "Aucun devis en attente de réponse.", hint: "Glissez vers Acceptés une fois signé.",
+      list: { view: "devis", tab: "envoyé" },
+      render: (q, i) => card(q, i, { docType: "devis", colKey: "envoyes", accent: "linear-gradient(135deg,#39A9FF,#2E6BFF)", status: "envoyé", dateLabel: "Émis", dateValue: formatShortDate(q.date) }),
     },
     {
-      key: "encaisser",
-      title: "Factures envoyées",
-      accent: "var(--warning)",
-      items: buckets.unpaidInvoices,
-      total: total(buckets.unpaidInvoices),
-      empty: "Aucune facture en attente de paiement.",
-      hint: "Glissez vers Paiements reçus une fois réglée.",
-      render: (f, i) => {
-        const overdue = isInvoiceOverdue(f, now);
-        const mailto = overdue ? buildReminderMailto(f, findClient(clients, f.clientId)) : null;
-        return (
-          <KanbanCard
-            key={f.id} doc={f} docType="facture" clients={clients} accent={overdue ? "linear-gradient(135deg,#F0506A,#C32742)" : "linear-gradient(135deg,#39A9FF,#2E6BFF)"}
-            status={getInvoiceDisplayStatus(f)} dateLabel="Éch." dateValue={formatShortDate(f.dueDate)} onOpen={(d) => openPreview("factures", d)} delay={i * 30}
-            colKey="encaisser" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === f.id}
-            quickAction={mailto ? (
-              <a className="kb__qa kb__qa--relance" href={mailto} title="Envoyer une relance" onClick={(e) => e.stopPropagation()}>
-                {Icons.send({ size: 13 })} Relancer
-              </a>
-            ) : null}
-          />
-        );
-      },
-    },
-    {
-      key: "recus",
-      title: "Paiements reçus",
-      accent: "var(--success)",
-      items: buckets.paidInvoices,
-      total: total(buckets.paidInvoices),
-      empty: "Aucun paiement enregistré.",
-      hint: "",
-      render: (f, i) => (
-        <KanbanCard
-          key={f.id} doc={f} docType="facture" clients={clients} accent="linear-gradient(135deg,#16B57F,#0C7A55)"
-          status="payée" dateLabel="Payée" dateValue={formatShortDate(f.paidAt || f.date)} onOpen={(d) => openPreview("factures", d)} delay={i * 30}
-          colKey="recus" draggable={!busy} onDragStart={onDragStart} onDragEnd={onDragEnd} dragging={drag?.id === f.id}
-        />
-      ),
+      key: "acceptes", bucket: "acceptedQuotes", title: "Acceptés", accent: "var(--success)",
+      empty: "Aucun devis accepté.", hint: "Glissez vers Factures · Brouillons pour facturer.",
+      list: { view: "devis", tab: "accepté" },
+      render: (q, i) => card(q, i, {
+        docType: "devis", colKey: "acceptes", accent: "linear-gradient(135deg,#16B57F,#0C7A55)", status: "accepté", dateLabel: "Émis", dateValue: formatShortDate(q.date),
+        quickAction: invoiced.has(q.id)
+          ? <span className="kb__card-date">{Icons.check({ size: 13 })} Facturé</span>
+          : (
+            <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--success-subtle)", color: "var(--success-fg)" }}
+              onClick={(e) => { e.stopPropagation(); go("facture-new", null, { fromDevis: q.id }); }}>
+              Facturer
+            </button>
+          ),
+      }),
     },
   ];
 
+  const factureCols = [
+    {
+      key: "fbrouillons", bucket: "draftInvoices", title: "Brouillons", accent: "var(--text-muted)",
+      empty: "Aucune facture en préparation.", hint: "Émettez-les depuis l'éditeur.",
+      list: { view: "factures", tab: "brouillon" },
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "fbrouillons", accent: "linear-gradient(135deg,#9AA3B2,#6B7385)", status: "brouillon", dateLabel: "Créée", dateValue: formatShortDate(f.date) }),
+    },
+    {
+      key: "encaisser", bucket: "pendingInvoices", title: "À encaisser", accent: "var(--warning)",
+      empty: "Aucune facture en attente de paiement.", hint: "Glissez vers Payées une fois réglée.",
+      list: { view: "factures", tab: "envoyée" },
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "encaisser", accent: "linear-gradient(135deg,#39A9FF,#2E6BFF)", status: getInvoiceDisplayStatus(f), dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate) }),
+    },
+    {
+      key: "retard", bucket: "lateInvoices", title: "En retard", accent: "var(--danger)",
+      empty: "Aucune facture en retard.", hint: "",
+      list: { view: "factures", tab: "en retard" },
+      render: (f, i) => card(f, i, {
+        docType: "facture", colKey: "retard", accent: "linear-gradient(135deg,#F0506A,#C32742)", status: "en retard", dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" title="Relancer par email"
+            onClick={(e) => { e.stopPropagation(); go("facture-edit", f.id, { openSend: true }); }}>
+            {Icons.send({ size: 13 })} Relancer
+          </button>
+        ),
+      }),
+    },
+    {
+      key: "recus", bucket: "paidInvoices", title: "Payées", accent: "var(--success)",
+      empty: "Aucun paiement enregistré.", hint: "",
+      list: { view: "factures", tab: "payée" },
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "recus", accent: "linear-gradient(135deg,#16B57F,#0C7A55)", status: "payée", dateLabel: "Payée", dateValue: formatShortDate(f.paidAt || f.date) }),
+    },
+  ];
+
+  const sentStat = stat("sentQuotes");
+  const acceptedStat = stat("acceptedQuotes");
+  const pendingStat = stat("pendingInvoices");
+  const lateStat = stat("lateInvoices");
+  const paidStat = stat("paidInvoices");
+  const toInvoice = server?.toInvoice ?? buckets.acceptedQuotes.filter((q) => !invoiced.has(q.id)).length;
   const kpis = [
-    { key: "envoyes", label: "Devis envoyés", icon: Icons.send, accent: "var(--info)", value: String(buckets.sentQuotes.length), detail: `${formatMoney(total(buckets.sentQuotes), displayCurrency)} en attente` },
-    { key: "acceptes", label: "Devis signés", icon: Icons.check, accent: "var(--accent-fg)", value: String(buckets.acceptedQuotes.length), detail: `${formatMoney(total(buckets.acceptedQuotes), displayCurrency)} à facturer` },
-    { key: "encaisser", label: "Factures envoyées", icon: Icons.paiements, accent: "var(--warning)", value: formatMoney(total(buckets.unpaidInvoices), displayCurrency), detail: `${buckets.unpaidInvoices.length} facture${buckets.unpaidInvoices.length > 1 ? "s" : ""}${overdueCount ? ` · ${overdueCount} en retard` : ""}` },
-    { key: "recus", label: "Encaissé", icon: Icons.rapports, accent: "var(--success)", value: formatMoney(total(buckets.paidInvoices), displayCurrency), detail: `${buckets.paidInvoices.length} paiement${buckets.paidInvoices.length > 1 ? "s" : ""}` },
+    { key: "envoyes", label: "Devis en attente", icon: Icons.send, accent: "var(--info)", value: String(sentStat.count), detail: `${formatMoney(sentStat.amount, displayCurrency)} en jeu` },
+    { key: "acceptes", label: "Devis acceptés", icon: Icons.check, accent: "var(--success)", value: String(acceptedStat.count), detail: toInvoice ? `${toInvoice} à facturer` : "Tous facturés" },
+    { key: "encaisser", label: "À encaisser", icon: Icons.paiements, accent: "var(--warning)", value: formatMoney(pendingStat.amount + lateStat.amount, displayCurrency), detail: `${pendingStat.count + lateStat.count} facture${pendingStat.count + lateStat.count > 1 ? "s" : ""}${lateStat.count ? ` · ${lateStat.count} en retard` : ""}` },
+    { key: "recus", label: "Encaissé", icon: Icons.rapports, accent: "var(--success)", value: formatMoney(paidStat.amount, displayCurrency), detail: `${paidStat.count} paiement${paidStat.count > 1 ? "s" : ""}` },
   ];
-
-  const devisCount = buckets.sentQuotes.length + buckets.acceptedQuotes.length;
-  const devisTotal = total(buckets.sentQuotes) + total(buckets.acceptedQuotes);
-  const factureCount = buckets.unpaidInvoices.length + buckets.paidInvoices.length;
-  const factureTotal = total(buckets.unpaidInvoices) + total(buckets.paidInvoices);
 
   const renderCol = (col) => {
     const isTarget = overCol === col.key && Boolean(moveFor(col.key));
+    const items = buckets[col.bucket];
+    const { count, amount } = stat(col.bucket);
+    const hidden = Math.max(0, count - items.length);
     return (
       <section
         className={"kb__col" + (isTarget ? " is-target" : "")}
@@ -438,35 +460,39 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
           <div className="kb__col-top">
             <span className="kb__col-dot" />
             <span className="kb__col-name">{col.title}</span>
-            <span className="kb__col-cnt">{col.items.length}</span>
+            <span className="kb__col-cnt">{count}</span>
           </div>
-          <div className="kb__col-amt">{formatMoney(col.total, displayCurrency)}</div>
+          <div className="kb__col-amt">{formatMoney(amount, displayCurrency)}</div>
         </div>
         <div className="kb__col-body">
-          {col.items.length === 0 ? (
+          {items.length === 0 ? (
             <div className="kb__empty">
-              {col.empty}
-              {col.hint && <div className="kb__hint">{col.hint}</div>}
+              {hidden ? `${count} document${count > 1 ? "s" : ""} plus ancien${count > 1 ? "s" : ""}.` : col.empty}
+              {!hidden && col.hint && <div className="kb__hint">{col.hint}</div>}
             </div>
           ) : (
-            col.items.map((item, i) => col.render(item, i))
+            items.map((item, i) => col.render(item, i))
           )}
         </div>
+        {hidden > 0 && (
+          <button type="button" className="kb__more" onClick={() => go(col.list.view, null, { tab: col.list.tab })}>
+            {hidden} de plus · voir la liste
+          </button>
+        )}
       </section>
     );
+  };
+
+  const zoneMeta = (cols) => {
+    const totals = cols.map((c) => stat(c.bucket));
+    return `${totals.reduce((s, t) => s + t.count, 0)} · ${formatMoney(totals.reduce((s, t) => s + t.amount, 0), displayCurrency)}`;
   };
 
   return (
     <div className="kb-page">
       <div className="kb-head">
         <div className="kb-head__t">Suivi financier</div>
-        <div className="kb-head__s">Glissez les cartes pour faire avancer votre pipeline</div>
-        {(hasMoreDevis || hasMoreFactures) && (
-          <div className="flex gap-2 mt-3">
-            {hasMoreDevis && <button className="chip" disabled={loadingMore === "devis"} onClick={onLoadMoreDevis}>{loadingMore === "devis" ? "Chargement…" : "Plus de devis"}</button>}
-            {hasMoreFactures && <button className="chip" disabled={loadingMore === "factures"} onClick={onLoadMoreFactures}>{loadingMore === "factures" ? "Chargement…" : "Plus de factures"}</button>}
-          </div>
-        )}
+        <div className="kb-head__s">Totaux sur tout le compte · glissez les cartes pour faire avancer devis et factures</div>
       </div>
 
       <div className="kb-kpi">
@@ -485,9 +511,9 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
             <span className="kb-zone__ic">{Icons.devis({ size: 16 })}</span>
             <span className="kb-zone__t">Devis</span>
             <span className="kb-zone__sp" />
-            <span className="kb-zone__meta">{devisCount} · {formatMoney(devisTotal, displayCurrency)}</span>
+            <span className="kb-zone__meta">{zoneMeta(devisCols)}</span>
           </div>
-          <div className="kb-zone__cols">{cols.slice(0, 2).map(renderCol)}</div>
+          <div className="kb-zone__cols" style={{ "--kb-cols": devisCols.length }}>{devisCols.map(renderCol)}</div>
         </section>
 
         <section className="kb-zone kb-zone--facture">
@@ -495,9 +521,9 @@ export function SuiviFinancier({ go, clients, devis, factures, user = {}, onUpda
             <span className="kb-zone__ic">{Icons.factures({ size: 16 })}</span>
             <span className="kb-zone__t">Factures</span>
             <span className="kb-zone__sp" />
-            <span className="kb-zone__meta">{factureCount} · {formatMoney(factureTotal, displayCurrency)}</span>
+            <span className="kb-zone__meta">{zoneMeta(factureCols)}</span>
           </div>
-          <div className="kb-zone__cols">{cols.slice(2, 4).map(renderCol)}</div>
+          <div className="kb-zone__cols" style={{ "--kb-cols": factureCols.length }}>{factureCols.map(renderCol)}</div>
         </section>
       </div>
 

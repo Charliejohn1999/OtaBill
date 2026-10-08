@@ -162,6 +162,20 @@ export default function App() {
     }
   }, []);
 
+  // Ajoute des documents chargés à part (onglet filtré, page suivante) sans
+  // doublon, en gardant l'ordre serveur : création la plus récente d'abord.
+  const upsertDocs = (current, items) => {
+    const byId = new Map(current.map((item) => [item.id, item]));
+    for (const item of items) byId.set(item.id, item);
+    const merged = [...byId.values()];
+    if (merged.every((item) => item.createdAt)) merged.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return merged;
+  };
+  const mergeDocs = (kind, items) => {
+    if (!items?.length) return;
+    (kind === "devis" ? setDevis : setFactures)((current) => upsertDocs(current, items));
+  };
+
   const loadMoreResource = useCallback(async (resource) => {
     const cursor = pageCursors[resource];
     if (!cursor || loadingMore) return;
@@ -170,6 +184,7 @@ export default function App() {
       const page = await api[resource].listPage({ limit: INITIAL_PAGE_SIZE, cursor });
       const setter = resource === "clients" ? setClients : resource === "devis" ? setDevis : setFactures;
       setter((current) => {
+        if (resource !== "clients") return upsertDocs(current, page.items);
         const known = new Set(current.map((item) => item.id));
         return [...current, ...page.items.filter((item) => !known.has(item.id))];
       });
@@ -510,7 +525,10 @@ export default function App() {
   const bulkConvertResult = (results) => {
     // Factures déjà normalisées par api.devis.bulkConvert (mapFacture).
     const newFactures = results.filter(r => r.success && r.facture).map(r => r.facture);
-    if (newFactures.length) setFactures(prev => [...newFactures, ...prev]);
+    if (newFactures.length) {
+      setFactures(prev => [...newFactures, ...prev]);
+      void refreshDashboard();
+    }
   };
   const convertDevis = async (id) => {
     const result = await api.devis.bulkConvert([id]);
@@ -569,15 +587,15 @@ export default function App() {
     if (routeResourceLoading) return <AppLoader />;
     switch (route.view) {
       case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} hasMoreDevis={Boolean(pageCursors.devis)} hasMoreFactures={Boolean(pageCursors.factures)} onLoadMoreDevis={() => loadMoreResource("devis")} onLoadMoreFactures={() => loadMoreResource("factures")} loadingMore={loadingMore} toast={toast} />;
+      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} toast={toast} />;
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} user={user} onAdd={addClient} onDelete={deleteClient} hasMore={Boolean(pageCursors.clients)} onLoadMore={() => loadMoreResource("clients")} loadingMore={loadingMore === "clients"} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
-      case "devis": return <DocList key="devis-list" kind="devis" initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
+      case "devis": return <DocList key="devis-list" kind="devis" onMergeDocs={(items) => mergeDocs("devis", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
       // Clé par route : passer d'un document à sa copie (ou à un autre)
       // remonte l'éditeur au lieu de garder l'état du précédent.
       case "devis-new": return <DevisEditor key={`devis-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUpdateStatus={updateDevisStatus} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
       case "devis-edit": return <DevisEditor key={`devis-edit-${route.id}`} go={go} toast={toast} id={route.id} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUpdateStatus={updateDevisStatus} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} />;
-      case "factures": return <DocList key="factures-list" kind="factures" initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
+      case "factures": return <DocList key="factures-list" kind="factures" onMergeDocs={(items) => mergeDocs("factures", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
       case "facture-new": return <FactureEditor key={`facture-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onUpdateStatus={updateFactureStatus} />;
       case "facture-edit": return <FactureEditor key={`facture-edit-${route.id}`} go={go} toast={toast} id={route.id} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} onUpdateStatus={updateFactureStatus} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;

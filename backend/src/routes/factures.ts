@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
+import { invoiceDisplayStatusWhere } from "../domain/followUp.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
@@ -246,15 +247,22 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       const search = request.query.search?.trim();
       const parsedStatus = request.query.status ? parseStatus("facture", request.query.status) : null;
       if (request.query.status && !parsedStatus) return reply.code(400).send({ error: "Statut de facture invalide." });
+      // Filtre sur le statut AFFICHÉ : « en retard » regroupe les factures dont
+      // l'échéance est passée, « émise » / « envoyée » les excluent.
+      const statusWhere = parsedStatus
+        ? (invoiceDisplayStatusWhere(parsedStatus, new Date()) ?? { status: parsedStatus })
+        : {};
       const rows = await app.prisma.facture.findMany({
         where: {
           userId,
           ...cursorWhere(cursor, direction),
-          ...(parsedStatus ? { status: parsedStatus } : {}),
-          ...(search ? { AND: [{ OR: [
-            { number: { contains: search, mode: "insensitive" } },
-            { client: { name: { contains: search, mode: "insensitive" } } },
-          ] }] } : {}),
+          AND: [
+            statusWhere,
+            ...(search ? [{ OR: [
+              { number: { contains: search, mode: "insensitive" as const } },
+              { client: { name: { contains: search, mode: "insensitive" as const } } },
+            ] }] : []),
+          ],
         },
         include: includeRelations,
         orderBy: [{ createdAt: direction }, { id: direction }],
