@@ -28,7 +28,9 @@ jobs:
         run: npm ci
 
       - name: Audit frontend dependencies
-        run: npm audit --audit-level=high
+        # Même seuil que `npm audit --audit-level=high`, avec exceptions
+        # ciblées et datées : voir docs/dependency-audit.md.
+        run: node scripts/npm-audit-gate.mjs --level high --exceptions npm-audit-exceptions.json
 
       - name: Verify runtime reachability and legacy cleanup
         run: npm run check:reachability

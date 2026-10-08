@@ -4,14 +4,15 @@ La CI bloque toute vulnérabilité connue dans les dépendances :
 
 | Job | Contrôle | Seuil |
 |---|---|---|
-| Frontend | `npm audit --audit-level=high` | haute et plus |
+| Frontend | `node scripts/npm-audit-gate.mjs --level high --exceptions npm-audit-exceptions.json` | haute et plus |
 | Backend | `node ../scripts/npm-audit-gate.mjs --level moderate --exceptions npm-audit-exceptions.json` | modérée et plus |
 | PDF | `pip-audit -r requirements.txt` | toute vulnérabilité |
 
-Le gate backend applique le même seuil que `npm audit --audit-level=moderate`,
-mais accepte des exceptions ciblées. Pour le lancer en local :
+Le gate applique le même seuil que `npm audit --audit-level=<niveau>`, mais
+accepte des exceptions ciblées. Pour le lancer en local :
 
 ```bash
+node scripts/npm-audit-gate.mjs --level high --exceptions npm-audit-exceptions.json
 cd backend
 node ../scripts/npm-audit-gate.mjs --level moderate --exceptions npm-audit-exceptions.json
 ```
@@ -30,7 +31,25 @@ Une exception n'est acceptable que si les trois conditions sont réunies :
 Une exception expirée fait échouer la CI : il faut réévaluer, pas prolonger par
 défaut. Le gate signale aussi une exception devenue inutile, à retirer.
 
-## Exception en cours
+## Exceptions en cours
+
+### GHSA-vfj7-8cjw-p6xm — braces (haute, frontend), jusqu'au 2026-12-31
+
+- **Chemin** : `tailwindcss@3.4.19 > chokidar@3.6.0 / micromatch@4.0.8 > braces@3.0.3`,
+  dépendance de développement uniquement.
+- **Vulnérabilité** : épuisement de pile sur des motifs de glob profondément
+  imbriqués.
+- **Usage réel** : Tailwind développe au build et en mode watch les globs
+  `content` de `tailwind.config.js`, versionnés. `braces` n'est importé par
+  aucun fichier de `src/` et n'est pas dans le bundle livré au navigateur.
+- **Pourquoi pas de correctif** : aucune version corrigée de `braces` n'existe
+  (3.0.3 est la dernière) et `tailwindcss` 3.4.19 est la dernière 3.x. Passer à
+  Tailwind 4 est une migration majeure hors périmètre.
+- **Retrait** : dès qu'une version corrigée de `braces` est atteignable par
+  Tailwind 3, ou au passage à Tailwind 4.
+
+L'avis modéré GHSA-rj75-hqrm-r3gf (`postcss-selector-parser` < 7.1.6, même
+chaîne Tailwind 3) est sous le seuil frontend et ne demande pas d'exception.
 
 ### GHSA-ggr8-5vv4-36mx — deepmerge-ts (haute), jusqu'au 2026-12-31
 

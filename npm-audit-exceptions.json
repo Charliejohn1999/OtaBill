@@ -1,0 +1,14 @@
+{
+  "$comment": "Exceptions ciblées du gate npm audit frontend (scripts/npm-audit-gate.mjs). Politique et analyse : docs/dependency-audit.md.",
+  "exceptions": [
+    {
+      "advisory": "GHSA-vfj7-8cjw-p6xm",
+      "package": "braces",
+      "severity": "high",
+      "path": "tailwindcss@3.4.19 > chokidar@3.6.0 / micromatch@4.0.8 > braces@3.0.3 (dépendance de développement)",
+      "reason": "Épuisement de pile sur des motifs de glob profondément imbriqués. braces n'est utilisé que par Tailwind au build et en mode watch, sur les globs « content » de tailwind.config.js versionnés ; il n'est pas dans le bundle livré au navigateur. Aucune version corrigée de braces n'existe (3.0.3 est la dernière) et tailwindcss 3.4.19 est la dernière 3.x.",
+      "removeWhen": "Une version corrigée de braces est publiée et atteignable par tailwindcss 3, ou le passage à Tailwind 4 est décidé : mettre à jour puis supprimer cette entrée.",
+      "expires": "2026-12-31"
+    }
+  ]
+}
