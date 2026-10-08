@@ -23,6 +23,10 @@ export interface CountryPack {
   readonly currency: string; // devise par défaut du pays
   readonly locale: string; // locale des documents par défaut
   readonly companyIdLabel: string; // "IDE/UID" (CH), "SIREN/SIRET" (FR)
+  // Libellé imprimé devant l'identifiant entreprise sur les PDF.
+  readonly documentIdLabel: string; // "N° IDE" (CH), "N° SIRET" (FR)
+  // Noms du pays acceptés dans une adresse saisie librement (client).
+  readonly countryNames: readonly string[];
 
   // Taux de TVA en vigueur à une date donnée, lus depuis VatRateSchedule.
   vatRates(prisma: any, at?: Date): Promise<VatRate[]>;

@@ -99,7 +99,7 @@ describe("document editors render", () => {
       />,
     );
 
-    expect(html).toContain("brouillon");
+    expect(html).toContain("Brouillon");
     expect(html).toContain("Émettre");
     expect(html).not.toContain(">Envoyer<");
   });

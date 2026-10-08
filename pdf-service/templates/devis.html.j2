@@ -196,7 +196,7 @@
         <span class="gap"></span>
         {% if emitter.phone %}<div>{{ emitter.phone }}</div>{% endif %}
         {% for l in emitter.address_lines %}<div>{{ l }}</div>{% endfor %}
-        {% if emitter.siret %}<div>N° SIRET : {{ emitter.siret }}</div>{% endif %}
+        {% if emitter.siret %}<div>{{ emitter.id_label }} : {{ emitter.siret }}</div>{% endif %}
         {% if emitter.vat_number %}<div>N° TVA : {{ emitter.vat_number }}</div>{% endif %}
         {% endif %}
       </td>
@@ -204,7 +204,7 @@
         {% if style.get('showClientInfo', True) %}
         <div class="name">{{ client.name }}</div>
         {% for l in client.address_lines %}<div>{{ l }}</div>{% endfor %}
-        {% if client.siret %}<div>N° SIRET : {{ client.siret }}</div>{% endif %}
+        {% if client.siret %}<div>{{ client.id_label }} : {{ client.siret }}</div>{% endif %}
         {% if client.vat_number %}<div>N° TVA : {{ client.vat_number }}</div>{% endif %}
         {% endif %}
       </td>

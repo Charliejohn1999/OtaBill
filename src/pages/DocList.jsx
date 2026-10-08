@@ -44,8 +44,8 @@ function Deadline({ kind, doc, factures }) {
 // Les zones interactives d'une ligne ne doivent pas déclencher son ouverture.
 const stop = (e) => e.stopPropagation();
 
-export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
-  const [tab, setTab] = useState("tous");
+export function DocList({ kind, initialTab = null, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
+  const [tab, setTab] = useState(initialTab || "tous");
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null);
   const [bulkConfirm, setBulkConfirm] = useState(null);

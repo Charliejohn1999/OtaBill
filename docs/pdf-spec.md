@@ -46,6 +46,7 @@ Deux colonnes :
 
 - **Emetteur** : societe, contact, email, telephone, adresse, SIRET, TVA selon les toggles `showCompanyInfo`, `showEmail`, `showPhone`, `showAddress`, `showSiret`, `showVatNumber`.
 - **Client** : nom, adresse, SIRET, TVA selon `showClientInfo`.
+- **Libelle de l'identifiant** : fourni par le backend (`emitter.idLabel`, `client.idLabel`) depuis le Country Pack — « N° IDE » (Suisse), « N° SIRET » (France). Pour l'emetteur, le pays est `countryCode` ; pour le client, le champ libre `country` (« Suisse », « CH », « France »…). Pays inconnu : « N° d'identification ».
 
 Dates :
 
@@ -80,7 +81,7 @@ La cellule designation gere les descriptions longues avec retour a la ligne, lis
 
 Le bloc TVA est calcule par le backend (`vat`) puis rendu par `context.py` :
 
-- regime exonere : une ligne total + mention TVA si active ;
+- regime exonere : une ligne total + mention TVA si active (texte resolu par le backend selon le pays et le regime, voir `docs/business-rules.md`) ;
 - regime soumis : total HT, ventilation par taux, total TTC.
 
 Le template ne detecte pas le regime par recherche de texte.

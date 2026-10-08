@@ -8,6 +8,8 @@ export const frPack: CountryPack = {
   currency: "EUR",
   locale: "fr-FR",
   companyIdLabel: "SIREN/SIRET",
+  documentIdLabel: "N° SIRET",
+  countryNames: ["fr", "france"],
 
   vatRates(prisma, at = new Date()) {
     return vatRatesFor(prisma, "FR", at, this.locale);

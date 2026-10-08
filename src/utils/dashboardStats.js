@@ -199,7 +199,7 @@ function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, sett
       label: `Relancer ${safeText(invoice.number, "la facture")}`,
       detail: `${findClientName(clients, invoice.clientId)} · ${formatMoney(invoice.amount, invoice.currency || displayCurrency)}`,
       tone: "red",
-      onClick: () => go("factures"),
+      onClick: () => go("facture-edit", invoice.id),
     });
   }
 
@@ -218,7 +218,7 @@ function makeActions({ overdueInvoices, sentQuotes, acceptedQuoteToInvoice, sett
       label: "Créer une facture depuis un devis accepté",
       detail: `${safeText(acceptedQuoteToInvoice.number)} · ${findClientName(clients, acceptedQuoteToInvoice.clientId)}`,
       tone: "green",
-      onClick: () => go("facture-new"),
+      onClick: () => go("facture-new", null, { fromDevis: acceptedQuoteToInvoice.id }),
     });
   }
 

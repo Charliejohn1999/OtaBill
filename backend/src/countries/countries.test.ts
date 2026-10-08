@@ -241,3 +241,32 @@ test("un avoir CH n'exige pas de compte QR", () => {
   });
   assert.equal(issues.length, 0);
 });
+
+import { documentIdLabelFor, documentVatMention, packForCountryName } from "./index.js";
+
+test("le libellé de l'identifiant suit le pays (IDE en Suisse, SIRET en France)", () => {
+  assert.equal(documentIdLabelFor("CH"), "N° IDE");
+  assert.equal(documentIdLabelFor(" Suisse "), "N° IDE");
+  assert.equal(documentIdLabelFor("France"), "N° SIRET");
+  assert.equal(documentIdLabelFor("Belgique"), "N° d'identification");
+  assert.equal(documentIdLabelFor(null), "N° d'identification");
+  assert.equal(packForCountryName("fr")?.code, "FR");
+});
+
+test("la mention TVA suit le pays et le régime de l'émetteur", () => {
+  const ch = packFor("CH");
+  const fr = packFor("FR");
+  const legacy = "TVA non applicable, art. 293 B du CGI";
+  // Suisse non assujettie : l'ancien texte par défaut ne masque plus la mention suisse.
+  assert.equal(documentVatMention({ exempt: true, mention: ch.vatExemptionMention("FRANCHISE") }, legacy), ch.vatExemptionMention("FRANCHISE"));
+  assert.equal(documentVatMention({ exempt: true, mention: ch.vatExemptionMention("FRANCHISE") }, `${legacy}.`), ch.vatExemptionMention("FRANCHISE"));
+  // France en franchise : mention 293 B.
+  assert.equal(documentVatMention({ exempt: true, mention: fr.vatExemptionMention("FRANCHISE") }, null), "TVA non applicable, art. 293 B du CGI.");
+  // TVA facturée : jamais de mention d'exonération, même personnalisée.
+  assert.equal(documentVatMention({ exempt: false, mention: null }, legacy), null);
+  assert.equal(documentVatMention({ exempt: false, mention: null }, "Exonéré"), null);
+  // Assujetti avec lignes à 0 % : pas de mention 293 B héritée.
+  assert.equal(documentVatMention({ exempt: true, mention: ch.vatExemptionMention("ASSUJETTI") }, legacy), null);
+  // Texte personnalisé conservé.
+  assert.equal(documentVatMention({ exempt: true, mention: fr.vatExemptionMention("FRANCHISE") }, "Franchise en base de TVA."), "Franchise en base de TVA.");
+});

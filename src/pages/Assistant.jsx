@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, ArrowRight } from "lucide-react";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { api } from "../utils/api";
@@ -223,8 +223,9 @@ function Lines({ lines = [], currency }) {
   );
 }
 
-export function Assistant({ go, user = {} }) {
-  const [description, setDescription] = useState("");
+export function Assistant({ go, user = {}, prefill = null }) {
+  const [description, setDescription] = useState(prefill?.prompt || "");
+  const autoPrompted = useRef(false);
   const [activeDraft, setActiveDraft] = useState(null);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -288,6 +289,14 @@ export function Assistant({ go, user = {} }) {
       setLoading(false);
     }
   };
+
+  // Demande saisie depuis le tableau de bord : on lance la génération
+  // directement, une seule fois (StrictMode rejoue les effets en dev).
+  useEffect(() => {
+    if (autoPrompted.current || !prefill?.prompt) return;
+    autoPrompted.current = true;
+    generate(prefill.prompt);
+  }, []);
 
   const openDraft = async (id) => {
     setError("");

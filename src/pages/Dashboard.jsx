@@ -2,10 +2,10 @@ import React, { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { getDashboardStats } from "../utils/dashboardStats";
 import { money } from "../utils";
+import { formatListDate } from "../utils/documentDeadline";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { AreaChart } from "../components/charts/AreaChart";
 import { Donut } from "../components/charts/Donut";
-import { Bars } from "../components/charts/Bars";
 
 const parseAmount = (val) => {
   if (typeof val === "number") return val;
@@ -52,7 +52,7 @@ function getKpis(devis, factures) {
   const totalCA = paidFactures.reduce((s, f) => s + parseAmount(f.amount), 0);
   const avgBasket = paidFactures.length > 0 ? Math.round(totalCA / paidFactures.length) : 0;
 
-  return { acceptRate, avgBasket };
+  return { acceptRate, avgBasket, answeredCount: sentDevis.length, paidCount: paidFactures.length };
 }
 
 function groupFor(groups = [], status) {
@@ -96,9 +96,9 @@ function dashboardFromSummary(summary, user, go) {
   const firstSent = movements.find((movement) => movement.kind === "Devis" && movement.status === "envoyé");
   const firstAccepted = movements.find((movement) => movement.kind === "Devis" && movement.status === "accepté");
   const actions = [];
-  if (firstLate) actions.push({ label: `Relancer ${firstLate.number}`, detail: `${firstLate.client} · ${money(firstLate.amount, firstLate.currency || displayCurrency)}`, tone: "red", onClick: () => go("factures") });
+  if (firstLate) actions.push({ label: `Relancer ${firstLate.number}`, detail: `${firstLate.client} · ${money(firstLate.amount, firstLate.currency || displayCurrency)}`, tone: "red", onClick: () => go("facture-edit", firstLate.id) });
   if (firstSent) actions.push({ label: `Relancer ${firstSent.number}`, detail: `${firstSent.client} · ${money(firstSent.amount, firstSent.currency || displayCurrency)}`, tone: "accent", onClick: () => go("devis-edit", firstSent.id) });
-  if (firstAccepted) actions.push({ label: "Créer une facture depuis un devis accepté", detail: `${firstAccepted.number} · ${firstAccepted.client}`, tone: "green", onClick: () => go("facture-new") });
+  if (firstAccepted) actions.push({ label: "Créer une facture depuis un devis accepté", detail: `${firstAccepted.number} · ${firstAccepted.client}`, tone: "green", onClick: () => go("facture-new", null, { fromDevis: firstAccepted.id }) });
 
   return {
     userName: user?.name?.split(/\s+/)[0] || user?.email?.split("@")[0] || "vous",
@@ -106,8 +106,8 @@ function dashboardFromSummary(summary, user, go) {
     pipeline,
     topClients: (summary.topClients || []).map((client) => ({ name: client.name, revenue: client.revenueCts / 100 })),
     cards: [
-      { key: "cashed", value: money(paid.amountCts / 100, displayCurrency), detail: `${paid.count} facture${paid.count > 1 ? "s" : ""} payée${paid.count > 1 ? "s" : ""}` },
-      { key: "to_cash", value: money(unpaid.amountCts / 100, displayCurrency), detail: `${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à suivre` },
+      { key: "cashed", amount: paid.amountCts / 100, value: money(paid.amountCts / 100, displayCurrency), detail: `${paid.count} facture${paid.count > 1 ? "s" : ""} payée${paid.count > 1 ? "s" : ""}` },
+      { key: "to_cash", amount: unpaid.amountCts / 100, value: money(unpaid.amountCts / 100, displayCurrency), detail: `${unpaid.count} facture${unpaid.count > 1 ? "s" : ""} à suivre` },
       { key: "quotes", value: String(sent.count), detail: sent.count ? "Une réponse peut débloquer la suite" : "Aucun devis en attente" },
       { key: "late", value: String(summary.overdueCount || 0), detail: summary.overdueCount ? "À relancer tranquillement" : "Rien à relancer aujourd'hui" },
     ],
@@ -120,7 +120,9 @@ function dashboardFromSummary(summary, user, go) {
     ],
     kpis: {
       acceptRate: sent.count + accepted.count ? Math.round((accepted.count / (sent.count + accepted.count)) * 100) : 0,
-      avgBasket: Math.round(paid.averageCts / 100),
+      avgBasket: paid.averageCts / 100,
+      answeredCount: sent.count + accepted.count,
+      paidCount: paid.count,
     },
   };
 }
@@ -229,16 +231,16 @@ const PANELS_CSS = `
 .chip--primary{background:var(--accent-grad); color:#fff; border-color:transparent; box-shadow:0 12px 26px -10px var(--accent-glow)}
 .chip--primary svg{color:#fff}
 .chip--primary:hover{color:#fff; filter:brightness(1.05)}
-.r3{display:grid; grid-template-columns:1.5fr 1fr; gap:var(--gap); align-items:start}
-.r3 .lcol{display:flex; flex-direction:column; gap:var(--gap)}
-.r3 .lcol .sub2{display:grid; grid-template-columns:auto 1fr; gap:var(--gap)}
+.r3{display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:var(--gap); align-items:start}
+.r3 .lcol{display:flex; flex-direction:column; gap:var(--gap); min-width:0}
+.r3 .lcol .sub2{display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--gap)}
 .kpis{display:flex; flex-direction:column; gap:0; padding:6px var(--pad) var(--pad)}
 .kpi{display:flex; align-items:center; gap:14px; padding:14px 0; border-bottom:1px solid var(--hairline)}
 .kpi:last-child{border-bottom:none}
 .kpi__txt{flex:1}
 .kpi__l{font-size:12.5px; color:var(--text-muted)}
 .kpi__v{font-family:var(--mono); font-weight:700; font-size:21px; letter-spacing:-.03em; color:var(--text-strong); margin-top:2px; white-space:nowrap}
-.kpi__spark{width:78px; flex:none}
+.kpi__m{font-size:11.5px; color:var(--text-subtle); margin-top:2px}
 .legend{display:flex; flex-direction:column; gap:11px; flex:1; min-width:0}
 .lg{display:flex; align-items:center; gap:10px; font-size:13px}
 .lg .sw{width:10px; height:10px; border-radius:3px; flex:none}
@@ -287,13 +289,29 @@ const PANELS_CSS = `
 .tc__rank{flex:none; width:22px; font-family:var(--mono); font-size:12px; font-weight:600; color:var(--text-subtle); text-align:center}
 .tc__name{flex:1; font-size:13.5px; font-weight:550; color:var(--text-strong); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .tc__rev{font-family:var(--mono); font-weight:600; font-size:13px; color:var(--text-strong); font-variant-numeric:tabular-nums; white-space:nowrap}
-.r4{display:grid; grid-template-columns:1fr 1fr; gap:var(--gap)}
+.r4{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap)}
+.enc{display:flex; gap:20px; align-items:center; padding:14px var(--pad) var(--pad)}
 @media (max-width:1080px){
-  .hero__grid{grid-template-columns:1fr} .r3{grid-template-columns:1fr} .r3 .lcol .sub2{grid-template-columns:1fr} .r4{grid-template-columns:1fr}
+  .hero__grid{grid-template-columns:minmax(0,1fr)} .r3{grid-template-columns:minmax(0,1fr)} .r3 .lcol .sub2{grid-template-columns:minmax(0,1fr)} .r4{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:640px){
+  .canvas{padding:16px 16px 96px}
+  .hero__hi{font-size:25px}
+  .hero__ca b{font-size:clamp(30px,9vw,40px)}
+  .hero__metric{min-width:0; flex-basis:100%}
+  .hero__cta .btn{flex:1 0 auto; justify-content:center; white-space:nowrap}
+  .ai__top{align-items:flex-start}
+  .ai__chips{gap:8px}
+  .chip{height:auto; min-height:40px; padding:8px 12px; white-space:normal; text-align:left}
+  .enc{flex-wrap:wrap; justify-content:center}
+  .legend{flex-basis:100%}
+  .ev__top{flex-wrap:wrap}
+  .ev__meta{flex-wrap:wrap; row-gap:3px}
+  .pipe__legend{gap:10px 16px}
 }
 `;
 
-function Hero({ dashboard, monthlyRevenue, go, toast, companyName = "" }) {
+function Hero({ dashboard, monthlyRevenue, go, companyName = "" }) {
   const now = new Date();
   const dayNames = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
   const monthNames = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
@@ -317,7 +335,7 @@ function Hero({ dashboard, monthlyRevenue, go, toast, companyName = "" }) {
           </div>
           <div className="hero__sub">
             <div className="hero__metric">
-              <div className="l">{Icons.paiements({ size: 15 })} A encaisser</div>
+              <div className="l">{Icons.paiements({ size: 15 })} À encaisser</div>
               <div className="v">{toCashCard?.value || "0 €"}</div>
               <div className="m">{toCashCard?.detail || ""}</div>
             </div>
@@ -331,8 +349,8 @@ function Hero({ dashboard, monthlyRevenue, go, toast, companyName = "" }) {
             <button className="btn btn--light" onClick={() => go("devis-new")}>
               {Icons.plus({ size: 17 })} Nouveau devis
             </button>
-            <button className="btn btn--ghostW" onClick={() => toast("Rapports bientot disponibles")}>
-              {Icons.rapports({ size: 16 })} Voir le rapport
+            <button className="btn btn--ghostW" onClick={() => go("facture-new")}>
+              {Icons.factures({ size: 16 })} Nouvelle facture
             </button>
           </div>
         </div>
@@ -354,27 +372,31 @@ function Hero({ dashboard, monthlyRevenue, go, toast, companyName = "" }) {
   );
 }
 
+// Chaque raccourci dit ce qu'il fait vraiment : seul le premier passe par
+// Otarie IA (brouillon de devis), les autres ouvrent l'écran concerné.
 const AI_ACTIONS = [
-  { id: "devis-new", label: "Generer un devis", icon: "devis", primary: true },
-  { id: "facture-new", label: "Generer une facture", icon: "factures" },
-  { id: "factures", label: "Transformer devis en facture", icon: "swap" },
-  { id: "summary", label: "Resumer l'activite du jour", icon: "sparkText" },
-  { id: "factures-late", label: "Relancer un client", icon: "send" },
+  { id: "assistant", label: "Préparer un devis avec Otarie", icon: "sparkText", primary: true },
+  { id: "devis-accepted", label: "Facturer un devis accepté", icon: "swap" },
+  { id: "factures-late", label: "Factures en retard", icon: "send" },
+  { id: "summary", label: "Résumé de l'activité", icon: "rapports" },
 ];
 
-function AIZone({ dashboard, go, toast }) {
+function AIZone({ dashboard, go, displayCurrency }) {
+  const currencyLabel = displayCurrency === "EUR" ? "€" : displayCurrency;
   const [text, setText] = useState("");
   const [showSummary, setShowSummary] = useState(false);
 
   const handleAction = (id) => {
     if (id === "summary") { setShowSummary(true); return; }
-    if (id === "factures-late") { go("factures"); return; }
+    if (id === "factures-late") { go("factures", null, { tab: "en retard" }); return; }
+    if (id === "devis-accepted") { go("facture-new", null, { mode: "convert" }); return; }
     go(id);
   };
 
   const handleSubmit = () => {
     if (!text.trim()) return;
-    go("devis-new", null, { description: text });
+    // La demande part à l'assistant, qui lance la génération du brouillon.
+    go("assistant", null, { prompt: text.trim() });
     setText("");
   };
 
@@ -384,7 +406,7 @@ function AIZone({ dashboard, go, toast }) {
         <OtarieOrb size={52} state="idle" />
         <div className="ai__title">
           <h2>Otarie IA <span className="tag">COPILOTE</span></h2>
-          <p>Decrivez ce dont vous avez besoin — Otarie prepare le document, vous validez.</p>
+          <p>Décrivez le devis à préparer — Otarie rédige un brouillon, vous validez.</p>
         </div>
       </div>
 
@@ -392,8 +414,8 @@ function AIZone({ dashboard, go, toast }) {
         {Icons.sparkText({ size: 18 })}
         <input value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && text.trim()) handleSubmit(); }}
-          placeholder="Ex : Devis de 3 jours de design pour Studio Marius a 650 €/jour…" />
-        <button className="ai__send" title="Demander a Otarie" onClick={handleSubmit}>
+          placeholder={`Ex : 3 jours de design pour Studio Marius à 650 ${currencyLabel}/jour…`} />
+        <button className="ai__send" title="Demander à Otarie" aria-label="Demander à Otarie" onClick={handleSubmit}>
           {Icons.send({ size: 19 })}
         </button>
       </div>
@@ -412,7 +434,7 @@ function AIZone({ dashboard, go, toast }) {
           <div style={{ display: "flex", alignItems: "center", gap: 11, padding: "15px 17px", borderBottom: "1px solid var(--hairline)" }}>
             <OtarieOrb size={30} state="idle" />
             <div style={{ flex: 1 }}>
-              <b style={{ display: "block", fontSize: 14.5, fontWeight: 650, color: "var(--text-strong)", letterSpacing: "-.02em" }}>Resume de l'activite</b>
+              <b style={{ display: "block", fontSize: 14.5, fontWeight: 650, color: "var(--text-strong)", letterSpacing: "-.02em" }}>Résumé de l'activité</b>
               <span style={{ fontSize: 12, color: "var(--text-muted)", fontFamily: "var(--mono)" }}>Aujourd'hui</span>
             </div>
             <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontFamily: "var(--mono)", fontSize: 10, fontWeight: 600,
@@ -427,7 +449,7 @@ function AIZone({ dashboard, go, toast }) {
           </div>
           <div style={{ display: "flex", gap: 9, padding: "13px 17px", borderTop: "1px solid var(--hairline)" }}>
             <button className="chip chip--primary" onClick={() => setShowSummary(false)}>
-              {Icons.check({ size: 16 })} C'est note
+              {Icons.check({ size: 16 })} C'est noté
             </button>
           </div>
         </div>
@@ -442,7 +464,7 @@ function RevenusCard({ monthlyRevenue }) {
       <div className="card__h">
         <div>
           <h3>Revenus</h3>
-          <div className="sub">Evolution sur 6 mois</div>
+          <div className="sub">Évolution sur 6 mois</div>
         </div>
         <div className="sp" />
       </div>
@@ -461,26 +483,26 @@ function EncaissementsCard({ dashboard }) {
   const toCashCard = dashboard.cards[1];
   const lateCard = dashboard.cards[3];
 
-  const cashed = parseAmount(cashedCard?.value);
-  const toCash = parseAmount(toCashCard?.value);
-  const late = parseAmount(lateCard?.value);
+  const cashed = cashedCard?.amount ?? parseAmount(cashedCard?.value);
+  const toCash = toCashCard?.amount ?? parseAmount(toCashCard?.value);
   const total = cashed + toCash || 1;
   const pct = Math.round((cashed / total) * 100);
 
+  // Le retard est un nombre de factures (déjà inclus dans « En attente ») :
+  // il reste dans la légende, pas dans l'anneau des montants.
   const segs = [
-    { label: "Encaisse", value: cashed || 0.001, color: "var(--success)" },
+    { label: "Encaissé", value: cashed || 0.001, color: "var(--success)" },
     { label: "En attente", value: toCash || 0.001, color: "var(--accent-from)" },
-    { label: "En retard", value: Number(lateCard?.value) || 0.001, color: "var(--danger)" },
   ];
 
   return (
     <div className="card">
       <div className="card__h"><h3>Encaissements</h3></div>
-      <div style={{ display: "flex", gap: 20, alignItems: "center", padding: "14px var(--pad) var(--pad)" }}>
-        <Donut segments={segs} centerTop={pct + " %"} centerSub="encaisse" />
+      <div className="enc">
+        <Donut segments={segs} centerTop={pct + " %"} centerSub="encaissé" />
         <div className="legend">
           {[
-            { label: "Encaisse", value: cashedCard?.value || "0 €", color: "var(--success)" },
+            { label: "Encaissé", value: cashedCard?.value || "0 €", color: "var(--success)" },
             { label: "En attente", value: toCashCard?.value || "0 €", color: "var(--accent-from)" },
             { label: "En retard", value: `${lateCard?.value || "0"} facture${Number(lateCard?.value) !== 1 ? "s" : ""}`, color: "var(--danger)" },
           ].map((s) => (
@@ -496,25 +518,27 @@ function EncaissementsCard({ dashboard }) {
   );
 }
 
-function KpisCard({ devis, factures, serverKpis }) {
-  const { acceptRate, avgBasket } = serverKpis || getKpis(devis, factures);
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+
+function KpisCard({ devis, factures, serverKpis, displayCurrency }) {
+  const { acceptRate, avgBasket, answeredCount, paidCount } = serverKpis || getKpis(devis, factures);
   return (
     <div className="card">
       <div className="card__h"><h3>Indicateurs</h3></div>
       <div className="kpis">
         <div className="kpi">
           <div className="kpi__txt">
-            <div className="kpi__l">Devis acceptes</div>
-            <div className="kpi__v">{acceptRate} %</div>
+            <div className="kpi__l">Devis acceptés</div>
+            <div className="kpi__v">{answeredCount ? `${acceptRate} %` : "—"}</div>
+            <div className="kpi__m">{answeredCount ? `sur ${answeredCount} devis envoyé${answeredCount > 1 ? "s" : ""}` : "Aucun devis envoyé"}</div>
           </div>
-          <div className="kpi__spark"><Bars data={[40, 52, 48, 60, 66, acceptRate]} /></div>
         </div>
         <div className="kpi">
           <div className="kpi__txt">
             <div className="kpi__l">Panier moyen</div>
-            <div className="kpi__v">{avgBasket.toLocaleString("fr-FR")} €</div>
+            <div className="kpi__v">{paidCount ? money(avgBasket, displayCurrency) : "—"}</div>
+            <div className="kpi__m">{paidCount ? `sur ${plural(paidCount, "facture")} payée${paidCount > 1 ? "s" : ""}` : "Aucune facture payée"}</div>
           </div>
-          <div className="kpi__spark"><Bars data={[900, 1050, 980, 1180, 1120, avgBasket || 1]} /></div>
         </div>
       </div>
     </div>
@@ -524,9 +548,9 @@ function KpisCard({ devis, factures, serverKpis }) {
 function Activity({ movements, go, displayCurrency }) {
   const events = movements.slice(0, 8).map((m) => ({
     id: `${m.kind}-${m.id}`,
-    title: `${m.kind === "devis" ? "Devis" : "Facture"} ${m.number}`,
+    title: `${String(m.kind).toLowerCase() === "devis" ? "Devis" : "Facture"} ${m.number}`,
     client: m.client,
-    time: m.date,
+    time: formatListDate(m.date),
     amount: parseAmount(m.amount),
     currency: m.currency || displayCurrency,
     pos: ["payé", "payée", "paye", "paid", "réglée"].includes((m.status || "").toLowerCase()),
@@ -540,7 +564,7 @@ function Activity({ movements, go, displayCurrency }) {
   return (
     <div className="card" style={{ alignSelf: "stretch" }}>
       <div className="card__h">
-        <h3>Activite recente</h3><div className="sp" />
+        <h3>Activité récente</h3><div className="sp" />
         <button className="icBtn" title="Tout voir" onClick={() => go("factures")}>
           {Icons.more({ size: 18 })}
         </button>
@@ -632,7 +656,7 @@ function TopClientsCard({ topClients, go, displayCurrency }) {
   if (!topClients.length) return null;
   return (
     <div className="card">
-      <div className="card__h"><h3>Top clients</h3><div className="sp" /><div className="sub">par CA encaisse</div></div>
+      <div className="card__h"><h3>Top clients</h3><div className="sp" /><div className="sub">par CA encaissé</div></div>
       <div className="tc">
         {topClients.map((c, i) => (
           <div key={i} className="tc__row">
@@ -658,8 +682,8 @@ export function Dashboard({ go, clients, devis, factures, summary = null, user =
   return (
     <div className="canvas">
       <div className="stack">
-        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} toast={toast} companyName={user.company || ""} />
-        <AIZone dashboard={dashboard} go={go} toast={toast} />
+        <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} companyName={user.company || ""} />
+        <AIZone dashboard={dashboard} go={go} displayCurrency={displayCurrency} />
         <div className="r4">
           <PipelineCard pipeline={dashboard.pipeline} displayCurrency={displayCurrency} />
           <ActionsCard actions={dashboard.actions} />
@@ -669,7 +693,7 @@ export function Dashboard({ go, clients, devis, factures, summary = null, user =
             <RevenusCard monthlyRevenue={monthlyRevenue} />
             <div className="sub2">
               <EncaissementsCard dashboard={dashboard} />
-              <KpisCard devis={devis} factures={factures} serverKpis={dashboard.kpis} />
+              <KpisCard devis={devis} factures={factures} serverKpis={dashboard.kpis} displayCurrency={displayCurrency} />
             </div>
           </div>
           <Activity movements={dashboard.movements} go={go} displayCurrency={displayCurrency} />

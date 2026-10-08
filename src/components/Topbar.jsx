@@ -12,8 +12,7 @@ const TOPBAR_CSS = `
 .tbBtn{width:40px; height:40px; flex:none; display:grid; place-items:center; border:1px solid var(--chip-border);
   background:var(--chip-bg); color:var(--text-muted); border-radius:12px; cursor:pointer; transition:.16s; position:relative}
 .tbBtn:hover{color:var(--text-strong); transform:translateY(-1px); border-color:var(--accent-soft)}
-.tbBtn .ndot{position:absolute; top:9px; right:9px; width:7px; height:7px; border-radius:50%; background:var(--danger); border:2px solid var(--glass-bg)}
-.tbCta{height:40px; padding:0 16px; display:inline-flex; align-items:center; gap:8px; border:none; cursor:pointer; border-radius:12px;
+.tbCta{flex:none; height:40px; padding:0 16px; display:inline-flex; align-items:center; gap:8px; border:none; cursor:pointer; border-radius:12px;
   background:var(--accent-grad); color:#fff; font-family:inherit; font-weight:600; font-size:13.5px; letter-spacing:-.01em;
   box-shadow:0 10px 24px -10px var(--accent-glow); transition:.16s}
 .tbCta:hover{filter:brightness(1.05); transform:translateY(-1px)}
@@ -60,7 +59,7 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
     <>
       <header className="topbar">
         {rail && (
-          <button className="tbBtn tbBtn--rail" onClick={onExpandRail} title="Déployer la barre laterale">
+          <button className="tbBtn tbBtn--rail" onClick={onExpandRail} title="Déployer la barre latérale">
             {Icons.collapse({ size: 18 })}
           </button>
         )}
@@ -77,10 +76,6 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
         </button>
         <button className="tbBtn" onClick={() => setDark(!dark)} title={dark ? "Mode clair" : "Mode sombre"} aria-label={dark ? "Passer en mode clair" : "Passer en mode sombre"}>
           {dark ? Icons.sun({ size: 18 }) : Icons.moon({ size: 18 })}
-        </button>
-        <button className="tbBtn" title="Notifications" aria-label="Notifications">
-          {Icons.bell({ size: 18 })}
-          <span className="ndot" />
         </button>
         <button className="tbCta" onClick={() => go("devis-new")} title="Nouveau devis" aria-label="Nouveau devis">
           {Icons.plus({ size: 17 })} <span>Nouveau devis</span>

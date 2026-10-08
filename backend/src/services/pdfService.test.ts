@@ -78,3 +78,32 @@ test("document currency falls back to account settings before country pack", () 
   // Un réglage invalide ne doit pas produire une devise hors contrat.
   assert.equal(resolveDocumentCurrency(null, "BTC", "CHF"), "CHF");
 });
+
+test("the PDF payload carries country labels and the emitter's VAT mention", () => {
+  const swissFranchise = buildPayload({
+    docType: "facture",
+    currency: "CHF",
+    theme: "default",
+    document: { number: "F-2026-0042", amount: 100 },
+    client: { name: "Client SAS", country: "France", siret: "90123456700019" },
+    emitter: { countryCode: "CH", siret: "CHE-123.456.789" } as any,
+    settings: { vatMention: "TVA non applicable, art. 293 B du CGI" },
+    vat: { regime: "FRANCHISE", exempt: true, mention: "TVA non applicable — prestataire non assujetti (art. 10 LTVA).", totals: { net: 100, vat: 0, total: 100, byRate: [] } },
+  });
+  assert.equal((swissFranchise.emitter as any).idLabel, "N° IDE");
+  assert.equal(swissFranchise.client.idLabel, "N° SIRET");
+  assert.equal(swissFranchise.settings.vatMention, "TVA non applicable — prestataire non assujetti (art. 10 LTVA).");
+
+  const swissVat = buildPayload({
+    docType: "facture",
+    currency: "CHF",
+    theme: "default",
+    document: { number: "F-2026-0043", amount: 108.1 },
+    client: { name: "Client SA", country: "CH" },
+    emitter: { countryCode: "CH" } as any,
+    settings: { vatMention: "TVA non applicable, art. 293 B du CGI" },
+    vat: { regime: "ASSUJETTI", exempt: false, mention: null, totals: { net: 100, vat: 8.1, total: 108.1, byRate: [{ label: "TVA 8,1 %", base: 100, amount: 8.1 }] } },
+  });
+  assert.equal(swissVat.settings.vatMention, null);
+  assert.equal(swissVat.client.idLabel, "N° IDE");
+});

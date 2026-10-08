@@ -12,7 +12,7 @@ export const DEFAULT_DOCUMENT_SETTINGS = {
   termsAndConditions: "",
   mediatorMention: "",
   showVatMention: true,
-  vatMention: "TVA non applicable, art. 293 B du CGI",
+  vatMention: "", // vide = mention du pays de l'émetteur (Country Pack)
   showApprovalMention: true,
   approvalMention: "Bon pour accord",
   showEmail: true,
