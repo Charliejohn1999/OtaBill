@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useCallback } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy } from "lucide-react";
-import { Button, Card, IconButton } from "../design-system";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download } from "lucide-react";
+import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { StatusDropdown } from "../components/StatusDropdown";
 import { BulkActionBar } from "../components/BulkActionBar";
@@ -13,20 +13,35 @@ import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 import { documentTitle } from "../utils/documentTitle";
+import { documentDeadline, formatListDate } from "../utils/documentDeadline";
+import { downloadDocumentPdfRouted } from "../utils/pdfRender";
+import { RowActionsMenu } from "../components/RowActionsMenu";
 
-// Titre du document (objet ou première prestation) au-dessus du client.
-function DocTitle({ doc, client }) {
+// Titre du document (objet ou première prestation), puis client et numéro.
+// Le titre est un vrai bouton : la ligne entière est cliquable à la souris,
+// le clavier passe par ce bouton.
+function DocTitle({ doc, client, onOpen }) {
   const { title, more, empty } = documentTitle(doc);
   return (
     <span className="otb-doc-title">
-      <span className="otb-doc-title__main otb-doc-truncate" title={title} data-empty={empty ? "true" : undefined}>
+      <button type="button" onClick={onOpen} className="otb-doc-title__main otb-doc-truncate" title={title} data-empty={empty ? "true" : undefined}>
         {title}
         {more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
+      </button>
+      <span className="otb-doc-title__meta otb-doc-truncate">
+        {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{doc.number}</span>
       </span>
-      <span className="otb-doc-title__client otb-doc-truncate">{client}</span>
     </span>
   );
 }
+
+function Deadline({ kind, doc, factures }) {
+  const { label, tone } = documentDeadline(kind, doc, { factures });
+  return <span className="otb-doc-deadline otb-doc-truncate" data-tone={tone}>{label}</span>;
+}
+
+// Les zones interactives d'une ligne ne doivent pas déclencher son ouverture.
+const stop = (e) => e.stopPropagation();
 
 export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onDeleteFacture, onUpdateDevisStatus, onUpdateFactureStatus, onBulkDevisUpdate, onBulkFactureUpdate, onBulkConvertResult, onBulkDeleteDevis, onBulkDeleteFactures, hasMore = false, onLoadMore, loadingMore = false, toast }) {
   const [tab, setTab] = useState("tous");
@@ -314,6 +329,16 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
   };
 
   const duplicate = (d) => go(isDevis ? "devis-new" : "facture-new", null, buildDuplicatePrefill(kind, d));
+  const open = (d) => go(isDevis ? "devis-edit" : "facture-edit", d.id);
+  const download = async (d) => {
+    try { await downloadDocumentPdfRouted(kind, d); }
+    catch (err) { toast("Erreur : " + (err.message || "téléchargement impossible")); }
+  };
+  const rowActions = (d) => [
+    ...(canDuplicate(kind, d) ? [{ label: "Dupliquer", icon: Copy, onSelect: () => duplicate(d) }] : []),
+    { label: "Télécharger le PDF", icon: Download, onSelect: () => download(d) },
+    { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(d.id) },
+  ];
 
   const renderRow = (d) => {
     const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
@@ -325,27 +350,20 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
         key={d.id}
         className={`otb-doc-row otb-doc-row--${kind}`}
         data-selected={isSelected ? "true" : undefined}
+        onClick={() => open(d)}
       >
-        <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+        <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
-        <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number otb-doc-truncate">{d.number}</button>
-        <DocTitle doc={d} client={clientName(d.clientId)} />
-        <span className="otb-doc-muted otb-doc-truncate">{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")}</span>
-        <span className="otb-doc-muted">{d.date}</span>
+        <DocTitle doc={d} client={clientName(d.clientId)} onOpen={(e) => { stop(e); open(d); }} />
+        <Deadline kind={kind} doc={d} factures={factures} />
+        <span className="otb-doc-muted">{formatListDate(d.date)}</span>
         <Money className="text-right">{money(d.amount, d.currency)}</Money>
-        <span className="flex justify-end">
+        <span className="flex justify-end" onClick={stop}>
           <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
         </span>
-        <span className="otb-doc-actions">
-          {canDuplicate(kind, d) && (
-            <IconButton aria-label={`Dupliquer ${d.number}`} title="Dupliquer" size="sm" onClick={() => duplicate(d)}>
-              <Copy />
-            </IconButton>
-          )}
-          <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
-            <Trash2 />
-          </IconButton>
+        <span className="flex justify-end">
+          <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
         </span>
       </div>
     );
@@ -362,25 +380,18 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
           <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
             <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
           </button>
-          <button onClick={() => go(isDevis ? "devis-edit" : "facture-edit", d.id)} className="otb-doc-number">{d.number}</button>
-          <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
+          <DocTitle doc={d} client={clientName(d.clientId)} onOpen={() => open(d)} />
+          <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
         </div>
         <div className="otb-doc-mobile-card__meta">
-          <div className="min-w-0">
-            <DocTitle doc={d} client={clientName(d.clientId)} />
-            <div>{isDevis ? (d.lines?.length || 0) + " ligne" + ((d.lines?.length || 0) > 1 ? "s" : "") : (d.fromDevisNumber || "Manuel")} · {d.date}</div>
+          <div className="min-w-0 grid gap-1">
+            <Deadline kind={kind} doc={d} factures={factures} />
+            <span>{formatListDate(d.date)}</span>
           </div>
-          <Money>{money(d.amount, d.currency)}</Money>
-        </div>
-        <div className="otb-doc-mobile-card__actions">
-          {canDuplicate(kind, d) && (
-            <IconButton aria-label={`Dupliquer ${d.number}`} title="Dupliquer" size="sm" onClick={() => duplicate(d)}>
-              <Copy />
-            </IconButton>
-          )}
-          <IconButton aria-label={`Supprimer ${d.number}`} title="Supprimer" size="sm" onClick={() => setConfirm(d.id)}>
-            <Trash2 />
-          </IconButton>
+          <div className="grid gap-1 justify-items-end">
+            <Money>{money(d.amount, d.currency)}</Money>
+            <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
+          </div>
         </div>
       </Card>
     );
@@ -421,9 +432,8 @@ export function DocList({ kind, go, devis, factures, clients, onDeleteDevis, onD
               <button onClick={toggleSelectAll} className="grid place-items-center" aria-label="Tout sélectionner">
                 <CheckIcon size={16} style={{ color: allVisibleSelected || someVisibleSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
               </button>
-              <span>Numéro</span>
-              <span>Objet et client</span>
-              <span>{isDevis ? "Lignes" : "Origine"}</span>
+              <span>Document</span>
+              <span>{isDevis ? "Validité" : "Échéance"}</span>
               <span>Date</span>
               <span className="text-right">Montant</span>
               <span className="text-right">Statut</span>

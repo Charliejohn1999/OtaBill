@@ -34,7 +34,11 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Toolbar : titre + meta a gauche, bouton action primaire a droite
 - Clients : grille responsive (`auto-fit`, min 280px)
 - Devis / Factures : tableau avec colonnes triables
-- Chaque devis / facture affiche un titre (objet, sinon premiere prestation + nombre d'autres) au-dessus du client, dans les listes et sur les cartes du suivi financier (`src/utils/documentTitle.js`)
+- Ligne de liste devis / factures : titre (objet, sinon premiere prestation + nombre d'autres) au-dessus de « client · numero » (`src/utils/documentTitle.js`), puis validite ou echeance, date, montant dans la devise du document, statut ; meme titre sur les cartes du suivi financier
+- Colonne validite / echeance (`src/utils/documentDeadline.js`) : ce qui appelle une action (« Expire dans 3 jours », « A facturer », « Facture F-… », « En retard de 5 jours », « Payee le … ») ; tons warning / danger / success du DS
+- Dates des listes au format unique « 1 oct. 2026 »
+- Toute la ligne ouvre le document (le titre est le bouton clavier) ; case, statut et menu ne declenchent pas l'ouverture
+- Actions secondaires dans un menu « … » (`RowActionsMenu`) : Dupliquer, Telecharger le PDF, Supprimer en dernier et en rouge
 - Actions en masse : `BulkActionBar` en bas de l'ecran
 - Recherche globale : `SearchPanel` (Cmd+K / Ctrl+K), overlay z-90
 
