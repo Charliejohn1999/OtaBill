@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   ChevronLeft, X, Eye, GripVertical, Trash2, Copy, Plus,
   Loader2, AlertCircle, ChevronDown, Pen, Check
@@ -273,102 +273,96 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
   );
 }
 
-// Champs (labels au-dessus, contrôle en dessous) : lisibilité et confort
-// d'édition, cohérents desktop et mobile. La saisie reste rapide : un titre
-// large, une description confortable, puis quantité / unité / prix / TVA.
-function Field({ label, children, className = "" }) {
-  return (
-    <label className={`flex flex-col gap-1 ${className}`}>
-      <span className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: "var(--faint)" }}>{label}</span>
-      {children}
-    </label>
-  );
+// Description qui s'agrandit avec le texte : rien n'est coupé, et une ligne
+// sans description reste sur une seule hauteur.
+function AutoTextarea({ value, className, style, ...props }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    // scrollHeight exclut les bordures : on les ajoute pour ne rien couper.
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [value]);
+  return <textarea ref={ref} value={value} rows={1} className={className} style={{ ...style, overflow: "hidden" }} {...props} />;
 }
 
+// Ligne de prestation compacte : titre pleine largeur avec le total, puis
+// quantité, unité, prix (et TVA) sur une seule rangée, description dessous.
+// Le titre garde toute la place : c'est ce qui identifie la prestation.
 export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver, vatOptions, currency }) {
   const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
-  const ctrl = { background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" };
   const hasVat = vatOptions && vatOptions.length > 0;
   const { draggable, onDragStart, onDragEnd, ...dropHandlers } = dragHandlers || {};
+  const n = index + 1;
 
   return (
     <div
       {...dropHandlers}
-      className="article-card rounded-2xl p-3.5 transition-all"
-      style={{
-        background: "var(--surface)",
-        border: `1.5px solid ${isDragOver ? "var(--accent)" : "var(--border)"}`,
-        opacity: isDragging ? 0.4 : 1,
-      }}
+      className="article-card otb-line-card"
+      data-drag-over={isDragOver ? "true" : undefined}
+      style={{ opacity: isDragging ? 0.4 : 1 }}
     >
-      {/* En-tête : poignée + numéro à gauche, total + actions à droite */}
-      <div className="flex items-center gap-2 mb-2.5">
+      <div className="otb-line">
         <span
           draggable={draggable}
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}
-          className="grid place-items-center shrink-0 w-6 h-6 rounded-md"
-          style={{ color: "var(--faint)", cursor: "grab" }}
+          className="otb-line__grip"
           aria-label="Déplacer la ligne"
           title="Glisser pour réordonner"
         >
-          <GripVertical size={15} aria-hidden="true" />
+          <GripVertical size={14} aria-hidden="true" />
+          <span className="otb-line__num">{n}</span>
         </span>
-        <span className="text-[11px] font-bold w-6 h-6 rounded-md grid place-items-center shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>{index + 1}</span>
-        <div className="flex-1" />
-        <span className="text-[15px] font-bold font-mono" style={{ color: "var(--text)" }}>{money(lineTotal, currency)}</span>
-        <button onClick={onDuplicate} aria-label={`Dupliquer la ligne ${index + 1}`} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--muted)", border: "1px solid var(--border)" }} title="Dupliquer"><Copy size={13} /></button>
-        <button onClick={onRemove} aria-label={`Supprimer la ligne ${index + 1}`} className="grid place-items-center w-7 h-7 rounded-lg transition-colors hover:opacity-70" style={{ color: "var(--red)", border: "1px solid var(--border)" }} title="Supprimer"><Trash2 size={13} /></button>
+        <input
+          value={line.label}
+          onChange={e => onUpdate("label", e.target.value)}
+          placeholder="Titre de la prestation"
+          aria-label={`Titre de la ligne ${n}`}
+          className="otb-line__input otb-line__title"
+        />
+        <span className="otb-line__total">{money(lineTotal, currency)}</span>
+        <span className="otb-line__actions">
+          <button type="button" onClick={onDuplicate} aria-label={`Dupliquer la ligne ${n}`} title="Dupliquer" className="otb-line__icon"><Copy size={13} /></button>
+          <button type="button" onClick={onRemove} aria-label={`Supprimer la ligne ${n}`} title="Supprimer" className="otb-line__icon otb-line__icon--danger"><Trash2 size={13} /></button>
+        </span>
       </div>
-
-      {/* Titre : champ large et lisible */}
-      <input
-        value={line.label}
-        onChange={e => onUpdate("label", e.target.value)}
-        placeholder="Titre de la prestation"
-        aria-label={`Titre de la ligne ${index + 1}`}
-        className="w-full px-3 py-2.5 rounded-xl text-[15px] font-semibold outline-none mb-2"
-        style={ctrl}
-      />
-
-      {/* Description : confortable, multi-lignes */}
-      <textarea
+      <div className="otb-line__fields">
+        <label className="otb-line__field otb-line__field--qty">
+          <span className="otb-line__lbl">Qté</span>
+          <input type="number" min="0.01" step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
+            aria-label={`Quantité de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
+        </label>
+        <label className="otb-line__field otb-line__field--unit">
+          <span className="otb-line__lbl">Unité</span>
+          <select value={line.unit || "flat"} onChange={e => onUpdate("unit", e.target.value)}
+            aria-label={`Unité de la ligne ${n}`} className="otb-line__input">
+            {UNIT_OPTIONS.map(o => <option key={o.code} value={o.code}>{o.label}</option>)}
+          </select>
+        </label>
+        <label className="otb-line__field otb-line__field--price">
+          <span className="otb-line__lbl">Prix unitaire</span>
+          <input type="number" min="0" step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
+            aria-label={`Prix unitaire de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
+        </label>
+        {hasVat && (
+          <label className="otb-line__field otb-line__field--vat">
+            <span className="otb-line__lbl">TVA</span>
+            <select value={line.vatRateCode || vatOptions[0].code} onChange={e => onUpdate("vatRateCode", e.target.value)}
+              aria-label={`Taux de TVA de la ligne ${n}`} className="otb-line__input">
+              {vatOptions.map(o => <option key={o.code} value={o.code}>{o.label}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      <AutoTextarea
         value={line.description || ""}
         onChange={e => onUpdate("description", e.target.value)}
         placeholder="Description (optionnel) — une ligne par point pour une liste à puces"
-        aria-label={`Description de la ligne ${index + 1}`}
-        rows={2}
-        className="w-full px-3 py-2 rounded-xl text-[13px] outline-none resize-none mb-3 leading-relaxed"
-        style={{ ...ctrl, color: "var(--muted)" }}
+        aria-label={`Description de la ligne ${n}`}
+        className="otb-line__input otb-line__desc"
       />
-
-      {/* Quantité / unité / prix / TVA */}
-      <div className={`grid gap-2 ${hasVat ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
-        <Field label="Quantité">
-          <input type="number" min="0.01" step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
-            className="w-full px-2.5 py-2 rounded-lg text-sm outline-none font-mono" style={ctrl} />
-        </Field>
-        <Field label="Unité">
-          <select value={line.unit || "flat"} onChange={e => onUpdate("unit", e.target.value)}
-            aria-label={`Unité de la ligne ${index + 1}`}
-            className="w-full px-2.5 py-2 rounded-lg text-sm outline-none" style={ctrl}>
-            {UNIT_OPTIONS.map(o => <option key={o.code} value={o.code}>{o.label}</option>)}
-          </select>
-        </Field>
-        <Field label="Prix unitaire">
-          <input type="number" min="0" step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
-            className="w-full px-2.5 py-2 rounded-lg text-sm outline-none font-mono" style={ctrl} />
-        </Field>
-        {hasVat && (
-          <Field label="TVA">
-            <select value={line.vatRateCode || vatOptions[0].code} onChange={e => onUpdate("vatRateCode", e.target.value)}
-              aria-label={`Taux de TVA de la ligne ${index + 1}`}
-              className="w-full px-2.5 py-2 rounded-lg text-sm outline-none" style={ctrl}>
-              {vatOptions.map(o => <option key={o.code} value={o.code}>{o.label}</option>)}
-            </select>
-          </Field>
-        )}
-      </div>
     </div>
   );
 }

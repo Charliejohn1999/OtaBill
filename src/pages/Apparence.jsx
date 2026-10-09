@@ -10,11 +10,13 @@ import { triggerDownload } from "../utils/serverPdf";
 import { PdfCanvasPreview } from "../components/PdfCanvasPreview";
 import { DEFAULT_DOCUMENT_SETTINGS } from "../utils/documentSettings";
 
-const TABS = [
-  { id: "couleur", icon: Palette, label: "Couleur" },
-  { id: "logo", icon: Image, label: "Logo" },
-  { id: "decoration", icon: Sparkles, label: "Déco" },
-  { id: "avance", icon: Settings2, label: "Avancé" },
+// Réglages présentés en sections visibles d'un coup (plus d'onglets cachés
+// sous un grand panneau vide), aperçu réel à côté.
+const SECTIONS = [
+  { id: "couleur", icon: Palette, title: "Couleur" },
+  { id: "logo", icon: Image, title: "Logo" },
+  { id: "decoration", icon: Sparkles, title: "Éléments visuels" },
+  { id: "avance", icon: Settings2, title: "Sections visibles" },
 ];
 
 const COLOR_SWATCHES = ["#1A73E8", "#2563EB", "#5B57E0", "#0F766E", "#C2410C", "#7C3AED", "#111827", "#DB2777"];
@@ -135,7 +137,7 @@ function TabCouleur({ settings, set }) {
             <button key={color} type="button" onClick={() => set("primaryColor", color)} className="w-9 h-9 rounded-lg transition-transform hover:scale-110" style={{ background: color, border: settings.primaryColor === color ? "3px solid var(--text)" : "1px solid var(--border)", boxShadow: settings.primaryColor === color ? "0 0 0 2px var(--bg)" : "none" }} />
           ))}
           <label className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 cursor-pointer" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
-            <span className="text-[11px] font-medium" style={{ color: "var(--muted)" }}>Custom</span>
+            <span className="text-[11px] font-medium" style={{ color: "var(--muted)" }}>Personnalisée</span>
             <input type="color" value={settings.primaryColor || "#1A73E8"} onChange={e => set("primaryColor", e.target.value)} className="w-6 h-6 bg-transparent cursor-pointer" />
           </label>
         </div>
@@ -168,7 +170,6 @@ function TabAvance({ settings, set }) {
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <div className="text-[12px] font-bold mb-2.5" style={{ color: "var(--text)" }}>Sections visibles</div>
         <div className="grid sm:grid-cols-2 gap-2">
           <ToggleLine label="Titre du document" checked={settings.showDocumentTitle !== false} onChange={v => set("showDocumentTitle", v)} />
           <ToggleLine label="Infos entreprise" checked={settings.showCompanyInfo !== false} onChange={v => set("showCompanyInfo", v)} />
@@ -193,7 +194,6 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
   const [settings, setSettings] = useState(() => ({ ...documentSettings }));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState("couleur");
   const [previewType, setPreviewType] = useState("devis");
 
   useEffect(() => {
@@ -244,14 +244,12 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
     }
   };
 
-  const TabContent = TAB_COMPONENTS[activeTab];
-
   return (
     <div className="p-5 pb-24 md:p-8 max-w-[1400px] mx-auto w-full">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
         <div>
           <h2 className="text-xl font-bold" style={{ fontFamily: "var(--display)", color: "var(--text)" }}>Apparence des documents</h2>
-          <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>Personnalisez l'apparence de vos devis et factures. La preview affiche le vrai rendu.</p>
+          <p className="text-sm mt-1" style={{ color: "var(--muted)" }}>Personnalisez l'apparence de vos devis et factures. L'aperçu affiche le vrai rendu.</p>
         </div>
         <div className="flex items-center gap-2">
           <Btn variant="ghost" size="sm" icon={RotateCcw} onClick={handleReset}>Réinitialiser</Btn>
@@ -262,27 +260,26 @@ export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, to
       </div>
 
       <div className="grid xl:grid-cols-[minmax(0,1fr)_420px] gap-6 items-start">
-        <Card className="flex flex-col" pad={false}>
-          <div className="p-5 pb-4 flex-1 min-h-[420px] overflow-y-auto">
-            {TabContent && <TabContent settings={settings} set={set} />}
-          </div>
-
-          <div className="flex items-center justify-around border-t px-2 py-2" style={{ borderColor: "var(--border)", background: "var(--surface2)" }}>
-            {TABS.map(tab => {
-              const active = activeTab === tab.id;
-              return (
-                <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className="flex flex-col items-center gap-0.5 px-2 py-1.5 rounded-lg transition-colors" style={{ color: active ? "var(--accent)" : "var(--muted)", background: active ? "var(--accent-soft)" : "transparent" }}>
-                  <tab.icon size={18} />
-                  <span className="text-[10px] font-semibold">{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </Card>
+        <div className="flex flex-col gap-4">
+          {SECTIONS.map(section => {
+            const Content = TAB_COMPONENTS[section.id];
+            return (
+              <Card key={section.id}>
+                <div className="flex items-center gap-2.5 mb-4">
+                  <div className="grid place-items-center w-8 h-8 rounded-lg shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
+                    <section.icon size={16} />
+                  </div>
+                  <h3 className="text-[15px] font-semibold" style={{ color: "var(--text)", fontFamily: "var(--display)" }}>{section.title}</h3>
+                </div>
+                <Content settings={settings} set={set} />
+              </Card>
+            );
+          })}
+        </div>
 
         <div className="xl:sticky xl:top-4 flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--faint)" }}>Preview PDF</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: "var(--faint)" }}>Aperçu PDF</span>
             <div className="flex rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
               <button onClick={() => setPreviewType("devis")} className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold transition-colors" style={{ background: previewType === "devis" ? "var(--accent-soft)" : "var(--surface2)", color: previewType === "devis" ? "var(--accent-text)" : "var(--muted)" }}>
                 <FileText size={12} /> Devis

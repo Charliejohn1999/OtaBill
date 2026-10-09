@@ -33,7 +33,9 @@ const TOPBAR_CSS = `
 }
 `;
 
-export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
+// `cta` : action principale de la page courante ({ label, view }), ou null
+// quand la page porte déjà son propre bouton (listes, fiche client, réglages).
+export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail, cta = null }) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   const openSearch = useCallback(() => setSearchOpen(true), []);
@@ -77,9 +79,11 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail }) {
         <button className="tbBtn" onClick={() => setDark(!dark)} title={dark ? "Mode clair" : "Mode sombre"} aria-label={dark ? "Passer en mode clair" : "Passer en mode sombre"}>
           {dark ? Icons.sun({ size: 18 }) : Icons.moon({ size: 18 })}
         </button>
-        <button className="tbCta" onClick={() => go("devis-new")} title="Nouveau devis" aria-label="Nouveau devis">
-          {Icons.plus({ size: 17 })} <span>Nouveau devis</span>
-        </button>
+        {cta && (
+          <button className="tbCta" onClick={() => go(cta.view)} title={cta.label} aria-label={cta.label}>
+            {Icons.plus({ size: 17 })} <span>{cta.label}</span>
+          </button>
+        )}
       </header>
       {searchOpen && <SearchPanel go={go} onClose={closeSearch} />}
     </>

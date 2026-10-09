@@ -105,6 +105,13 @@ const AIQ_CSS = `
 .aiq-send:disabled{opacity:.6; cursor:default}
 
 .aiq-chips{position:relative; display:flex; gap:9px; margin-top:14px; flex-wrap:wrap}
+.aiq-steps{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px}
+.aiq-step{background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius); padding:16px 17px}
+.aiq-step__n{width:26px; height:26px; border-radius:8px; display:grid; place-items:center; font-family:var(--mono); font-size:12px; font-weight:700;
+  background:var(--accent-soft); color:var(--accent-fg)}
+.aiq-step__t{margin-top:10px; font-size:13.5px; font-weight:650; color:var(--text-strong); letter-spacing:-.01em}
+.aiq-step__d{margin-top:4px; font-size:12.5px; line-height:1.5; color:var(--text-muted)}
+@media (max-width:767px){ .aiq-steps{grid-template-columns:minmax(0,1fr)} }
 .aiq-chip{display:inline-flex; align-items:center; gap:8px; height:38px; padding:0 14px; border-radius:12px; cursor:pointer;
   font-family:inherit; font-size:13px; font-weight:550; letter-spacing:-.01em; transition:.18s;
   border:1px solid var(--chip-border); background:var(--chip-bg); color:var(--text-body)}
@@ -381,6 +388,22 @@ export function Assistant({ go, user = {}, prefill = null }) {
               <div className="aiq-state aiq-state--err">{error}</div>
             )}
           </section>
+
+          {!hasDraft && !loading && (
+            <section className="aiq-steps" aria-label="Comment ça marche">
+              {[
+                ["Décris la prestation", "Ce que tu vends, les quantités, un prix ou un budget. Une phrase suffit."],
+                ["Otarie propose un brouillon", "Lignes, total et conditions. Rien n'est créé ni envoyé à ce stade."],
+                ["Tu valides dans l'éditeur", "Choisis le client, ajuste les lignes, puis envoie le devis."],
+              ].map(([title, detail], i) => (
+                <div className="aiq-step" key={title}>
+                  <div className="aiq-step__n">{i + 1}</div>
+                  <div className="aiq-step__t">{title}</div>
+                  <div className="aiq-step__d">{detail}</div>
+                </div>
+              ))}
+            </section>
+          )}
 
           {hasDraft && (
             <section className="aiq-card">
