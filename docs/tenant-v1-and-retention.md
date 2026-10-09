@@ -3,7 +3,7 @@
 ## Décision de modèle
 
 La V1 reste volontairement **solo** : un `User` est un tenant et possède
-directement clients, devis, factures, réglages, brouillons IA, emails et
+directement clients, devis, factures, réglages, brouillons et conversations IA, emails et
 journaux. Il n'existe ni `Organization`, ni `Membership`, ni rôle par
 organisation. Cette décision évite une migration structurelle sans besoin
 produit équipe ; elle ne doit jamais être présentée comme un support

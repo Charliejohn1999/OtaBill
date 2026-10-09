@@ -2,79 +2,117 @@
 
 ## État actif
 
-Le seul fournisseur implémenté dans le dépôt est Ollama via son API `/api/chat`
-et le modèle configuré par `OLLAMA_MODEL` (Hermes 3 par défaut). Aucun adaptateur
-LLM distant n'est actuellement actif. Changer `OLLAMA_BASE_URL` vers un service
-distant change donc la frontière de données et exige une revue fournisseur,
-contrat, localisation, rétention et sous-traitance avant production.
+Deux surfaces IA coexistent :
 
-Les seules fonctions IA exposées sont :
+1. **Otarie IA conversationnelle** (page Otarie IA, zone Otarie du tableau de
+   bord), active dès que `ANTHROPIC_API_KEY` est configurée. Modèle hébergé via
+   l'API Anthropic (SDK officiel `@anthropic-ai/sdk`), modèle `AI_CHAT_MODEL`
+   (`claude-opus-5-5` par défaut), effort `AI_CHAT_EFFORT` (`medium` par défaut).
+2. **Générateur de brief** (ancien assistant), utilisé seulement quand la clé
+   n'est pas configurée : Ollama via `/api/chat`, modèle `OLLAMA_MODEL`
+   (Hermes 3), routes `POST /api/ai/draft-devis` et `POST /api/ai/line`.
 
-- `POST /api/ai/draft-devis` : produit et stocke un `AiDraft` ;
-- `POST /api/ai/line` : propose des lignes ou une question de clarification ;
-- lecture, suppression logique et association d'un brouillon via `/api/ai/drafts`.
+Routes de la conversation (`backend/src/routes/aiChat.ts`) :
 
-Le registre interne contient uniquement `draft_devis`, déclaré lecture seule.
-Il n'existe plus de route `/api/tools`, ni de tool pour créer un client ou une
-facture, convertir, générer un PDF, envoyer un email, supprimer ou payer.
+- `GET /api/ai/chat/status` : `{ enabled }` ;
+- `POST /api/ai/chat` : un message, réponse en Server-Sent Events ;
+- `GET /api/ai/conversations`, `GET /api/ai/conversations/:id`,
+  `DELETE /api/ai/conversations/:id` (suppression logique).
 
-## Frontière d'action
+## Frontière de données (à valider avant production)
 
-Un résultat IA ne crée aucun document métier. Le bouton Assistant ouvre
-l'éditeur avec un préremplissage. Le client doit être choisi et le devis passe
-ensuite par le `POST /api/devis` normal, avec validation TVA, montants, devise,
-numérotation et ownership. Le brouillon IA n'est marqué `used` qu'après cette
-sauvegarde et avec l'identifiant d'un devis du même tenant.
+Avec Otarie conversationnelle, **les données quittent le serveur** : le message
+de l'utilisateur, l'historique de la conversation et les résultats des outils
+sont envoyés à l'API Anthropic. Avant d'activer la clé en production :
 
-Une sortie contenant un champ d'action, de statut, de client ou toute propriété
-hors contrat est éliminée par normalisation puis Zod. Les conditions de paiement
-et mentions légales proviennent du compte ; le modèle ne peut pas les inventer.
-Le registre refuse structurellement toute permission autre que `read`.
+- vérifier les conditions commerciales et l'accord de traitement des données
+  (DPA) d'Anthropic : rétention, sous-traitants, localisation, absence
+  d'entraînement sur les données d'API ;
+- ajouter Anthropic comme sous-traitant dans la politique de confidentialité
+  et informer les utilisateurs ;
+- en Suisse (nLPD) et en France (RGPD), documenter le transfert hors de
+  l'Espace économique européen si applicable.
 
-## Données et prompt injection
+Minimisation appliquée :
 
-Avant l'appel au modèle, le backend retire au mieux les champs `client:`, emails,
-numéros de téléphone et IBAN du brief. Seuls le texte de prestation minimisé,
-les prix explicites, le budget détecté et la devise contractuelle sont envoyés.
-Le prompt original reste dans PostgreSQL pour l'historique du tenant ; il n'est
-jamais journalisé avec la réponse brute du modèle.
+- **Messages de l'utilisateur** : emails et IBAN retirés avant l'envoi
+  (`minimizeChatMessage`). Les numéros de documents et montants sont gardés ;
+  la page demande de ne pas coller de données personnelles inutiles.
+- **Résultats d'outils** : noms des clients, ville et pays, numéros, objets,
+  libellés et montants des documents, statuts et dates. **Jamais** : email,
+  téléphone, adresse postale, IBAN, numéro d'identification du client.
+- **Contexte** : nom de l'entreprise, pays, devise et régime TVA du compte,
+  date du jour.
 
-Cette minimisation par motifs n'est pas une anonymisation parfaite. L'interface
-doit continuer à demander de ne pas coller de données personnelles inutiles, et
-un passage à un LLM distant nécessite une analyse de protection des données.
+Le texte saisi par des personnes (noms, libellés, descriptions) est traité comme
+une donnée : le prompt système le précise, et surtout le modèle n'a aucun outil
+capable d'écrire.
 
-Le texte utilisateur reste traité comme non fiable. Les prompts système
-interdisent les actions, mais la sécurité ne repose pas sur cette instruction :
-le modèle n'a ni outil d'écriture ni accès Prisma, et toute sortie est reconstruite
-dans le DTO strict `BriefDraft`.
+## Outils d'Otarie (`backend/src/services/otarie/tools.ts`)
 
-## Devise et montants
+Tous filtrent par `userId` et valident leur entrée (Zod) avant tout accès base ;
+une entrée invalide renvoie une erreur au modèle sans requête.
 
-Le backend impose `CHF`, `EUR`, `USD` ou `GBP` depuis le compte. Une devise
-explicitement mentionnée qui diffère de celle du compte provoque une erreur :
-aucune conversion implicite n'est faite. Les totaux du brouillon sont recalculés
-côté backend ; à la création réelle, les routes documents recalculent encore les
-centimes et la TVA selon les règles métier ordinaires.
+Lecture seule : `search_clients`, `list_quotes`, `list_invoices` (dont le
+statut « en retard », même définition que le tableau de bord), `get_document`,
+`get_account_summary` (même calcul que le tableau de bord),
+`search_price_history`.
 
-## Limites opératoires
+Propositions (aucun document métier créé) :
 
-- `AI_TIMEOUT_MS` : 1–120 secondes, 60 secondes par défaut ;
-- `AI_MAX_OUTPUT_TOKENS` : 64–4096, 1400 par défaut ;
-- `AI_RATE_LIMIT_MAX` : 1–100 appels par minute et tenant, 20 par défaut ;
-- entrée draft : 10–5000 caractères ; entrée ligne : 3–2000 caractères ;
-- sortie texte du fournisseur : 128 Ko maximum ;
-- 1 à 8 lignes par brouillon ; réponse non streamée ; aucun retry automatique.
+- `propose_quote` : enregistre un `AiDraft` (comme l'ancien assistant) et
+  affiche une carte « Ouvrir dans l'éditeur » ; le devis n'existe qu'après
+  l'enregistrement par l'utilisateur, qui marque alors le brouillon utilisé ;
+- `propose_invoice_reminder` : facture émise et non payée seulement ; la carte
+  ouvre la fenêtre de relance pré-remplie, l'utilisateur envoie lui-même ;
+- `propose_invoice_from_quote` : devis accepté et non facturé seulement ; la
+  carte ouvre la facture pré-remplie, l'utilisateur l'émet lui-même.
 
-L'absence de retry est volontaire : un timeout peut avoir consommé du calcul,
-et une nouvelle génération coûteuse doit rester une action explicite de
-l'utilisateur.
+Il n'existe aucun outil pour créer, modifier, émettre, envoyer, supprimer ou
+encaisser. En ajouter un exige une revue de ce document, une confirmation
+explicite dans l'interface et des tests d'isolation par tenant.
+
+## Conversation et rejeu
+
+Les messages sont stockés dans `AiConversation` / `AiMessage` avec le contenu
+exact échangé avec le modèle (texte, réflexion, appels et résultats d'outils).
+L'historique est **rejoué tel quel et uniquement allongé** : un tour d'outils
+(appel du modèle + résultats) est enregistré en une fois, jamais un appel sans
+son résultat ; un tour en échec n'enregistre rien. Les lignes `event` ne
+servent qu'à réafficher les cartes de proposition et ne sont pas envoyées au
+modèle.
+
+## Fiabilité et coûts
+
+- Refus du modèle : `fallbacks: "default"` (beta
+  `server-side-fallback-2026-07-01`) rejoue la demande sur le modèle de secours
+  recommandé ; sinon la page affiche un message neutre.
+- Cache de prompt : bloc système stable et définitions d'outils mis en cache,
+  fin d'historique en cache automatique ; le contexte du jour est placé après.
+- Entrées d'outils diffusées en continu (`eager_input_streaming`) puis validées ;
+  un appel coupé par `max_tokens` n'est jamais exécuté.
+- Limites : 4 000 caractères par message, 40 messages utilisateur par
+  conversation, 8 allers-retours d'outils par réponse, 16 000 jetons de sortie,
+  `AI_RATE_LIMIT_MAX` envois par minute et par tenant.
+
+## Générateur de brief (Ollama)
+
+Inchangé : un brief produit un `AiDraft` validé par le DTO strict `BriefDraft`,
+devise imposée par le compte, aucune action. `AI_TIMEOUT_MS`,
+`AI_MAX_OUTPUT_TOKENS` et `AI_RATE_LIMIT_MAX` s'appliquent. Changer
+`OLLAMA_BASE_URL` vers un service distant change la frontière de données et
+exige la même revue que ci-dessus.
 
 ## Vérifications avant production
 
-1. Confirmer l'URL et le modèle réels, leur accessibilité et leur politique de
-   données.
-2. Tester un prompt CHF et le refus d'un prompt EUR sur un compte CHF.
-3. Vérifier qu'un champ JSON supplémentaire est rejeté.
-4. Vérifier que `/api/tools` répond 404.
-5. Vérifier qu'ouvrir l'éditeur ne marque pas le brouillon utilisé avant save.
-6. Inspecter les logs : aucun prompt ni contenu de réponse ne doit apparaître.
+1. Revue fournisseur et confidentialité faite (section frontière de données).
+2. `GET /api/ai/chat/status` renvoie `enabled: true` avec la clé configurée.
+3. Demander « Qui me doit de l'argent ? » : la réponse cite les factures en
+   retard du tableau de bord, avec leurs montants et devises.
+4. Demander un devis pour un client existant : la carte ouvre l'éditeur
+   pré-rempli, rien n'est créé avant l'enregistrement.
+5. Avec deux comptes, vérifier qu'une conversation n'est ni lisible ni
+   continuable par l'autre compte.
+6. Inspecter les logs : aucun message, résultat d'outil ni réponse du modèle
+   n'y apparaît (seuls le nom et le message d'erreur technique sont journalisés).
+7. `/api/tools` répond toujours 404.

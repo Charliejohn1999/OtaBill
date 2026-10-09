@@ -93,3 +93,10 @@ test("AI timeout, output tokens and rate limits are bounded", () => {
     aiTimeoutMs: 60_000, aiMaxOutputTokens: 1_400, aiRateLimitMax: 20,
   });
 });
+
+test("the conversational assistant is off without a key and defaults to a bounded effort", async () => {
+  const { resolveAiChat } = await import("./config.js");
+  assert.deepEqual(resolveAiChat({}), { anthropicApiKey: "", aiChatModel: "claude-opus-5-5", aiChatEffort: "medium" });
+  assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "max" }).aiChatEffort, "medium");
+  assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "LOW", ANTHROPIC_API_KEY: " k " }).anthropicApiKey, "k");
+});

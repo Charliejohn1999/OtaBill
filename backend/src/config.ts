@@ -86,6 +86,17 @@ export function resolveAiLimits(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
+// Otarie conversationnelle : modèle hébergé (API Anthropic). Sans clé, le chat
+// répond « non configuré » au lieu d'échouer au démarrage.
+export function resolveAiChat(env: NodeJS.ProcessEnv = process.env) {
+  const effort = env.AI_CHAT_EFFORT?.trim().toLowerCase();
+  return {
+    anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || "",
+    aiChatModel: env.AI_CHAT_MODEL?.trim() || "claude-opus-5-5",
+    aiChatEffort: (["low", "medium", "high"].includes(effort ?? "") ? effort : "medium") as "low" | "medium" | "high",
+  };
+}
+
 export function resolveAttachmentStorageBackend(env: NodeJS.ProcessEnv = process.env) {
   const backend = env.ATTACHMENT_STORAGE_BACKEND?.trim().toLowerCase() || "postgres";
   if (backend !== "postgres") {
@@ -120,6 +131,7 @@ export const config = {
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   ...resolveAiLimits(),
+  ...resolveAiChat(),
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
   pdfServiceTimeoutMs: positiveEnvNumber("PDF_SERVICE_TIMEOUT_MS", 15000),
   pdfRateLimitMax: positiveEnvNumber("PDF_RATE_LIMIT_MAX", 30),

@@ -5,6 +5,7 @@ import { registry } from "../tools/index.js";
 import { briefSchema } from "../tools/definitions/draftDevis.js";
 import { generateLineSuggestion } from "../services/lineAssistant.js";
 import { config } from "../config.js";
+import { registerAiChatRoutes } from "./aiChat.js";
 
 type DraftDevisBody = {
   description: string;
@@ -113,6 +114,8 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     timeWindow: "1 minute",
     keyGenerator: (request) => request.user?.userId || request.ip,
   });
+
+  registerAiChatRoutes(app);
 
   app.get("/drafts", async (request) => {
     const { userId } = request.user;

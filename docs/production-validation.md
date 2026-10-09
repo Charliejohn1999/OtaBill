@@ -150,8 +150,12 @@ Validate these flows in a real browser against the deployed frontend:
 - modifier rapidement un brouillon, attendre l'autosave et vérifier que l'état
   passe de « modifications » à « enregistré » ; simuler un `409` et vérifier
   que l'erreur et le bouton réessayer restent visibles ;
-- si l'IA est activée, générer un brouillon dans la devise du compte, vérifier
-  le refus d'une autre devise et d'un champ `action` supplémentaire ;
+- si Otarie conversationnelle est activée (`ANTHROPIC_API_KEY`), dérouler les
+  vérifications de `docs/ai-safety.md` (revue fournisseur faite, réponses sur
+  les retards, carte de devis sans création, isolation entre deux comptes) ;
+- si seul le générateur de brief est actif, générer un brouillon dans la devise
+  du compte, vérifier le refus d'une autre devise et d'un champ `action`
+  supplémentaire ;
 - confirmer que `/api/tools` répond 404 et qu'ouvrir un brouillon ne le marque
   pas utilisé avant la sauvegarde réelle du devis ;
 - confirm errors shown to the user are understandable when the backend or PDF service is unavailable.
