@@ -46,60 +46,61 @@ enum UserStatus {
 }
 
 model User {
-  id               String            @id @default(cuid())
-  email            String            @unique
-  passwordHash     String
-  name             String
-  initials         String
-  avatarUrl        String?
-  emailVerified    Boolean           @default(false)
-  company          String?
-  address          String?
-  phone            String?
-  bankName         String?
-  iban             String?
+  id                     String                   @id @default(cuid())
+  email                  String                   @unique
+  passwordHash           String
+  name                   String
+  initials               String
+  avatarUrl              String?
+  emailVerified          Boolean                  @default(false)
+  company                String?
+  address                String?
+  phone                  String?
+  bankName               String?
+  iban                   String?
   // QR-IBAN suisse (IID 30000-31999) : requis pour les références QRR.
   // S'il est absent, la QR-facture utilise l'IBAN classique sans référence.
-  qrIban           String?
-  bic              String?
-  postalCode       String?
-  city             String?
-  country          String?
-  vatNumber        String?
-  siret            String?
-  paymentTerms     String?
-  legalMentions    String?
+  qrIban                 String?
+  bic                    String?
+  postalCode             String?
+  city                   String?
+  country                String?
+  vatNumber              String?
+  siret                  String?
+  paymentTerms           String?
+  legalMentions          String?
   // Identité d'envoi des emails commerciaux (devis/factures). Nullable :
   // le fallback (company -> name, puis email du compte) s'applique si non défini.
-  emailSenderName  String?
-  emailReplyTo     String?
-  defaultCurrency  String?           @default("EUR")
-  countryCode      Country           @default(CH)
-  vatRegime        String            @default("FRANCHISE")
+  emailSenderName        String?
+  emailReplyTo           String?
+  defaultCurrency        String?                  @default("EUR")
+  countryCode            Country                  @default(CH)
+  vatRegime              String                   @default("FRANCHISE")
   // Relances automatiques : opt-in par tenant (par défaut désactivé, on ne
   // relance jamais les clients d'un compte sans activation explicite).
-  remindersEnabled Boolean           @default(false)
-  role             UserRole          @default(USER)
-  status           UserStatus        @default(ACTIVE)
-  lastLoginAt      DateTime?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  clients          Client[]
-  devis            Devis[]
-  factures         Facture[]
-  reminders        Reminder[]
-  services         LineSuggestion[]
-  documentSettings DocumentSettings?
-  aiDrafts         AiDraft[]
-  adminAuditLogs   AdminAuditLog[]   @relation("AdminAuditLogAdmin")
-  identities       UserIdentity[]
-  passwordResets   PasswordResetToken[]
-  sessions         Session[]
-  emailVerifications EmailVerificationToken[]
-  emailMessages    EmailMessage[]
+  remindersEnabled       Boolean                  @default(false)
+  role                   UserRole                 @default(USER)
+  status                 UserStatus               @default(ACTIVE)
+  lastLoginAt            DateTime?
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  clients                Client[]
+  devis                  Devis[]
+  factures               Facture[]
+  reminders              Reminder[]
+  services               LineSuggestion[]
+  documentSettings       DocumentSettings?
+  aiDrafts               AiDraft[]
+  aiConversations        AiConversation[]
+  adminAuditLogs         AdminAuditLog[]          @relation("AdminAuditLogAdmin")
+  identities             UserIdentity[]
+  passwordResets         PasswordResetToken[]
+  sessions               Session[]
+  emailVerifications     EmailVerificationToken[]
+  emailMessages          EmailMessage[]
   publicDocumentAccesses PublicDocumentAccess[]
-  documentEvents   DocumentEvent[]
-  documentCounters DocumentCounter[]
+  documentEvents         DocumentEvent[]
+  documentCounters       DocumentCounter[]
 
   @@index([role])
   @@index([status])
@@ -208,51 +209,51 @@ model LineSuggestion {
 }
 
 model DocumentSettings {
-  id                    String   @id @default(cuid())
-  userId                String   @unique
-  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pdfTheme              String   @default("default")
-  primaryColor          String   @default("#5B57E0")
-  showLogo              Boolean  @default(true)
-  showDocumentTitle     Boolean  @default(true)
-  termsAndConditions    String?  @db.Text
-  mediatorMention       String?  @db.Text
-  showVatMention        Boolean  @default(true)
-  vatMention            String?  @default("TVA non applicable, art. 293 B du CGI") @db.Text
-  showApprovalMention   Boolean  @default(true)
-  approvalMention       String?  @default("Bon pour accord") @db.Text
-  showEmail             Boolean  @default(true)
-  showPhone             Boolean  @default(true)
-  showAddress           Boolean  @default(true)
-  showIban              Boolean  @default(true)
-  showBic               Boolean  @default(true)
-  showSiret             Boolean  @default(true)
-  showVatNumber         Boolean  @default(true)
-  showIbanOnQuotes      Boolean  @default(false)
-  showIbanOnInvoices    Boolean  @default(true)
-  showBicOnQuotes       Boolean  @default(false)
-  showBicOnInvoices     Boolean  @default(true)
-  showFooter            Boolean  @default(true)
-  footerText            String?  @default("Document généré avec OtaBill") @db.Text
+  id                  String  @id @default(cuid())
+  userId              String  @unique
+  user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pdfTheme            String  @default("default")
+  primaryColor        String  @default("#5B57E0")
+  showLogo            Boolean @default(true)
+  showDocumentTitle   Boolean @default(true)
+  termsAndConditions  String? @db.Text
+  mediatorMention     String? @db.Text
+  showVatMention      Boolean @default(true)
+  vatMention          String? @default("TVA non applicable, art. 293 B du CGI") @db.Text
+  showApprovalMention Boolean @default(true)
+  approvalMention     String? @default("Bon pour accord") @db.Text
+  showEmail           Boolean @default(true)
+  showPhone           Boolean @default(true)
+  showAddress         Boolean @default(true)
+  showIban            Boolean @default(true)
+  showBic             Boolean @default(true)
+  showSiret           Boolean @default(true)
+  showVatNumber       Boolean @default(true)
+  showIbanOnQuotes    Boolean @default(false)
+  showIbanOnInvoices  Boolean @default(true)
+  showBicOnQuotes     Boolean @default(false)
+  showBicOnInvoices   Boolean @default(true)
+  showFooter          Boolean @default(true)
+  footerText          String? @default("Document généré avec OtaBill") @db.Text
 
   // Contrat actif du template unique.
-  showDecorations       Boolean  @default(true)
-  showCompanyInfo       Boolean  @default(true)
-  showClientInfo        Boolean  @default(true)
-  showPaymentTerms      Boolean  @default(true)
+  showDecorations  Boolean @default(true)
+  showCompanyInfo  Boolean @default(true)
+  showClientInfo   Boolean @default(true)
+  showPaymentTerms Boolean @default(true)
 
   // Logo
-  logoImage             String?  @db.Text
+  logoImage String? @db.Text
 
   // Column visibility
-  showColumnNumber      Boolean  @default(true)
+  showColumnNumber Boolean @default(true)
 
   // Valeurs des anciennes options sans effet, archivées avant suppression des
   // colonnes. Conservées pour audit/rollback, jamais envoyées au renderer.
-  legacySettings        Json?
+  legacySettings Json?
 
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model AiDraft {
@@ -273,6 +274,35 @@ model AiDraft {
   @@index([userId, status, createdAt])
   @@index([userId, intent, createdAt])
   @@index([devisId])
+}
+
+// Conversation avec Otarie IA. Les messages gardent le contenu exact échangé
+// avec le modèle (blocs texte, appels d'outils, résultats, réflexion) : il est
+// rejoué tel quel au tour suivant, en ajout seulement, jamais réécrit.
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String      @default("Nouvelle conversation")
+  deletedAt DateTime?
+  messages  AiMessage[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([userId, deletedAt, updatedAt])
+}
+
+model AiMessage {
+  id             String         @id @default(cuid())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  // Ordre strict dans la conversation (le rejeu doit être identique).
+  seq            Int
+  role           String
+  content        Json
+  createdAt      DateTime       @default(now())
+
+  @@unique([conversationId, seq])
 }
 
 model Client {
@@ -311,64 +341,64 @@ model Client {
 }
 
 model Devis {
-  id        String      @id @default(cuid())
-  number    String
-  status    DocStatus   @default(DRAFT)
-  version   Int         @default(0)
-  amountCts Int
+  id              String                 @id @default(cuid())
+  number          String
+  status          DocStatus              @default(DRAFT)
+  version         Int                    @default(0)
+  amountCts       Int
   // Devise contractuelle du document, figée dès sa création. Elle ne dépend
   // plus du profil courant lors d'un rendu ou d'un envoi ultérieur.
-  currency  String      @default("CHF")
-  date      String?
-  payment   String?
-  legal     String?
+  currency        String                 @default("CHF")
+  date            String?
+  payment         String?
+  legal           String?
   // Validité du devis : le mode choisi (À réception / 1 semaine / 1 mois /
   // personnalisé). La date affichée est DÉRIVÉE de `date` + délai, sauf en mode
   // CUSTOM où `validityDate` fait foi. On ne stocke jamais deux valeurs
   // contradictoires : `validityDate` n'est renseignée qu'en mode CUSTOM.
-  validityMode String   @default("ONE_MONTH")
-  validityDate DateTime?
-  clientId  String
-  userId    String
-  client    Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  validityMode    String                 @default("ONE_MONTH")
+  validityDate    DateTime?
+  clientId        String
+  userId          String
+  client          Client                 @relation(fields: [clientId], references: [id], onDelete: Restrict)
   // Une suppression de compte ne doit jamais cascader un document pouvant
   // avoir une valeur contractuelle. Clôture = suspension puis rétention.
-  user      User        @relation(fields: [userId], references: [id], onDelete: Restrict)
-  lines     DevisLine[]
-  facture   Facture?
-  aiDrafts  AiDraft[]
-  attachments DevisAttachment[]
-  emailMessages EmailMessage[]
-  publicAccesses PublicDocumentAccess[]
-  events        DocumentEvent[]
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  lines           DevisLine[]
+  facture         Facture?
+  aiDrafts        AiDraft[]
+  attachments     DevisAttachment[]
+  emailMessages   EmailMessage[]
+  publicAccesses  PublicDocumentAccess[]
+  events          DocumentEvent[]
   // Date métier (date d'émission du document) : source de vérité des calculs de
   // validité. Distincte de createdAt (date technique de persistance). NULL sur
   // les anciennes lignes -> repli createdAt documenté.
-  issueDate DateTime?
+  issueDate       DateTime?
   // Compatibilité des anciens accès publics : hash SHA-256 du dernier token
   // créé avant l'introduction de PublicDocumentAccess. Les nouveaux envois ne
   // modifient plus ce champ et conservent tous les liens précédents.
-  publicTokenHash String? @unique
-  acceptance  DevisAcceptance?
+  publicTokenHash String?                @unique
+  acceptance      DevisAcceptance?
   // Artefact PDF public figé, créé/rafraîchi à l'envoi. Le lien public et
   // l'acceptation portent sur CETTE version — modifier le devis ensuite ne
   // change rien à ce qui a été partagé/accepté.
-  artifact    DevisArtifact?
+  artifact        DevisArtifact?
   // Métriques de consultation (hors journal métier : le VIEWED reste unique).
-  firstViewedAt DateTime?
-  lastViewedAt  DateTime?
-  viewCount     Int      @default(0)
-  subtitle    String?
-  showSubtitle Boolean  @default(true)
-  pdfSettings Json?
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  firstViewedAt   DateTime?
+  lastViewedAt    DateTime?
+  viewCount       Int                    @default(0)
+  subtitle        String?
+  showSubtitle    Boolean                @default(true)
+  pdfSettings     Json?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
 
+  @@unique([userId, number])
   @@index([clientId])
   @@index([userId])
   @@index([userId, createdAt, id])
   @@index([userId, status])
-  @@unique([userId, number])
 }
 
 model DevisAttachment {
@@ -395,34 +425,34 @@ model DevisAttachment {
 // Historique des emails envoyés (devis/factures) : traçabilité de l'envoi,
 // base de la timeline « envoyé le… » et des relances à venir.
 model EmailMessage {
-  id         String   @id @default(cuid())
-  userId     String
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  docType    String   // "devis" | "facture"
-  devisId    String?
-  devis      Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
-  factureId  String?
-  facture    Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
-  toEmail    String
-  cc         String?
+  id             String                @id @default(cuid())
+  userId         String
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType        String // "devis" | "facture"
+  devisId        String?
+  devis          Devis?                @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  factureId      String?
+  facture        Facture?              @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  toEmail        String
+  cc             String?
   // En-tête From et Reply-To réellement transmis au provider. Traçabilité :
   // permet de confirmer l'identité d'expédition d'un envoi passé.
-  fromHeader String?
-  replyTo    String?
-  provider   String
+  fromHeader     String?
+  replyTo        String?
+  provider       String
   idempotencyKey String
-  payloadHash String
-  subject    String
-  bodyText   String   @db.Text
-  status     String   @default("queued") // queued | sending | sent | failed | unknown
-  providerId String?
-  error      String?
-  attempts   Int      @default(0)
-  lastAttemptAt DateTime?
-  publicAccessId String? @unique
-  publicAccess PublicDocumentAccess? @relation(fields: [publicAccessId], references: [id], onDelete: SetNull)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  payloadHash    String
+  subject        String
+  bodyText       String                @db.Text
+  status         String                @default("queued") // queued | sending | sent | failed | unknown
+  providerId     String?
+  error          String?
+  attempts       Int                   @default(0)
+  lastAttemptAt  DateTime?
+  publicAccessId String?               @unique
+  publicAccess   PublicDocumentAccess? @relation(fields: [publicAccessId], references: [id], onDelete: SetNull)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
 
   @@unique([userId, idempotencyKey])
   @@unique([provider, providerId])
@@ -434,25 +464,25 @@ model EmailMessage {
 // Un lien public par intention de partage. Les anciens liens restent valides :
 // un nouvel email ajoute une ligne au lieu d'écraser un hash sur le document.
 model PublicDocumentAccess {
-  id          String   @id @default(cuid())
-  tokenHash   String   @unique
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  docType     String
-  devisId     String?
-  devis       Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
-  factureId   String?
-  facture     Facture? @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  id           String        @id @default(cuid())
+  tokenHash    String        @unique
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  docType      String
+  devisId      String?
+  devis        Devis?        @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  factureId    String?
+  facture      Facture?      @relation(fields: [factureId], references: [id], onDelete: Cascade)
   emailMessage EmailMessage?
   // PDF exact joint à cette intention d'envoi. Une nouvelle version du devis
   // ne change jamais le contenu servi par un lien déjà distribué.
-  pdf         Bytes?
-  pdfSha256   String?
+  pdf          Bytes?
+  pdfSha256    String?
   pdfSizeBytes Int?
-  expiresAt   DateTime?
-  revokedAt   DateTime?
-  lastUsedAt  DateTime?
-  createdAt   DateTime @default(now())
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime      @default(now())
 
   @@index([devisId])
   @@index([factureId])
@@ -472,7 +502,7 @@ model DocumentEvent {
   id              String   @id @default(cuid())
   userId          String
   user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  docType         String   // "devis" | "facture"
+  docType         String // "devis" | "facture"
   devisId         String?
   devis           Devis?   @relation(fields: [devisId], references: [id], onDelete: Cascade)
   factureId       String?
@@ -500,7 +530,7 @@ model DocumentEvent {
 model DocumentCounter {
   userId       String
   user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  documentType String   // D | F | A
+  documentType String // D | F | A
   year         Int
   lastValue    Int
   createdAt    DateTime @default(now())
@@ -515,21 +545,21 @@ model DocumentCounter {
 // une date d'éligibilité). L'unicité (factureId, stage) garantit l'idempotence
 // métier : jamais deux relances du même palier, même sous exécution concurrente.
 model Reminder {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   userId         String
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   factureId      String
-  facture        Facture  @relation(fields: [factureId], references: [id], onDelete: Cascade)
-  stage          Int      // palier : 1, 2, 3…
-  status         String   @default("pending") // pending | sent | failed
+  facture        Facture   @relation(fields: [factureId], references: [id], onDelete: Cascade)
+  stage          Int // palier : 1, 2, 3…
+  status         String    @default("pending") // pending | sent | failed
   scheduledFor   DateTime?
   sentAt         DateTime?
   providerId     String?
   error          String?
-  attempts       Int      @default(0)
-  emailMessageId String?  // lien vers l'EmailMessage envoyé (réutilise l'infra)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  attempts       Int       @default(0)
+  emailMessageId String? // lien vers l'EmailMessage envoyé (réutilise l'infra)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([factureId, stage])
   @@index([userId])
@@ -557,73 +587,76 @@ model DevisLine {
 }
 
 model Facture {
-  id            String        @id @default(cuid())
-  number        String
-  kind          DocKind       @default(INVOICE)
-  status        DocStatus     @default(DRAFT)
-  version       Int           @default(0)
-  amountCts     Int
+  id                    String                 @id @default(cuid())
+  number                String
+  kind                  DocKind                @default(INVOICE)
+  status                DocStatus              @default(DRAFT)
+  version               Int                    @default(0)
+  amountCts             Int
   // Devise contractuelle du document. Une conversion ou un avoir la recopie
   // depuis le document source ; l'émission la fige avec le reste du contenu.
-  currency      String        @default("CHF")
+  currency              String                 @default("CHF")
   // Émission : à partir de là le contenu est inaltérable (verrou applicatif
   // + trigger SQL). Le snapshot fige émetteur/client/lignes/réglages, le PDF
   // émis vit dans FactureArtifact et n'est jamais re-rendu.
-  issuedAt      DateTime?
-  snapshot      Json?
+  issuedAt              DateTime?
+  snapshot              Json?
   // Réservation courte de l'émission. Un seul rendu PDF peut être en cours ;
   // une réservation abandonnée est récupérable après expiration.
-  issuanceToken     String?
-  issuanceStartedAt DateTime?
-  relatedFactureId String?
-  creditRequestKey String?
-  creditPayloadHash String?
-  relatedFacture   Facture?   @relation("FactureAvoir", fields: [relatedFactureId], references: [id], onDelete: SetNull)
-  avoirs           Facture[]  @relation("FactureAvoir")
-  artifact         FactureArtifact?
-  date          String?
-  due           String?
-  dueDate       DateTime?
+  issuanceToken         String?
+  issuanceStartedAt     DateTime?
+  relatedFactureId      String?
+  creditRequestKey      String?
+  creditPayloadHash     String?
+  relatedFacture        Facture?               @relation("FactureAvoir", fields: [relatedFactureId], references: [id], onDelete: SetNull)
+  avoirs                Facture[]              @relation("FactureAvoir")
+  artifact              FactureArtifact?
+  date                  String?
+  due                   String?
+  dueDate               DateTime?
   // Échéance structurée : mode (« à réception », « 30 jours », personnalisée)
   // et délai en jours. `dueDate` est la date matérialisée dérivée de ce mode.
-  dueMode       String?
-  dueDays       Int?
-  paidAt        DateTime?
-  paymentMethod String?
+  dueMode               String?
+  dueDays               Int?
+  paidAt                DateTime?
+  paymentMethod         String?
   // V1 : règlement intégral uniquement. Ces champs rendent la commande
   // idempotente sans prétendre supporter les paiements partiels.
   paymentIdempotencyKey String?
-  paymentPayloadHash String?
-  payment       String?
-  legal         String?
-  clientId      String
-  devisId       String?       @unique
-  userId        String
-  client        Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  devis         Devis?        @relation(fields: [devisId], references: [id], onDelete: SetNull)
-  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  lines         FactureLine[]
-  emailMessages EmailMessage[]
-  publicAccesses PublicDocumentAccess[]
-  events        DocumentEvent[]
-  reminders     Reminder[]
+  paymentPayloadHash    String?
+  payment               String?
+  legal                 String?
+  clientId              String
+  devisId               String?                @unique
+  userId                String
+  client                Client                 @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  devis                 Devis?                 @relation(fields: [devisId], references: [id], onDelete: SetNull)
+  user                  User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  lines                 FactureLine[]
+  emailMessages         EmailMessage[]
+  publicAccesses        PublicDocumentAccess[]
+  events                DocumentEvent[]
+  reminders             Reminder[]
   // Date métier (date de facture). Source de vérité des calculs d'échéance,
   // distincte de createdAt. NULL sur anciennes lignes -> repli createdAt.
-  issueDate     DateTime?
+  issueDate             DateTime?
   // Compatibilité des anciens accès publics (hash SHA-256, jamais en clair).
   // Les nouveaux liens vivent dans
   // PublicDocumentAccess et ne remplacent plus cette valeur.
-  publicTokenHash String?     @unique
+  publicTokenHash       String?                @unique
   // Métriques de consultation (hors journal métier).
-  firstViewedAt DateTime?
-  lastViewedAt  DateTime?
-  viewCount     Int           @default(0)
-  subtitle      String?
-  showSubtitle  Boolean       @default(false)
-  pdfSettings   Json?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  firstViewedAt         DateTime?
+  lastViewedAt          DateTime?
+  viewCount             Int                    @default(0)
+  subtitle              String?
+  showSubtitle          Boolean                @default(false)
+  pdfSettings           Json?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
 
+  @@unique([userId, number])
+  @@unique([userId, paymentIdempotencyKey])
+  @@unique([userId, creditRequestKey])
   @@index([clientId])
   @@index([userId])
   @@index([userId, createdAt, id])
@@ -631,9 +664,6 @@ model Facture {
   @@index([dueDate])
   @@index([relatedFactureId])
   @@index([issuanceStartedAt])
-  @@unique([userId, number])
-  @@unique([userId, paymentIdempotencyKey])
-  @@unique([userId, creditRequestKey])
 }
 
 // PDF émis, figé à l'émission : servi tel quel, jamais re-rendu (un changement

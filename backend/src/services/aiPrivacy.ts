@@ -13,3 +13,14 @@ export function minimizeAiPrompt(value: string) {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
+
+// Message libre adressé à Otarie IA : on retire emails et IBAN, inutiles pour
+// répondre. Les numéros de documents et les montants sont conservés (un filtre
+// « téléphone » par motif les détruirait).
+export function minimizeChatMessage(value: string) {
+  return value
+    .replace(EMAIL, "[email retiré]")
+    .replace(IBAN, "[IBAN retiré]")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}

@@ -1,5 +1,6 @@
 import { normalizeDocumentSettings } from "./documentSettings";
 import { normalizeUnit } from "./units";
+import { streamChat } from "./sseChat";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -375,6 +376,13 @@ export const api = {
     getDraft: (id) => request(`/ai/drafts/${id}`),
     markDraftUsed: (id, devisId = null) => request(`/ai/drafts/${id}/use`, { method: "PATCH", body: JSON.stringify({ devisId }) }),
     deleteDraft: (id) => request(`/ai/drafts/${id}`, { method: "DELETE" }),
+    chatStatus: () => request("/ai/chat/status"),
+    listConversations: () => request("/ai/conversations"),
+    getConversation: (id) => request(`/ai/conversations/${id}`),
+    deleteConversation: (id) => request(`/ai/conversations/${id}`, { method: "DELETE" }),
+    // Réponse diffusée au fil de l'eau : onEvent reçoit chaque événement.
+    chat: ({ conversationId, message }, { onEvent, signal } = {}) =>
+      streamChat(`${API}/ai/chat`, { ...(conversationId ? { conversationId } : {}), message }, { onEvent, signal }),
   },
 
   services: {

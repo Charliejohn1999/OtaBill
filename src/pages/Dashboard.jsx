@@ -420,7 +420,7 @@ function AIZone({ dashboard, go, displayCurrency }) {
         <OtarieOrb size={52} state="idle" />
         <div className="ai__title">
           <h2>Otarie IA <span className="tag">COPILOTE</span></h2>
-          <p>Décrivez le devis à préparer — Otarie rédige un brouillon, vous validez.</p>
+          <p>Posez une question sur vos clients et factures, ou décrivez un devis : Otarie prépare, vous validez.</p>
         </div>
       </div>
 
