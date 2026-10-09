@@ -18,7 +18,7 @@
 ```
 
 - Sidebar : navigation, cachee en mobile
-- Topbar : titre + sous-titre a gauche, recherche au centre (620px, cachee mobile), toggle theme
+- Topbar : titre + sous-titre a gauche, recherche, toggle theme ; bouton d'action seulement sur les pages sans action principale propre (tableau de bord, suivi : « Nouveau devis »), jamais en double avec la barre d'une liste
 - Contenu : `flex-1`, `overflow-y-auto`
 
 ## Navigation
@@ -49,6 +49,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - `EditorShared.jsx` mutualise la logique commune
 - Onglets : Document, Articles, Paiement, Apparence
 - Lignes dynamiques : ajout, suppression, duplication, reordonnancement (drag-and-drop)
+- Ligne de prestation compacte (`ArticleCard`) : titre pleine largeur avec le total et les actions, puis quantite, unite, prix (et TVA) sur une rangee, description dessous qui s'agrandit avec le texte ; sous 480 px de large (container query), les champs passent en grille avec etiquettes au-dessus
 - Selection client avec autocomplete (`ServicePicker`)
 - Preview PDF live a droite via `DocPreview` + `PdfCanvasPreview`
 - Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
@@ -67,11 +68,16 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Pipeline devis : brouillon, envoye, accepte ; les refus sont comptes a part, ce n'est pas une etape
 - Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 
+### Otarie IA
+
+- Acces : bouton Otarie IA de la barre laterale (en-tete sur mobile), zone Otarie du tableau de bord (le texte saisi lance la generation), « Preparer avec Otarie » dans la barre de la liste des devis
+- Page assistant sans brouillon : trois etapes (decrire, brouillon propose sans rien creer, validation dans l'editeur) sous le compositeur
+
 ### Settings (Apparence, Settings)
 
 - Reglages : trois colonnes sur grand ecran (Entreprise, Facturation, Communication), une seule sur mobile ; en-tete et bouton Enregistrer collants
 - Un champ vide n'empeche jamais d'enregistrer : un bandeau liste les informations requises pour emettre (pastilles cliquables vers le champ) ; seules les valeurs mal formees bloquent, avec un message qui nomme le champ
-- Panneaux en grille : Design, Contenu, Preview
+- Apparence : sections visibles d'un coup (Couleur, Logo, Elements visuels, Sections visibles), apercu PDF reel a cote, sans onglets
 - Toggles switch pour chaque option visible et supportee
 - Picker couleur pour accent
 - Reset aux valeurs par defaut

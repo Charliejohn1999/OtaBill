@@ -47,6 +47,13 @@ const SuiviFinancier = lazyPage(pageLoaders.suivi, "SuiviFinancier");
 const Admin = lazyPage(pageLoaders.admin, "Admin");
 const ANONYMOUS_PAGES = new Set(["landing", "login", "register"]);
 
+// Bouton d'en-tête : seulement sur les pages sans action principale propre
+// (les listes et la fiche client ont déjà « Nouveau … » dans leur barre).
+const TOPBAR_CTA = {
+  dashboard: { label: "Nouveau devis", view: "devis-new" },
+  suivi: { label: "Nouveau devis", view: "devis-new" },
+};
+
 const TITLES = {
   dashboard: ["Tableau de bord", "Vue d'ensemble"],
   suivi: ["Suivi financier", "Pilotage"],
@@ -622,7 +629,7 @@ export default function App() {
         )}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
           {!isEditorView && (
-            <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} />
+            <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} cta={TOPBAR_CTA[route.view] || null} />
           )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             <Suspense fallback={<div className="otb-page" aria-busy="true" />}>

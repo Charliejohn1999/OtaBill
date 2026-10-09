@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download } from "lucide-react";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles } from "lucide-react";
 import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { StatusDropdown } from "../components/StatusDropdown";
@@ -328,7 +328,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
   const emptyDescription = filtered
     ? "Rien dans cet onglet pour le moment."
     : isDevis
-      ? "Créez un devis pour commencer à structurer vos prestations."
+      ? "Pas encore de devis — demandez à Otarie d'en préparer un, ou créez-le vous-même."
       : "Créez une facture ou convertissez un devis accepté.";
 
   const handleStatusChange = async (doc, newStatus) => {
@@ -447,7 +447,11 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
             </button>
           ))}
         </div>
-        <Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Nouveau devis" : "Nouvelle facture"}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Otarie IA là où l'on crée des devis, pas seulement dans le menu. */}
+          {isDevis && <Button variant="secondary" iconLeft={<Sparkles />} onClick={() => go("assistant")}>Préparer avec Otarie</Button>}
+          <Button iconLeft={<Plus />} onClick={() => go(isDevis ? "devis-new" : "facture-new")}>{isDevis ? "Nouveau devis" : "Nouvelle facture"}</Button>
+        </div>
       </div>
 
       {rows.length === 0 && tabLoading ? (
