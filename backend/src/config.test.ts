@@ -96,7 +96,20 @@ test("AI timeout, output tokens and rate limits are bounded", () => {
 
 test("the conversational assistant is off without a key and defaults to a bounded effort", async () => {
   const { resolveAiChat } = await import("./config.js");
-  assert.deepEqual(resolveAiChat({}), { anthropicApiKey: "", aiChatModel: "claude-opus-5-5", aiChatEffort: "medium" });
+  assert.deepEqual(resolveAiChat({}), {
+    aiChatProvider: "anthropic", anthropicApiKey: "", deepseekApiKey: "", deepseekBaseUrl: "https://api.deepseek.com",
+    aiChatModel: "claude-opus-5-5", aiChatEffort: "medium",
+  });
   assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "max" }).aiChatEffort, "medium");
   assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "LOW", ANTHROPIC_API_KEY: " k " }).anthropicApiKey, "k");
+});
+
+test("the chat provider follows the configured key unless set explicitly", async () => {
+  const { resolveAiChat } = await import("./config.js");
+  const deepseek = resolveAiChat({ DEEPSEEK_API_KEY: "d" });
+  assert.equal(deepseek.aiChatProvider, "deepseek");
+  assert.equal(deepseek.aiChatModel, "deepseek-chat");
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a" }).aiChatProvider, "anthropic");
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a", AI_CHAT_PROVIDER: "deepseek" }).aiChatProvider, "deepseek");
+  assert.equal(resolveAiChat({ DEEPSEEK_BASE_URL: "https://proxy.test/" }).deepseekBaseUrl, "https://proxy.test");
 });

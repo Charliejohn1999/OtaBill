@@ -32,6 +32,8 @@ export type ModelTurn = (request: TurnRequest, onText: (delta: string) => void, 
 
 export class OtarieTruncatedError extends Error {}
 
+const SERVER_FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5"]);
+
 export function anthropicTurn(client: Anthropic): ModelTurn {
   return async (request, onText, signal) => {
     // Avec eager_input_streaming, une entrée d'outil illisible rejette
@@ -46,9 +48,11 @@ export function anthropicTurn(client: Anthropic): ModelTurn {
         messages: request.messages,
         output_config: { effort: request.effort },
         // Un refus du modèle principal est rejoué côté serveur sur le modèle
-        // de secours recommandé, au lieu de laisser l'utilisateur sans réponse.
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
+        // de secours recommandé (modèles qui le proposent seulement : Haiku
+        // n'a pas de repli serveur).
+        ...(SERVER_FALLBACK_MODELS.has(request.model)
+          ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
+          : {}),
         // Mise en cache automatique de la fin de l'historique (tours suivants).
         cache_control: { type: "ephemeral" },
       }, { signal });

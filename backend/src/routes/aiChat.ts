@@ -6,6 +6,7 @@ import { normalizeDocumentCurrency } from "../domain/currency.js";
 import { anthropicTurn, OtarieTruncatedError, runOtarieTurn, type ChatEvent, type ModelTurn } from "../services/otarie/chat.js";
 import type { OtarieProposal } from "../services/otarie/tools.js";
 import { minimizeChatMessage } from "../services/aiPrivacy.js";
+import { deepseekTurn, OtarieProviderError } from "../services/otarie/deepseek.js";
 
 // Conversations avec Otarie IA. L'historique envoyé au modèle est celui des
 // lignes AiMessage (rôles user / assistant), rejoué dans l'ordre exact ; les
@@ -27,6 +28,11 @@ export function overrideOtarieModelTurn(turn: ModelTurn | null) {
 
 function modelTurn(): ModelTurn | null {
   if (turnOverride) return turnOverride;
+  if (config.aiChatProvider === "deepseek") {
+    if (!config.deepseekApiKey) return null;
+    defaultTurn ??= deepseekTurn({ apiKey: config.deepseekApiKey, baseUrl: config.deepseekBaseUrl });
+    return defaultTurn;
+  }
   if (!config.anthropicApiKey) return null;
   defaultTurn ??= anthropicTurn(new Anthropic({ apiKey: config.anthropicApiKey, maxRetries: 2, timeout: 120_000 }));
   return defaultTurn;
@@ -80,6 +86,12 @@ function friendlyError(error: unknown) {
   if (error instanceof Anthropic.APIConnectionError) return "Impossible de joindre le service d'IA. Réessaie dans un instant.";
   if (error instanceof Anthropic.APIError && (error.status ?? 0) >= 500) return "Le service d'IA est momentanément indisponible. Réessaie dans un instant.";
   if (error instanceof OtarieTruncatedError) return "La réponse a été coupée. Reformule ta demande plus simplement.";
+  if (error instanceof OtarieProviderError) {
+    if (error.status === 401 || error.status === 403) return "Otarie n'est pas correctement configurée (clé d'API). Préviens l'administrateur.";
+    if (error.status === 402) return "Le crédit du service d'IA est épuisé. Préviens l'administrateur.";
+    if (error.status === 429) return "Otarie reçoit trop de demandes en ce moment. Réessaie dans une minute.";
+    return "Le service d'IA est momentanément indisponible. Réessaie dans un instant.";
+  }
   return "Otarie n'a pas pu répondre. Réessaie.";
 }
 
