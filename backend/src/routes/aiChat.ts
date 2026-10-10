@@ -178,80 +178,80 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       });
       const userTurns = conversation.messages.filter((row) => row.role === "user" && displayMessages([row]).length > 0).length;
       if (userTurns >= MAX_USER_TURNS) return reply.code(409).send({ error: "Cette conversation est longue : démarre-en une nouvelle pour continuer." });
-    const history = conversation.messages
-      .filter((row) => row.role === "user" || row.role === "assistant")
-      .map((row) => ({ role: row.role as "user" | "assistant", content: row.content as unknown as Anthropic.Beta.BetaContentBlockParam[] }));
-    const nextSeq = (conversation.messages.at(-1)?.seq ?? -1) + 1;
+      const history = conversation.messages
+        .filter((row) => row.role === "user" || row.role === "assistant")
+        .map((row) => ({ role: row.role as "user" | "assistant", content: row.content as unknown as Anthropic.Beta.BetaContentBlockParam[] }));
+      const nextSeq = (conversation.messages.at(-1)?.seq ?? -1) + 1;
 
-    // Le flux SSE est écrit directement : on reprend les en-têtes déjà posés
-    // (CORS, sécurité) et on désactive la mise en tampon de Nginx.
-    reply.hijack();
-    const headers: Record<string, string | number | string[]> = {};
-    for (const [name, value] of Object.entries(reply.getHeaders())) {
-      if (value !== undefined) headers[name] = value;
-    }
-    reply.raw.writeHead(200, {
-      ...headers,
-      "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    });
-    const send = (event: ChatEvent | Record<string, unknown>) => {
-      if (!reply.raw.writableEnded) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
-    };
-    const abort = new AbortController();
-    reply.raw.on("close", () => { if (!reply.raw.writableEnded) abort.abort(); });
-    const deadline = setTimeout(() => abort.abort(), 10 * 60 * 1000);
-    // Commentaire SSE périodique : Nginx et Cloudflare ne coupent pas une
-    // réponse silencieuse pendant que le modèle réfléchit ou lit le compte.
-    const heartbeat = setInterval(() => { if (!reply.raw.writableEnded) reply.raw.write(": ping\n\n"); }, 15_000);
-
-    send({ type: "conversation", id: conversation.id, title: conversation.title });
-    try {
-      const currency = normalizeDocumentCurrency(user.defaultCurrency, "CHF");
-      const result = await runOtarieTurn({
-        history,
-        userText,
-        model: config.aiChatModel,
-        effort: config.aiChatEffort,
-        account: { company: user.company || user.name || "", currency, country: user.countryCode, vatRegime: user.vatRegime, now: new Date() },
-        toolContext: { prisma: app.prisma, userId, currency, paymentTerms: user.paymentTerms, prompt: userText, now: new Date() },
-        turn,
-        emit: send,
-        signal: abort.signal,
-      });
-      const rows: Array<{ conversationId: string; seq: number; role: string; content: Prisma.InputJsonValue }> = result.appended.map((message, index) => ({
-        conversationId: conversation.id,
-        seq: nextSeq + index,
-        role: message.role,
-        content: message.content as unknown as Prisma.InputJsonValue,
-      }));
-      if (result.proposals.length) {
-        rows.push({ conversationId: conversation.id, seq: nextSeq + rows.length, role: "event", content: { proposals: result.proposals } as unknown as Prisma.InputJsonValue });
+      // Le flux SSE est écrit directement : on reprend les en-têtes déjà posés
+      // (CORS, sécurité) et on désactive la mise en tampon de Nginx.
+      reply.hijack();
+      const headers: Record<string, string | number | string[]> = {};
+      for (const [name, value] of Object.entries(reply.getHeaders())) {
+        if (value !== undefined) headers[name] = value;
       }
-      await app.prisma.$transaction(async (tx) => {
-        const owned = await tx.aiConversation.updateMany({
-          where: { id: conversationId, userId, deletedAt: null, turnToken,
-            turnStartedAt: { gt: new Date(Date.now() - leaseMs) } },
-          data: { updatedAt: new Date() },
+      reply.raw.writeHead(200, {
+        ...headers,
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
+      });
+      const send = (event: ChatEvent | Record<string, unknown>) => {
+        if (!reply.raw.writableEnded) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
+      };
+      const abort = new AbortController();
+      reply.raw.on("close", () => { if (!reply.raw.writableEnded) abort.abort(); });
+      const deadline = setTimeout(() => abort.abort(), 10 * 60 * 1000);
+      // Commentaire SSE périodique : Nginx et Cloudflare ne coupent pas une
+      // réponse silencieuse pendant que le modèle réfléchit ou lit le compte.
+      const heartbeat = setInterval(() => { if (!reply.raw.writableEnded) reply.raw.write(": ping\n\n"); }, 15_000);
+
+      send({ type: "conversation", id: conversation.id, title: conversation.title });
+      try {
+        const currency = normalizeDocumentCurrency(user.defaultCurrency, "CHF");
+        const result = await runOtarieTurn({
+          history,
+          userText,
+          model: config.aiChatModel,
+          effort: config.aiChatEffort,
+          account: { company: user.company || user.name || "", currency, country: user.countryCode, vatRegime: user.vatRegime, now: new Date() },
+          toolContext: { prisma: app.prisma, userId, currency, paymentTerms: user.paymentTerms, prompt: userText, now: new Date() },
+          turn,
+          emit: send,
+          signal: abort.signal,
         });
-        if (owned.count !== 1 || abort.signal.aborted) throw new Error("Conversation turn lease expired");
-        await tx.aiMessage.createMany({ data: rows });
-      });
-      send({ type: "done" });
-    } catch (error) {
-      // Rien n'est enregistré pour un tour en échec : l'historique reste
-      // valide et l'utilisateur peut renvoyer son message.
-      if (!abort.signal.aborted) {
-        request.log.error({ err: error instanceof Error ? { name: error.name, message: error.message } : "unknown" }, "Otarie chat turn failed");
-        send({ type: "error", message: friendlyError(error) });
+        const rows: Array<{ conversationId: string; seq: number; role: string; content: Prisma.InputJsonValue }> = result.appended.map((message, index) => ({
+          conversationId,
+          seq: nextSeq + index,
+          role: message.role,
+          content: message.content as unknown as Prisma.InputJsonValue,
+        }));
+        if (result.proposals.length) {
+          rows.push({ conversationId, seq: nextSeq + rows.length, role: "event", content: { proposals: result.proposals } as unknown as Prisma.InputJsonValue });
+        }
+        await app.prisma.$transaction(async (tx) => {
+          const owned = await tx.aiConversation.updateMany({
+            where: { id: conversationId, userId, deletedAt: null, turnToken,
+              turnStartedAt: { gt: new Date(Date.now() - leaseMs) } },
+            data: { updatedAt: new Date() },
+          });
+          if (owned.count !== 1 || abort.signal.aborted) throw new Error("Conversation turn lease expired");
+          await tx.aiMessage.createMany({ data: rows });
+        });
+        send({ type: "done" });
+      } catch (error) {
+        // Rien n'est enregistré pour un tour en échec : l'historique reste
+        // valide et l'utilisateur peut renvoyer son message.
+        if (!abort.signal.aborted) {
+          request.log.error({ err: error instanceof Error ? { name: error.name, message: error.message } : "unknown" }, "Otarie chat turn failed");
+          send({ type: "error", message: friendlyError(error) });
+        }
+      } finally {
+        clearTimeout(deadline);
+        clearInterval(heartbeat);
+        reply.raw.end();
       }
-    } finally {
-      clearTimeout(deadline);
-      clearInterval(heartbeat);
-      reply.raw.end();
-    }
     } finally {
       await app.prisma.aiConversation.updateMany({
         where: { id: conversationId, userId, turnToken },

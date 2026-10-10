@@ -105,6 +105,7 @@ function buildSnapshot(facture: any, user: any, settings: any, issuedAt: Date) {
       qrIban: user.qrIban,
       bic: user.bic,
       bankName: user.bankName,
+      paymentTerms: user.paymentTerms,
       countryCode: user.countryCode,
       defaultCurrency: user.defaultCurrency,
       vatRegime: user.vatRegime,

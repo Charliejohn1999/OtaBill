@@ -294,7 +294,7 @@ export function buildPayload(args: {
       idLabel: documentIdLabelFor(args.client.country),
     },
     emitter: {
-      ...(args.emitter ?? {}),
+      ...Object.fromEntries(Object.keys(userSelect).map((key) => [key, args.emitter?.[key as keyof NonNullable<Emitter>]])),
       idLabel: packFor((args.emitter as any)?.countryCode ?? "CH").documentIdLabel,
     },
     settings: {

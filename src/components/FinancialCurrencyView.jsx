@@ -7,7 +7,7 @@ export function FinancialCurrencyView({ View, ...props }) {
   const currency = currencies.includes(selected) ? selected : summary?.currency || user.defaultCurrency || "CHF";
   const scoped = summary?.byCurrency?.[currency] || summary;
   return <>
-    <label style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 24px", color: "var(--text-secondary)" }}>
+    <label style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 24px", color: "var(--text-muted)" }}>
       Devise des indicateurs
       <select aria-label="Devise des indicateurs" value={currency} onChange={(e) => setSelected(e.target.value)}>
         {(currencies.length ? currencies : [currency]).map((code) => <option key={code} value={code}>{code}</option>)}

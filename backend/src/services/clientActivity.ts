@@ -31,7 +31,7 @@ export async function clientActivity(prisma: PrismaClient, userId: string, clien
     }
     const dates = [...docs, ...bills].map((d) => (d.issueDate || d.createdAt).getTime());
     return [id, { devisCount: docs.length, factureCount: bills.length, paid, outstanding, overdue, openQuotes,
-      overdueCount, openQuoteCount, lastActivity: dates.length ? new Date(Math.max(...dates)).toISOString() : null,
+      overdueCount, openQuoteCount, lastActivity: dates.length ? new Date(dates.reduce((latest, date) => Math.max(latest, date), 0)).toISOString() : null,
       outstandingSort: Object.values(outstanding).reduce((a, b) => a + b, 0),
       overdueSort: Object.values(overdue).reduce((a, b) => a + b, 0) }];
   }));
