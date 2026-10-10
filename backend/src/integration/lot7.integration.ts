@@ -22,7 +22,7 @@ before(async () => {
   await prisma.$connect();
   const user = await prisma.user.create({
     data: {
-      email: `lot7-${runId}@example.test`, passwordHash: "not-used", name: "Lot Seven", initials: "L7", emailVerified: true,
+      email: `lot7-${runId}@example.test`, passwordHash: "not-used", name: "Lot Seven", initials: "L7", defaultCurrency: "CHF", emailVerified: true,
     },
   });
   userId = user.id;
@@ -155,3 +155,4 @@ test("invoice content updates also require and compare their version", { skip: !
   assert.equal(stale.statusCode, 409);
   assert.equal(stale.json().code, "VERSION_CONFLICT");
 });
+

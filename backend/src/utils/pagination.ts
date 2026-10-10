@@ -1,6 +1,7 @@
 export type PageDirection = "asc" | "desc";
 
 export type PageQuery = {
+  clientId?: string;
   limit?: number;
   cursor?: string;
   search?: string;
@@ -14,6 +15,7 @@ export const pageQuerySchema = {
   type: "object",
   additionalProperties: false,
   properties: {
+    clientId: { type: "string", minLength: 1, maxLength: 100 },
     limit: { type: "integer", minimum: 1, maximum: 100 },
     cursor: { type: "string", minLength: 8, maxLength: 500 },
     search: { type: "string", maxLength: 200 },
@@ -74,3 +76,4 @@ export function pageResult<T extends { id: string; createdAt: Date }, R>(
     nextCursor: hasMore ? encodeCursor(visible.at(-1)!, direction) : null,
   };
 }
+

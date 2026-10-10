@@ -312,10 +312,10 @@ const accountSummary: ToolDefinition = {
   input_schema: { type: "object", properties: {}, additionalProperties: false },
   input: z.object({}).strict(),
   async run(_input, ctx) {
-    const summary = await computeDashboardSummary(ctx.prisma, ctx.userId);
+    const summary = await computeDashboardSummary(ctx.prisma, ctx.userId, ctx.currency);
     const amount = (cts: number) => fromCents(cts);
     return json({
-      note: `Montants agrégés en ${ctx.currency} (devise du compte), toutes devises de documents confondues.`,
+      note: `Montants en ${summary.currency} uniquement, sans conversion ni addition des autres devises.`,
       clients: summary.clientCount,
       paid: { count: summary.paid.count, amount: amount(summary.paid.amountCts), averageInvoice: amount(summary.paid.averageCts) },
       outstanding: { count: summary.unpaid.count, amount: amount(summary.unpaid.amountCts) },
@@ -346,28 +346,41 @@ const priceHistory: ToolDefinition = {
   },
   input: z.object({ query: z.string().min(1).max(120), limit: limitSchema }).strict(),
   async run({ query, limit }, ctx) {
-    const rows = await ctx.prisma.lineSuggestion.findMany({
+    // Only immutable issued invoice lines are evidence of a billed price.
+    // Autosaved drafts and catalogue suggestions never count as transactions.
+    const rows = await ctx.prisma.factureLine.findMany({
       where: {
-        userId: ctx.userId,
-        hidden: false,
+        facture: { userId: ctx.userId, kind: "INVOICE", issuedAt: { not: null }, currency: ctx.currency },
         OR: [
           { label: { contains: query.trim(), mode: "insensitive" } },
           { description: { contains: query.trim(), mode: "insensitive" } },
         ],
       },
-      orderBy: [{ usageCount: "desc" }, { lastUsedAt: "desc" }],
-      take: limit ?? 10,
+      orderBy: [{ facture: { issuedAt: "desc" } }, { id: "desc" }],
+      take: 2000,
+      select: { label: true, unit: true, unitPriceCts: true, factureId: true, facture: { select: { issuedAt: true } } },
     });
-    return json(rows.map((row) => ({
-      label: row.label,
-      unit: unitLabel(row.unit),
-      lastPrice: Number(row.lastPrice),
-      averagePrice: Number(row.averagePrice),
-      minPrice: Number(row.minPrice),
-      maxPrice: Number(row.maxPrice),
-      timesUsed: row.usageCount,
-      lastUsedOn: iso(row.lastUsedAt),
-    })));
+    const groups = new Map<string, { label: string; unit: string; prices: number[]; invoiceIds: Set<string>; lastUsedOn: string | null }>();
+    for (const row of rows) {
+      const unit = row.unit || "flat";
+      const key = JSON.stringify([row.label.trim().toLocaleLowerCase("fr"), unit]);
+      let group = groups.get(key);
+      if (!group) {
+        group = { label: row.label, unit, prices: [], invoiceIds: new Set(), lastUsedOn: iso(row.facture.issuedAt) };
+        groups.set(key, group);
+      }
+      group.prices.push(row.unitPriceCts);
+      group.invoiceIds.add(row.factureId);
+    }
+    return json({ currency: ctx.currency, source: "issued_invoices", sampleLimit: 2000, possiblyTruncated: rows.length === 2000,
+      items: [...groups.values()].slice(0, limit ?? 10).map((group) => ({
+        label: group.label, unit: unitLabel(group.unit), currency: ctx.currency,
+        lastPrice: fromCents(group.prices[0]),
+        averagePrice: fromCents(Math.round(group.prices.reduce((sum, price) => sum + price, 0) / group.prices.length)),
+        minPrice: fromCents(Math.min(...group.prices)), maxPrice: fromCents(Math.max(...group.prices)),
+        timesUsed: group.invoiceIds.size, lastUsedOn: group.lastUsedOn,
+      })),
+    });
   },
 };
 
@@ -559,3 +572,4 @@ export async function runOtarieTool(name: string, input: unknown, ctx: OtarieToo
     return fail("Lecture impossible pour le moment. Réessaie ou continue sans cette information.");
   }
 }
+

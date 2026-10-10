@@ -1,3 +1,4 @@
+import { clientActivity } from "../services/clientActivity.js";
 import type { FastifyPluginAsync } from "fastify";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
@@ -71,6 +72,10 @@ function clientData(body: ClientBody) {
 }
 
 export const clientRoutes: FastifyPluginAsync = async (app) => {
+  app.post<{ Body: { clientIds: string[] } }>("/activity", { schema: { body: {
+    type: "object", required: ["clientIds"], additionalProperties: false,
+    properties: { clientIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 100 } } },
+  } } }, async (request) => clientActivity(app.prisma, request.user.userId, request.body.clientIds));
   app.get<{ Querystring: PageQuery }>("/page", { schema: { querystring: pageQuerySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const limit = request.query.limit ?? 50;
@@ -154,3 +159,4 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 };
+

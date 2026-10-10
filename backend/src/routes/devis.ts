@@ -238,6 +238,7 @@ export function makeDevisRoutes(
         where: {
           userId,
           ...cursorWhere(cursor, direction),
+          ...(request.query.clientId ? { clientId: request.query.clientId } : {}),
           ...(parsedStatus ? { status: parsedStatus } : {}),
           ...(search ? { AND: [{ OR: [
             { number: { contains: search, mode: "insensitive" } },
@@ -863,3 +864,4 @@ export function makeDevisRoutes(
 }
 
 export const devisRoutes = makeDevisRoutes();
+

@@ -51,3 +51,10 @@ describe("computeBreakdown", () => {
     expect(b.vat).toBeCloseTo(8.1, 6);
   });
 });
+
+
+it("rounds each line and aggregated VAT to cents, symmetrically for credits", () => {
+  expect(computeBreakdown([{ qty: 1, price: 5 }], CH_INFO).total).toBe(5.41);
+  expect(computeBreakdown([{ qty: 1, price: -5 }], CH_INFO).total).toBe(-5.41);
+  expect(computeBreakdown([{ qty: 0.5, price: 1.01 }], FRANCHISE_INFO).total).toBe(0.51);
+});

@@ -1,3 +1,4 @@
+import { FinancialCurrencyView } from "../components/FinancialCurrencyView";
 import React, { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { getDashboardStats } from "../utils/dashboardStats";
@@ -748,7 +749,7 @@ function TopClientsCard({ topClients, go, displayCurrency }) {
   );
 }
 
-export function Dashboard({ go, clients, devis, factures, summary = null, user = {}, onUpdateFactureStatus, toast }) {
+function DashboardView({ go, clients, devis, factures, summary = null, user = {}, onUpdateFactureStatus, toast }) {
   const displayCurrency = user?.defaultCurrency || "EUR";
   const dashboard = summary ? dashboardFromSummary(summary, user, go) : getDashboardStats({ clients, devis, factures, user, go });
   const monthlyRevenue = summary ? monthlyRevenueFromSummary(summary) : getMonthlyRevenue(factures);
@@ -783,4 +784,9 @@ export function Dashboard({ go, clients, devis, factures, summary = null, user =
       </div>
     </div>
   );
+}
+
+
+export function Dashboard(props) {
+  return <FinancialCurrencyView {...props} View={DashboardView} />;
 }

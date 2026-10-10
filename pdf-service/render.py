@@ -13,7 +13,7 @@ due_label="Date d'échéance", due_date="À réception".
 from pathlib import Path
 from base64 import b64decode
 from urllib.parse import unquote, urlparse
-from jinja2 import Environment, FileSystemLoader, select_autoescape
+from jinja2 import Environment, FileSystemLoader
 from weasyprint import HTML
 from weasyprint.urls import URLFetcherResponse
 
@@ -67,7 +67,9 @@ def _render_html(context: dict, theme: str = "default") -> str:
     var(--…) dans les <svg> : les couleurs des motifs passent par {{ theme.* }})."""
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATES_DIR)),
-        autoescape=select_autoescape(["html", "xml"]),
+        # The template ends in .html.j2: extension-based selection would
+        # silently disable escaping. Only server-generated QR SVG is trusted.
+        autoescape=True,
     )
     ctx = dict(context)
     ctx.setdefault("theme", THEMES.get(theme, THEMES["default"]))
@@ -155,3 +157,4 @@ SAMPLE = {
 if __name__ == "__main__":
     out = render_pdf(SAMPLE, "out/devis.pdf", theme="default")
     print("PDF généré :", out)
+

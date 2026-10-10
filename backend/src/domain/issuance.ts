@@ -7,7 +7,8 @@ import { assertStatusTransition, type DocStatusValue } from "./status.js";
 // courte empêche deux rendus concurrents ; un worker mort ne bloque pas la
 // facture définitivement car la réservation expire.
 
-export type RenderPdf = () => Promise<Buffer>;
+export type IssuanceSource = { facture: any; user: any; settings: any };
+export type RenderPdf = (source: IssuanceSource) => Promise<Buffer>;
 
 const ISSUANCE_RESERVATION_TTL_MS = 2 * 60 * 1000;
 
@@ -198,14 +199,14 @@ export async function issueFactureIfNeeded(
       if (issues.length > 0) throw new IssueValidationError(issues);
     }
 
-    const pdf = await renderPdf();
+    const pdf = await renderPdf({ facture, user, settings });
     const sha256 = createHash("sha256").update(pdf).digest("hex");
     const issuedAt = new Date();
     const snapshot = buildSnapshot(facture, user, settings, issuedAt);
 
     return await prisma.$transaction(async (tx: any) => {
       const ownedReservation = await tx.facture.findFirst({
-        where: { id: facture.id, userId, issuedAt: null, issuanceToken: token },
+        where: { id: facture.id, userId, issuedAt: null, issuanceToken: token, version: facture.version },
         select: { id: true },
       });
       if (!ownedReservation) {
@@ -226,7 +227,7 @@ export async function issueFactureIfNeeded(
         },
       });
       const updated = await tx.facture.update({
-        where: { id: facture.id },
+        where: { id: facture.id, issuedAt: null, issuanceToken: token, version: facture.version },
         data: {
           status: "ISSUED",
           version: { increment: 1 },
@@ -259,3 +260,4 @@ export async function issueFactureIfNeeded(
     throw error;
   }
 }
+

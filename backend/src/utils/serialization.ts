@@ -1,3 +1,4 @@
+import { invoiceBalance, type BalanceInvoice } from "../domain/invoiceBalance.js";
 import { fromCents, fromMilli } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
 import { computeVatTotals } from "../domain/vat.js";
@@ -95,7 +96,7 @@ export function serializeEmail<T extends RawEmail>(email: T) {
   };
 }
 
-export function serializeFacture<T extends { amountCts: number; status: string; lines?: RawLine[] }>(facture: T) {
+export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] }>(facture: T) {
   // Le snapshot d'émission est interne (lourd et redondant avec le PDF figé) :
   // il ne sort jamais dans l'API. Les jetons de réservation sont également
   // internes et ne révèlent pas l'état de verrouillage au client.
@@ -121,8 +122,12 @@ export function serializeFacture<T extends { amountCts: number; status: string; 
   return {
     ...rest,
     status: statusLabel("facture", facture.status),
+    outstandingAmount: fromCents(invoiceBalance(facture).outstandingCts),
+    creditedAmount: fromCents(invoiceBalance(facture).creditedCts),
+    receivedAmount: fromCents(invoiceBalance(facture).receivedCts),
     amount: fromCents(amountCts),
     totals: vatSummary(facture.lines),
     lines: facture.lines?.map(serializeLine),
   };
 }
+

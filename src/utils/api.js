@@ -232,6 +232,9 @@ function mapFacture(f) {
     fromDevis: f.devisId || null,
     fromDevisNumber: f.devis?.number || "",
     amount: f.amount,
+    outstandingAmount: f.outstandingAmount,
+    creditedAmount: f.creditedAmount,
+    receivedAmount: f.receivedAmount,
     currency: f.currency || null,
     status: f.status,
     date: f.date || "",
@@ -255,6 +258,9 @@ function toApiFacture(f) {
     ...(f.id ? { version: f.version } : {}),
     status: f.status,
     amount: f.amount,
+    outstandingAmount: f.outstandingAmount,
+    creditedAmount: f.creditedAmount,
+    receivedAmount: f.receivedAmount,
     date: f.date || null,
     due: f.due || null,
     dueDate: f.dueDate || null,
@@ -295,6 +301,7 @@ export const api = {
   },
 
   clients: {
+    activity: (clientIds) => request("/clients/activity", { method: "POST", body: JSON.stringify({ clientIds }) }),
     list: () => request("/clients").then((data) => data.map(mapClient)),
     listPage: (params = {}) => request(pagePath("clients", params)).then((data) => mapPage(data, mapClient)),
     get: (id) => request(`/clients/${id}`).then(mapClient),
@@ -431,3 +438,4 @@ export const api = {
     },
   },
 };
+

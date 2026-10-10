@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { validDocumentLines } from "../utils/editorLines";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy, CheckCircle2
@@ -37,6 +38,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   // directement en conversion d'un devis accepté.
   const [mode, setMode] = useState(existing?.fromDevis || (!existing && (prefill?.fromDevis || prefill?.mode === "convert")) ? "convert" : "manual");
   const [src, setSrc] = useState(existing?.fromDevis || prefill?.fromDevis || acceptedDevis[0]?.id || "");
+  const [searchedClient, setSearchedClient] = useState(null);
   const [clientId, setClientId] = useState(existing?.clientId || prefill?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(normalizeEditorLine);
@@ -95,12 +97,12 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
 
   const effectiveLines = mode === "convert" && srcDevis && !existing ? srcDevis.lines.map(normalizeEditorLine) : lines;
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
-  const client = clients.find(c => c.id === effectiveClient);
+  const client = clients.find(c => c.id === effectiveClient) || (searchedClient?.id === effectiveClient ? searchedClient : null);
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(effectiveLines, vatInfo);
-  const validLines = effectiveLines.filter(l => l.label.trim() && Number(l.price) > 0);
+  const validLines = validDocumentLines(effectiveLines);
   const canSave = (existing || savedId) ? true : mode === "convert" ? (srcDevis && !srcAlreadyConverted && validLines.length > 0) : validLines.length > 0;
 
   const updateLine = useCallback((i, field, value) => {
@@ -168,10 +170,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       const result = outcome.value;
       setLastSaved(new Date());
       setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch((error) => {
-        console.error("Service memorization failed:", error);
-        if (!silent) toast("Document sauvegardé, mais la mémorisation des prestations a échoué.");
-      });
+
       if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
       return result;
@@ -446,7 +445,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                       </div>
                     </div>
                   ) : (
-                    <ClientCard client={client} clients={clients} clientId={clientId} onChangeClient={setClientId} />
+                    <ClientCard client={client} clients={clients} clientId={clientId} onChangeClient={(id, selected) => { setClientId(id); setSearchedClient(selected || null); }} />
                   )
                 ) : (
                   mode === "convert" && srcDevis && (
@@ -711,3 +710,4 @@ function ApparenceTab({ pdfSettings, setPdfSettings, globalSettings }) {
     </div>
   );
 }
+

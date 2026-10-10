@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
@@ -150,10 +151,6 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       })
       : null;
     if (request.body.conversationId && !conversation) return reply.code(404).send({ error: "Conversation introuvable" });
-    const userTurns = conversation?.messages.filter((row) => row.role === "user" && displayMessages([row]).length > 0).length ?? 0;
-    if (userTurns >= MAX_USER_TURNS) {
-      return reply.code(409).send({ error: "Cette conversation est longue : démarre-en une nouvelle pour continuer." });
-    }
     if (!conversation) {
       const created = await app.prisma.aiConversation.create({
         data: { userId, title: userText.replace(/\s+/g, " ").slice(0, 60) },
@@ -162,6 +159,25 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       conversation = { ...created, messages: [] };
     }
 
+    const turnToken = randomUUID();
+    const turnStartedAt = new Date();
+    const leaseMs = 11 * 60 * 1000;
+    const claimed = await app.prisma.aiConversation.updateMany({
+      where: { id: conversation.id, userId, deletedAt: null, OR: [
+        { turnToken: null }, { turnStartedAt: { lt: new Date(turnStartedAt.getTime() - leaseMs) } },
+      ] },
+      data: { turnToken, turnStartedAt },
+    });
+    if (claimed.count !== 1) return reply.code(409).send({ error: "Otarie répond déjà dans cette conversation. Attends la fin de sa réponse." });
+    const conversationId = conversation.id;
+    try {
+      // Read history only after acquiring the cross-process lease.
+      conversation = await app.prisma.aiConversation.findFirstOrThrow({
+        where: { id: conversationId, userId, deletedAt: null, turnToken },
+        select: { id: true, title: true, messages: { orderBy: { seq: "asc" }, select: { role: true, content: true, seq: true } } },
+      });
+      const userTurns = conversation.messages.filter((row) => row.role === "user" && displayMessages([row]).length > 0).length;
+      if (userTurns >= MAX_USER_TURNS) return reply.code(409).send({ error: "Cette conversation est longue : démarre-en une nouvelle pour continuer." });
     const history = conversation.messages
       .filter((row) => row.role === "user" || row.role === "assistant")
       .map((row) => ({ role: row.role as "user" | "assistant", content: row.content as unknown as Anthropic.Beta.BetaContentBlockParam[] }));
@@ -185,7 +201,8 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       if (!reply.raw.writableEnded) reply.raw.write(`data: ${JSON.stringify(event)}\n\n`);
     };
     const abort = new AbortController();
-    request.raw.on("close", () => { if (!reply.raw.writableEnded) abort.abort(); });
+    reply.raw.on("close", () => { if (!reply.raw.writableEnded) abort.abort(); });
+    const deadline = setTimeout(() => abort.abort(), 10 * 60 * 1000);
     // Commentaire SSE périodique : Nginx et Cloudflare ne coupent pas une
     // réponse silencieuse pendant que le modèle réfléchit ou lit le compte.
     const heartbeat = setInterval(() => { if (!reply.raw.writableEnded) reply.raw.write(": ping\n\n"); }, 15_000);
@@ -213,10 +230,15 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       if (result.proposals.length) {
         rows.push({ conversationId: conversation.id, seq: nextSeq + rows.length, role: "event", content: { proposals: result.proposals } as unknown as Prisma.InputJsonValue });
       }
-      await app.prisma.$transaction([
-        app.prisma.aiMessage.createMany({ data: rows }),
-        app.prisma.aiConversation.update({ where: { id: conversation.id }, data: { updatedAt: new Date() } }),
-      ]);
+      await app.prisma.$transaction(async (tx) => {
+        const owned = await tx.aiConversation.updateMany({
+          where: { id: conversationId, userId, deletedAt: null, turnToken,
+            turnStartedAt: { gt: new Date(Date.now() - leaseMs) } },
+          data: { updatedAt: new Date() },
+        });
+        if (owned.count !== 1 || abort.signal.aborted) throw new Error("Conversation turn lease expired");
+        await tx.aiMessage.createMany({ data: rows });
+      });
       send({ type: "done" });
     } catch (error) {
       // Rien n'est enregistré pour un tour en échec : l'historique reste
@@ -226,8 +248,16 @@ export function registerAiChatRoutes(app: FastifyInstance) {
         send({ type: "error", message: friendlyError(error) });
       }
     } finally {
+      clearTimeout(deadline);
       clearInterval(heartbeat);
       reply.raw.end();
     }
+    } finally {
+      await app.prisma.aiConversation.updateMany({
+        where: { id: conversationId, userId, turnToken },
+        data: { turnToken: null, turnStartedAt: null },
+      });
+    }
   });
 }
+

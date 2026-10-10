@@ -20,11 +20,15 @@ function ratePpmLabel(ratePpm) {
 }
 
 // Ventilation à partir des lignes de l'éditeur ({ qty, price, vatRateCode }).
+const roundSigned = (value) => Math.sign(value) * Math.round(Math.abs(value));
+
 export function computeBreakdown(lines, vatInfo) {
   const bases = new Map();
   let net = 0;
   for (const l of lines || []) {
-    const base = (Number(l.qty) || 0) * (Number(l.price) || 0);
+    const quantityMilli = roundSigned((Number(l.qty) || 0) * 1000);
+    const unitPriceCts = roundSigned((Number(l.price) || 0) * 100);
+    const base = roundSigned(quantityMilli * unitPriceCts / 1000);
     net += base;
     const ppm = isAssujetti(vatInfo) ? ratePpmFor(vatInfo, l.vatRateCode) : 0;
     bases.set(ppm, (bases.get(ppm) || 0) + base);
@@ -32,7 +36,8 @@ export function computeBreakdown(lines, vatInfo) {
   const byRate = [...bases.entries()]
     .filter(([ppm]) => ppm > 0)
     .sort((a, b) => b[0] - a[0])
-    .map(([ppm, base]) => ({ label: ratePpmLabel(ppm), amount: (base * ppm) / 1_000_000 }));
+    .map(([ppm, base]) => ({ label: ratePpmLabel(ppm), amount: roundSigned(base * ppm / 1_000_000) / 100 }));
   const vat = byRate.reduce((s, r) => s + r.amount, 0);
-  return { net, vat, total: net + vat, byRate, exempt: vat === 0 };
+  return { net: net / 100, vat, total: (net + roundSigned(vat * 100)) / 100, byRate, exempt: vat === 0 };
 }
+

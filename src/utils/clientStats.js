@@ -29,10 +29,10 @@ export function clientStats(clientId, devis = [], factures = []) {
 
   for (const f of invoices) {
     const status = getInvoiceDisplayStatus(f);
-    if (isInvoicePaid(f)) add(paid, f.currency, f.amount);
+    if (f.receivedAmount > 0 || isInvoicePaid(f)) add(paid, f.currency, f.receivedAmount ?? f.amount);
     else if (OUTSTANDING.has(status)) {
-      add(outstanding, f.currency, f.amount);
-      if (status === "en retard") { add(overdue, f.currency, f.amount); overdueCount += 1; }
+      add(outstanding, f.currency, f.outstandingAmount ?? f.amount);
+      if (status === "en retard") { add(overdue, f.currency, f.outstandingAmount ?? f.amount); overdueCount += 1; }
     }
   }
   for (const d of quotes) {
@@ -92,3 +92,4 @@ export function matchesClientSearch(client, query) {
   return [client.name, client.contact, client.email, client.phone, client.city, client.postalCode]
     .some((v) => String(v || "").toLowerCase().includes(q));
 }
+
