@@ -39,10 +39,15 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
   const [registryMessage, setRegistryMessage] = useState("");
   const [activeResult, setActiveResult] = useState(0);
   const abortRef = useRef(null);
+  // Nom de l'entreprise choisie, recopié dans le champ de recherche : il ne
+  // doit pas relancer une recherche (la liste se rouvrait après la sélection).
+  const selectedQueryRef = useRef(null);
 
   useEffect(() => {
     if (initial) return;
     const q = registryQuery.trim();
+    // Garde le message « Entreprise sélectionnée » affiché.
+    if (q === selectedQueryRef.current) return;
     if (q.length < 2) {
       abortRef.current?.abort();
       setRegistryResults([]);
@@ -103,6 +108,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
       setRegistryFetchedAt(new Date().toISOString());
       setType(company.legalForm || type);
       setRegistryResults([]);
+      selectedQueryRef.current = (company.legalName || "").trim();
       setRegistryQuery(company.legalName || "");
       setRegistryMessage("Entreprise sélectionnée. Vous pouvez modifier les champs avant enregistrement.");
     } catch (error) {
@@ -198,7 +204,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
                 <Search size={14} style={{ color: "var(--faint)" }} />
                 <input
                   value={registryQuery}
-                  onChange={event => setRegistryQuery(event.target.value)}
+                  onChange={event => { selectedQueryRef.current = null; setRegistryQuery(event.target.value); }}
                   onKeyDown={handleSearchKeyDown}
                   placeholder="Rechercher une société"
                   role="combobox"
