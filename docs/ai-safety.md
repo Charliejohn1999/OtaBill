@@ -5,9 +5,17 @@
 Deux surfaces IA coexistent :
 
 1. **Otarie IA conversationnelle** (page Otarie IA, zone Otarie du tableau de
-   bord), active dès que `ANTHROPIC_API_KEY` est configurée. Modèle hébergé via
-   l'API Anthropic (SDK officiel `@anthropic-ai/sdk`), modèle `AI_CHAT_MODEL`
-   (`claude-opus-5-5` par défaut), effort `AI_CHAT_EFFORT` (`medium` par défaut).
+   bord), active dès qu'une clé de fournisseur est configurée. Fournisseur
+   choisi par `AI_CHAT_PROVIDER` (sinon celui dont la clé est présente) :
+   - `anthropic` : API Anthropic (SDK officiel `@anthropic-ai/sdk`), clé
+     `ANTHROPIC_API_KEY`, modèle `claude-opus-5-5` par défaut, effort
+     `AI_CHAT_EFFORT` ;
+   - `deepseek` : API DeepSeek compatible OpenAI (`/chat/completions` en
+     streaming, `backend/src/services/otarie/deepseek.ts`), clé
+     `DEEPSEEK_API_KEY`, URL `DEEPSEEK_BASE_URL`, modèle `deepseek-chat` par
+     défaut. L'historique stocké garde le format Messages ; l'adaptateur le
+     traduit (les blocs de réflexion d'un autre fournisseur sont ignorés).
+   `AI_CHAT_MODEL` remplace le modèle par défaut du fournisseur.
 2. **Générateur de brief** (ancien assistant), utilisé seulement quand la clé
    n'est pas configurée : Ollama via `/api/chat`, modèle `OLLAMA_MODEL`
    (Hermes 3), routes `POST /api/ai/draft-devis` et `POST /api/ai/line`.
@@ -23,15 +31,23 @@ Routes de la conversation (`backend/src/routes/aiChat.ts`) :
 
 Avec Otarie conversationnelle, **les données quittent le serveur** : le message
 de l'utilisateur, l'historique de la conversation et les résultats des outils
-sont envoyés à l'API Anthropic. Avant d'activer la clé en production :
+sont envoyés au fournisseur configuré. Avant d'activer une clé en production :
 
 - vérifier les conditions commerciales et l'accord de traitement des données
-  (DPA) d'Anthropic : rétention, sous-traitants, localisation, absence
-  d'entraînement sur les données d'API ;
-- ajouter Anthropic comme sous-traitant dans la politique de confidentialité
-  et informer les utilisateurs ;
+  (DPA) du fournisseur : rétention, sous-traitants, localisation, usage des
+  données pour l'entraînement ;
+- ajouter le fournisseur comme sous-traitant dans la politique de
+  confidentialité et informer les utilisateurs ;
 - en Suisse (nLPD) et en France (RGPD), documenter le transfert hors de
-  l'Espace économique européen si applicable.
+  l'Espace économique européen et sa base légale.
+
+**DeepSeek** traite et stocke les données en République populaire de Chine,
+pays sans décision d'adéquation (UE) ni reconnaissance équivalente (Suisse).
+Les noms des clients des utilisateurs, les montants et le contenu des
+documents y seraient envoyés. Choix assumé par le propriétaire du produit pour
+la phase de test ; une analyse juridique (clauses contractuelles types,
+analyse d'impact du transfert, information des utilisateurs) est requise avant
+toute utilisation avec des comptes clients réels.
 
 Minimisation appliquée :
 
@@ -84,9 +100,12 @@ modèle.
 
 ## Fiabilité et coûts
 
-- Refus du modèle : `fallbacks: "default"` (beta
-  `server-side-fallback-2026-07-01`) rejoue la demande sur le modèle de secours
-  recommandé ; sinon la page affiche un message neutre.
+- Refus du modèle (Anthropic, modèles Opus, Sonnet et Fable) :
+  `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) rejoue la
+  demande sur le modèle de secours recommandé ; sinon, et avec DeepSeek
+  (`content_filter`), la page affiche un message neutre.
+- Erreurs du fournisseur : clé invalide, crédit épuisé (402 DeepSeek), quota
+  et indisponibilité donnent chacun un message clair, sans détail technique.
 - Cache de prompt : bloc système stable et définitions d'outils mis en cache,
   fin d'historique en cache automatique ; le contexte du jour est placé après.
 - Entrées d'outils diffusées en continu (`eager_input_streaming`) puis validées ;
@@ -106,7 +125,8 @@ exige la même revue que ci-dessus.
 ## Vérifications avant production
 
 1. Revue fournisseur et confidentialité faite (section frontière de données).
-2. `GET /api/ai/chat/status` renvoie `enabled: true` avec la clé configurée.
+2. `GET /api/ai/chat/status` renvoie `enabled: true` avec la clé configurée
+   (et `AI_CHAT_PROVIDER` cohérent si les deux clés sont présentes).
 3. Demander « Qui me doit de l'argent ? » : la réponse cite les factures en
    retard du tableau de bord, avec leurs montants et devises.
 4. Demander un devis pour un client existant : la carte ouvre l'éditeur

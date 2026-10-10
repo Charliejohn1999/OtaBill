@@ -86,13 +86,23 @@ export function resolveAiLimits(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
-// Otarie conversationnelle : modèle hébergé (API Anthropic). Sans clé, le chat
-// répond « non configuré » au lieu d'échouer au démarrage.
+// Otarie conversationnelle : fournisseur hébergé (Anthropic ou DeepSeek). Sans
+// clé, le chat répond « non configuré » au lieu d'échouer au démarrage. Sans
+// AI_CHAT_PROVIDER explicite, le fournisseur dont la clé est présente est pris.
 export function resolveAiChat(env: NodeJS.ProcessEnv = process.env) {
   const effort = env.AI_CHAT_EFFORT?.trim().toLowerCase();
+  const anthropicApiKey = env.ANTHROPIC_API_KEY?.trim() || "";
+  const deepseekApiKey = env.DEEPSEEK_API_KEY?.trim() || "";
+  const requested = env.AI_CHAT_PROVIDER?.trim().toLowerCase();
+  const aiChatProvider: "anthropic" | "deepseek" = requested === "anthropic" || requested === "deepseek"
+    ? requested
+    : (!anthropicApiKey && deepseekApiKey ? "deepseek" : "anthropic");
   return {
-    anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || "",
-    aiChatModel: env.AI_CHAT_MODEL?.trim() || "claude-opus-5-5",
+    aiChatProvider,
+    anthropicApiKey,
+    deepseekApiKey,
+    deepseekBaseUrl: env.DEEPSEEK_BASE_URL?.trim().replace(/\/$/, "") || "https://api.deepseek.com",
+    aiChatModel: env.AI_CHAT_MODEL?.trim() || (aiChatProvider === "deepseek" ? "deepseek-chat" : "claude-opus-5-5"),
     aiChatEffort: (["low", "medium", "high"].includes(effort ?? "") ? effort : "medium") as "low" | "medium" | "high",
   };
 }

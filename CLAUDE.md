@@ -10,7 +10,7 @@ SaaS de facturation / devis pour freelances et petites entreprises, avec assista
 | Backend | Fastify 5, TypeScript 5.7 strict |
 | DB | PostgreSQL 16 via Prisma 6.19 |
 | PDF | Fastify -> pdf-service FastAPI -> WeasyPrint/Jinja |
-| AI | Otarie conversationnelle : API Anthropic (`@anthropic-ai/sdk`), outils de lecture + propositions ; Ollama (Hermes 3) en secours pour le brief |
+| AI | Otarie conversationnelle : fournisseur hebergé configurable (API Anthropic `@anthropic-ai/sdk` ou DeepSeek compatible OpenAI), outils de lecture + propositions ; Ollama (Hermes 3) en secours pour le brief |
 | Deploy | Docker multi-container (Nginx, Fastify, Postgres, pdf-service, Ollama) |
 
 ## Commandes
