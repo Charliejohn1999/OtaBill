@@ -204,6 +204,14 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
     }).catch((error) => { if (!cancelled) setSearchError(error.message); }), 200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [query]);
+  useEffect(() => {
+    if (!clientId || client) return;
+    let cancelled = false;
+    api.clients.get(clientId).then((selected) => {
+      if (!cancelled) onChangeClient(clientId, selected);
+    }).catch((error) => { if (!cancelled) setSearchError(error.message); });
+    return () => { cancelled = true; };
+  }, [clientId, Boolean(client)]);
   const options = query.trim() ? results : clients;
 
   useEffect(() => {

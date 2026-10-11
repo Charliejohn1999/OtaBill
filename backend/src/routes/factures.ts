@@ -762,11 +762,13 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
       const issued = await issue(userId, reservation.credit.id, "system") ?? reservation.credit;
       const finalizedOriginal = await finalizeCreditedInvoice(app.prisma, userId, original.id);
+      const refreshedOriginal = await app.prisma.facture.findFirst({ where: { id: original.id, userId }, include: includeRelations });
       const originalStatus = finalizedOriginal?.status === "CANCELLED" ? statusLabel("facture", finalizedOriginal.status) : null;
 
       return created(reply, {
         avoir: serializeFactureWithRelations(issued),
         originalId: original.id,
+        original: refreshedOriginal ? serializeFactureWithRelations(refreshedOriginal) : null,
         originalStatus,
         originalVersion: finalizedOriginal?.version ?? original.version,
       });

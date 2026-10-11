@@ -89,7 +89,7 @@ export const CLIENT_SORTS = {
 export function matchesClientSearch(client, query) {
   const q = String(query || "").trim().toLowerCase();
   if (!q) return true;
-  return [client.name, client.contact, client.email, client.phone, client.city, client.postalCode]
+  return [client.name, client.companyName, client.contact, client.email, client.phone, client.city, client.postalCode]
     .some((v) => String(v || "").toLowerCase().includes(q));
 }
 

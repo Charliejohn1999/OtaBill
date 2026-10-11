@@ -170,6 +170,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
     });
     if (claimed.count !== 1) return reply.code(409).send({ error: "Otarie répond déjà dans cette conversation. Attends la fin de sa réponse." });
     const conversationId = conversation.id;
+    let streaming = false;
     try {
       // Read history only after acquiring the cross-process lease.
       conversation = await app.prisma.aiConversation.findFirstOrThrow({
@@ -186,6 +187,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       // Le flux SSE est écrit directement : on reprend les en-têtes déjà posés
       // (CORS, sécurité) et on désactive la mise en tampon de Nginx.
       reply.hijack();
+      streaming = true;
       const headers: Record<string, string | number | string[]> = {};
       for (const [name, value] of Object.entries(reply.getHeaders())) {
         if (value !== undefined) headers[name] = value;
@@ -234,7 +236,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
           const owned = await tx.aiConversation.updateMany({
             where: { id: conversationId, userId, deletedAt: null, turnToken,
               turnStartedAt: { gt: new Date(Date.now() - leaseMs) } },
-            data: { updatedAt: new Date() },
+            data: { updatedAt: new Date(), turnToken: null, turnStartedAt: null },
           });
           if (owned.count !== 1 || abort.signal.aborted) throw new Error("Conversation turn lease expired");
           await tx.aiMessage.createMany({ data: rows });
@@ -250,13 +252,16 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       } finally {
         clearTimeout(deadline);
         clearInterval(heartbeat);
-        reply.raw.end();
       }
     } finally {
-      await app.prisma.aiConversation.updateMany({
-        where: { id: conversationId, userId, turnToken },
-        data: { turnToken: null, turnStartedAt: null },
-      });
+      try {
+        await app.prisma.aiConversation.updateMany({
+          where: { id: conversationId, userId, turnToken },
+          data: { turnToken: null, turnStartedAt: null },
+        });
+      } finally {
+        if (streaming) reply.raw.end();
+      }
     }
   });
 }

@@ -41,21 +41,45 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
   const [confirm, setConfirm] = useState(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("priority");
-  const activity = useClientActivity(clients.map((c) => c.id), devis.map((d) => d.id + d.version).join() + factures.map((f) => f.id + f.version).join());
+  const [searchPage, setSearchPage] = useState({ query: "", items: [], nextCursor: null });
+  const [searchError, setSearchError] = useState("");
+  const [searching, setSearching] = useState(false);
+  const searchQuery = query.trim();
+  useEffect(() => {
+    let cancelled = false;
+    setSearchError("");
+    if (!searchQuery) { setSearching(false); return; }
+    setSearching(true);
+    const timer = setTimeout(() => api.clients.listPage({ search: searchQuery, limit: 50 }).then((page) => {
+      if (!cancelled) setSearchPage({ query: searchQuery, ...page });
+    }).catch((error) => { if (!cancelled) setSearchError(error.message); })
+      .finally(() => { if (!cancelled) setSearching(false); }), 200);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [searchQuery]);
+  const visibleClients = searchQuery ? (searchPage.query === searchQuery ? searchPage.items : []) : clients;
+  const loadSearchPage = async () => {
+    setSearching(true);
+    try {
+      const page = await api.clients.listPage({ search: searchQuery, cursor: searchPage.nextCursor });
+      setSearchPage((current) => current.query === searchQuery ? { ...current, items: [...current.items, ...page.items], nextCursor: page.nextCursor } : current);
+    } catch (error) { setSearchError(error.message); }
+    finally { setSearching(false); }
+  };
+  const activity = useClientActivity(visibleClients.map((c) => c.id), devis.map((d) => d.id + d.version).join() + factures.map((f) => f.id + f.version).join());
   const currency = user.defaultCurrency;
 
-  const rows = useMemo(() => clients
+  const rows = useMemo(() => visibleClients
     .map((client) => ({ client, stats: activity.data?.[client.id] || clientStats(client.id, [], []) }))
     .filter(({ client }) => matchesClientSearch(client, query))
-    .sort(CLIENT_SORTS[sort] || CLIENT_SORTS.priority), [clients, activity.data, query, sort]);
+    .sort(CLIENT_SORTS[sort] || CLIENT_SORTS.priority), [visibleClients, activity.data, query, sort]);
 
   const totalDue = useMemo(() => {
     const totals = {};
-    for (const c of clients) {
+    for (const c of visibleClients) {
       for (const [code, v] of Object.entries((activity.data?.[c.id] || clientStats(c.id, [], [])).outstanding)) totals[code] = (totals[code] || 0) + v;
     }
     return totals;
-  }, [clients, activity.data]);
+  }, [visibleClients, activity.data]);
 
   const handleAdd = async (client) => {
     const saved = await onAdd(client);
@@ -79,7 +103,6 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
   ];
   const stop = (e) => e.stopPropagation();
 
-  if (!activity.data) return <div className="otb-page" role="status">{activity.error || "Chargement des chiffres clients…"}</div>;
 
   return (
     <div className="otb-page">
@@ -106,7 +129,8 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
         </div>
       )}
 
-      {clients.length === 0 ? (
+      {(activity.error || searchError) && <p role="alert">{activity.error || searchError}</p>}
+      {(!activity.data || searching) ? <p role="status">Chargement des clients et de leur activité…</p> : clients.length === 0 && !searchQuery ? (
         <Card>
           <EmptyState
             icon={Users}
@@ -155,9 +179,9 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
         </Card>
       )}
 
-      {hasMore && (
+      {(searchQuery ? searchPage.nextCursor : hasMore) && (
         <div className="flex justify-center mt-5">
-          <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+          <Button variant="secondary" disabled={loadingMore || searching} onClick={searchQuery ? loadSearchPage : onLoadMore}>
             {loadingMore ? "Chargement…" : "Charger les clients suivants"}
           </Button>
         </div>

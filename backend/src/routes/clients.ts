@@ -88,7 +88,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
           userId,
           ...cursorWhere(cursor, direction),
           ...(search ? {
-            AND: [{ OR: ["name", "companyName", "email", "contact"].map((field) => ({
+            AND: [{ OR: ["name", "companyName", "email", "contact", "phone", "city", "postalCode"].map((field) => ({
               [field]: { contains: search, mode: "insensitive" },
             })) }],
           } : {}),
