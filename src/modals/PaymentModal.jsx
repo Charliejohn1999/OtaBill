@@ -1,3 +1,4 @@
+import { money } from "../utils";
 import React, { useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { Btn, selStyle } from "../components/primitives";
@@ -14,7 +15,7 @@ export function PaymentModal({ invoice, onSave, onCancel }) {
       open
       onClose={onCancel}
       title="Règlement intégral reçu"
-      description={invoice?.number}
+      description={`${invoice?.number || ""} · ${money(invoice?.outstandingAmount ?? invoice?.amount ?? 0, invoice?.currency)}`}
       width={400}
       footer={
         <>
@@ -41,3 +42,4 @@ export function PaymentModal({ invoice, onSave, onCancel }) {
     </DialogShell>
   );
 }
+

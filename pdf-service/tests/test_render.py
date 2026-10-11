@@ -208,3 +208,15 @@ def test_identifier_labels_follow_the_payload():
     html = _render_html(build_context(payload), theme="default")
     assert "N° SIRET" not in html
     assert "N° d'identification" in html or "N° d&#39;identification" in html
+
+
+
+def test_user_text_cannot_inject_html_into_jinja_pdf_template():
+    payload = json.loads((FIXTURES / "devis.json").read_text(encoding="utf-8"))
+    attack = '<style>body{display:none}</style><img src="https://example.invalid/track">'
+    payload["client"]["name"] = attack
+    payload["document"]["lines"][0]["label"] = attack
+    html = _render_html(build_context(payload), theme="default")
+    assert attack not in html
+    assert "&lt;style&gt;body{display:none}&lt;/style&gt;" in html
+    assert b"%PDF-" == render_pdf_bytes(build_context(payload), theme="default")[:5]

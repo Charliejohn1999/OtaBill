@@ -51,7 +51,9 @@ function startOfDay(date) {
 }
 
 export function isInvoiceOverdue(invoice, now = new Date()) {
-  if (isInvoicePaid(invoice) || isInvoiceDraft(invoice)) return false;
+  const status = normalizeStatus(invoice?.status);
+  if (invoice?.kind === "CREDIT_NOTE" || !["émise", "emise", "issued", "envoyée", "envoyé", "envoye", "sent", "impayé", "impayee", "overdue", "en retard"].includes(status)) return false;
+  if (["impayé", "impayee", "overdue", "en retard"].includes(status)) return true;
   const dueDate = parseDate(invoice?.dueDate);
   return Boolean(dueDate && startOfDay(dueDate) < startOfDay(now));
 }
@@ -81,7 +83,7 @@ export function buildReminderMailto(invoice, client) {
   const body = [
     `Bonjour ${client.name || ""},`,
     "",
-    `Je me permets de revenir vers vous concernant la facture ${invoice.number} d'un montant de ${money(Number(invoice.amount) || 0, invoice.currency)}.${due}`,
+    `Je me permets de revenir vers vous concernant la facture ${invoice.number} dont le solde à régler est de ${money(Number(invoice.outstandingAmount ?? invoice.amount) || 0, invoice.currency)}.${due}`,
     "",
     "Pouvez-vous me confirmer que le paiement est bien en cours ?",
     "",
@@ -90,3 +92,4 @@ export function buildReminderMailto(invoice, client) {
 
   return `mailto:${encodeURIComponent(client.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+

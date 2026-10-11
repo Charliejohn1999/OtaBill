@@ -232,6 +232,9 @@ function mapFacture(f) {
     fromDevis: f.devisId || null,
     fromDevisNumber: f.devis?.number || "",
     amount: f.amount,
+    outstandingAmount: f.outstandingAmount,
+    creditedAmount: f.creditedAmount,
+    receivedAmount: f.receivedAmount,
     currency: f.currency || null,
     status: f.status,
     date: f.date || "",
@@ -295,6 +298,7 @@ export const api = {
   },
 
   clients: {
+    activity: (clientIds) => request("/clients/activity", { method: "POST", body: JSON.stringify({ clientIds }) }),
     list: () => request("/clients").then((data) => data.map(mapClient)),
     listPage: (params = {}) => request(pagePath("clients", params)).then((data) => mapPage(data, mapClient)),
     get: (id) => request(`/clients/${id}`).then(mapClient),
@@ -354,7 +358,7 @@ export const api = {
     pay: (id, payload) => financialCommand(`/factures/${id}/pay`, payload)
       .then((data) => ({ ...data, facture: mapFacture(data.facture) })),
     createAvoir: (id, payload = {}) => financialCommand(`/factures/${id}/avoir`, payload)
-      .then((data) => ({ avoir: mapFacture(data.avoir), originalId: data.originalId, originalStatus: data.originalStatus, originalVersion: data.originalVersion })),
+      .then((data) => ({ avoir: mapFacture(data.avoir), original: data.original ? mapFacture(data.original) : null, originalId: data.originalId, originalStatus: data.originalStatus, originalVersion: data.originalVersion })),
     remove: (id) => request(`/factures/${id}`, { method: "DELETE" }),
     send: (id, payload = {}) => sendDocument(`/factures/${id}/send`, payload)
       .then((data) => ({ email: data.email, facture: mapFacture(data.facture) })),
@@ -431,3 +435,4 @@ export const api = {
     },
   },
 };
+

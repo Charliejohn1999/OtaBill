@@ -52,3 +52,14 @@ describe("client figures", () => {
     expect(matchesClientSearch(client, "")).toBe(true);
   });
 });
+
+
+it("uses net receivables and recorded cash receipts after credits", () => {
+  const result = clientStats("c", [], [
+    { clientId: "c", status: "envoyée", amount: 100, outstandingAmount: 75, currency: "CHF", dueDate: past },
+    { clientId: "c", status: "annulée", amount: 100, receivedAmount: 100, currency: "EUR" },
+  ]);
+  expect(result.outstanding).toEqual({ CHF: 75 });
+  expect(result.overdue).toEqual({ CHF: 75 });
+  expect(result.paid).toEqual({ EUR: 100 });
+});

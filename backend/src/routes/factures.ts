@@ -1,3 +1,4 @@
+import { issuedCreditSelection } from "../domain/invoiceBalance.js";
 import type { FastifyPluginAsync } from "fastify";
 import { invoiceDisplayStatusWhere } from "../domain/followUp.js";
 import { created, notFound, prismaError } from "../utils/http.js";
@@ -11,7 +12,7 @@ import { normalizeLines } from "../domain/totals.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
-import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded } from "../domain/issuance.js";
+import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded, type IssuanceSource } from "../domain/issuance.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
@@ -154,6 +155,7 @@ function resolveDueFields(body: FactureBody, anchor: Date) {
 const NOT_ACCEPTED_SOURCE_MESSAGE = "Seul un devis accepté peut être converti en facture.";
 
 const includeRelations = {
+  avoirs: issuedCreditSelection,
   client: true,
   lines: { orderBy: { id: "asc" as const } },
   devis: {
@@ -207,7 +209,7 @@ function serializeFactureWithRelations<T extends Parameters<typeof serializeFact
   };
 }
 
-type RenderPdfFor = (app: any, userId: string, factureId: string) => Promise<Buffer>;
+type RenderPdfFor = (app: any, userId: string, factureId: string, source: IssuanceSource) => Promise<Buffer>;
 
 const ISSUED_LOCKED_MESSAGE = "Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.";
 
@@ -234,8 +236,8 @@ const sendBodySchema = {
 };
 
 export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = createMailer()): FastifyPluginAsync {
-  const renderFor: RenderPdfFor = renderPdfFor ?? (async (appRef, userId, factureId) =>
-    (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId })).buffer);
+  const renderFor: RenderPdfFor = renderPdfFor ?? (async (appRef, userId, factureId, issuanceSource) =>
+    (await generateDocumentPdf(appRef.prisma, { userId, docType: "facture", docId: factureId, issuanceSource })).buffer);
 
   return async (app) => {
   app.get<{ Querystring: PageQuery }>("/page", { schema: { querystring: pageQuerySchema } }, async (request, reply) => {
@@ -256,6 +258,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         where: {
           userId,
           ...cursorWhere(cursor, direction),
+          ...(request.query.clientId ? { clientId: request.query.clientId } : {}),
           AND: [
             statusWhere,
             ...(search ? [{ OR: [
@@ -276,7 +279,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
   });
 
   const issue = (userId: string, factureId: string, source: "user" | "system" = "user") =>
-    issueFactureIfNeeded(app.prisma, userId, factureId, () => renderFor(app, userId, factureId), source);
+    issueFactureIfNeeded(app.prisma, userId, factureId, (snapshot) => renderFor(app, userId, factureId, snapshot), source);
 
   app.get("/", async (request) => {
     const { userId } = request.user;
@@ -575,6 +578,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (existing.issuedAt) {
         return reply.code(409).send({ error: ISSUED_LOCKED_MESSAGE });
       }
+      if (existing.issuanceToken) {
+        return reply.code(409).send({ error: "Émission en cours : réessaie après sa finalisation.", code: "ISSUANCE_IN_PROGRESS" });
+      }
       if (!Number.isInteger(body.version)) {
         return reply.code(428).send({ error: "Version de la facture requise pour enregistrer les modifications.", code: "VERSION_REQUIRED" });
       }
@@ -609,7 +615,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
       const facture = await app.prisma.$transaction(async (tx) => {
         const changed = await tx.facture.updateMany({
-          where: { id: existing.id, userId, version: body.version },
+          where: { id: existing.id, userId, version: body.version, issuedAt: null, issuanceToken: null },
           data: {
             // Une mise à jour de contenu ne peut jamais être un raccourci vers
             // l'émission ou le paiement.
@@ -756,11 +762,13 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
       const issued = await issue(userId, reservation.credit.id, "system") ?? reservation.credit;
       const finalizedOriginal = await finalizeCreditedInvoice(app.prisma, userId, original.id);
+      const refreshedOriginal = await app.prisma.facture.findFirst({ where: { id: original.id, userId }, include: includeRelations });
       const originalStatus = finalizedOriginal?.status === "CANCELLED" ? statusLabel("facture", finalizedOriginal.status) : null;
 
       return created(reply, {
         avoir: serializeFactureWithRelations(issued),
         originalId: original.id,
+        original: refreshedOriginal ? serializeFactureWithRelations(refreshedOriginal) : null,
         originalStatus,
         originalVersion: finalizedOriginal?.version ?? original.version,
       });
@@ -907,3 +915,4 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 }
 
 export const factureRoutes = makeFactureRoutes();
+

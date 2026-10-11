@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fromCents, lineTotalCents, roundToFiveCents, toCents, toMilli, vatAmountCents } from "./money.js";
 import { normalizeLines, totalCents } from "./totals.js";
+import { computeVatTotals } from "./vat.js";
 import { acceptedStatusInputs, assertStatusTransition, canTransitionStatus, InvalidStatusTransitionError, parseStatus, statusLabel } from "./status.js";
 
 test("toCents rounds classic floating point traps correctly", () => {
@@ -39,6 +40,17 @@ test("roundToFiveCents implements Swiss cash rounding", () => {
   assert.equal(roundToFiveCents(9997), 9995);
   assert.equal(roundToFiveCents(9998), 10000);
   assert.equal(roundToFiveCents(10000), 10000);
+});
+
+test("credit notes exactly reverse invoice rounding, including half cents", () => {
+  for (const [quantityMilli, unitPriceCts, vatRatePpm] of [[1000, 500, 81000], [500, 101, 200000], [333, 150, 26000]]) {
+    const original = computeVatTotals([{ quantityMilli, unitPriceCts, vatRatePpm }]);
+    const credit = computeVatTotals([{ quantityMilli, unitPriceCts: -unitPriceCts, vatRatePpm }]);
+    assert.equal(credit.totalCts, -original.totalCts);
+    assert.equal(credit.netCts, -original.netCts);
+    assert.equal(credit.vatCts, -original.vatCts);
+  }
+  assert.equal(toCents(-1049.575), -104958);
 });
 
 test("parseStatus normalizes every legacy spelling to the enum", () => {
@@ -94,3 +106,4 @@ test("acceptedStatusInputs feeds route schemas with kind-scoped aliases", () => 
   assert.ok(devis.includes("accepté"));
   assert.ok(!devis.includes("payée"));
 });
+

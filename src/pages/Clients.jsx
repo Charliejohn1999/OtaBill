@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from "react";
+import { useClientActivity } from "../components/useClientActivity";
+import { api } from "../utils/api";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
   Pencil, FileText, ReceiptText, Users, FilePlus2,
@@ -39,20 +41,45 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
   const [confirm, setConfirm] = useState(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("priority");
+  const [searchPage, setSearchPage] = useState({ query: "", items: [], nextCursor: null });
+  const [searchError, setSearchError] = useState("");
+  const [searching, setSearching] = useState(false);
+  const searchQuery = query.trim();
+  useEffect(() => {
+    let cancelled = false;
+    setSearchError("");
+    if (!searchQuery) { setSearching(false); return; }
+    setSearching(true);
+    const timer = setTimeout(() => api.clients.listPage({ search: searchQuery, limit: 50 }).then((page) => {
+      if (!cancelled) setSearchPage({ query: searchQuery, ...page });
+    }).catch((error) => { if (!cancelled) setSearchError(error.message); })
+      .finally(() => { if (!cancelled) setSearching(false); }), 200);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [searchQuery]);
+  const visibleClients = searchQuery ? (searchPage.query === searchQuery ? searchPage.items : []) : clients;
+  const loadSearchPage = async () => {
+    setSearching(true);
+    try {
+      const page = await api.clients.listPage({ search: searchQuery, cursor: searchPage.nextCursor });
+      setSearchPage((current) => current.query === searchQuery ? { ...current, items: [...current.items, ...page.items], nextCursor: page.nextCursor } : current);
+    } catch (error) { setSearchError(error.message); }
+    finally { setSearching(false); }
+  };
+  const activity = useClientActivity(visibleClients.map((c) => c.id), devis.map((d) => d.id + d.version).join() + factures.map((f) => f.id + f.version).join());
   const currency = user.defaultCurrency;
 
-  const rows = useMemo(() => clients
-    .map((client) => ({ client, stats: clientStats(client.id, devis, factures) }))
+  const rows = useMemo(() => visibleClients
+    .map((client) => ({ client, stats: activity.data?.[client.id] || clientStats(client.id, [], []) }))
     .filter(({ client }) => matchesClientSearch(client, query))
-    .sort(CLIENT_SORTS[sort] || CLIENT_SORTS.priority), [clients, devis, factures, query, sort]);
+    .sort(CLIENT_SORTS[sort] || CLIENT_SORTS.priority), [visibleClients, activity.data, query, sort]);
 
   const totalDue = useMemo(() => {
     const totals = {};
-    for (const c of clients) {
-      for (const [code, v] of Object.entries(clientStats(c.id, devis, factures).outstanding)) totals[code] = (totals[code] || 0) + v;
+    for (const c of visibleClients) {
+      for (const [code, v] of Object.entries((activity.data?.[c.id] || clientStats(c.id, [], [])).outstanding)) totals[code] = (totals[code] || 0) + v;
     }
     return totals;
-  }, [clients, devis, factures]);
+  }, [visibleClients, activity.data]);
 
   const handleAdd = async (client) => {
     const saved = await onAdd(client);
@@ -75,6 +102,7 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
     { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(c.id) },
   ];
   const stop = (e) => e.stopPropagation();
+
 
   return (
     <div className="otb-page">
@@ -101,7 +129,8 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
         </div>
       )}
 
-      {clients.length === 0 ? (
+      {(activity.error || searchError) && <p role="alert">{activity.error || searchError}</p>}
+      {(!activity.data || searching) ? <p role="status">Chargement des clients et de leur activité…</p> : clients.length === 0 && !searchQuery ? (
         <Card>
           <EmptyState
             icon={Users}
@@ -150,9 +179,9 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
         </Card>
       )}
 
-      {hasMore && (
+      {(searchQuery ? searchPage.nextCursor : hasMore) && (
         <div className="flex justify-center mt-5">
-          <Button variant="secondary" disabled={loadingMore} onClick={onLoadMore}>
+          <Button variant="secondary" disabled={loadingMore || searching} onClick={searchQuery ? loadSearchPage : onLoadMore}>
             {loadingMore ? "Chargement…" : "Charger les clients suivants"}
           </Button>
         </div>
@@ -211,6 +240,26 @@ function HistoryRow({ kind, doc, factures, onOpen }) {
 export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUpdate, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const activity = useClientActivity([id], devis.map((d) => d.id + d.version).join() + factures.map((f) => f.id + f.version).join());
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState("");
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    setHistory(null); setHistoryError("");
+    Promise.all([api.devis.listPage({ clientId: id }), api.factures.listPage({ clientId: id })]).then(([quotes, invoices]) => {
+      if (!cancelled) setHistory({ id, devis: quotes.items, factures: invoices.items, devisCursor: quotes.nextCursor, facturesCursor: invoices.nextCursor });
+    }).catch((error) => { if (!cancelled) setHistoryError(error.message); });
+    return () => { cancelled = true; };
+  }, [id]);
+  const moreHistory = async (kind) => {
+    setLoadingHistory(true);
+    try {
+      const page = await api[kind].listPage({ clientId: id, cursor: history[kind + "Cursor"] });
+      setHistory((current) => current?.id === id ? { ...current, [kind]: [...current[kind], ...page.items], [kind + "Cursor"]: page.nextCursor } : current);
+    } catch (error) { setHistoryError(error.message); }
+    finally { setLoadingHistory(false); }
+  };
   const c = clients.find(x => x.id === id);
   if (!c) {
     return (
@@ -223,9 +272,10 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   }
 
   const currency = user.defaultCurrency;
-  const stats = clientStats(c.id, devis, factures);
-  const cd = devis.filter(d => d.clientId === c.id);
-  const cf = factures.filter(f => f.clientId === c.id);
+  if (!activity.data || history?.id !== id) return <div className="otb-page" role="status">{activity.error || historyError || "Chargement de la fiche client…"}</div>;
+  const stats = activity.data[id] || clientStats(id, [], []);
+  const cd = history.devis;
+  const cf = history.factures;
   const address = [c.addressLine1 || c.address, c.addressLine2, [c.postalCode, c.city].filter(Boolean).join(" "), c.country].filter(Boolean);
 
   const handleUpdate = async (client) => {
@@ -290,6 +340,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
         </Card>
 
         <div className="grid gap-4 min-w-0">
+          {historyError && <p role="alert">{historyError}</p>}
           <Card padding="none" title={<span className="otb-history-title"><FileText size={16} /> Devis</span>}>
             {cd.length ? cd.map((d) => (
               <HistoryRow key={d.id} kind="devis" doc={d} factures={factures} onOpen={() => go("devis-edit", d.id)} />
@@ -297,6 +348,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
               <EmptyState icon={FileText} title="Aucun devis" description="Créez un devis pour ce client."
                 action={<Button size="sm" iconLeft={<FilePlus2 />} onClick={() => go("devis-new", null, { clientId: c.id })}>Nouveau devis</Button>} />
             )}
+            {history.devisCursor && <Button disabled={loadingHistory} onClick={() => moreHistory("devis")}>Charger les devis suivants</Button>}
           </Card>
 
           <Card padding="none" title={<span className="otb-history-title"><ReceiptText size={16} /> Factures</span>}>
@@ -305,6 +357,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
             )) : (
               <EmptyState icon={ReceiptText} title="Aucune facture" description="Les factures de ce client apparaîtront ici." />
             )}
+            {history.facturesCursor && <Button disabled={loadingHistory} onClick={() => moreHistory("factures")}>Charger les factures suivantes</Button>}
           </Card>
         </div>
       </div>
@@ -315,3 +368,4 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
     </div>
   );
 }
+

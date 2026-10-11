@@ -192,6 +192,27 @@ export function EditorOptionsPanel({ open, onToggle, children }) {
 export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, onCreate }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [searchError, setSearchError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    setResults([]); setSearchError("");
+    if (!query.trim()) return;
+    const timer = setTimeout(() => api.clients.listPage({ search: query.trim(), limit: 100 }).then((page) => {
+      if (!cancelled) { setResults(page.items); setOpen(true); }
+    }).catch((error) => { if (!cancelled) setSearchError(error.message); }), 200);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [query]);
+  useEffect(() => {
+    if (!clientId || client) return;
+    let cancelled = false;
+    api.clients.get(clientId).then((selected) => {
+      if (!cancelled) onChangeClient(clientId, selected);
+    }).catch((error) => { if (!cancelled) setSearchError(error.message); });
+    return () => { cancelled = true; };
+  }, [clientId, Boolean(client)]);
+  const options = query.trim() ? results : clients;
 
   useEffect(() => {
     if (!open) return;
@@ -217,6 +238,11 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
           </button>
         )}
       </div>
+      <input aria-label="Rechercher dans tous les clients" placeholder="Rechercher un client…" value={query}
+        onChange={(e) => setQuery(e.target.value)} className="w-full px-3 py-2 mb-2 rounded-xl text-sm"
+        style={{ color: "var(--text)", background: "var(--surface)", border: "1px solid var(--border)" }} />
+      {searchError && <p role="alert">{searchError}</p>}
+      {query.trim() && !results.length && !searchError && <p role="status">Aucun résultat chargé. Précise le nom du client.</p>}
       {client ? (
         <div className="rounded-xl p-3.5 relative" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
           <div className="flex items-start justify-between gap-2 mb-1">
@@ -237,8 +263,8 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
                 </button>
                 {open && (
                   <div role="listbox" aria-label="Clients" className="dropdown-anim absolute right-0 top-full mt-1 w-56 rounded-xl py-1 z-30 max-h-[200px] overflow-y-auto" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)" }}>
-                    {clients.map(c => (
-                      <button key={c.id} role="option" aria-selected={c.id === clientId} onClick={() => { onChangeClient(c.id); setOpen(false); }}
+                    {options.map(c => (
+                      <button key={c.id} role="option" aria-selected={c.id === clientId} onClick={() => { onChangeClient(c.id, c); setQuery(""); setOpen(false); }}
                         className="w-full flex items-center justify-between gap-2 text-left px-3 py-2 text-sm transition-colors hover:opacity-80"
                         style={{ color: c.id === clientId ? "var(--accent-text)" : "var(--text)", background: c.id === clientId ? "var(--accent-soft)" : "transparent" }}>
                         {c.name}
@@ -256,11 +282,11 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
         </div>
       ) : (
         <div className="rounded-xl p-3.5" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
-          <select value={clientId} onChange={e => onChangeClient(e.target.value)} aria-label="Sélectionner un client"
+          <select value={clientId} onChange={e => onChangeClient(e.target.value, options.find((c) => c.id === e.target.value))} aria-label="Sélectionner un client"
             className="w-full px-3 py-2.5 rounded-xl text-sm outline-none"
             style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text)" }}>
             <option value="">Sélectionner un client</option>
-            {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {options.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           {clients.length === 0 && (
             <div className="mt-2 text-[12px] leading-relaxed" style={{ color: "var(--faint)" }}>
@@ -480,3 +506,4 @@ export function EditorNotice({ title, children, action }) {
     </div>
   );
 }
+

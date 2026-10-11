@@ -1,3 +1,4 @@
+import { FinancialCurrencyView } from "../components/FinancialCurrencyView";
 import React, { useState, useMemo, useCallback } from "react";
 import { Paperclip } from "lucide-react";
 import { Icons } from "../components/Icons";
@@ -231,7 +232,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
   );
 }
 
-export function SuiviFinancier({ go, clients, devis, factures, summary = null, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
+function SuiviFinancierView({ go, clients, devis, factures, summary = null, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
@@ -265,7 +266,7 @@ export function SuiviFinancier({ go, clients, devis, factures, summary = null, u
     };
   }, [devis, factures, invoiced, now]);
 
-  const localTotal = (list) => list.reduce((s, x) => s + toMoneyNumber(x.amount), 0);
+  const localTotal = (list) => list.reduce((s, x) => s + toMoneyNumber(isInvoicePaid(x) ? x.receivedAmount ?? x.amount : x.outstandingAmount ?? x.amount), 0);
   // Chiffres du serveur (tout le compte), comme le tableau de bord.
   const server = useMemo(() => {
     if (!summary) return null;
@@ -549,4 +550,9 @@ export function SuiviFinancier({ go, clients, devis, factures, summary = null, u
       )}
     </div>
   );
+}
+
+
+export function SuiviFinancier(props) {
+  return <FinancialCurrencyView {...props} View={SuiviFinancierView} />;
 }

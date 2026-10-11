@@ -20,7 +20,7 @@ export function defaultEmailSubject(docType, doc, emitter) {
 
 export function defaultEmailBody(docType, doc, emitter, client) {
   const currency = doc?.currency || emitter?.defaultCurrency || "CHF";
-  const amountValue = Number(doc?.amount) || 0;
+  const amountValue = Number(docType === "facture" && doc?.reminder ? doc.outstandingAmount ?? doc.amount : doc?.amount) || 0;
   const amount = new Intl.NumberFormat("fr-CH", { style: "currency", currency }).format(amountValue);
   const greeting = (client?.contact || client?.name || "Madame, Monsieur").toString().trim() || "Madame, Monsieur";
   const from = senderName(emitter) || "Votre prestataire";
@@ -42,7 +42,7 @@ export function defaultEmailBody(docType, doc, emitter, client) {
       : [
           `Bonjour ${greeting},`,
           "",
-          `Sauf erreur de ma part, la facture ${number} d'un montant de ${amount}${due} reste à régler. Vous la trouverez de nouveau ci-joint.`,
+          `Sauf erreur de ma part, le solde de ${amount} de la facture ${number}${due} reste à régler. Vous la trouverez de nouveau ci-joint.`,
           "Si le règlement est déjà parti, merci de ne pas tenir compte de ce message.",
           "",
           "Bien cordialement,",
@@ -76,3 +76,4 @@ export function defaultEmailBody(docType, doc, emitter, client) {
 
   return lines.filter((l, i, arr) => !(l === "" && arr[i - 1] === "")).join("\n");
 }
+

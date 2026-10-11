@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
+import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { fromCents, fromMilli } from "../domain/money.js";
@@ -293,7 +294,7 @@ export function buildPayload(args: {
       idLabel: documentIdLabelFor(args.client.country),
     },
     emitter: {
-      ...(args.emitter ?? {}),
+      ...Object.fromEntries(Object.keys(userSelect).map((key) => [key, args.emitter?.[key as keyof NonNullable<Emitter>]])),
       idLabel: packFor((args.emitter as any)?.countryCode ?? "CH").documentIdLabel,
     },
     settings: {
@@ -353,10 +354,12 @@ function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) 
  */
 export async function generateDocumentPdf(
   prisma: PrismaClient,
-  opts: { userId: string; docType: DocType; docId: string; theme?: string },
+  opts: { userId: string; docType: DocType; docId: string; theme?: string; issuanceSource?: IssuanceSource },
 ): Promise<GeneratedPdf> {
   const { userId, docType, docId } = opts;
-  const [user, settings] = await loadEmitterAndSettings(prisma, userId);
+  const [user, settings] = opts.issuanceSource
+    ? [opts.issuanceSource.user, opts.issuanceSource.settings]
+    : await loadEmitterAndSettings(prisma, userId);
 
   let document: Record<string, unknown>;
   let client: ClientInput;
@@ -390,7 +393,7 @@ export async function generateDocumentPdf(
     };
     rawVatLines = devis.lines;
   } else {
-    const facture = await prisma.facture.findFirst({
+    const facture = opts.issuanceSource?.facture ?? await prisma.facture.findFirst({
       where: { id: docId, userId },
       include: { client: true, lines: lineInclude, devis: { select: { number: true } } },
     });
@@ -560,3 +563,4 @@ export async function generateDocumentPdfPreview(
   previewCache.set(cacheKey, buffer);
   return { buffer, filename: `${input.number || docType}.pdf` };
 }
+

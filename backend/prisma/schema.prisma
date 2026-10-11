@@ -285,6 +285,8 @@ model AiConversation {
   user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   title     String      @default("Nouvelle conversation")
   deletedAt DateTime?
+  turnToken String?
+  turnStartedAt DateTime?
   messages  AiMessage[]
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
@@ -619,6 +621,7 @@ model Facture {
   dueMode               String?
   dueDays               Int?
   paidAt                DateTime?
+  paidAmountCts         Int?
   paymentMethod         String?
   // V1 : règlement intégral uniquement. Ces champs rendent la commande
   // idempotente sans prétendre supporter les paiements partiels.
@@ -740,3 +743,4 @@ model VatRateSchedule {
 
   @@index([country, code, validFrom])
 }
+

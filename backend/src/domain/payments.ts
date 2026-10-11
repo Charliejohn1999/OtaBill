@@ -1,3 +1,4 @@
+import { invoiceBalance, issuedCreditSelection } from "./invoiceBalance.js";
 import { createHash } from "node:crypto";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
 import { ConcurrentDocumentUpdateError } from "./statusCommands.js";
@@ -47,7 +48,7 @@ export async function recordFullPayment(
       return { facture: replay, replayed: true };
     }
 
-    const facture = await tx.facture.findFirst({ where: { id: args.factureId, userId: args.userId } });
+    const facture = await tx.facture.findFirst({ where: { id: args.factureId, userId: args.userId }, include: { avoirs: issuedCreditSelection } });
     if (!facture) return null;
     if (facture.kind !== "INVOICE" || !facture.issuedAt) {
       throw new FinancialCommandError("Seule une facture émise peut être réglée.", 409);
@@ -60,11 +61,15 @@ export async function recordFullPayment(
     }
     assertStatusTransition("facture", facture.status as DocStatusValue, "PAID");
 
+    const paidAmountCts = invoiceBalance(facture).outstandingCts;
+    if (paidAmountCts <= 0) throw new FinancialCommandError("Cette facture ne présente plus de solde à régler.", 409);
+
     const changed = await tx.facture.updateMany({
       where: { id: facture.id, userId: args.userId, status: facture.status, version: facture.version },
       data: {
         status: "PAID",
         paidAt: args.paidAt,
+        paidAmountCts,
         paymentMethod,
         paymentIdempotencyKey: args.idempotencyKey,
         paymentPayloadHash: payloadHash,
@@ -81,7 +86,7 @@ export async function recordFullPayment(
         source: "user",
         dedupeKey: `PAID:${facture.id}`,
         occurredAt: args.paidAt,
-        metadata: { paymentMethod, settlement: "full" },
+        metadata: { paymentMethod, settlement: "full", amountCts: paidAmountCts },
       },
     });
     return {
@@ -108,3 +113,4 @@ export async function recordFullPayment(
   }
   throw new ConcurrentDocumentUpdateError();
 }
+

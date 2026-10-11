@@ -494,9 +494,8 @@ export default function App() {
   const createAvoir = async (factureId, payload) => {
     const result = await api.factures.createAvoir(factureId, payload);
     setFactures(prev => {
-      const next = result.originalStatus
-        ? prev.map(f => f.id === result.originalId ? { ...f, status: result.originalStatus, version: result.originalVersion } : f)
-        : prev;
+      const next = prev.map(f => f.id !== result.originalId ? f : result.original || (result.originalStatus
+        ? { ...f, status: result.originalStatus, version: result.originalVersion } : f));
       return [result.avoir, ...next];
     });
     void refreshDashboard();
@@ -651,3 +650,4 @@ export default function App() {
     </div>
   );
 }
+

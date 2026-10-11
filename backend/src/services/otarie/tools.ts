@@ -1,3 +1,4 @@
+import { invoiceBalance, issuedCreditSelection, type BalanceInvoice } from "../../domain/invoiceBalance.js";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { PrismaClient, Prisma } from "@prisma/client";
 import { z } from "zod";
@@ -117,24 +118,24 @@ const searchClients: ToolDefinition = {
     });
     const ids = clients.map((client) => client.id);
     const invoices = ids.length ? await ctx.prisma.facture.findMany({
-      where: { userId: ctx.userId, clientId: { in: ids }, kind: "INVOICE", status: { notIn: ["DRAFT", "CANCELLED"] } },
-      select: { clientId: true, status: true, amountCts: true, currency: true, dueDate: true },
+      where: { userId: ctx.userId, clientId: { in: ids }, kind: "INVOICE", status: { not: "DRAFT" } },
+      select: { clientId: true, status: true, amountCts: true, currency: true, dueDate: true, paidAt: true, paidAmountCts: true, avoirs: issuedCreditSelection },
     }) : [];
     const today = startOfUtcDay(ctx.now);
     return json(clients.map((client) => {
       const own = invoices.filter((invoice) => invoice.clientId === client.id);
-      const sum = (rows: typeof own) => rows.reduce<Record<string, number>>((acc, row) => {
-        acc[row.currency] = (acc[row.currency] ?? 0) + fromCents(row.amountCts);
+      const sum = (rows: typeof own, kind: "receivedCts" | "outstandingCts") => rows.reduce<Record<string, number>>((acc, row) => {
+        acc[row.currency] = (acc[row.currency] ?? 0) + fromCents(invoiceBalance(row)[kind]);
         return acc;
       }, {});
-      const unpaid = own.filter((row) => row.status !== "PAID");
+      const unpaid = own.filter((row) => invoiceBalance(row).outstandingCts > 0);
       return {
         id: client.id,
         name: client.name,
         city: client.city,
         country: client.country,
-        paid: sum(own.filter((row) => row.status === "PAID")),
-        outstanding: sum(unpaid),
+        paid: sum(own, "receivedCts"),
+        outstanding: sum(unpaid, "outstandingCts"),
         overdueInvoices: unpaid.filter((row) => row.status === "OVERDUE" || (row.dueDate && row.dueDate < today)).length,
       };
     }));
@@ -228,7 +229,7 @@ const listInvoices: ToolDefinition = {
       take: limit ?? 10,
       select: {
         id: true, number: true, kind: true, status: true, amountCts: true, currency: true, date: true, subtitle: true,
-        dueDate: true, paidAt: true,
+        dueDate: true, paidAt: true, paidAmountCts: true, avoirs: issuedCreditSelection,
         client: { select: { name: true } },
         lines: { select: { label: true }, orderBy: { id: "asc" } },
       },
@@ -241,6 +242,8 @@ const listInvoices: ToolDefinition = {
         id: row.id,
         number: row.number,
         kind: row.kind === "CREDIT_NOTE" ? "avoir" : "facture",
+        outstanding: fromCents(invoiceBalance(row).outstandingCts),
+        credited: fromCents(invoiceBalance(row).creditedCts),
         title: documentTitle(row),
         client: row.client.name,
         amount: fromCents(row.amountCts),
@@ -278,7 +281,7 @@ const getDocument: ToolDefinition = {
     const lineSelect = { select: { label: true, description: true, quantityMilli: true, unitPriceCts: true, unit: true }, orderBy: { id: "asc" as const } };
     const doc = type === "quote"
       ? await ctx.prisma.devis.findFirst({ where, select: { id: true, number: true, status: true, amountCts: true, currency: true, date: true, subtitle: true, payment: true, client: { select: { id: true, name: true } }, lines: lineSelect } })
-      : await ctx.prisma.facture.findFirst({ where, select: { id: true, number: true, status: true, amountCts: true, currency: true, date: true, subtitle: true, payment: true, dueDate: true, paidAt: true, client: { select: { id: true, name: true } }, lines: lineSelect } });
+      : await ctx.prisma.facture.findFirst({ where, select: { id: true, number: true, status: true, amountCts: true, currency: true, date: true, subtitle: true, payment: true, dueDate: true, paidAt: true, paidAmountCts: true, avoirs: issuedCreditSelection, client: { select: { id: true, name: true } }, lines: lineSelect } });
     if (!doc) return fail(`${type === "quote" ? "Devis" : "Facture"} introuvable sur ce compte.`);
     return json({
       id: doc.id,
@@ -291,8 +294,8 @@ const getDocument: ToolDefinition = {
       currency: doc.currency,
       paymentTerms: doc.payment,
       ...(type === "invoice" ? (() => {
-        const invoice = doc as unknown as { dueDate: Date | null; paidAt: Date | null };
-        return { dueOn: iso(invoice.dueDate), paidOn: iso(invoice.paidAt) };
+        const invoice = doc as unknown as BalanceInvoice & { dueDate: Date | null; paidAt: Date | null };
+        return { dueOn: iso(invoice.dueDate), paidOn: iso(invoice.paidAt), outstanding: fromCents(invoiceBalance(invoice).outstandingCts), credited: fromCents(invoiceBalance(invoice).creditedCts) };
       })() : {}),
       lines: doc.lines.map((line) => ({
         label: line.label,
@@ -312,10 +315,10 @@ const accountSummary: ToolDefinition = {
   input_schema: { type: "object", properties: {}, additionalProperties: false },
   input: z.object({}).strict(),
   async run(_input, ctx) {
-    const summary = await computeDashboardSummary(ctx.prisma, ctx.userId);
+    const summary = await computeDashboardSummary(ctx.prisma, ctx.userId, ctx.currency);
     const amount = (cts: number) => fromCents(cts);
     return json({
-      note: `Montants agrégés en ${ctx.currency} (devise du compte), toutes devises de documents confondues.`,
+      note: `Montants en ${summary.currency} uniquement, sans conversion ni addition des autres devises.`,
       clients: summary.clientCount,
       paid: { count: summary.paid.count, amount: amount(summary.paid.amountCts), averageInvoice: amount(summary.paid.averageCts) },
       outstanding: { count: summary.unpaid.count, amount: amount(summary.unpaid.amountCts) },
@@ -346,28 +349,41 @@ const priceHistory: ToolDefinition = {
   },
   input: z.object({ query: z.string().min(1).max(120), limit: limitSchema }).strict(),
   async run({ query, limit }, ctx) {
-    const rows = await ctx.prisma.lineSuggestion.findMany({
+    // Only immutable issued invoice lines are evidence of a billed price.
+    // Autosaved drafts and catalogue suggestions never count as transactions.
+    const rows = await ctx.prisma.factureLine.findMany({
       where: {
-        userId: ctx.userId,
-        hidden: false,
+        facture: { userId: ctx.userId, kind: "INVOICE", issuedAt: { not: null }, currency: ctx.currency },
         OR: [
           { label: { contains: query.trim(), mode: "insensitive" } },
           { description: { contains: query.trim(), mode: "insensitive" } },
         ],
       },
-      orderBy: [{ usageCount: "desc" }, { lastUsedAt: "desc" }],
-      take: limit ?? 10,
+      orderBy: [{ facture: { issuedAt: "desc" } }, { id: "desc" }],
+      take: 2000,
+      select: { label: true, unit: true, unitPriceCts: true, factureId: true, facture: { select: { issuedAt: true } } },
     });
-    return json(rows.map((row) => ({
-      label: row.label,
-      unit: unitLabel(row.unit),
-      lastPrice: Number(row.lastPrice),
-      averagePrice: Number(row.averagePrice),
-      minPrice: Number(row.minPrice),
-      maxPrice: Number(row.maxPrice),
-      timesUsed: row.usageCount,
-      lastUsedOn: iso(row.lastUsedAt),
-    })));
+    const groups = new Map<string, { label: string; unit: string; prices: number[]; invoiceIds: Set<string>; lastUsedOn: string | null }>();
+    for (const row of rows) {
+      const unit = row.unit || "flat";
+      const key = JSON.stringify([row.label.trim().toLocaleLowerCase("fr"), unit]);
+      let group = groups.get(key);
+      if (!group) {
+        group = { label: row.label, unit, prices: [], invoiceIds: new Set(), lastUsedOn: iso(row.facture.issuedAt) };
+        groups.set(key, group);
+      }
+      group.prices.push(row.unitPriceCts);
+      group.invoiceIds.add(row.factureId);
+    }
+    return json({ currency: ctx.currency, source: "issued_invoices", sampleLimit: 2000, possiblyTruncated: rows.length === 2000,
+      items: [...groups.values()].slice(0, limit ?? 10).map((group) => ({
+        label: group.label, unit: unitLabel(group.unit), currency: ctx.currency,
+        lastPrice: fromCents(group.prices[0]),
+        averagePrice: fromCents(Math.round(group.prices.reduce((sum, price) => sum + price, 0) / group.prices.length)),
+        minPrice: fromCents(Math.min(...group.prices)), maxPrice: fromCents(Math.max(...group.prices)),
+        timesUsed: group.invoiceIds.size, lastUsedOn: group.lastUsedOn,
+      })),
+    });
   },
 };
 
@@ -478,18 +494,19 @@ const proposeReminder: ToolDefinition = {
   async run({ invoiceId }, ctx) {
     const invoice = await ctx.prisma.facture.findFirst({
       where: { id: invoiceId, userId: ctx.userId },
-      select: { id: true, number: true, kind: true, status: true, amountCts: true, currency: true, dueDate: true, client: { select: { name: true } } },
+      select: { id: true, number: true, kind: true, status: true, amountCts: true, currency: true, dueDate: true, paidAmountCts: true, avoirs: issuedCreditSelection, client: { select: { name: true } } },
     });
     if (!invoice) return fail("Facture introuvable sur ce compte.");
     if (invoice.kind !== "INVOICE" || !["ISSUED", "SENT", "OVERDUE"].includes(invoice.status)) {
       return fail(`La facture ${invoice.number} est ${statusLabel("facture", invoice.status)} : elle ne se relance pas.`);
     }
+    if (invoiceBalance(invoice).outstandingCts <= 0) return fail("Cette facture ne présente plus de solde à relancer.");
     const proposal: ReminderProposal = {
       kind: "reminder",
       invoiceId: invoice.id,
       number: invoice.number,
       clientName: invoice.client.name,
-      amount: fromCents(invoice.amountCts),
+      amount: fromCents(invoiceBalance(invoice).outstandingCts),
       currency: invoice.currency,
       daysLate: daysLate(invoice.dueDate, ctx.now),
     };
@@ -559,3 +576,4 @@ export async function runOtarieTool(name: string, input: unknown, ctx: OtarieToo
     return fail("Lecture impossible pour le moment. Réessaie ou continue sans cette information.");
   }
 }
+

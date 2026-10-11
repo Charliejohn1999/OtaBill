@@ -64,3 +64,10 @@ describe("relance", () => {
     expect(defaultEmailBody("devis", doc, emitter, {})).toContain("revenir vers vous au sujet du devis D-2026-0003");
   });
 });
+
+
+it("reminds the net outstanding balance without changing the original invoice amount", () => {
+  const body = defaultEmailBody("facture", { number: "F-1", amount: 800, outstandingAmount: 600, currency: "CHF", reminder: true }, emitter, {});
+  expect(body).toContain("600");
+  expect(body).not.toContain("800");
+});

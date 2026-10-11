@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { validDocumentLines } from "../utils/editorLines";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, Send, Copy, CheckCircle2, XCircle, ArrowRight
@@ -85,6 +86,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
+  const [searchedClient, setSearchedClient] = useState(null);
   const [clientId, setClientId] = useState(prefill?.clientId || existing?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
     if (existing?.lines?.length) return existing.lines.map(l => ({ ...l, unit: normalizeUnit(l.unit) }));
@@ -133,7 +135,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const client = clients.find(c => c.id === clientId);
+  const client = clients.find(c => c.id === clientId) || (searchedClient?.id === clientId ? searchedClient : null);
   const savedDevis = (savedId ? devis.find(d => d.id === savedId) : null) || existing || null;
   // Le statut se lit sur le devis enregistré : il découle des actions (envoi,
   // acceptation en ligne ou marquée), jamais d'un champ du formulaire.
@@ -145,7 +147,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(lines, vatInfo);
-  const validLines = lines.filter(l => l.label.trim() && Number(l.price) > 0);
+  const validLines = validDocumentLines(lines);
 
   const updateLine = useCallback((i, field, value) => {
     setLines(prev => prev.map((l, idx) => idx === i ? { ...l, [field]: field === "unit" ? normalizeUnit(value) : value } : l));
@@ -264,10 +266,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
       }
       setLastSaved(new Date());
       setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
-      api.services.memorize(validLines.map(l => ({ label: l.label, description: l.description || null, unitPrice: Number(l.price), unit: normalizeUnit(l.unit) }))).catch((error) => {
-        console.error("Service memorization failed:", error);
-        if (!silent) toast("Document sauvegardé, mais la mémorisation des prestations a échoué.");
-      });
+
       if (navigate) { toast(existing ? "Devis mis à jour" : "Devis enregistré"); go("devis"); }
       else if (!silent) toast("Sauvegardé");
       return result;
@@ -472,7 +471,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                   client={client}
                   clients={clients}
                   clientId={clientId}
-                  onChangeClient={setClientId}
+                  onChangeClient={(id, selected) => { setClientId(id); setSearchedClient(selected || null); }}
                   onCreate={onCreateClient && !locked ? () => setShowClientModal(true) : undefined}
                 />
                 <div className="grid sm:grid-cols-2 gap-3">
@@ -690,3 +689,4 @@ function ApparenceTab({ pdfSettings, setPdfSettings, globalSettings }) {
     </div>
   );
 }
+

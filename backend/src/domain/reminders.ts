@@ -1,3 +1,4 @@
+import { invoiceBalance, issuedCreditSelection } from "./invoiceBalance.js";
 import type { Mailer } from "../services/mailer.js";
 import { config } from "../config.js";
 import { fromCents } from "./money.js";
@@ -81,10 +82,13 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
 
   // 2. Re-vérification à l'instant exact : la facture peut avoir été payée /
   // annulée entre la planification et l'exécution.
-  const fresh = await prisma.facture.findUnique({ where: { id: facture.id }, select: { status: true, dueDate: true, userId: true } });
+  const fresh = await prisma.facture.findUnique({ where: { id: facture.id }, select: { status: true, dueDate: true, userId: true, amountCts: true, paidAmountCts: true, avoirs: issuedCreditSelection } });
   if (!fresh || fresh.userId !== facture.userId || !REMINDABLE_STATUSES.has(fresh.status) || !fresh.dueDate) {
     return { status: "skipped", reason: "facture devenue non éligible" };
   }
+
+  const outstandingCts = invoiceBalance({ ...facture, ...fresh }).outstandingCts;
+  if (outstandingCts <= 0) return { status: "skipped", reason: "aucun solde à relancer" };
 
   // 3. Destinataire.
   const to = (facture.client?.email || "").trim();
@@ -110,7 +114,7 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
     senderName: identity.senderName,
     clientName: facture.client?.name || "",
     number: facture.number,
-    amountLabel: formatMoney(facture.amountCts, facture.currency || user?.defaultCurrency),
+    amountLabel: formatMoney(outstandingCts, facture.currency || user?.defaultCurrency),
     dueDateLabel: formatDate(facture.dueDate),
     daysOverdue,
     publicUrl,
@@ -214,3 +218,4 @@ export async function processDueReminders(
   }
   return result;
 }
+

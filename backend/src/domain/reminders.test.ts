@@ -202,3 +202,13 @@ test("firm template stays professional: no legal threat, fees or penalty", () =>
   assert.match(text, /500\.00 CHF/);
   assert.doesNotMatch(text.toLowerCase(), /pénalit|frais|juridique|justice|huissier|poursuite|mise en demeure/);
 });
+
+
+test("a reminder requests only the balance after issued credits", async () => {
+  const { prisma, state } = makeCtx({ avoirs: [{ amountCts: -10000, issuedAt: new Date() }] });
+  const mailer = fakeMailer(() => ({ id: "partial-credit" }));
+  const result = await executeReminder(prisma, mailer as any, params({ facture: state.facture }));
+  assert.equal(result.status, "sent");
+  assert.match(state.emails[0].bodyText, /400/);
+  assert.doesNotMatch(state.emails[0].bodyText, /500/);
+});
