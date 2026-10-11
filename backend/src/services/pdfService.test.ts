@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPayload, PDF_CONTRACT_VERSION, resolveDocumentCurrency, serializePreviewLines } from "./pdfService.js";
+import { generateDocumentPdf, buildPayload, PDF_CONTRACT_VERSION, resolveDocumentCurrency, serializePreviewLines } from "./pdfService.js";
 import { serializeLine } from "../utils/serialization.js";
 
 // Régression : l'aperçu PDF reçoit des lignes au format API (unités
@@ -106,4 +106,29 @@ test("the PDF payload carries country labels and the emitter's VAT mention", () 
   });
   assert.equal(swissVat.settings.vatMention, null);
   assert.equal(swissVat.client.idLabel, "N° IDE");
+});
+
+
+test("issuance renders only its frozen source and never transmits account secrets", async (t) => {
+  let payload: any;
+  t.mock.method(globalThis, "fetch", async (_url: unknown, options: any) => {
+    payload = JSON.parse(options.body);
+    return new Response("%PDF-frozen", { status: 200 });
+  });
+  const prisma = new Proxy({}, { get() { throw new Error("Issuance renderer must not reread live data"); } });
+  const result = await generateDocumentPdf(prisma as any, {
+    userId: "user", docType: "facture", docId: "invoice",
+    issuanceSource: {
+      user: { name: "Frozen emitter", company: "Frozen company", countryCode: "CH", defaultCurrency: "CHF", vatRegime: "FRANCHISE", passwordHash: "must-not-leave-backend" },
+      settings: {},
+      facture: { id: "invoice", number: "A-1", kind: "CREDIT_NOTE", amountCts: -500, currency: "CHF",
+        client: { name: "Frozen client" }, lines: [{ label: "Frozen line", quantityMilli: 1000, unitPriceCts: -500, vatRatePpm: 0 }] },
+    },
+  });
+  assert.equal(result.buffer.toString(), "%PDF-frozen");
+  assert.equal(payload.document.amount, -5);
+  assert.equal(payload.client.name, "Frozen client");
+  assert.equal(payload.emitter.company, "Frozen company");
+  assert.ok(!JSON.stringify(payload).includes("must-not-leave-backend"));
+  assert.ok(!("passwordHash" in payload.emitter));
 });

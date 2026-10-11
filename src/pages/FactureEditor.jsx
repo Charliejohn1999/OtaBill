@@ -183,7 +183,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   };
 
   const sendPayload = (doc, reminder = false) => ({
-    id: doc.id, number: doc.number, amount: doc.amount ?? total, currency: doc.currency, payment,
+    id: doc.id, number: doc.number, amount: doc.amount ?? total, outstandingAmount: doc.outstandingAmount, currency: doc.currency, payment,
     reminder, dueLabel: doc.dueDate ? formatListDate(doc.dueDate) : null,
   });
 
