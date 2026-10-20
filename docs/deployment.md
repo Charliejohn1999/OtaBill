@@ -110,29 +110,23 @@ conserver la base fautive, restaurer le dump vérifié dans une nouvelle base,
 valider Prisma et les parcours critiques, puis basculer `DATABASE_URL` selon la
 procédure de [restauration](backups.md#restauration-de-production).
 
-## Proxy TLS Caddy
+## Port 80 et reboot du VPS
 
-Sur le VPS, Caddy (paquet système) termine TLS sur 80/443 et transmet au
-conteneur frontend publié sur `127.0.0.1:${FRONTEND_PORT}` (`8080`). Sa
-configuration de référence est versionnée dans `deploy/Caddyfile` et doit être
-installée dans `/etc/caddy/Caddyfile`, seul fichier relu par le service systemd
-au démarrage. Toute config chargée autrement (`caddy run`, `caddy
-reverse-proxy`, API admin) disparaît au reboot : Caddy sert alors sa page par
-défaut à la place d'OtaBill.
+Le conteneur frontend (Nginx) publie directement le port hôte
+`${FRONTEND_PORT:-80}`. Aucun autre serveur web de l'hôte ne doit écouter sur ce
+port : un Caddy, Apache ou Nginx système activé au boot le prend avant Docker,
+le frontend échoue avec `failed to bind host port 0.0.0.0:80/tcp: address
+already in use` et le domaine affiche la page par défaut de ce serveur.
 
-Installation ou réparation après reboot :
+Réparation :
 
 ```bash
-sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl enable --now caddy
-sudo systemctl reload caddy
+sudo ss -ltnp 'sport = :80'          # identifie le processus qui tient le port
+sudo systemctl disable --now caddy   # adapter au service trouvé
+sudo systemctl mask caddy            # empêche un réactivation par apt
 sudo systemctl enable docker
-make ps
-curl -fsS http://127.0.0.1:8080/healthz
+make deploy
 ```
-
-Si `make ps` montre des conteneurs arrêtés, relancer avec `make deploy`.
 
 ## Arrêt et ordre de reprise
 
