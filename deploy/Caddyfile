@@ -1,0 +1,10 @@
+# Proxy TLS de l'hote VPS (Caddy systeme) devant le conteneur frontend.
+# Installe dans /etc/caddy/Caddyfile : c'est le seul fichier lu par le service
+# systemd au demarrage. Une config chargee a la main (caddy run, caddy
+# reverse-proxy, API admin) est perdue au reboot et Caddy retombe sur sa page
+# par defaut. Voir docs/deployment.md#proxy-tls-caddy.
+
+otabill.com, www.otabill.com {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

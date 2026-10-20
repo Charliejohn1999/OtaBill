@@ -110,6 +110,30 @@ conserver la base fautive, restaurer le dump vérifié dans une nouvelle base,
 valider Prisma et les parcours critiques, puis basculer `DATABASE_URL` selon la
 procédure de [restauration](backups.md#restauration-de-production).
 
+## Proxy TLS Caddy
+
+Sur le VPS, Caddy (paquet système) termine TLS sur 80/443 et transmet au
+conteneur frontend publié sur `127.0.0.1:${FRONTEND_PORT}` (`8080`). Sa
+configuration de référence est versionnée dans `deploy/Caddyfile` et doit être
+installée dans `/etc/caddy/Caddyfile`, seul fichier relu par le service systemd
+au démarrage. Toute config chargée autrement (`caddy run`, `caddy
+reverse-proxy`, API admin) disparaît au reboot : Caddy sert alors sa page par
+défaut à la place d'OtaBill.
+
+Installation ou réparation après reboot :
+
+```bash
+sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+sudo systemctl enable --now caddy
+sudo systemctl reload caddy
+sudo systemctl enable docker
+make ps
+curl -fsS http://127.0.0.1:8080/healthz
+```
+
+Si `make ps` montre des conteneurs arrêtés, relancer avec `make deploy`.
+
 ## Arrêt et ordre de reprise
 
 Pour une maintenance planifiée, couper d'abord le frontend ou le trafic
