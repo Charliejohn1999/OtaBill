@@ -214,6 +214,7 @@
   <div class="dates">
     <p class="row"><span class="lbl">Date d&#8217;émission</span><span class="val">{{ issue_date }}</span></p>
     <p class="row"><span class="lbl">{{ due_label }}</span><span class="val">{{ due_date }}</span></p>
+    {% if client_reference %}<p class="row"><span class="lbl">Référence client</span><span class="val">{{ client_reference }}</span></p>{% endif %}
   </div>
 
   {% set show_num = style.get('showColumnNumber', True) %}

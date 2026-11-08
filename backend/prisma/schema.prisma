@@ -354,6 +354,8 @@ model Devis {
   date            String?
   payment         String?
   legal           String?
+  // Référence interne du client (ex. son numéro de commande), rappelée sur le PDF.
+  clientReference String?
   // Validité du devis : le mode choisi (À réception / 1 semaine / 1 mois /
   // personnalisé). La date affichée est DÉRIVÉE de `date` + délai, sauf en mode
   // CUSTOM où `validityDate` fait foi. On ne stocke jamais deux valeurs
