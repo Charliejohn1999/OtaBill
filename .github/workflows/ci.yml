@@ -129,7 +129,8 @@ jobs:
 
   pdf-service:
     name: PDF service tests
-    runs-on: ubuntu-latest
+    # Runner épinglé : ubuntu-latest passe à 26.04, où Python 3.12.8 (aligné sur le Dockerfile) n'est pas fourni.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: pdf-service
