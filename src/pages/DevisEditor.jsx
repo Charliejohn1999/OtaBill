@@ -118,6 +118,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const subtitle = existing?.subtitle || prefill?.subtitle || "";
   const showSubtitle = false;
   const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
+  const [clientReference, setClientReference] = useState(existing?.clientReference || "");
   const [validityMode, setValidityMode] = useState(existing?.validityMode || prefill?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
     return existing?.validityDate ? toDateInput(existing.validityDate) : "";
@@ -244,6 +245,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     const d = {
       clientId, amount: total, status,
       date: issueDateInput, payment, legal, pdfSettings,
+      clientReference: clientReference.trim() || null,
       subtitle: subtitle || null, showSubtitle,
       validityMode, validityDate: validityMode === "CUSTOM" ? (validityDate || null) : null,
       lines: validLines.map(l => ({ label: l.label, description: l.description || "", qty: Number(l.qty), price: Number(l.price), unit: normalizeUnit(l.unit), vatRateCode: l.vatRateCode || null })),
@@ -330,7 +332,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
 
   const autoSaveFirstRun = useRef(true);
   const aiDraftMarkedRef = useRef(false);
-  const formSignature = JSON.stringify({ clientId, issueDateInput, payment, legal, validityMode, validityDate, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, issueDateInput, clientReference, payment, legal, validityMode, validityDate, pdfSettings, lines });
   const formSignatureRef = useRef(formSignature);
   formSignatureRef.current = formSignature;
   useEffect(() => {
@@ -365,7 +367,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
-    subtitle, showSubtitle, validityMode, validityDate,
+    subtitle, showSubtitle, validityMode, validityDate, clientReference,
   };
 
   const openPreview = async () => {
@@ -491,6 +493,18 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                       style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
                     />
                   </div>
+                </div>
+                <div>
+                  <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Référence client <span style={{ color: "var(--faint)" }}>(optionnel)</span></label>
+                  <input
+                    type="text"
+                    value={clientReference}
+                    onChange={e => setClientReference(e.target.value)}
+                    maxLength={100}
+                    placeholder="Exemple : numéro de commande du client"
+                    className="w-full px-3 py-2 rounded-xl text-sm outline-none"
+                    style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
+                  />
                 </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Validité du devis</label>

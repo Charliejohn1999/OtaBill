@@ -28,7 +28,7 @@ export function PdfPreviewModal({ blobUrl, fileName, onClose }) {
         </>
       }
     >
-      <div style={{ height: "min(70vh, 700px)", margin: "-16px -20px", background: "#525659" }}>
+      <div style={{ height: "min(70vh, 700px)", margin: "-16px -20px", background: "var(--bg-app)" }}>
         <iframe src={blobUrl} title="Aperçu PDF" style={{ width: "100%", height: "100%", border: "none" }} />
       </div>
     </DialogShell>

@@ -47,6 +47,7 @@ type DevisBody = {
   date?: string | null;
   payment?: string | null;
   legal?: string | null;
+  clientReference?: string | null;
   subtitle?: string | null;
   showSubtitle?: boolean;
   validityMode?: string | null;
@@ -128,6 +129,7 @@ const devisBodySchema = {
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
+    clientReference: { type: ["string", "null"], maxLength: 100 },
     subtitle: { type: ["string", "null"] },
     showSubtitle: { type: "boolean" },
     validityMode: { type: ["string", "null"], enum: [...VALIDITY_MODES, null] },
@@ -147,6 +149,7 @@ const pdfPreviewBodySchema = {
     date: { type: ["string", "null"] },
     payment: { type: ["string", "null"] },
     legal: { type: ["string", "null"] },
+    clientReference: { type: ["string", "null"], maxLength: 100 },
     subtitle: { type: ["string", "null"] },
     showSubtitle: { type: "boolean" },
     validityMode: { type: ["string", "null"] },
@@ -304,6 +307,7 @@ export function makeDevisRoutes(
             issueDate: new Date(),
             payment: body.payment,
             legal: body.legal,
+            clientReference: body.clientReference?.trim() || null,
             subtitle: body.subtitle ?? null,
             showSubtitle: body.showSubtitle ?? true,
             validityMode: parseValidityMode(body.validityMode),
@@ -435,6 +439,7 @@ export function makeDevisRoutes(
             date: body.date,
             payment: body.payment,
             legal: body.legal,
+            clientReference: body.clientReference === undefined ? undefined : (body.clientReference?.trim() || null),
             subtitle: body.subtitle,
             showSubtitle: body.showSubtitle,
             validityMode: parseValidityMode(body.validityMode),

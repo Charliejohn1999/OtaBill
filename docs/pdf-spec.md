@@ -51,7 +51,7 @@ Deux colonnes :
 Dates :
 
 - Facture : `Date d'emission` + `Date d'echeance`
-- Devis : `Date d'emission` + `Date de validite`
+- Devis : `Date d'emission` + `Date de validite`, puis `Reference client` si le devis porte une reference (champ `clientReference`, optionnel)
 
 ### 4. Tableau des lignes
 
@@ -142,7 +142,7 @@ Le payload PDF consomme :
 - **User/emetteur** : name, company, address, postalCode, city, country, siret, vatNumber, iban, qrIban, bic, bankName, email, phone, countryCode, defaultCurrency, vatRegime.
 - **Client** : name, contact, email, phone, address, postalCode, city, country, siret, vatNumber.
 - **Contrat** : `contractVersion: 2`, `currency` obligatoire.
-- **Document** : number, date, status/kind, amount, payment, legal, subtitle, showSubtitle, dueDate/due ou validityDays/validityMonths/validityDate.
+- **Document** : number, date, status/kind, amount, payment, legal, clientReference (devis, optionnel), subtitle, showSubtitle, dueDate/due ou validityDays/validityMonths/validityDate.
 - **Lignes** : label, description, quantity, unitPrice, unit, vatRateCode.
 - **DocumentSettings** : toggles de visibilite, couleur, logo, footer, RIB, mentions.
 - **pdfSettings** par document : overrides locaux supportes.

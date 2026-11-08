@@ -204,3 +204,13 @@ def test_logo_bank_footer_passthrough():
     assert ctx["logo"].startswith("data:image/png")
     assert ctx["footer"] == "Merci de votre confiance"
     assert ctx["bank"]["iban"].startswith("CH93")
+
+
+def test_client_reference_devis_only():
+    payload = _load("devis.json")
+    assert build_context(payload)["client_reference"] is None
+    payload["document"]["clientReference"] = "  CMD-4521 "
+    assert build_context(payload)["client_reference"] == "CMD-4521"
+    facture = _load("facture.json")
+    facture["document"]["clientReference"] = "CMD-4521"
+    assert build_context(facture)["client_reference"] is None

@@ -101,6 +101,7 @@ export function buildPreviewBody(type, params = {}) {
   } else {
     body.validityMode = params.validityMode || null;
     body.validityDate = params.validityDate || null;
+    body.clientReference = params.clientReference || null;
   }
   return body;
 }

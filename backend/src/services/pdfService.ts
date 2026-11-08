@@ -57,6 +57,7 @@ export type PdfPreviewInput = {
   date?: string | null;
   payment?: string | null;
   legal?: string | null;
+  clientReference?: string | null;
   subtitle?: string | null;
   showSubtitle?: boolean;
   validityMode?: string | null;
@@ -384,6 +385,7 @@ export async function generateDocumentPdf(
       amount: fromCents(devis.amountCts),
       payment: devis.payment,
       legal: devis.legal,
+      clientReference: devis.clientReference,
       subtitle: devis.subtitle,
       showSubtitle: devis.showSubtitle,
       validityDays: validity.validityDays,
@@ -480,6 +482,7 @@ export async function generateDocumentPdfPreview(
     legal: input.legal ?? null,
     subtitle: input.subtitle ?? null,
     showSubtitle: input.showSubtitle ?? true,
+    ...(docType === "devis" ? { clientReference: input.clientReference ?? null } : {}),
     lines: serializePreviewLines(input.lines ?? []),
   };
   if (docType === "facture") {

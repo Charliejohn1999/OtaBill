@@ -9,6 +9,7 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
 {
   "docType": "devis" | "facture",
   "document": { number, date, amount, payment, legal, subtitle, showSubtitle,
+                clientReference? (devis),
                 dueDate?, due?, validityDays?, validityMonths?, sourceQuote?,
                 lines: [{ label, description, quantity, unitPrice, unit? }] },
   "client":  { name, contact?, email?, phone?, address?, postalCode?, city?,
@@ -252,6 +253,8 @@ def build_context(payload: dict) -> dict:
         or "30 jours"
     )
 
+    client_reference = ((document.get("clientReference") or "").strip() or None) if not is_facture else None
+
     show_accord = (not is_facture) and bool(settings.get("showApprovalMention", True))
 
     return {
@@ -259,6 +262,7 @@ def build_context(payload: dict) -> dict:
         "currency": currency,
         "number": document.get("number") or "",
         "title": title,
+        "client_reference": client_reference,
         "issue_date": issue_date,
         "due_label": due_label,
         "due_date": due_date,
