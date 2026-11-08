@@ -148,7 +148,7 @@ export function PdfCanvasPreview({ getBlob, serialized, disabled = false, deboun
       {canGenerate && error && !current && (
         <div className="absolute inset-0 grid place-items-center">
           <div className="flex flex-col items-center gap-1.5">
-            <AlertCircle size={20} style={{ color: "#ef4444" }} />
+            <AlertCircle size={20} style={{ color: "var(--danger)" }} />
             <span className="text-[11px]" style={{ color: "var(--faint)" }}>Aperçu indisponible</span>
           </div>
         </div>

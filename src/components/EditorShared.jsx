@@ -446,7 +446,7 @@ export function DocPreview({ type, params, disabled }) {
           serialized={serialized}
           debounce={700}
           className="rounded-lg"
-          style={{ background: "#e9edf2", aspectRatio: "210/297" }}
+          style={{ background: "var(--bg-app-2)", aspectRatio: "210/297" }}
           placeholder={
             <div className="text-center px-6">
               <div className="text-sm" style={{ color: "var(--faint)" }}>Corrigez la date de validité pour voir l'aperçu.</div>
