@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { BRAND_ASSETS } from "@/components/BrandMark";
 import { AnimatedGroup } from "@/components/ui/animated-group";
 import { LandingSections } from "@/components/landing/LandingSections";
 import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
@@ -12,7 +13,6 @@ import "../styles/landing.css";
  * jetons (rouge suisse) scopés sous .otb-landing dans styles/landing.css.
  */
 
-const A = "/landing/assets";
 
 // Variantes d'entrée premium : flou + léger déplacement, ressort doux.
 const heroVariants = {
@@ -68,7 +68,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
       {/* Navigation : barre flottante translucide */}
       <header data-nav="" className="otb-nav">
         <div data-nav-bar="" className="otb-nav__bar">
-          <a href="#" className="otb-nav__logo"><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" /></a>
+          <a href="#" className="otb-nav__logo"><img src={BRAND_ASSETS.lockup} alt="OtaBill" /></a>
           <nav data-nav-links="" className="otb-nav__links">
             <a href="#features">Fonctionnalités</a>
             <a href="#cycle">Comment ça marche</a>
@@ -86,7 +86,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
           {/* Contenu central */}
           <AnimatedGroup variants={heroVariants} className="otb-hero-copy">
             <div style={{ display: "flex", justifyContent: "center" }}>
-              <span className="otb-hero-icon"><img src={`${A}/otarie-symbol.svg`} alt="" width="72" height="72" /></span>
+              <span className="otb-hero-icon"><img src={BRAND_ASSETS.symbol} alt="" width="72" height="72" /></span>
             </div>
             <h1 className="otb-hero-title">
               Devis, factures, relances.

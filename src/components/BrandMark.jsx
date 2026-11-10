@@ -2,12 +2,14 @@ import React from "react";
 import otarieLockupUrl from "../../OtaBill Design System/assets/logo/otarie-lockup.svg";
 import otarieLockupDarkUrl from "../../OtaBill Design System/assets/logo/otarie-lockup-dark.svg";
 import otarieMarkUrl from "../../OtaBill Design System/assets/logo/otarie-mark.svg";
+import otarieSymbolUrl from "../../OtaBill Design System/assets/logo/otarie-symbol.svg";
 import { WORDMARK_PATHS, WORDMARK_WIDTH } from "./brandPaths";
 
 export const BRAND_ASSETS = {
   lockup: otarieLockupUrl,
   lockupDark: otarieLockupDarkUrl,
   mark: otarieMarkUrl,
+  symbol: otarieSymbolUrl,
 };
 
 export function BrandMark({ size = 36, className = "", style, ...props }) {
