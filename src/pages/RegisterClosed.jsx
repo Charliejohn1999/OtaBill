@@ -1,4 +1,5 @@
 import React from "react";
+import { BRAND_ASSETS } from "../components/BrandMark";
 import "../styles/landing.css";
 
 /**
@@ -47,7 +48,7 @@ export function RegisterClosed({ onGoLogin, onGoLanding }) {
         />
         <div style={{ position: "relative" }}>
           <img
-            src="/landing/assets/otarie-mark.svg"
+            src={BRAND_ASSETS.mark}
             alt=""
             style={{ width: "52px", height: "52px", borderRadius: "14px", boxShadow: "var(--shadow-md)", margin: "0 auto" }}
           />

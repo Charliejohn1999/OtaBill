@@ -1,4 +1,5 @@
 import React from "react";
+import { BRAND_ASSETS, BrandInlineLockup } from "@/components/BrandMark";
 
 /**
  * LandingSections — tout ce qui suit le héros de la landing.
@@ -10,7 +11,6 @@ import React from "react";
  * TVA suisse, conversion devis → facture, relances, Otarie IA qui propose.
  */
 
-const A = "/landing/assets";
 
 const Icon = ({ d, size = 20, sw = 1.8 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{ __html: d }} />
@@ -264,7 +264,7 @@ export function LandingSections() {
       <section id="otarie" className="otb-sec">
         <div className="otb-ai">
           <div className="otb-ai__text">
-            <div className="otb-ai__badge"><img src={`${A}/otarie-mark.svg`} alt="" width="22" height="22" />Otarie IA</div>
+            <div className="otb-ai__badge"><img src={BRAND_ASSETS.mark} alt="" width="22" height="22" />Otarie IA</div>
             <h2 className="otb-h2 otb-h2--inv">Un copilote qui propose. <span>Vous décidez.</span></h2>
             <p>Otarie lit vos devis, factures et clients pour répondre à vos questions et préparer le travail. Chaque proposition attend votre confirmation.</p>
             <ul>
@@ -275,7 +275,7 @@ export function LandingSections() {
             <div className="otb-ai__note"><Icon d={I.shield} size={16} />Lecture limitée à votre compte. Aucun envoi, aucune suppression, aucun paiement.</div>
           </div>
           <div className="otb-chat" aria-hidden="true">
-            <div className="otb-chat__bar"><img src={`${A}/otarie-mark.svg`} alt="" width="26" height="26" /><b>Otarie</b><span>en ligne</span></div>
+            <div className="otb-chat__bar"><img src={BRAND_ASSETS.mark} alt="" width="26" height="26" /><b>Otarie</b><span>en ligne</span></div>
             <div className="otb-chat__msg otb-chat__msg--me">Qui ne m'a pas encore payé ce mois-ci ?</div>
             <div className="otb-chat__msg">Deux factures sont en retard : <b>F-2026-029</b> (Café du Marché, CHF 1 280.00) et <b>F-2026-027</b> (Studio Hélice, CHF 640.00). Je prépare une relance pour la première ?</div>
             <div className="otb-chat__proposal">
@@ -307,7 +307,7 @@ export function LandingSections() {
       {/* Appel final */}
       <section id="join" className="otb-sec">
         <div className="otb-frame otb-final">
-          <span className="otb-hero-icon otb-final__icon"><img src={`${A}/otarie-symbol.svg`} alt="" width="64" height="64" /></span>
+          <span className="otb-hero-icon otb-final__icon"><img src={BRAND_ASSETS.symbol} alt="" width="64" height="64" /></span>
           <h2 className="otb-h2 otb-h2--xl">Moins d'administratif. <span>Plus de temps pour vos clients.</span></h2>
           <p className="otb-lead">Rejoignez les premiers indépendants romands qui facturent avec OtaBill.</p>
           <div className="otb-final__ctas">
@@ -321,7 +321,7 @@ export function LandingSections() {
       <footer className="otb-foot">
         <div className="otb-foot__top">
           <div className="otb-foot__brand">
-            <img src={`${A}/otarie-lockup.svg`} alt="OtaBill" />
+            <BrandInlineLockup symbol={38} text={22} gap={9} />
             <p>Devis, factures et relances pour les indépendants de Suisse romande, avec Otarie IA comme copilote.</p>
           </div>
           <nav className="otb-foot__cols" aria-label="Pied de page">
