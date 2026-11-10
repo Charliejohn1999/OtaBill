@@ -1,14 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { AnimatedGroup } from "@/components/ui/animated-group";
 import { LandingSections } from "@/components/landing/LandingSections";
-import { HeroBackdrop, backdropFromUrl } from "@/components/landing/HeroBackdrop";
+import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
 import "../styles/landing.css";
 
 /**
  * LandingPage — page marketing publique d'OtaBill.
  *
- * Navigation flottante, héros à cadre pointillé et cartes flottantes (entrée
- * animée via AnimatedGroup), puis les sections de LandingSections. Styles et
+ * Navigation flottante, héros sur mosaïque animée (HeroBackdrop), entrée
+ * animée via AnimatedGroup, puis les sections de LandingSections. Styles et
  * jetons (rouge suisse) scopés sous .otb-landing dans styles/landing.css.
  */
 
@@ -32,7 +32,6 @@ const heroVariants = {
 };
 export function LandingPage({ onGoLogin, onGoRegister }) {
   const rootRef = useRef(null);
-  const [fond] = useState(backdropFromUrl);
 
   // Navigation : "Connexion" → login, CTA "Rejoindre" → register, ancres → scroll.
   useEffect(() => {
@@ -64,29 +63,6 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     return () => root.removeEventListener("click", onClick);
   }, [onGoLogin, onGoRegister]);
 
-  // Légère parallaxe souris sur les couches de fond (ciel + montagnes).
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (matchMedia("(max-width:860px)").matches) return;
-    const layers = Array.from(root.querySelectorAll("[data-px-bg]"));
-    if (!layers.length) return;
-    let tx = 0, ty = 0, cx = 0, cy = 0, raf = 0;
-    const onMove = (e) => { tx = e.clientX / innerWidth - 0.5; ty = e.clientY / innerHeight - 0.5; };
-    const loop = () => {
-      cx += (tx - cx) * 0.06; cy += (ty - cy) * 0.06;
-      for (const el of layers) {
-        const d = parseFloat(el.dataset.depth || 0);
-        el.style.transform = `translate3d(${(cx * d * 40).toFixed(1)}px,${(cy * d * 30).toFixed(1)}px,0)`;
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    addEventListener("mousemove", onMove, { passive: true });
-    raf = requestAnimationFrame(loop);
-    return () => { removeEventListener("mousemove", onMove); cancelAnimationFrame(raf); };
-  }, []);
-
   return (
     <div ref={rootRef} className="otb-landing" data-ota-root="" style={{ minHeight: "100vh" }}>
       {/* Navigation : barre flottante translucide */}
@@ -105,57 +81,8 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
 
       {/* HERO */}
       <section data-hero="" className="otb-hero">
-        <div className={`otb-hero-frame otb-hero-frame--${fond}`}>
-          <HeroBackdrop variant={fond} />
-          {/* Cartes flottantes */}
-          <div className="otb-float otb-float--tl" data-px-bg="" data-depth="0.5" aria-hidden="true">
-            <div className="otb-fcard otb-fcard--quote">
-              <div className="otb-fcard__eyebrow">Devis D-2026-014</div>
-              <div className="otb-fcard__title">Atelier Lumen, Lausanne</div>
-              <div className="otb-fcard__amount">CHF 4 860.00</div>
-              <div className="otb-fcard__row"><span className="otb-badge otb-badge--success otb-badge--sm">Accepté</span><span className="otb-fcard__muted">il y a 2 min</span></div>
-            </div>
-            <span className="otb-chip otb-chip--check"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
-          </div>
-
-          <div className="otb-float otb-float--tr" data-px-bg="" data-depth="0.4" aria-hidden="true">
-            <span className="otb-chip otb-chip--timer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2" /><path d="M10 2h4" /></svg></span>
-            <div className="otb-folder">
-              <div className="otb-folder__label">Échéances</div>
-              <div className="otb-fcard otb-fcard--inner">
-                <div className="otb-fcard__title">Facture F-2026-031</div>
-                <div className="otb-fcard__muted">Studio Nord · relance prête</div>
-                <div className="otb-fcard__muted otb-fcard__tiny">Échéance</div>
-                <span className="otb-time">30 nov. · dans 3 jours</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="otb-float otb-float--bl" data-px-bg="" data-depth="0.6" aria-hidden="true">
-            <div className="otb-folder">
-              <div className="otb-folder__label">Paiements du mois</div>
-              <div className="otb-fcard otb-fcard--inner">
-                <div className="otb-prow"><span className="otb-num otb-num--ok">12</span><span className="otb-prow__name">Encaissé</span><span className="otb-prow__val">CHF 12 480</span></div>
-                <div className="otb-bar"><i style={{ width: "78%" }} /></div>
-              </div>
-              <div className="otb-fcard otb-fcard--inner">
-                <div className="otb-prow"><span className="otb-num otb-num--wait">3</span><span className="otb-prow__name">En attente</span><span className="otb-prow__val">CHF 3 520</span></div>
-                <div className="otb-bar otb-bar--wait"><i style={{ width: "22%" }} /></div>
-              </div>
-            </div>
-          </div>
-
-          <div className="otb-float otb-float--br" data-px-bg="" data-depth="0.45" aria-hidden="true">
-            <div className="otb-folder">
-              <div className="otb-folder__label">Envoi et encaissement</div>
-              <div className="otb-tiles">
-                <span className="otb-tile" style={{ color: "var(--coral-500)" }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg></span>
-                <span className="otb-tile" style={{ color: "var(--ota-navy-900)" }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" /></svg></span>
-                <span className="otb-tile" style={{ color: "var(--brand)" }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 22h18" /><path d="M6 18v-7M10 18v-7M14 18v-7M18 18v-7" /><path d="m12 2 8 5H4z" /></svg></span>
-              </div>
-            </div>
-          </div>
-
+        <div className="otb-hero-frame otb-hero-frame--cases">
+          <HeroBackdrop />
           {/* Contenu central */}
           <AnimatedGroup variants={heroVariants} className="otb-hero-copy">
             <div style={{ display: "flex", justifyContent: "center" }}>
