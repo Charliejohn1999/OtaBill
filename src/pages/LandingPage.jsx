@@ -391,32 +391,6 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     return () => root.removeEventListener("click", onClick);
   }, [onGoLogin, onGoRegister]);
 
-  // Barre de navigation : repli en "pill" flottante au scroll.
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const bar = root.querySelector("[data-nav-bar]");
-    if (!bar) return;
-    const updateNav = () => {
-      if (window.scrollY > 14) {
-        bar.style.marginTop = "12px"; bar.style.height = "54px";
-        bar.style.background = "rgba(255,255,255,.82)";
-        bar.style.backdropFilter = "saturate(160%) blur(12px)";
-        bar.style.webkitBackdropFilter = "saturate(160%) blur(12px)";
-        bar.style.boxShadow = "0 12px 34px -16px rgba(20,30,55,.30)";
-        bar.style.borderColor = "var(--border)"; bar.style.borderRadius = "16px";
-      } else {
-        bar.style.marginTop = "0px"; bar.style.height = "64px";
-        bar.style.background = "transparent";
-        bar.style.backdropFilter = "none"; bar.style.webkitBackdropFilter = "none";
-        bar.style.boxShadow = "none"; bar.style.borderColor = "transparent"; bar.style.borderRadius = "0px";
-      }
-    };
-    updateNav();
-    addEventListener("scroll", updateNav, { passive: true });
-    return () => removeEventListener("scroll", updateNav);
-  }, []);
-
   // Légère parallaxe souris sur les couches de fond (ciel + montagnes).
   useEffect(() => {
     const root = rootRef.current;
@@ -440,27 +414,19 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
     return () => { removeEventListener("mousemove", onMove); cancelAnimationFrame(raf); };
   }, []);
 
-  const navLink = {
-    position: "relative", padding: "9px 14px", borderRadius: "10px",
-    font: "var(--fw-medium) 14px/1 var(--font-sans)", color: "var(--text-muted)", background: "transparent",
-  };
-
   return (
     <div ref={rootRef} className="otb-landing" data-ota-root="" style={{ minHeight: "100vh" }}>
-      {/* Navigation */}
-      <header data-nav="" style={{ position: "sticky", top: 0, zIndex: 40, padding: "0 16px" }}>
-        <div data-nav-bar="" style={{ maxWidth: "1240px", margin: "0 auto", padding: "0 12px 0 16px", height: "72px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "24px", border: "1px solid transparent", borderRadius: 0, background: "transparent", transition: "background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),margin .4s cubic-bezier(.22,1,.36,1),border-radius .4s" }}>
-          <a href="#" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" style={{ height: "46px", display: "block" }} /></a>
-          <nav data-nav-links="" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <a href="#features" style={navLink}>Fonctionnalités</a>
-            <a href="#cycle" style={navLink}>Comment ça marche</a>
-            <a href="#otarie" style={navLink}>Otarie IA</a>
-            <a href="#activite" style={navLink}>Tableau de bord</a>
+      {/* Navigation : barre flottante translucide */}
+      <header data-nav="" className="otb-nav">
+        <div data-nav-bar="" className="otb-nav__bar">
+          <a href="#" className="otb-nav__logo"><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" /></a>
+          <nav data-nav-links="" className="otb-nav__links">
+            <a href="#features">Fonctionnalités</a>
+            <a href="#cycle">Comment ça marche</a>
+            <a href="#otarie">Otarie IA</a>
+            <a href="#activite">Tableau de bord</a>
           </nav>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
-            <a href="#" data-nav="login" style={{ padding: "9px 12px", borderRadius: "10px", font: "var(--fw-medium) 15px/1 var(--font-sans)", color: "var(--text-muted)" }}>Connexion</a>
-            <a className="otb-btn otb-btn--secondary otb-nav-cta" href="#join" data-nav="register">Essayer gratuitement</a>
-          </div>
+          <a href="#" data-nav="login" className="otb-nav__cta">Se connecter</a>
         </div>
       </header>
 
@@ -526,7 +492,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
               <span>Tout avance tout seul.</span>
             </h1>
             <p className="otb-hero-sub">
-              OtaBill prépare vos documents, suit vos paiements et relance au bon moment. Conçu pour les indépendants de Suisse romande.
+              OtaBill prépare vos documents, suit vos paiements et relance au bon moment. Conçu pour les indépendants de <span style={{ whiteSpace: "nowrap" }}>Suisse romande<span className="otb-flag" role="img" aria-label="Suisse"><svg viewBox="0 0 32 32" width="18" height="18" aria-hidden="true"><rect width="32" height="32" rx="5" fill="#DA291C" /><path d="M13 6h6v7h7v6h-7v7h-6v-7H6v-6h7z" fill="#fff" /></svg></span></span>
             </p>
             <div style={{ margin: "34px 0 0", display: "flex", justifyContent: "center" }}>
               <a className="otb-btn otb-btn--primary otb-hero-cta" href="#join" data-nav="register">Commencer gratuitement</a>
