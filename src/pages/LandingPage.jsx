@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from "react";
 import { AnimatedGroup } from "@/components/ui/animated-group";
-import { InvoiceAnatomy } from "@/components/landing/InvoiceAnatomy";
 import "../styles/landing.css";
 
 /**
@@ -337,7 +336,7 @@ function restHtml() {
 <footer style="margin-top:96px;border-top:1px solid var(--border);background:#fff">
   <div style="max-width:1180px;margin:0 auto;padding:48px 24px;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:32px">
     <div>
-      <img src="${A}/otarie-lockup.svg" alt="OtaBill" style="height:30px">
+      <img src="${A}/otarie-lockup.svg" alt="OtaBill" style="height:44px">
       <p style="margin:16px 0 0;max-width:280px;font:var(--fw-regular) 14px/1.55 var(--font-sans);color:var(--text-muted)">La facturation et le suivi de votre activité, réunis dans un outil clair, avec Otarie IA comme copilote.</p>
     </div>
     <div>
@@ -451,10 +450,10 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
       {/* Navigation */}
       <header data-nav="" style={{ position: "sticky", top: 0, zIndex: 40, padding: "0 16px" }}>
         <div data-nav-bar="" style={{ maxWidth: "1240px", margin: "0 auto", padding: "0 12px 0 16px", height: "72px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "24px", border: "1px solid transparent", borderRadius: 0, background: "transparent", transition: "background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),margin .4s cubic-bezier(.22,1,.36,1),border-radius .4s" }}>
-          <a href="#" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" style={{ height: "34px", display: "block" }} /></a>
+          <a href="#" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" style={{ height: "46px", display: "block" }} /></a>
           <nav data-nav-links="" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
             <a href="#features" style={navLink}>Fonctionnalités</a>
-            <a href="#anatomie" style={navLink}>La facture</a>
+            <a href="#cycle" style={navLink}>Comment ça marche</a>
             <a href="#otarie" style={navLink}>Otarie IA</a>
             <a href="#activite" style={navLink}>Tableau de bord</a>
           </nav>
@@ -520,7 +519,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
           {/* Contenu central */}
           <AnimatedGroup variants={heroVariants} className="otb-hero-copy">
             <div style={{ display: "flex", justifyContent: "center" }}>
-              <span className="otb-hero-icon"><img src={`${A}/otarie-mark.svg`} alt="" width="64" height="64" /></span>
+              <span className="otb-hero-icon"><img src={`${A}/otarie-symbol.svg`} alt="" width="72" height="72" /></span>
             </div>
             <h1 className="otb-hero-title">
               Devis, factures, relances.
@@ -536,9 +535,6 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
           </AnimatedGroup>
         </div>
       </section>
-
-      {/* Anatomie d'une facture (3D) */}
-      <InvoiceAnatomy />
 
 
       {/* Sections suivantes (fidèles à la maquette) */}
