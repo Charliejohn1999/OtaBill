@@ -293,7 +293,7 @@ export function LoginPage({ onLogin, onGoRegister, dark, setDark }) {
 const FEATURES = [
   { Icon: FileCheck2, tone: "red", title: "Devis vers facture", meta: "En un clic",
     text: "Le devis accepté devient facture sans ressaisie. Client, lignes, conditions et devise sont repris." },
-  { Icon: QrCode, tone: "navy", title: "QR-facture", meta: "Format SIX",
+  { Icon: QrCode, tone: "dark", title: "QR-facture", meta: "Format SIX",
     text: "Chaque facture en CHF reçoit sa section de paiement. Avec un QR-IBAN, la référence est calculée pour vous." },
   { Icon: Sparkles, tone: "ball", title: "Otarie IA", meta: "Votre copilote",
     text: "Otarie prépare brouillons de devis et relances. Rien n'est créé ni envoyé sans votre accord." },
