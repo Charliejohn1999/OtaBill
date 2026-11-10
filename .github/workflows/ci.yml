@@ -191,7 +191,8 @@ jobs:
 
   e2e:
     name: Critical Playwright flows
-    runs-on: ubuntu-latest
+    # Runner épinglé : Playwright ne fournit pas Chromium pour ubuntu 26.04 (ubuntu-latest).
+    runs-on: ubuntu-24.04
     needs: [frontend, backend, pdf-service]
     services:
       postgres:
