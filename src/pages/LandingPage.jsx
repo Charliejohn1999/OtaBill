@@ -146,7 +146,7 @@ function restHtml() {
       </div>
     </div>
     <div style="display:flex;justify-content:center;align-items:flex-end;gap:0;position:relative">
-      <div aria-hidden="true" style="position:absolute;inset:6% 8%;background:radial-gradient(50% 50% at 50% 45%,rgba(14,156,138,.12),transparent 72%);filter:blur(8px);pointer-events:none"></div>
+      <div aria-hidden="true" style="position:absolute;inset:6% 8%;background:radial-gradient(50% 50% at 50% 45%,rgba(218,41,28,.12),transparent 72%);filter:blur(8px);pointer-events:none"></div>
       <div style="position:relative;z-index:2;width:236px;border-radius:38px;background:#fff;border:1px solid var(--border);box-shadow:0 40px 80px -34px rgba(20,30,55,.42),0 0 0 1px rgba(255,255,255,.6);padding:9px;transform:translateY(8px) rotate(-3deg)">
         <div style="border-radius:30px;overflow:hidden;background:var(--bg-app);border:1px solid var(--border-subtle)">
           <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 16px 4px;font:var(--fw-semibold) 11px/1 var(--font-sans);color:var(--text-strong)"><span>9:41</span>${statusSvg()}</div>
@@ -233,7 +233,7 @@ function restHtml() {
 <section style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div data-2col style="display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center">
     <div style="position:relative;display:flex;flex-direction:column;gap:16px;max-width:460px;margin:0 auto;padding:14px 6px">
-      <div aria-hidden="true" style="position:absolute;inset:-6% -2%;background:radial-gradient(42% 44% at 28% 22%, rgba(46,107,255,.10),transparent 70%),radial-gradient(46% 46% at 76% 80%, rgba(14,156,138,.12),transparent 72%);filter:blur(6px);pointer-events:none"></div>
+      <div aria-hidden="true" style="position:absolute;inset:-6% -2%;background:radial-gradient(42% 44% at 28% 22%, rgba(46,107,255,.10),transparent 70%),radial-gradient(46% 46% at 76% 80%, rgba(218,41,28,.12),transparent 72%);filter:blur(6px);pointer-events:none"></div>
 
       <div style="position:relative;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:15px;padding:16px 18px;background:#fff;border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-md);transform:translateX(-8px)">
         <span style="position:relative;width:46px;height:46px;border-radius:13px;background:var(--info-subtle);color:var(--info-fg);display:inline-flex;align-items:center;justify-content:center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4"/><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2Z"/></svg><span style="position:absolute;right:-5px;bottom:-5px;width:21px;height:21px;border-radius:50%;background:var(--ota-electric);color:#fff;border:2px solid #fff;display:inline-flex;align-items:center;justify-content:center"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/></svg></span></span>
@@ -318,7 +318,7 @@ function restHtml() {
 <!-- FINAL CTA -->
 <section id="join" style="max-width:1180px;margin:0 auto;padding:118px 24px 0">
   <div style="position:relative;overflow:hidden;border-radius:24px;border:1px solid var(--border);background:#fff;box-shadow:var(--shadow-lg);padding:64px 40px;text-align:center">
-    <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(60% 120% at 50% 0%, rgba(14,156,138,.10) 0%, rgba(14,156,138,0) 60%);pointer-events:none"></div>
+    <div aria-hidden="true" style="position:absolute;inset:0;background:radial-gradient(60% 120% at 50% 0%, rgba(218,41,28,.10) 0%, rgba(218,41,28,0) 60%);pointer-events:none"></div>
     <div style="position:relative">
       <img src="${A}/otarie-mark.svg" alt="" style="width:54px;height:54px;border-radius:14px;box-shadow:var(--shadow-md);margin:0 auto">
       <h2 style="margin:22px auto 0;max-width:640px;font:var(--fw-semibold) clamp(28px,3.6vw,40px)/1.1 var(--font-sans);letter-spacing:-0.025em;color:var(--text-strong);text-wrap:balance">Votre activité mérite mieux qu'un tableur bricolé.</h2>

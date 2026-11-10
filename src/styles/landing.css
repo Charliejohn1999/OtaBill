@@ -11,6 +11,10 @@
   --teal-50:#ECFAF6; --teal-100:#D2F2EB; --teal-200:#A6E7DA; --teal-300:#6BD6C2;
   --teal-400:#2DBBA4; --teal-500:#0E9C8A; --teal-600:#0B8377; --teal-700:#0A6A61;
   --teal-800:#0A554E; --teal-900:#093E39;
+  /* Rouge suisse : couleur de marque de la landing, accordée au logo (otarie rouge) */
+  --swiss-50:#FEF2F1; --swiss-100:#FDE1DE; --swiss-200:#FAC3BD; --swiss-300:#F4968C;
+  --swiss-400:#EA5F51; --swiss-500:#DA291C; --swiss-600:#BC2016; --swiss-700:#9A1A12;
+  --swiss-800:#7A1610; --swiss-900:#5C110C;
 
   --gray-0:#FFFFFF; --gray-25:#FBFCFD; --gray-50:#F6F8FA; --gray-100:#EEF1F4;
   --gray-150:#E5E9ED; --gray-200:#DCE1E7; --gray-300:#C3CAD2; --gray-400:#9AA3AE;
@@ -30,9 +34,9 @@
   --violet-500:#7C6BF5; --sky-500:#22B8E6;
 
   /* ---- Semantic aliases ---- */
-  --brand:var(--teal-500); --brand-hover:var(--teal-600); --brand-active:var(--teal-700);
-  --brand-subtle:var(--teal-50); --brand-subtle-2:var(--teal-100); --brand-border:var(--teal-200);
-  --brand-fg:var(--teal-700); --on-brand:#FFFFFF;
+  --brand:var(--swiss-500); --brand-hover:var(--swiss-600); --brand-active:var(--swiss-700);
+  --brand-subtle:var(--swiss-50); --brand-subtle-2:var(--swiss-100); --brand-border:var(--swiss-200);
+  --brand-fg:var(--swiss-700); --on-brand:#FFFFFF;
 
   --ai-from:var(--coral-400); --ai-to:var(--pink-500);
   --ai-grad:linear-gradient(135deg, var(--coral-400) 0%, var(--pink-500) 100%);
@@ -44,10 +48,10 @@
   --surface-sunken:var(--gray-50); --surface-hover:var(--gray-50); --surface-active:var(--gray-100);
 
   --text-strong:var(--gray-900); --text-body:var(--gray-800); --text-muted:var(--gray-500);
-  --text-subtle:var(--gray-400); --text-link:var(--teal-600);
+  --text-subtle:var(--gray-400); --text-link:var(--swiss-600);
 
   --border:var(--gray-150); --border-strong:var(--gray-200); --border-subtle:var(--gray-100);
-  --divider:var(--gray-100); --ring:rgba(14,156,138,0.35);
+  --divider:var(--gray-100); --ring:rgba(218,41,28,0.35);
 
   --success:var(--green-500); --success-fg:var(--green-700); --success-subtle:var(--green-100);
   --warning:var(--amber-500); --warning-fg:var(--amber-700); --warning-subtle:var(--amber-100);
@@ -155,8 +159,8 @@
 .otb-btn:active{ transform:translateY(0.5px); }
 .otb-btn--sm{ --_h:var(--control-h-sm); padding:0 10px; font-size:var(--fs-body-sm); border-radius:var(--radius-sm); }
 .otb-btn--lg{ --_h:var(--control-h-lg); padding:0 18px; font-size:var(--fs-body-lg); }
-.otb-btn--primary{ background:var(--brand); color:var(--on-brand); box-shadow:var(--shadow-xs); }
-.otb-btn--primary:hover{ background:var(--brand-hover); }
+.otb-btn--primary,.otb-landing a.otb-btn--primary{ background:var(--brand); color:var(--on-brand); box-shadow:var(--shadow-xs); }
+.otb-btn--primary:hover,.otb-landing a.otb-btn--primary:hover{ background:var(--brand-hover); color:var(--on-brand); }
 .otb-btn--primary:active{ background:var(--brand-active); }
 .otb-btn--secondary{ background:var(--surface); color:var(--text-strong); border-color:var(--border-strong); box-shadow:var(--shadow-xs); }
 .otb-btn--secondary:hover{ background:var(--surface-hover); border-color:var(--gray-300); }
@@ -272,7 +276,7 @@
 }
 .otb-landing .otb-hero-cta{
   --_h:60px; padding:0 34px; font-size:19px; border-radius:var(--radius-lg);
-  color:var(--on-brand); box-shadow:0 14px 34px -10px rgba(14,156,138,.55), var(--shadow-sm);
+  color:var(--on-brand); box-shadow:0 14px 34px -10px rgba(218,41,28,.55), var(--shadow-sm);
 }
 .otb-landing .otb-hero-cta:hover{ color:var(--on-brand); }
 .otb-landing .otb-hero-trust{ margin-top:18px; font:var(--fw-regular) 13px/1 var(--font-sans); color:var(--text-subtle); }
