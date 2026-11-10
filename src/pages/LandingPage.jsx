@@ -418,7 +418,7 @@ function restHtml() {
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px;font:var(--fw-regular) 14px/1 var(--font-sans);color:var(--text-muted)"><a href="#">Mentions légales</a><a href="#">Confidentialité</a><a href="#">Conditions générales</a></div>
     </div>
   </div>
-  <div style="border-top:1px solid var(--border)"><div style="max-width:1180px;margin:0 auto;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font:var(--fw-regular) 12.5px/1 var(--font-sans);color:var(--text-subtle)"><span>OtaBill — La gestion qui laisse respirer.</span><span>© 2026 OtaBill · Fait en France</span></div></div>
+  <div style="border-top:1px solid var(--border)"><div style="max-width:1180px;margin:0 auto;padding:18px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font:var(--fw-regular) 12.5px/1 var(--font-sans);color:var(--text-subtle)"><span>OtaBill — La gestion qui laisse respirer.</span><span>© 2026 OtaBill · Fait en Suisse · Conçu par <a href="https://hiboot.ch" target="_blank" rel="noopener" title="Hiboot, studio digital en Suisse romande" style="color:var(--text-muted);text-decoration:underline;text-underline-offset:2px">Hiboot</a></span></div></div>
 </footer>
 `;
 }
