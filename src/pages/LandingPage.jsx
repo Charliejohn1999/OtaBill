@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { ArrowRight } from "lucide-react";
 import { AnimatedGroup } from "@/components/ui/animated-group";
+import { InvoiceAnatomy } from "@/components/landing/InvoiceAnatomy";
 import "../styles/landing.css";
 
 /**
@@ -35,23 +35,6 @@ const heroVariants = {
     },
   },
 };
-const sceneVariants = {
-  container: {
-    hidden: {},
-    visible: { transition: { delayChildren: 0.6 } },
-  },
-  item: {
-    hidden: { opacity: 0, filter: "blur(14px)", y: 28, scale: 0.98 },
-    visible: {
-      opacity: 1,
-      filter: "blur(0px)",
-      y: 0,
-      scale: 1,
-      transition: { type: "spring", bounce: 0.2, duration: 1.8 },
-    },
-  },
-};
-
 // OtarieOrb — réplique statique du composant React du Design System.
 function orb(size, state) {
   const r = (n) => Math.round(n);
@@ -100,54 +83,6 @@ function statusSvg() {
 }
 
 // Le tableau de bord "app" mis en avant dans le héros (construit en CSS).
-function dashboardHtml() {
-  return `
-<div style="position:relative;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:0 50px 100px -40px rgba(20,30,55,.5),0 0 0 1px rgba(255,255,255,.6);overflow:hidden">
-  <div style="display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid var(--border)">
-    <span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span><span style="width:8px;height:8px;border-radius:50%;background:var(--gray-200)"></span>
-    <div style="margin-left:8px;display:flex;align-items:center;gap:8px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:16px;height:16px;border-radius:5px;background:var(--brand);display:inline-block"></span>OtaBill</div>
-    <div style="margin-left:auto;display:flex;align-items:center;gap:7px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--ai-grad-soft);border:1px solid rgba(255,122,92,.22);font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--ai-fg)">${orb(14, "idle")}Otarie</div>
-  </div>
-  <div style="display:grid;grid-template-columns:148px 1fr">
-    <div style="border-right:1px solid var(--border);padding:13px 11px;display:flex;flex-direction:column;gap:2px">
-      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:8px;background:var(--brand-subtle);font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--brand-fg)"><span style="width:13px;height:13px;border-radius:3px;background:var(--brand)"></span>Aperçu</div>
-      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Factures</div>
-      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Devis</div>
-      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Clients</div>
-      <div style="display:flex;align-items:center;gap:9px;padding:7px 9px;font:var(--fw-medium) 12px/1 var(--font-sans);color:var(--text-muted)"><span style="width:13px;height:13px;border-radius:3px;border:1.5px solid var(--gray-300)"></span>Paiements</div>
-    </div>
-    <div style="padding:14px 14px 16px">
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px">
-        <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Encaissé</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">28 940 €</div><div style="margin-top:5px;font:var(--fw-semibold) 10px/1 var(--font-sans);color:var(--success-fg)">+12 %</div></div>
-        <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">À encaisser</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;white-space:nowrap;color:var(--gray-900)">4 580 €</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">6 factures</div></div>
-        <div style="border:1px solid var(--border);border-radius:9px;padding:11px"><div style="font:var(--fw-medium) 9.5px/1 var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-subtle)">Devis</div><div style="margin-top:7px;font:var(--fw-semibold) 17px/1 var(--font-mono);letter-spacing:-0.01em;color:var(--gray-900)">6</div><div style="margin-top:5px;font:var(--fw-regular) 10px/1 var(--font-sans);color:var(--text-muted)">en attente</div></div>
-      </div>
-      <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;padding:13px">
-        <div style="display:flex;align-items:center;justify-content:space-between"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Revenus</span><span style="font:var(--fw-medium) 10px/1 var(--font-mono);color:var(--text-muted)">6 mois</span></div>
-        <svg viewBox="0 0 420 110" width="100%" height="84" style="margin-top:10px;display:block" preserveAspectRatio="none">
-          <defs><linearGradient id="hdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--brand)" stop-opacity=".18"/><stop offset="1" stop-color="var(--brand)" stop-opacity="0"/></linearGradient></defs>
-          <line x1="0" y1="37" x2="420" y2="37" stroke="var(--chart-grid)" stroke-width="1"/><line x1="0" y1="74" x2="420" y2="74" stroke="var(--chart-grid)" stroke-width="1"/>
-          <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20 L420 110 L0 110 Z" fill="url(#hdg)"/>
-          <path d="M0 84 L84 66 L168 72 L252 44 L336 50 L420 20" fill="none" stroke="var(--brand)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="420" cy="20" r="3.5" fill="var(--brand)" stroke="#fff" stroke-width="2"/>
-        </svg>
-      </div>
-      <div style="margin-top:10px;border:1px solid var(--border);border-radius:9px;overflow:hidden">
-        <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px;border-bottom:1px solid var(--divider)"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">INV-2025-0143</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Studio Marin</span>${badge("success", "Payé")}</div>
-        <div style="display:grid;grid-template-columns:1.3fr 1fr auto;gap:10px;align-items:center;padding:10px 13px"><span style="font:var(--fw-medium) 11px/1 var(--font-mono);color:var(--text-body)">Q-2025-014</span><span style="font:var(--fw-medium) 11.5px/1 var(--font-sans);color:var(--text-strong)">Atelier Nord</span>${badge("warning", "En attente")}</div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div style="position:absolute;z-index:9;bottom:-22px;left:-26px;display:flex;align-items:center;gap:11px;padding:12px 14px;background:#fff;border:1px solid var(--brand-border);border-radius:14px;box-shadow:0 22px 44px -18px rgba(20,30,55,.4)">
-  <span style="width:34px;height:34px;border-radius:10px;background:var(--brand-subtle);color:var(--brand);display:inline-flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span>
-  <div style="display:flex;flex-direction:column;gap:2px"><span style="font:var(--fw-semibold) 12px/1 var(--font-sans);color:var(--text-strong)">Paiement reçu</span><span style="font-family:var(--font-mono);font-size:13.5px;font-weight:600;color:var(--brand);white-space:nowrap">2 450,00 €</span></div>
-</div>
-`;
-}
-
-// Sections sous le héros (fonctionnalités → footer), fidèles à la maquette.
 function restHtml() {
   return `
 <!-- FEATURES -->
@@ -426,7 +361,6 @@ function restHtml() {
 export function LandingPage({ onGoLogin, onGoRegister }) {
   const rootRef = useRef(null);
   const restRef = useRef(restHtml());
-  const dashRef = useRef(dashboardHtml());
 
   // Navigation : "Connexion" → login, CTA "Rejoindre" → register, ancres → scroll.
   useEffect(() => {
@@ -514,93 +448,98 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
 
   return (
     <div ref={rootRef} className="otb-landing" data-ota-root="" style={{ minHeight: "100vh" }}>
-      {/* Bandeau d'annonce */}
-      <a href="#join" data-nav="register" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", height: "40px", background: "var(--ota-navy-800)", color: "#fff", font: "var(--fw-medium) 13px/1 var(--font-sans)", letterSpacing: "-0.005em" }}>
-        <span style={{ display: "inline-flex", width: "7px", height: "7px", borderRadius: "50%", background: "var(--ota-sky)", boxShadow: "0 0 0 4px rgba(57,169,255,.18)" }} />
-        <span style={{ opacity: 0.9 }}>OtaBill ouvre bientôt ses portes.</span>
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "5px", color: "#fff", fontWeight: 600 }}>
-          Rejoindre les premiers utilisateurs
-          <ArrowRight size={14} />
-        </span>
-      </a>
-
       {/* Navigation */}
       <header data-nav="" style={{ position: "sticky", top: 0, zIndex: 40, padding: "0 16px" }}>
-        <div data-nav-bar="" style={{ maxWidth: "1180px", margin: "0 auto", padding: "0 12px 0 16px", height: "64px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "24px", border: "1px solid transparent", borderRadius: 0, background: "transparent", transition: "background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),border-radius .4s,margin-top .4s cubic-bezier(.22,1,.36,1)" }}>
-          <a href="#" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" style={{ height: "28px", display: "block" }} /></a>
-          <nav data-nav-links="" style={{ display: "flex", alignItems: "center", gap: "2px" }}>
+        <div data-nav-bar="" style={{ maxWidth: "1240px", margin: "0 auto", padding: "0 12px 0 16px", height: "72px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "24px", border: "1px solid transparent", borderRadius: 0, background: "transparent", transition: "background .4s cubic-bezier(.22,1,.36,1),box-shadow .4s cubic-bezier(.22,1,.36,1),border-color .4s,height .4s cubic-bezier(.22,1,.36,1),margin .4s cubic-bezier(.22,1,.36,1),border-radius .4s" }}>
+          <a href="#" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}><img src={`${A}/otarie-lockup.svg`} alt="OtaBill" style={{ height: "34px", display: "block" }} /></a>
+          <nav data-nav-links="" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
             <a href="#features" style={navLink}>Fonctionnalités</a>
-            <a href="#cycle" style={navLink}>Comment ça marche</a>
+            <a href="#anatomie" style={navLink}>La facture</a>
             <a href="#otarie" style={navLink}>Otarie IA</a>
             <a href="#activite" style={navLink}>Tableau de bord</a>
           </nav>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
-            <a href="#" data-nav="login" style={{ padding: "9px 12px", borderRadius: "10px", font: "var(--fw-medium) 14px/1 var(--font-sans)", color: "var(--text-body)" }}>Connexion</a>
-            <a className="otb-btn otb-btn--primary otb-btn--sm" href="#join" data-nav="register">Rejoindre</a>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0 }}>
+            <a href="#" data-nav="login" style={{ padding: "9px 12px", borderRadius: "10px", font: "var(--fw-medium) 15px/1 var(--font-sans)", color: "var(--text-muted)" }}>Connexion</a>
+            <a className="otb-btn otb-btn--secondary otb-nav-cta" href="#join" data-nav="register">Essayer gratuitement</a>
           </div>
         </div>
       </header>
 
       {/* HERO */}
-      <section data-hero="" style={{ position: "relative", overflow: "hidden", isolation: "isolate", zIndex: 0, background: "linear-gradient(180deg,#E7F0F0 0%,#EEF3F2 32%,var(--bg-app) 72%)" }}>
-        {/* Halos premium */}
-        <div aria-hidden="true" data-px-bg="" data-depth="0.3" style={{ position: "absolute", inset: "-4% -2% 18% -2%", zIndex: 1, background: `url('${A}/hero/sky.webp') center top/cover no-repeat`, opacity: 0.9, WebkitMaskImage: "linear-gradient(180deg,#000 0%,#000 52%,transparent 92%)", maskImage: "linear-gradient(180deg,#000 0%,#000 52%,transparent 92%)", pointerEvents: "none" }} />
-        <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 1, opacity: 0.7, pointerEvents: "none", background: "radial-gradient(38rem 26rem at 18% 8%, hsla(170,84%,34%,.14), transparent 70%), radial-gradient(34rem 24rem at 82% 4%, hsla(199,89%,48%,.12), transparent 72%)" }} />
-        <div aria-hidden="true" style={{ position: "absolute", inset: 0, zIndex: 1, background: "linear-gradient(180deg,rgba(247,249,251,0) 30%,rgba(247,249,251,.35) 70%,var(--bg-app) 100%)", pointerEvents: "none" }} />
+      <section data-hero="" className="otb-hero">
+        <div className="otb-hero-frame">
+          {/* Cartes flottantes */}
+          <div className="otb-float otb-float--tl" data-px-bg="" data-depth="0.5" aria-hidden="true">
+            <div className="otb-fcard otb-fcard--quote">
+              <div className="otb-fcard__eyebrow">Devis D-2026-014</div>
+              <div className="otb-fcard__title">Atelier Lumen, Lausanne</div>
+              <div className="otb-fcard__amount">CHF 4 860.00</div>
+              <div className="otb-fcard__row"><span className="otb-badge otb-badge--success otb-badge--sm">Signé</span><span className="otb-fcard__muted">il y a 2 min</span></div>
+            </div>
+            <span className="otb-chip otb-chip--check"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
+          </div>
 
-        <div data-hero-inner="" style={{ position: "relative", zIndex: 5, maxWidth: "1180px", margin: "0 auto", padding: "60px 24px 72px" }}>
-          <AnimatedGroup variants={heroVariants} className="otb-hero-copy" >
+          <div className="otb-float otb-float--tr" data-px-bg="" data-depth="0.4" aria-hidden="true">
+            <span className="otb-chip otb-chip--timer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2 2" /><path d="M10 2h4" /></svg></span>
+            <div className="otb-folder">
+              <div className="otb-folder__label">Échéances</div>
+              <div className="otb-fcard otb-fcard--inner">
+                <div className="otb-fcard__title">Facture F-2026-031</div>
+                <div className="otb-fcard__muted">Studio Nord · relance prête</div>
+                <div className="otb-fcard__muted otb-fcard__tiny">Échéance</div>
+                <span className="otb-time">30 nov. · dans 3 jours</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="otb-float otb-float--bl" data-px-bg="" data-depth="0.6" aria-hidden="true">
+            <div className="otb-folder">
+              <div className="otb-folder__label">Paiements du mois</div>
+              <div className="otb-fcard otb-fcard--inner">
+                <div className="otb-prow"><span className="otb-num otb-num--ok">12</span><span className="otb-prow__name">Encaissé</span><span className="otb-prow__val">CHF 12 480</span></div>
+                <div className="otb-bar"><i style={{ width: "78%" }} /></div>
+              </div>
+              <div className="otb-fcard otb-fcard--inner">
+                <div className="otb-prow"><span className="otb-num otb-num--wait">3</span><span className="otb-prow__name">En attente</span><span className="otb-prow__val">CHF 3 520</span></div>
+                <div className="otb-bar otb-bar--wait"><i style={{ width: "22%" }} /></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="otb-float otb-float--br" data-px-bg="" data-depth="0.45" aria-hidden="true">
+            <div className="otb-folder">
+              <div className="otb-folder__label">Envoi et encaissement</div>
+              <div className="otb-tiles">
+                <span className="otb-tile" style={{ color: "var(--coral-500)" }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" /></svg></span>
+                <span className="otb-tile" style={{ color: "var(--ota-navy-900)" }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3" /></svg></span>
+                <span className="otb-tile" style={{ color: "var(--brand)" }}><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 22h18" /><path d="M6 18v-7M10 18v-7M14 18v-7M18 18v-7" /><path d="m12 2 8 5H4z" /></svg></span>
+              </div>
+            </div>
+          </div>
+
+          {/* Contenu central */}
+          <AnimatedGroup variants={heroVariants} className="otb-hero-copy">
             <div style={{ display: "flex", justifyContent: "center" }}>
-              <a href="#otarie" className="otb-pill">
-                <span>Nouveau · Assistant Otarie IA intégré</span>
-                <span className="otb-pill__sep" />
-                <span className="otb-pill__ico">
-                  <span className="otb-pill__row">
-                    <span className="otb-pill__cell"><ArrowRight size={13} /></span>
-                    <span className="otb-pill__cell"><ArrowRight size={13} /></span>
-                  </span>
-                </span>
-              </a>
+              <span className="otb-hero-icon"><img src={`${A}/otarie-mark.svg`} alt="" width="64" height="64" /></span>
             </div>
-            <h1 style={{ margin: "26px auto 0", maxWidth: "18ch", font: "var(--fw-semibold) clamp(40px,5.6vw,68px)/1.0 var(--font-sans)", letterSpacing: "-0.04em", color: "var(--text-strong)", textAlign: "center", textWrap: "balance" }}>
-              Vos devis, vos factures, votre activité. <span style={{ color: "var(--brand)" }}>Au même endroit.</span>
+            <h1 className="otb-hero-title">
+              Devis, factures, relances.
+              <span>Tout avance tout seul.</span>
             </h1>
-            <p style={{ margin: "22px auto 0", maxWidth: "480px", font: "var(--fw-regular) clamp(16px,1.6vw,18px)/1.55 var(--font-sans)", color: "var(--text-muted)", textAlign: "center", textWrap: "pretty" }}>
-              Créez vos documents, suivez vos paiements et gardez une vue claire sur votre activité — sans tableurs dispersés ni logiciel compliqué.
+            <p className="otb-hero-sub">
+              OtaBill prépare vos documents, suit vos paiements et relance au bon moment. Conçu pour les indépendants de Suisse romande.
             </p>
-            <div style={{ margin: "30px 0 0", display: "flex", alignItems: "center", justifyContent: "center", gap: "12px", flexWrap: "wrap" }}>
-              <a className="otb-btn otb-btn--primary otb-btn--lg" href="#join" data-nav="register">Rejoindre les premiers utilisateurs</a>
-              <a className="otb-btn otb-btn--ghost otb-btn--lg" href="#cycle">Voir comment ça fonctionne</a>
+            <div style={{ margin: "34px 0 0", display: "flex", justifyContent: "center" }}>
+              <a className="otb-btn otb-btn--primary otb-hero-cta" href="#join" data-nav="register">Commencer gratuitement</a>
             </div>
-            <div style={{ margin: "28px auto 0", display: "flex", justifyContent: "center" }}>
-              <div style={{ display: "inline-flex", alignItems: "stretch", borderTop: "1px solid var(--border)" }}>
-                <div style={{ padding: "16px 22px 0", borderRight: "1px solid var(--border)" }}>
-                  <div style={{ font: "var(--fw-semibold) 13px/1 var(--font-sans)", color: "var(--text-body)" }}>Aucune carte</div>
-                  <div style={{ marginTop: "5px", font: "var(--fw-regular) 12px/1.3 var(--font-sans)", color: "var(--text-muted)" }}>requise pour tester</div>
-                </div>
-                <div style={{ padding: "16px 22px 0" }}>
-                  <div style={{ font: "var(--fw-semibold) 13px/1 var(--font-sans)", color: "var(--text-body)" }}>Prêt en 2 min</div>
-                  <div style={{ marginTop: "5px", font: "var(--fw-regular) 12px/1.3 var(--font-sans)", color: "var(--text-muted)" }}>sans configuration</div>
-                </div>
-              </div>
-            </div>
-          </AnimatedGroup>
-
-          {/* Cadre application (entrée décalée) */}
-          <AnimatedGroup variants={sceneVariants}>
-            <div style={{ position: "relative", width: "min(760px,100%)", margin: "56px auto 0" }}>
-              <div style={{ position: "relative", borderRadius: "18px", padding: "6px", background: "linear-gradient(180deg, rgba(255,255,255,.7), rgba(255,255,255,.15))", border: "1px solid var(--border)", boxShadow: "var(--shadow-xl)" }}>
-                <div style={{ position: "relative" }} dangerouslySetInnerHTML={{ __html: dashRef.current }} />
-              </div>
-            </div>
+            <div className="otb-hero-trust">Aucune carte bancaire · QR-facture suisse incluse</div>
           </AnimatedGroup>
         </div>
-
-        {/* Silhouettes de montagnes + fondu */}
-        <img data-px-bg="" data-depth="0.6" aria-hidden="true" src={`${A}/hero/mountains-front-left.webp`} alt="" style={{ position: "absolute", left: "-3%", bottom: "-1%", width: "38%", maxWidth: "540px", zIndex: 2, pointerEvents: "none" }} />
-        <img data-px-bg="" data-depth="0.7" aria-hidden="true" src={`${A}/hero/mountains-front-right.webp`} alt="" style={{ position: "absolute", right: "-3%", bottom: "-1%", width: "38%", maxWidth: "540px", zIndex: 2, pointerEvents: "none" }} />
-        <div aria-hidden="true" style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: "120px", zIndex: 3, background: "linear-gradient(180deg,transparent,var(--bg-app))", pointerEvents: "none" }} />
       </section>
+
+      {/* Anatomie d'une facture (3D) */}
+      <InvoiceAnatomy />
+
 
       {/* Sections suivantes (fidèles à la maquette) */}
       <div dangerouslySetInnerHTML={{ __html: restRef.current }} />
