@@ -44,31 +44,6 @@ export const Icons = {
   admin: (p) => <_I {...p}><path d="M12 2.75 19 5.5v5.5c0 4.4-2.9 8.3-7 9.75-4.1-1.45-7-5.35-7-9.75V5.5l7-2.75Z"/><path d="M9.2 11.8l2 2 3.6-3.8"/></_I>,
 };
 
-export function OtaMark({ size = 38, radius = 12 }) {
-  const r = radius * (108 / 36);
-  return (
-    <svg width={size} height={size} viewBox="0 0 120 120" fill="none" aria-label="OtaBill" style={{ display: "block" }}>
-      <defs>
-        <linearGradient id="otm-tile" x1="14" y1="8" x2="106" y2="112" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#3E6BFF"/><stop offset=".55" stopColor="#173461"/><stop offset="1" stopColor="#0E1F3D"/>
-        </linearGradient>
-        <radialGradient id="otm-hi" cx=".34" cy=".26" r=".7">
-          <stop stopColor="#fff" stopOpacity=".4"/><stop offset="1" stopColor="#fff" stopOpacity="0"/>
-        </radialGradient>
-      </defs>
-      <rect x="6" y="6" width="108" height="108" rx={r} fill="url(#otm-tile)"/>
-      <rect x="6" y="6" width="108" height="108" rx={r} fill="url(#otm-hi)"/>
-      <path d="M48 49 Q60 44 72 49 Q75 57 60 64 Q45 57 48 49 Z" fill="#fff"/>
-      <path d="M60 64 L60 72" stroke="#fff" strokeWidth="5" strokeLinecap="round"/>
-      <path d="M60 72 C60 82 47 84 39 76" stroke="#fff" strokeWidth="5" strokeLinecap="round" fill="none"/>
-      <path d="M60 72 C60 82 73 84 81 76" stroke="#fff" strokeWidth="5" strokeLinecap="round" fill="none"/>
-      <g stroke="#7FA6FF" strokeWidth="3.4" strokeLinecap="round" fill="none">
-        <path d="M46 66 Q30 63 18 65"/><path d="M74 66 Q90 63 102 65"/>
-      </g>
-    </svg>
-  );
-}
-
 export function OtarieOrb({ size = 40, state = "idle" }) {
   const uid = React.useId().replace(/:/g, "");
 

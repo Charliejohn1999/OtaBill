@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
-import { Icons, OtaMark, OtarieOrb } from "./Icons";
+import { Icons, OtarieOrb } from "./Icons";
+import { BrandMark, BrandWordmark } from "./BrandMark";
 
 export const NAV = [
   { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
@@ -35,12 +36,11 @@ const SIDEBAR_CSS = `
 
 .sb__top{display:flex; align-items:center; gap:11px; padding:18px 16px 14px}
 .sb__brand{display:flex; align-items:center; gap:11px; min-width:0; flex:1}
-.sb__mark{flex:none; border-radius:13px; transition:transform .4s var(--spring);
-  box-shadow:0 8px 20px -8px rgba(46,107,255,.5)}
+.sb__mark{flex:none; border-radius:9px; transition:transform .4s var(--spring);
+  box-shadow:0 8px 20px -8px rgba(218,41,28,.5)}
 .sb__mark:hover{transform:rotate(-7deg) scale(1.06)}
 .sb__wm{min-width:0; overflow:hidden; white-space:nowrap}
-.sb__name{font-weight:700; font-size:17px; letter-spacing:-.04em; color:var(--text-strong); line-height:1.05}
-.sb__name b{background:var(--accent-grad); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.sb__name{color:var(--text-strong); line-height:0; padding-bottom:3px}
 .sb__sub{font-size:11px; color:var(--text-subtle); font-weight:450; margin-top:2px; letter-spacing:0}
 .sb__burger{flex:none; width:32px; height:32px; display:grid; place-items:center; border:none; cursor:pointer;
   background:transparent; color:var(--text-muted); border-radius:9px; transition:.16s}
@@ -142,9 +142,9 @@ export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
     <aside className={"sb" + (rail ? " is-rail" : "")}>
       <div className="sb__top">
         <div className="sb__brand">
-          <div className="sb__mark"><OtaMark size={40} /></div>
+          <div className="sb__mark"><BrandMark size={40} /></div>
           <div className="sb__wm">
-            <div className="sb__name">Ota<b>Bill</b></div>
+            <div className="sb__name"><BrandWordmark height={19} /></div>
             <div className="sb__sub">Devis &amp; factures · IA</div>
           </div>
         </div>
