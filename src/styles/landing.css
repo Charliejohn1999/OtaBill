@@ -634,3 +634,24 @@
 .otb-landing .otb-timeline__step.is-done .otb-timeline__dot{ background:var(--brand-subtle); }
 .otb-landing .otb-kpi b{ white-space:nowrap; }
 @media (max-width:760px){ .otb-landing .otb-kpi{ padding:14px; } .otb-landing .otb-kpi b{ font-size:19px; } }
+
+/* Fonds animés du héros (HeroBackdrop) */
+.otb-landing .otb-backdrop{
+  position:absolute; inset:0; width:100%; height:100%; z-index:0; pointer-events:none; display:block;
+  -webkit-mask-image:radial-gradient(48% 42% at 50% 46%, rgba(0,0,0,.35) 0%, #000 100%);
+  mask-image:radial-gradient(48% 42% at 50% 46%, rgba(0,0,0,.35) 0%, #000 100%);
+}
+.otb-landing .otb-hero-frame--points,
+.otb-landing .otb-hero-frame--relief,
+.otb-landing .otb-hero-frame--cases{
+  background:radial-gradient(60% 55% at 50% 48%, var(--surface) 0%, rgba(255,255,255,0) 72%), var(--gray-25);
+}
+.otb-landing .otb-backdrop--aurore{ overflow:hidden; -webkit-mask-image:none; mask-image:none; }
+.otb-landing .otb-aurore{ position:absolute; width:46%; aspect-ratio:1; border-radius:50%; filter:blur(70px); opacity:.15; will-change:transform; }
+.otb-landing .otb-aurore--a{ left:-6%; top:-18%; background:var(--brand); animation:otb-aurore-a 22s ease-in-out infinite alternate; }
+.otb-landing .otb-aurore--b{ right:-8%; top:-6%; background:var(--amber-500); opacity:.18; animation:otb-aurore-b 26s ease-in-out infinite alternate; }
+.otb-landing .otb-aurore--c{ left:28%; bottom:-38%; background:var(--ota-navy-800); opacity:.12; animation:otb-aurore-c 30s ease-in-out infinite alternate; }
+@keyframes otb-aurore-a{ to{ transform:translate(38%,22%) scale(1.15); } }
+@keyframes otb-aurore-b{ to{ transform:translate(-30%,30%) scale(.9); } }
+@keyframes otb-aurore-c{ to{ transform:translate(20%,-28%) scale(1.2); } }
+@media (prefers-reduced-motion: reduce){ .otb-landing .otb-aurore{ animation:none !important; } }

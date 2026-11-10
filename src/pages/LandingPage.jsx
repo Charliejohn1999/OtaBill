@@ -1,6 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatedGroup } from "@/components/ui/animated-group";
 import { LandingSections } from "@/components/landing/LandingSections";
+import { HeroBackdrop, backdropFromUrl } from "@/components/landing/HeroBackdrop";
 import "../styles/landing.css";
 
 /**
@@ -31,6 +32,7 @@ const heroVariants = {
 };
 export function LandingPage({ onGoLogin, onGoRegister }) {
   const rootRef = useRef(null);
+  const [fond] = useState(backdropFromUrl);
 
   // Navigation : "Connexion" → login, CTA "Rejoindre" → register, ancres → scroll.
   useEffect(() => {
@@ -103,7 +105,8 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
 
       {/* HERO */}
       <section data-hero="" className="otb-hero">
-        <div className="otb-hero-frame">
+        <div className={`otb-hero-frame otb-hero-frame--${fond}`}>
+          <HeroBackdrop variant={fond} />
           {/* Cartes flottantes */}
           <div className="otb-float otb-float--tl" data-px-bg="" data-depth="0.5" aria-hidden="true">
             <div className="otb-fcard otb-fcard--quote">
