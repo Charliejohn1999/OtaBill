@@ -54,3 +54,14 @@ export function BrandWordmark({ height = 18, className = "", style, ...props }) 
     </svg>
   );
 }
+
+// Otarie + lettrage côte à côte, lettrage posé sur la ligne de sol de
+// l'otarie (mêmes proportions que le header OtaScout : 32 px / 19 px).
+export function BrandInlineLockup({ symbol = 32, text = 19, gap = 8, className = "", style }) {
+  return (
+    <span className={className} style={{ display: "inline-flex", alignItems: "flex-end", gap, ...style }}>
+      <img src={otarieSymbolUrl} alt="" width={symbol} height={symbol} style={{ display: "block" }} />
+      <BrandWordmark height={text} style={{ marginBottom: Math.round(text * 0.16) }} />
+    </span>
+  );
+}

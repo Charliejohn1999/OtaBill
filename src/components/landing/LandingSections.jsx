@@ -1,5 +1,5 @@
 import React from "react";
-import { BRAND_ASSETS } from "@/components/BrandMark";
+import { BRAND_ASSETS, BrandInlineLockup } from "@/components/BrandMark";
 
 /**
  * LandingSections — tout ce qui suit le héros de la landing.
@@ -321,7 +321,7 @@ export function LandingSections() {
       <footer className="otb-foot">
         <div className="otb-foot__top">
           <div className="otb-foot__brand">
-            <img src={BRAND_ASSETS.lockup} alt="OtaBill" />
+            <BrandInlineLockup symbol={38} text={22} gap={9} />
             <p>Devis, factures et relances pour les indépendants de Suisse romande, avec Otarie IA comme copilote.</p>
           </div>
           <nav className="otb-foot__cols" aria-label="Pied de page">

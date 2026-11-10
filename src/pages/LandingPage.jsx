@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from "react";
-import { BRAND_ASSETS } from "@/components/BrandMark";
+import { BRAND_ASSETS, BrandInlineLockup } from "@/components/BrandMark";
 import { AnimatedGroup } from "@/components/ui/animated-group";
 import { LandingSections } from "@/components/landing/LandingSections";
 import { HeroBackdrop } from "@/components/landing/HeroBackdrop";
@@ -68,7 +68,7 @@ export function LandingPage({ onGoLogin, onGoRegister }) {
       {/* Navigation : barre flottante translucide */}
       <header data-nav="" className="otb-nav">
         <div data-nav-bar="" className="otb-nav__bar">
-          <a href="#" className="otb-nav__logo"><img src={BRAND_ASSETS.lockup} alt="OtaBill" /></a>
+          <a href="#" className="otb-nav__logo" aria-label="OtaBill"><BrandInlineLockup /></a>
           <nav data-nav-links="" className="otb-nav__links">
             <a href="#features">Fonctionnalités</a>
             <a href="#cycle">Comment ça marche</a>
