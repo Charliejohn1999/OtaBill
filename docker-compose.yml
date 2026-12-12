@@ -156,11 +156,11 @@ services:
     pids_limit: 512
     logging: *default-logging
 
-  pdf-service:
+  pdf-service: &pdf-service
+    container_name: otabill-pdf-service
     image: ${OTABILL_IMAGE_REPOSITORY:-otabill}/pdf-service:${OTABILL_IMAGE_TAG:-local}
     build:
       context: ./pdf-service
-    container_name: otabill-pdf-service
     restart: unless-stopped
     init: true
     expose: ["8000"]
@@ -181,6 +181,11 @@ services:
     cpus: ${PDF_CPU_LIMIT:-2.0}
     pids_limit: 256
     logging: *default-logging
+
+  pdf-backup:
+    <<: *pdf-service
+    container_name: otabill-pdf-backup
+    profiles: ["pdf-ha"]
 
   migrate:
     image: ${OTABILL_IMAGE_REPOSITORY:-otabill}/backend:${OTABILL_IMAGE_TAG:-local}
@@ -210,6 +215,7 @@ services:
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
       AI_CHAT_EFFORT: ${AI_CHAT_EFFORT:-medium}
+      PDF_BACKUP_URL: ${PDF_BACKUP_URL:-}
       PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
       FRONTEND_URL: ${FRONTEND_URL:-https://otabill.com}
       EMAIL_FROM: ${EMAIL_FROM:-OtaBill <onboarding@resend.dev>}

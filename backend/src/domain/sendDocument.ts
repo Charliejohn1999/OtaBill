@@ -26,6 +26,7 @@ type SendInput = {
   idempotencyKey: string;
   // Lien vers la page publique du document, ajouté au corps de l'email.
   publicUrl?: string | null;
+  reminderLease?: { id: string; status: string; updatedAt: Date };
   publicAccess?: { tokenHash: string } | null;
 };
 
@@ -140,10 +141,17 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     }
   }
 
-  const claim = await prisma.emailMessage.updateMany({
+  const claimEmail = (db: any) => db.emailMessage.updateMany({
     where: { id: record.id, status: { in: ["queued", "failed"] } },
     data: { status: "sending", attempts: { increment: 1 }, lastAttemptAt: new Date(), error: null },
   });
+  // Verrouiller la réservation dans la même transaction que le passage à
+  // sending. Un ancien worker ne peut plus reprendre un essai après expiration.
+  const lease = input.reminderLease;
+  const claim = lease ? await prisma.$transaction(async (tx: any) => {
+    const owned = await tx.reminder.updateMany({ where: lease, data: { updatedAt: lease.updatedAt } });
+    return owned.count === 1 ? claimEmail(tx) : { count: 0 };
+  }) : await claimEmail(prisma);
   if (claim.count !== 1) {
     const current = await prisma.emailMessage.findUnique({ where: { id: record.id } });
     return { record: current ?? record, sent: current?.status === "sent", replayed: true };

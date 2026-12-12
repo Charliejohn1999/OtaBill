@@ -127,18 +127,25 @@ export function buildApp() {
     checks.missingMigrations = database.missingMigrations.length;
     checks.failedMigrations = database.failedMigrations.length;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(config.pdfServiceTimeoutMs, 3000));
-    try {
-      const response = await fetch(`${config.pdfServiceUrl}/health`, { signal: controller.signal });
-      checks.pdf = response.ok ? "ok" : `http-${response.status}`;
-    } catch {
-      checks.pdf = "error";
-    } finally {
-      clearTimeout(timer);
+    async function probePdf(url: string) {
+      try {
+        const response = await fetch(`${url}/health`, {
+          signal: AbortSignal.timeout(Math.ceil(Math.min(config.pdfServiceTimeoutMs, 3000))),
+          redirect: "error",
+        });
+        await response.body?.cancel();
+        return response.ok ? "ok" : `http-${response.status}`;
+      } catch {
+        return "error";
+      }
     }
-
-    const ready = checks.database === "ok" && checks.migrations === "ok" && checks.pdf === "ok"
+    const [primary, backup] = await Promise.all([
+      probePdf(config.pdfServiceUrl),
+      config.pdfBackupUrl ? probePdf(config.pdfBackupUrl) : undefined,
+    ]);
+    checks.pdf = primary;
+    if (backup) checks.pdfBackup = backup;
+    const ready = checks.database === "ok" && checks.migrations === "ok" && (primary === "ok" || backup === "ok")
       && (config.nodeEnv !== "production" || checks.email === "configured");
     return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not-ready", checks });
   });

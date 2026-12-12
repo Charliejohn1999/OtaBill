@@ -1,7 +1,7 @@
 import { PgBoss } from "pg-boss";
 import { config } from "../config.js";
 import { createMailer } from "./mailer.js";
-import { processDueReminders } from "../domain/reminders.js";
+import { processDueReminders, reconcileDeliveredReminders } from "../domain/reminders.js";
 
 // File de relances via pg-boss (Postgres déjà présent — pas d'infra distribuée
 // supplémentaire). Un job récurrent balaie les factures échues et délègue au
@@ -29,11 +29,12 @@ export async function startReminderQueue(prisma: any, log: any): Promise<PgBoss 
   await boss.createQueue(QUEUE);
 
   const mailer = createMailer();
-  // Retry avec backoff exponentiel : une passe qui échoue est rejouée sans
-  // risque de doublon (le moteur est idempotent).
+  // pg-boss rejoue les pannes globales. Les erreurs isolées sont journalisées
+  // puis réévaluées à la prochaine passe.
   await boss.work(QUEUE, { batchSize: 1 }, async () => {
-    const result = await processDueReminders(prisma, mailer, {});
-    log.info(result, "Relances : passe terminée");
+    const repaired = await reconcileDeliveredReminders(prisma);
+    const result = await processDueReminders(prisma, mailer, { log });
+    log.info({ ...result, repaired }, "Relances : passe terminée");
   });
 
   await boss.schedule(QUEUE, config.remindersCron, undefined, {

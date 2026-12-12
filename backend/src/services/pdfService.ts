@@ -1,3 +1,4 @@
+import { recordPdfAttempt } from "./runtimeMetrics.js";
 import type { PrismaClient } from "@prisma/client";
 import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
@@ -22,8 +23,8 @@ export class PdfDocumentNotFoundError extends Error {
 }
 
 export class PdfServiceError extends Error {
-  constructor(message: string, public readonly status?: number) {
-    super(message);
+  constructor(message: string, public readonly status?: number, options?: ErrorOptions) {
+    super(message, options);
   }
 }
 
@@ -200,34 +201,47 @@ function pdfTimeoutMs() {
 }
 
 /** Appelle le microservice WeasyPrint et renvoie les octets du PDF. */
-async function renderPayload(payload: Record<string, unknown>): Promise<Buffer> {
-  const timeoutMs = pdfTimeoutMs();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-  let response: Response;
-  try {
-    response = await fetch(`${config.pdfServiceUrl}/render`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if ((error as Error).name === "AbortError") {
-      throw new PdfServiceError(`Service PDF expiré après ${timeoutMs} ms`);
+// Only replay the stateless render, never the surrounding issuance command.
+export async function renderPayload(payload: Record<string, unknown>): Promise<Buffer> {
+  const body = JSON.stringify(payload);
+  const budget = pdfTimeoutMs();
+  const deadline = performance.now() + budget;
+  const backup = config.pdfBackupUrl;
+  const targets = [config.pdfServiceUrl, backup || config.pdfServiceUrl];
+  for (const [index, url] of targets.entries()) {
+    const started = performance.now();
+    const remaining = deadline - started;
+    if (remaining <= 0) break;
+    const timeoutMs = remaining;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let outcome: "success" | "timeout" | "error" = "error";
+    try {
+      const response = await fetch(`${url}/render`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body, signal: controller.signal, redirect: "error",
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new PdfServiceError(`Service PDF a renvoyé ${response.status}`, response.status);
+      }
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (buffer.toString("ascii", 0, 5) !== "%PDF-") throw new PdfServiceError("Réponse PDF invalide");
+      outcome = "success";
+      return buffer;
+    } catch (error) {
+      if (controller.signal.aborted) outcome = "timeout";
+      if (error instanceof PdfServiceError && error.status && ![502, 503, 504].includes(error.status)) throw error;
+      if (!index && outcome !== "timeout") continue;
+      if (outcome === "timeout") break;
+      if (error instanceof PdfServiceError) throw error;
+      throw new PdfServiceError("Service PDF injoignable", undefined, { cause: error });
+    } finally {
+      clearTimeout(timeout);
+      recordPdfAttempt(index ? (backup ? "backup" : "retry") : "primary", outcome, performance.now() - started);
     }
-    throw new PdfServiceError(`Service PDF injoignable: ${(error as Error).message}`);
-  } finally {
-    clearTimeout(timeout);
   }
-
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new PdfServiceError(`Service PDF a renvoyé ${response.status}: ${detail}`, response.status);
-  }
-
-  return Buffer.from(await response.arrayBuffer());
+  throw new PdfServiceError(`Service PDF expiré après ${budget} ms`);
 }
 
 async function loadEmitterAndSettings(prisma: PrismaClient, userId: string) {

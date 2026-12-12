@@ -2,6 +2,16 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 type Metric = { count: number; durationSeconds: number };
 
+const pdfAttempts = new Map<string, Metric>();
+
+export function recordPdfAttempt(target: "primary" | "retry" | "backup", outcome: "success" | "timeout" | "error", elapsedMs: number) {
+  const labels = `target="${target}",outcome="${outcome}"`;
+  const metric = pdfAttempts.get(labels) ?? { count: 0, durationSeconds: 0 };
+  metric.count++;
+  metric.durationSeconds += elapsedMs / 1000;
+  pdfAttempts.set(labels, metric);
+}
+
 function escapeLabel(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 }
@@ -47,6 +57,11 @@ export class RuntimeMetrics {
       lines.push(`otabill_http_requests_total{${labels}} ${metric.count}`);
       lines.push(`otabill_http_request_duration_seconds_count{${labels}} ${metric.count}`);
       lines.push(`otabill_http_request_duration_seconds_sum{${labels}} ${metric.durationSeconds.toFixed(6)}`);
+    }
+    lines.push("# TYPE otabill_pdf_render_duration_seconds summary");
+    for (const [labels, metric] of pdfAttempts) {
+      lines.push(`otabill_pdf_render_duration_seconds_count{${labels}} ${metric.count}`);
+      lines.push(`otabill_pdf_render_duration_seconds_sum{${labels}} ${metric.durationSeconds.toFixed(6)}`);
     }
     lines.push("");
     return lines.join("\n");
