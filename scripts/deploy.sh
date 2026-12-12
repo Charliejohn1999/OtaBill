@@ -9,6 +9,17 @@ export OTABILL_IMAGE_TAG="${OTABILL_IMAGE_TAG:-$(git rev-parse --short=12 HEAD)}
 : "${PUBLIC_LINK_SECRET:?PUBLIC_LINK_SECRET est requis}"
 
 docker compose -f "$COMPOSE_FILE" config --quiet
+set -- postgres-backup ollama pdf-service backend frontend
+if docker compose -f "$COMPOSE_FILE" config --services | grep -qx pdf-backup; then
+  if ! docker compose -f "$COMPOSE_FILE" config --environment | grep -E '^PDF_BACKUP_URL=http://pdf-backup:8000/?$' >/dev/null; then
+    echo "Le profil pdf-ha requiert PDF_BACKUP_URL=http://pdf-backup:8000" >&2
+    exit 1
+  fi
+  set -- "$@" pdf-backup
+elif docker compose -f "$COMPOSE_FILE" config --environment | grep -E '^PDF_BACKUP_URL=http://pdf-backup:8000/?$' >/dev/null; then
+  echo "Le secours PDF local requiert COMPOSE_PROFILES=pdf-ha" >&2
+  exit 1
+fi
 docker compose -f "$COMPOSE_FILE" build backend pdf-service frontend
 docker compose -f "$COMPOSE_FILE" up -d postgres
 
@@ -24,7 +35,7 @@ done
 # déploiement (le dump vide prouve au moins la chaîne opératoire).
 docker compose -f "$COMPOSE_FILE" run --rm -e BACKUP_ONCE=1 postgres-backup
 docker compose -f "$COMPOSE_FILE" up --abort-on-container-exit --exit-code-from migrate migrate
-docker compose -f "$COMPOSE_FILE" up -d postgres-backup ollama pdf-service backend frontend
+docker compose -f "$COMPOSE_FILE" up -d "$@"
 
 attempt=0
 until wget -q -O /dev/null "http://127.0.0.1:${BACKEND_PORT:-3001}/ready"; do

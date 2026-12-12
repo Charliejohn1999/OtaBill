@@ -1,4 +1,5 @@
 import { FinancialCurrencyView } from "../components/FinancialCurrencyView";
+import { SummaryErrorBanner } from "../components/ResourceErrorState";
 import React, { useState, useMemo, useCallback } from "react";
 import { Paperclip } from "lucide-react";
 import { Icons } from "../components/Icons";
@@ -232,7 +233,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
   );
 }
 
-function SuiviFinancierView({ go, clients, devis, factures, summary = null, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
+function SuiviFinancierView({ go, clients, devis, factures, summary = null, summaryError = null, summaryLoading = false, onRetrySummary, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
@@ -495,6 +496,18 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, user
         <div className="kb-head__t">Suivi financier</div>
         <div className="kb-head__s">Totaux sur tout le compte · glissez les cartes pour faire avancer devis et factures</div>
       </div>
+
+      {summaryError && (
+        <div style={{ marginBottom: 16 }}>
+          <SummaryErrorBanner
+            message={summary
+              ? "Les totaux globaux du compte n'ont pas pu être actualisés."
+              : "Les totaux globaux du compte sont temporairement indisponibles : seuls les documents chargés sont comptés."}
+            retrying={Boolean(summaryLoading)}
+            onRetry={onRetrySummary}
+          />
+        </div>
+      )}
 
       <div className="kb-kpi">
         {kpis.map((k) => (

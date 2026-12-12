@@ -1,5 +1,14 @@
 import "dotenv/config";
 
+export function pdfBackupUrl(value?: string) {
+  if (!value?.trim()) return undefined;
+  const url = new URL(value.trim());
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("PDF_BACKUP_URL must be an HTTP(S) base URL");
+  }
+  return url.href.replace(/\/+$/, "");
+}
+
 const nodeEnv = process.env.NODE_ENV ?? "development";
 
 function requireProductionEnv(name: string) {
@@ -142,6 +151,7 @@ export const config = {
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   ...resolveAiLimits(),
   ...resolveAiChat(),
+  pdfBackupUrl: pdfBackupUrl(process.env.PDF_BACKUP_URL),
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
   pdfServiceTimeoutMs: positiveEnvNumber("PDF_SERVICE_TIMEOUT_MS", 15000),
   pdfRateLimitMax: positiveEnvNumber("PDF_RATE_LIMIT_MAX", 30),

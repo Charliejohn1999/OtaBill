@@ -1,4 +1,6 @@
 import { FinancialCurrencyView } from "../components/FinancialCurrencyView";
+import { AppLoader } from "../components/AppLoader";
+import { ResourceErrorState, SummaryErrorBanner } from "../components/ResourceErrorState";
 import React, { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { getDashboardStats } from "../utils/dashboardStats";
@@ -749,7 +751,7 @@ function TopClientsCard({ topClients, go, displayCurrency }) {
   );
 }
 
-function DashboardView({ go, clients, devis, factures, summary = null, user = {}, onUpdateFactureStatus, toast }) {
+function DashboardView({ go, clients, devis, factures, summary = null, summaryError = null, summaryLoading = false, onRetrySummary, user = {}, onUpdateFactureStatus, toast }) {
   const displayCurrency = user?.defaultCurrency || "EUR";
   const dashboard = summary ? dashboardFromSummary(summary, user, go) : getDashboardStats({ clients, devis, factures, user, go });
   const monthlyRevenue = summary ? monthlyRevenueFromSummary(summary) : getMonthlyRevenue(factures);
@@ -761,6 +763,13 @@ function DashboardView({ go, clients, devis, factures, summary = null, user = {}
   return (
     <div className="canvas">
       <div className="stack">
+        {summaryError && (
+          <SummaryErrorBanner
+            message="Les indicateurs n'ont pas pu être actualisés. Les chiffres affichés peuvent être légèrement décalés."
+            retrying={Boolean(summaryLoading)}
+            onRetry={onRetrySummary}
+          />
+        )}
         <Hero dashboard={dashboard} monthlyRevenue={monthlyRevenue} go={go} companyName={user.company || ""} />
         <AIZone dashboard={dashboard} go={go} displayCurrency={displayCurrency} />
         <div className="r4">
@@ -788,5 +797,21 @@ function DashboardView({ go, clients, devis, factures, summary = null, user = {}
 
 
 export function Dashboard(props) {
+  // Si le résumé serveur a échoué au chargement initial, on n'affiche pas un
+  // tableau de bord vide ou partiel qui ferait croire à 0 € encaissé.
+  if (!props.summary && props.summaryError) {
+    return (
+      <ResourceErrorState
+        title="Impossible de charger le tableau de bord"
+        description="Les indicateurs du tableau de bord ne répondent pas pour le moment. Vos autres espaces restent accessibles."
+        detail={props.summaryError}
+        retrying={Boolean(props.summaryLoading)}
+        onRetry={props.onRetrySummary}
+      />
+    );
+  }
+  if (!props.summary && props.summaryLoading) {
+    return <AppLoader />;
+  }
   return <FinancialCurrencyView {...props} View={DashboardView} />;
 }

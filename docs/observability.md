@@ -69,3 +69,23 @@ rétention. Aucun replay de session ni enregistrement de corps n'est activé.
 Les dashboards, canaux d'alerte, DSN et dead-man switches externes nécessitent
 un signoff manuel sur le VPS : le dépôt fournit les signaux, pas la preuve que
 les fournisseurs sont configurés.
+
+## Rendu PDF et reprise
+
+Le compteur `otabill_pdf_render_duration_seconds_count` et la somme
+`otabill_pdf_render_duration_seconds_sum` mesurent chaque tentative jusqu'à la
+lecture du corps. Surveiller les résultats `error` et `timeout` ainsi que toute
+utilisation de `target="backup"` ou `target="retry"`, même si l'API répond 200.
+
+Par défaut, une erreur réseau, un PDF invalide ou un HTTP 502/503/504 autorise
+une seconde tentative sur le même service dans le délai global
+`PDF_SERVICE_TIMEOUT_MS`. Pour un second conteneur, définir
+`PDF_BACKUP_URL=http://pdf-backup:8000` et activer le profil Compose `pdf-ha`
+à chaque déploiement (par exemple via `COMPOSE_PROFILES=pdf-ha`). Le premier
+rendu dispose du délai entier. Le secours utilise uniquement le temps restant
+après un échec rapide. Un délai épuisé ne déclenche aucun nouvel appel.
+La route `/ready` expose `checks.pdf` et, si configuré, `checks.pdfBackup`.
+Une seule cible saine suffit pour le contrôle PDF.
+Dimensionner la mémoire pour deux instances et ajuster ce délai selon la
+latence observée. Les deux conteneurs restent sur le même hôte. Seul le rendu
+est rejoué. Aucune émission en attente n'est exécutée en arrière-plan.

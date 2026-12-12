@@ -9,7 +9,13 @@ import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
+import { ResourceErrorState } from "./components/ResourceErrorState";
 import { Dashboard } from "./pages/Dashboard";
+import {
+  formatResourceErrorTitle,
+  getViewResourceGate,
+  useInitialData,
+} from "./hooks/useInitialData";
 
 // Pages chargées à la demande : le bundle initial ne contient plus la page
 // d'accueil publique (et sa librairie d'animation), les éditeurs, l'admin…
@@ -71,8 +77,6 @@ const TITLES = {
   admin: ["Administration", "Espace"],
 };
 
-const INITIAL_PAGE_SIZE = 50;
-
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -83,8 +87,8 @@ export default function App() {
   const [rail, setRail] = useState(false);
   const [user, setUser] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [routeResourceLoading, setRouteResourceLoading] = useState(false);
 
   // La route est dérivée de l'URL ; le prefill (données non sérialisables
   // dans l'URL : brouillon IA, pré-remplissage) transite par location.state.
@@ -93,14 +97,29 @@ export default function App() {
     [location.pathname, location.state],
   );
 
-  const [clients, setClients] = useState([]);
-  const [devis, setDevis] = useState([]);
-  const [factures, setFactures] = useState([]);
-  const [dashboardSummary, setDashboardSummary] = useState(null);
-  const [pageCursors, setPageCursors] = useState({ clients: null, devis: null, factures: null });
-  const [loadingMore, setLoadingMore] = useState(null);
-  const [routeResourceLoading, setRouteResourceLoading] = useState(false);
-  const [documentSettings, setDocumentSettings] = useState(() => normalizeDocumentSettings());
+  const {
+    clients,
+    devis,
+    factures,
+    documentSettings,
+    dashboardSummary,
+    pageCursors,
+    resources,
+    initialLoading,
+    allResourcesFailed,
+    loadingMore,
+    loadInitialData,
+    retryResources,
+    refreshDashboard,
+    resetData,
+    isCurrentSession,
+    setClients,
+    setDevis,
+    setFactures,
+    setDocumentSettings,
+    mergeDocs,
+    loadMoreResource,
+  } = useInitialData({ onToast: setToastMsg });
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
@@ -118,7 +137,8 @@ export default function App() {
     setToken(null);
     setUser(null);
     localStorage.removeItem("otabill_user");
-  }, []);
+    resetData();
+  }, [resetData]);
 
   const doLogout = useCallback(async () => {
     try {
@@ -135,88 +155,21 @@ export default function App() {
     onAuthError(clearLocalSession);
   }, [clearLocalSession]);
 
-  const loadAll = useCallback(async () => {
-    setLoadError(false);
-    try {
-      const [c, d, f, ds, summary] = await Promise.all([
-        api.clients.listPage({ limit: INITIAL_PAGE_SIZE }),
-        api.devis.listPage({ limit: INITIAL_PAGE_SIZE }),
-        api.factures.listPage({ limit: INITIAL_PAGE_SIZE }),
-        api.settings.documents.get(),
-        api.dashboard.summary(),
-      ]);
-      setClients(c.items);
-      setDevis(d.items);
-      setFactures(f.items);
-      setPageCursors({ clients: c.nextCursor, devis: d.nextCursor, factures: f.nextCursor });
-      setDashboardSummary(summary);
-      setDocumentSettings(normalizeDocumentSettings(ds));
-    } catch (err) {
-      // Sans cet état, un backend indisponible affiche une app vide et
-      // l'utilisateur croit avoir perdu ses données.
-      console.error("Failed to load data:", err);
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const refreshDashboard = useCallback(async () => {
-    try {
-      setDashboardSummary(await api.dashboard.summary());
-    } catch (error) {
-      console.error("Dashboard summary refresh failed:", error);
-    }
-  }, []);
-
-  // Ajoute des documents chargés à part (onglet filtré, page suivante) sans
-  // doublon, en gardant l'ordre serveur : création la plus récente d'abord.
-  const upsertDocs = (current, items) => {
-    const byId = new Map(current.map((item) => [item.id, item]));
-    for (const item of items) byId.set(item.id, item);
-    const merged = [...byId.values()];
-    if (merged.every((item) => item.createdAt)) merged.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    return merged;
-  };
-  const mergeDocs = (kind, items) => {
-    if (!items?.length) return;
-    (kind === "devis" ? setDevis : setFactures)((current) => upsertDocs(current, items));
-  };
-
-  const loadMoreResource = useCallback(async (resource) => {
-    const cursor = pageCursors[resource];
-    if (!cursor || loadingMore) return;
-    setLoadingMore(resource);
-    try {
-      const page = await api[resource].listPage({ limit: INITIAL_PAGE_SIZE, cursor });
-      const setter = resource === "clients" ? setClients : resource === "devis" ? setDevis : setFactures;
-      setter((current) => {
-        if (resource !== "clients") return upsertDocs(current, page.items);
-        const known = new Set(current.map((item) => item.id));
-        return [...current, ...page.items.filter((item) => !known.has(item.id))];
-      });
-      setPageCursors((current) => ({ ...current, [resource]: page.nextCursor }));
-    } catch (error) {
-      setToastMsg("Erreur : " + (error.message || "chargement de la page suivante impossible"));
-    } finally {
-      setLoadingMore(null);
-    }
-  }, [loadingMore, pageCursors]);
-
   useEffect(() => {
     api.auth.me().then((u) => {
       setUser(u);
-      loadAll();
+      setAuthChecking(false);
+      void loadInitialData();
     }).catch(() => {
       clearLocalSession();
-      setLoading(false);
+      setAuthChecking(false);
     });
-  }, [clearLocalSession, loadAll]);
+  }, [clearLocalSession, loadInitialData]);
 
   // Préchargement en tâche de fond une fois connecté et les données chargées :
   // pages de l'app et pdf.js (aperçus des éditeurs).
   useEffect(() => {
-    if (!user || loading) return undefined;
+    if (!user || initialLoading || allResourcesFailed) return undefined;
     const run = () => {
       for (const [name, load] of Object.entries(pageLoaders)) {
         if (!ANONYMOUS_PAGES.has(name)) load().catch(() => {});
@@ -229,9 +182,9 @@ export default function App() {
     }
     const timer = setTimeout(run, 1500);
     return () => clearTimeout(timer);
-  }, [user, loading]);
+  }, [user, initialLoading, allResourcesFailed]);
 
-  const login = (u) => { setUser(u); loadAll(); navigate("/", { replace: true }); };
+  const login = (u) => { setUser(u); void loadInitialData(); navigate("/", { replace: true }); };
   const logout = doLogout;
 
   // Doit rester avant tout return conditionnel (règle des hooks React).
@@ -263,6 +216,14 @@ export default function App() {
 
   // A cursor page deliberately contains only the most recent records. Resolve
   // deep links by id so bookmarked/emailed URLs keep working for older data.
+  const deepLinkResourceReady = route.view === "client"
+    ? resources.clients.status === "ready"
+    : route.view === "devis-edit"
+      ? resources.devis.status === "ready"
+      : route.view === "facture-edit"
+        ? resources.factures.status === "ready"
+        : false;
+
   useEffect(() => {
     const target = route.view === "client"
       ? { resource: "clients", items: clients, setter: setClients, fallback: "clients" }
@@ -272,7 +233,7 @@ export default function App() {
           ? { resource: "factures", items: factures, setter: setFactures, fallback: "factures" }
           : null;
 
-    if (!user || !route.id || !target || target.items.some((item) => item.id === route.id)) {
+    if (!user || initialLoading || !route.id || !target || !deepLinkResourceReady || target.items.some((item) => item.id === route.id)) {
       setRouteResourceLoading(false);
       return undefined;
     }
@@ -300,13 +261,14 @@ export default function App() {
     // Lists are intentionally snapshots here: rerunning when the fetched item
     // is inserted would cancel the related-client request mid-flight.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navigate, route.id, route.view, user]);
+  }, [deepLinkResourceReady, initialLoading, navigate, route.id, route.view, user]);
 
   // Facture ouverte depuis un devis accepté (tableau de bord) : le devis source
   // peut être hors de la page chargée, on le récupère pour la conversion.
   const sourceDevisId = route.view === "facture-new" ? route.prefill?.fromDevis : null;
+  const devisResourceReady = resources.devis.status === "ready";
   useEffect(() => {
-    if (!user || !sourceDevisId || devis.some((item) => item.id === sourceDevisId)) return undefined;
+    if (!user || initialLoading || !devisResourceReady || !sourceDevisId || devis.some((item) => item.id === sourceDevisId)) return undefined;
     let cancelled = false;
     void api.devis.get(sourceDevisId).then(async (item) => {
       const relatedClient = item.clientId && !clients.some((client) => client.id === item.clientId)
@@ -318,7 +280,7 @@ export default function App() {
     }).catch(() => {});
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceDevisId, user]);
+  }, [devisResourceReady, initialLoading, sourceDevisId, user]);
 
   const anonymousFallback = (
     <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
@@ -330,7 +292,7 @@ export default function App() {
     // Session en cours de vérification (F5, lien direct) : on attend la
     // réponse de /auth/me au lieu de rediriger vers la connexion, sinon
     // l'utilisateur connecté perd la page qu'il rechargeait.
-    if (loading) {
+    if (authChecking) {
       return (
         <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
           <AppLoader />
@@ -551,7 +513,7 @@ export default function App() {
     setDevis(prev => prev.map(d => d.id === devisId ? { ...d, attachments: (d.attachments || []).filter(a => a.id !== attachmentId) } : d));
   };
 
-  if (loading) {
+  if (initialLoading) {
     return (
       <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", fontFamily: "var(--font)" }}>
         <AppLoader />
@@ -559,41 +521,79 @@ export default function App() {
     );
   }
 
-  if (loadError) {
+  if (allResourcesFailed) {
     return (
-      <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)", display: "grid", placeItems: "center", padding: 24 }}>
-        <div role="alert" style={{ maxWidth: 420, textAlign: "center", display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ fontSize: 19, fontWeight: 700, color: "var(--text-strong)" }}>Impossible de charger vos données</div>
-          <p style={{ margin: 0, fontSize: 14, color: "var(--text-muted)", lineHeight: 1.5 }}>
-            Vos données sont en sécurité, mais le serveur ne répond pas pour le moment.
-            Vérifiez votre connexion puis réessayez.
-          </p>
-          <div style={{ display: "flex", gap: 10, justifyContent: "center" }}>
-            <button
-              type="button"
-              onClick={() => { setLoading(true); loadAll(); }}
-              style={{ border: "none", cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 600, color: "#fff", background: "var(--accent-grad, var(--brand))", padding: "10px 22px", borderRadius: 12 }}
-            >
-              Réessayer
-            </button>
-            <button
-              type="button"
-              onClick={doLogout}
-              style={{ cursor: "pointer", fontFamily: "inherit", fontSize: 14, fontWeight: 550, color: "var(--text-muted)", background: "transparent", border: "1px solid var(--chip-border, currentColor)", padding: "10px 18px", borderRadius: 12 }}
-            >
-              Se déconnecter
-            </button>
-          </div>
-        </div>
+      <div data-theme={dark ? "dark" : "light"}>
+        <ResourceErrorState
+          fullScreen
+          onRetry={() => { void loadInitialData(); }}
+          secondaryAction={{ label: "Se déconnecter", onClick: doLogout }}
+        />
       </div>
     );
   }
 
+  const renderDashboard = () => (
+    <Dashboard
+      go={go}
+      clients={clients}
+      devis={devis}
+      factures={factures}
+      summary={dashboardSummary}
+      summaryError={resources.dashboard.error}
+      summaryLoading={resources.dashboard.status === "loading"}
+      onRetrySummary={() => { void refreshDashboard(); }}
+      user={user}
+      onUpdateFactureStatus={updateFactureStatus}
+      toast={toast}
+    />
+  );
+
   const page = () => {
     if (routeResourceLoading) return <AppLoader />;
-    switch (route.view) {
-      case "dashboard": return <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      case "suivi": return <SuiviFinancier go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onConvertDevis={convertDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} toast={toast} />;
+    const effectiveView = route.view === "admin" && user.role !== "ADMIN"
+      ? "dashboard"
+      : Object.prototype.hasOwnProperty.call(TITLES, route.view)
+        ? route.view
+        : "dashboard";
+
+    if (effectiveView !== "dashboard") {
+      const gate = getViewResourceGate(effectiveView, resources);
+      if (gate.status === "error") {
+        return (
+          <ResourceErrorState
+            title={formatResourceErrorTitle(gate.failedKeys)}
+            description="Vos données sont en sécurité, mais cette section ne répond pas pour le moment. Les autres espaces restent accessibles."
+            detail={gate.errorMessage}
+            retrying={gate.retrying}
+            onRetry={() => { void retryResources(gate.failedKeys); }}
+          />
+        );
+      }
+      if (gate.status === "loading") return <AppLoader />;
+    }
+
+    switch (effectiveView) {
+      case "dashboard": return renderDashboard();
+      case "suivi": return (
+        <SuiviFinancier
+          go={go}
+          clients={clients}
+          devis={devis}
+          factures={factures}
+          summary={dashboardSummary}
+          summaryError={resources.dashboard.error}
+          summaryLoading={resources.dashboard.status === "loading"}
+          onRetrySummary={() => { void refreshDashboard(); }}
+          user={user}
+          onUpdateDevisStatus={updateDevisStatus}
+          onUpdateFactureStatus={updateFactureStatus}
+          onConvertDevis={convertDevis}
+          onUploadAttachment={uploadDevisAttachment}
+          onDeleteAttachment={deleteDevisAttachment}
+          toast={toast}
+        />
+      );
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} user={user} onAdd={addClient} onDelete={deleteClient} hasMore={Boolean(pageCursors.clients)} onLoadMore={() => loadMoreResource("clients")} loadingMore={loadingMore === "clients"} toast={toast} />;
       case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList key="devis-list" kind="devis" onMergeDocs={(items) => mergeDocs("devis", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
@@ -605,14 +605,12 @@ export default function App() {
       case "facture-new": return <FactureEditor key={`facture-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onUpdateStatus={updateFactureStatus} />;
       case "facture-edit": return <FactureEditor key={`facture-edit-${route.id}`} go={go} toast={toast} id={route.id} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} onUpdateStatus={updateFactureStatus} />;
       case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
-      case "settings": return <Settings user={user} onUserUpdate={setUser} onLogout={logout} toast={toast} go={go} />;
+      case "settings": return <Settings user={user} onUserUpdate={(next) => { if (isCurrentSession()) setUser(next); }} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant key={`assistant-${location.key}`} go={go} user={user} prefill={route.prefill} />;
       // Protection visuelle : un non-administrateur est renvoyé au tableau de
       // bord. La sécurité réelle reste assurée côté Fastify (requireAdmin).
-      case "admin": return user.role === "ADMIN"
-        ? <Admin user={user} toast={toast} />
-        : <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
-      default: return <Dashboard go={go} clients={clients} devis={devis} factures={factures} summary={dashboardSummary} user={user} onUpdateFactureStatus={updateFactureStatus} toast={toast} />;
+      case "admin": return <Admin user={user} toast={toast} />;
+      default: return renderDashboard();
     }
   };
 
