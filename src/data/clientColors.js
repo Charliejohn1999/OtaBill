@@ -1,6 +1,6 @@
 // Palette purement visuelle pour les avatars clients. Les anciennes fixtures
 // de démonstration ont été supprimées : les clients réels viennent de l'API.
 export const CLIENT_COLORS = [
-  "#0F529F", "#1A9E5F", "#C2790B", "#9B5BE0", "#D63B3B",
-  "#5B57E0", "#0891B2", "#DB2777", "#4F46E5", "#059669",
+  "#0E1F3D", "#1E9E6A", "#C98A00", "#3E6FD8", "#DA291C",
+  "#44536B", "#0F8A8A", "#B4532A", "#2B55B3", "#12704A",
 ];

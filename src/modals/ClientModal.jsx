@@ -165,7 +165,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
         </>
       }
     >
-      <div className="mb-4 rounded-2xl p-4" style={{ background: "linear-gradient(135deg, var(--accent-soft), var(--surface2))", border: "1px solid var(--border)" }}>
+      <div className="mb-4 rounded-2xl p-4" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
         <div className="flex items-center gap-3">
           <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent)", color: "var(--bg-app)", boxShadow: "0 12px 28px rgba(91, 87, 224, .28)" }}>
             <UserPlus size={18} />

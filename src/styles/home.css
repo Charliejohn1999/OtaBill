@@ -9,11 +9,23 @@
 .home__hello { display:flex; align-items:center; justify-content:space-between; gap:24px; margin:8px 0 26px }
 .home__hello h1 { margin:0; font-size:40px; font-weight:700; line-height:1.15; letter-spacing:-.04em; color:var(--text-strong) }
 .home__hello h1 span { display:block; width:fit-content; background:var(--hello-grad); -webkit-background-clip:text; background-clip:text; color:transparent }
-.home__orb { flex:none; position:relative; display:grid; place-items:center; width:76px; height:76px; margin-right:18px; border:none; border-radius:50%; cursor:pointer;
-  background:radial-gradient(circle at 32% 28%, #FF8A6B, #DA291C 58%, #A51A10); color:#fff;
-  box-shadow:0 0 0 10px rgba(218,41,28,.07), 0 0 0 22px rgba(218,41,28,.035), 0 16px 34px -10px rgba(218,41,28,.55) }
-.home__orb:hover { transform:scale(1.04) }
-.home__orb { transition:transform .2s var(--ease) }
+/* Orbe Otarie IA : une sphère douce posée sur un halo clair, étoile au centre. */
+.home__orb { flex:none; position:relative; display:grid; place-items:center; width:132px; height:132px; margin:-18px 6px -18px 0; padding:0; border:none; border-radius:50%;
+  background:radial-gradient(circle, rgba(255,255,255,.95) 0 46%, rgba(255,255,255,.55) 58%, rgba(255,255,255,0) 72%); cursor:pointer;
+  box-shadow:0 18px 50px -18px rgba(218,41,28,.28); transition:transform .25s var(--ease) }
+.home__orb:hover { transform:scale(1.03) }
+.home__orb::before { content:""; position:absolute; inset:14px; border-radius:50%; background:rgba(255,255,255,.7);
+  box-shadow:0 0 0 1px rgba(14,31,61,.04), 0 10px 30px -10px rgba(240,110,60,.35) }
+.home__orbcore { position:relative; display:grid; place-items:center; width:74px; height:74px; border-radius:50%; overflow:hidden;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255,255,255,.85) 0, rgba(255,255,255,0) 38%),
+    radial-gradient(circle at 72% 78%, #FFB800 0, rgba(255,184,0,0) 55%),
+    radial-gradient(circle at 24% 76%, #FF7A8A 0, rgba(255,122,138,0) 58%),
+    radial-gradient(circle at 60% 30%, #FF9A6B 0, #EE4A32 62%, #DA291C 100%);
+  box-shadow:inset 0 -8px 16px rgba(165,26,16,.28), inset 0 6px 14px rgba(255,255,255,.45), 0 8px 22px -6px rgba(218,41,28,.5) }
+.home__orbcore svg { width:30px; height:30px; color:#FFF6DB; filter:drop-shadow(0 1px 2px rgba(120,20,10,.35)) }
+[data-theme="dark"] .home__orb { background:radial-gradient(circle, rgba(255,255,255,.10) 0 46%, rgba(255,255,255,.05) 58%, rgba(255,255,255,0) 72%); box-shadow:0 18px 60px -14px rgba(218,41,28,.5) }
+[data-theme="dark"] .home__orb::before { background:rgba(255,255,255,.06); box-shadow:0 0 0 1px rgba(255,255,255,.06) }
 
 .home__tiles { display:grid; grid-template-columns:1.25fr 1fr 1fr; gap:14px; margin-bottom:16px }
 .home__tile { padding:16px 20px 18px; border:1px solid var(--hairline); border-radius:18px; background:var(--card-bg) }
@@ -86,7 +98,7 @@ button.pill .kbd { background:rgba(255,255,255,.6); color:inherit }
 @media (max-width:900px) { .home__head, .home__row { grid-template-columns:minmax(0,1fr) 110px 130px } .home__head span:nth-child(2), .home__row > .pill { display:none } }
 @media (max-width:767px) {
   .home { padding:0 14px 110px }
-  .home__hello { margin:4px 2px 20px } .home__hello h1 { font-size:27px } .home__orb { width:54px; height:54px; margin-right:8px }
+  .home__hello { margin:4px 2px 20px } .home__hello h1 { font-size:27px } .home__orb { width:96px; height:96px; margin:-10px -6px -10px 0 } .home__orb::before { inset:10px } .home__orbcore { width:54px; height:54px } .home__orbcore svg { width:22px; height:22px }
   .home__tiles { grid-template-columns:1fr 1fr; gap:10px } .home__tile:first-child { grid-column:1/-1 } .home__tile { padding:14px 16px; border-radius:16px } .home__tile b { font-size:23px }
   .home__card { padding:18px 14px 8px; border-radius:18px }
   .home__head { display:none }

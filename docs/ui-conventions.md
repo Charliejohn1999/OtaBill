@@ -38,6 +38,9 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Toute la ligne ouvre le document (le titre est le bouton clavier) ; case, statut et menu ne declenchent pas l'ouverture
 - Actions secondaires dans un menu « … » (`RowActionsMenu`) : Dupliquer, Telecharger le PDF, Supprimer en dernier et en rouge
 - Onglets de statut : chaque onglet charge ses pages cote serveur (`/page?status=`), fusionnees dans la liste globale ; « En retard » suit la meme definition que le tableau de bord (`backend/src/domain/followUp.ts`), « Emise » et « Envoyee » excluent les factures en retard
+- Vue « Tous » groupée par statut, du plus urgent au moins urgent (factures : En retard, À encaisser, Brouillons, Payées ; devis : À facturer, En attente de réponse, Brouillons, Refusés) ; chaque groupe se replie et affiche le total de ses documents affichés, par devise
+- Colonne « Prochaine étape » : une pastille par ligne lance l'action suivante (Relancer, Encaisser ouvre la saisie du paiement, Facturer, Terminer)
+- Clavier : flèches ou J/K pour parcourir, Entrée pour ouvrir, A pour la prochaine étape, X pour cocher, C pour créer
 - Actions en masse : `BulkActionBar` en bas de l'ecran
 - Recherche globale : `SearchPanel` (Cmd+K / Ctrl+K), overlay z-90
 
@@ -47,6 +50,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Onglets : Document, Articles, Paiement, Apparence
 - Lignes dynamiques : ajout, suppression, duplication, reordonnancement (drag-and-drop)
 - Ligne de prestation compacte (`ArticleCard`) : titre pleine largeur avec le total et les actions, puis quantite, unite, prix (et TVA) sur une rangee, description dessous qui s'agrandit avec le texte ; sous 480 px de large (container query), les champs passent en grille avec etiquettes au-dessus
+- Saisie rapide d'une ligne : en tapant le titre, les prestations déjà facturées sont proposées (Entrée reprend titre, unité, prix, description) ; Entrée passe au champ suivant puis crée la ligne suivante
+- Étapes du document dans la barre (devis : Rédiger, Envoyer, Accord du client, Facturer ; facture : Rédiger, Émettre, Envoyer, Encaisser), lues sur le statut, à partir de 1180 px
 - Selection client avec autocomplete (`ServicePicker`)
 - Preview PDF live a droite via `DocPreview` + `PdfCanvasPreview`
 - Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
@@ -65,7 +70,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Chaque ligne porte son action en pastille avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1240 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
 - « Activité récente » : cinq derniers mouvements, statut en pastille
 - Plus de graphique ni de pipeline sur l'accueil : ils vivent dans le suivi financier
-- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
+- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 
 ### Otarie IA
 
@@ -84,8 +89,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ## Etats d'interface
 
 ### Loading
-- Global : `OtarieOrb` + `ProgressBar` (composants DS)
-- Pas de spinner generique — utiliser les loaders Otarie (`.ota-swim`, `.ota-wave`, `.ota-bubbles`)
+- Global : `AppLoader`, symbole de la marque et barre fine, sans orbe
+- Pas de spinner generique
 
 ### Empty state
 - Texte amical et constructif : « Pas encore de devis — demandez a Otarie d'en creer un. »

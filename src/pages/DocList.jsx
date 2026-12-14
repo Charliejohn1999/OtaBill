@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles } from "lucide-react";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles, ChevronDown } from "lucide-react";
 import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { StatusDropdown } from "../components/StatusDropdown";
@@ -41,6 +41,29 @@ function Deadline({ kind, doc, factures }) {
   return <span className="otb-doc-deadline otb-doc-truncate" data-tone={tone}>{label}</span>;
 }
 
+// Groupes de la vue « Tous », du plus urgent au moins urgent. Chaque groupe
+// porte une pastille et le total de ses documents affichés.
+const GROUPS = {
+  factures: [
+    { key: "late", label: "En retard", tone: "late", match: (s) => s === "en retard" },
+    { key: "open", label: "À encaisser", tone: "wait", match: (s) => s === "envoyée" || s === "émise" },
+    { key: "draft", label: "Brouillons", tone: "neutral", match: (s) => s === "brouillon" },
+    { key: "paid", label: "Payées", tone: "ok", match: (s) => s === "payée" },
+  ],
+  devis: [
+    { key: "accepted", label: "À facturer", tone: "ok", match: (s) => s === "accepté" },
+    { key: "sent", label: "En attente de réponse", tone: "wait", match: (s) => s === "envoyé" },
+    { key: "draft", label: "Brouillons", tone: "neutral", match: (s) => s === "brouillon" },
+    { key: "refused", label: "Refusés", tone: "late", match: (s) => s === "refusé" },
+  ],
+};
+const OTHER_GROUP = { key: "other", label: "Autres", tone: "neutral" };
+
+const isTyping = (target) => {
+  const tag = target?.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
+};
+
 // Les zones interactives d'une ligne ne doivent pas déclencher son ouverture.
 const stop = (e) => e.stopPropagation();
 
@@ -51,6 +74,8 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
   const [bulkConfirm, setBulkConfirm] = useState(null);
   const [bulkLoading, setBulkLoading] = useState(false);
   const [payingInvoice, setPayingInvoice] = useState(null);
+  const [cursorId, setCursorId] = useState(null);
+  const [collapsed, setCollapsed] = useState(() => new Set());
 
   const isDevis = kind === "devis";
   // Mêmes seuils que p1-lists.css (la liste des factures a plus de colonnes).
@@ -374,16 +399,100 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(d.id) },
   ];
 
+  const statusOf = (d) => (isDevis ? d.status : getInvoiceDisplayStatus(d));
+
+  // La prochaine étape d'un document, proposée en un clic sur sa ligne.
+  const nextAction = (d) => {
+    const st = statusOf(d);
+    if (d.kind === "CREDIT_NOTE") return null;
+    if (isDevis) {
+      if (st === "accepté") {
+        const invoice = factures.find(f => f.fromDevis === d.id);
+        return invoice
+          ? { label: "Voir la facture", tone: "neutral", run: () => go("facture-edit", invoice.id) }
+          : { label: "Facturer", tone: "ok", run: () => go("facture-new", null, { fromDevis: d.id }) };
+      }
+      if (st === "envoyé") return { label: "Relancer", tone: "wait", run: () => open(d) };
+      if (st === "brouillon") return { label: "Terminer", tone: "neutral", run: () => open(d) };
+      return null;
+    }
+    if (st === "en retard") return { label: "Relancer", tone: "late", run: () => open(d) };
+    if (st === "envoyée" || st === "émise") return { label: "Encaisser", tone: "ok", run: () => setPayingInvoice(d) };
+    if (st === "brouillon") return { label: "Terminer", tone: "neutral", run: () => open(d) };
+    return null;
+  };
+
+  // Vue « Tous » : regroupée par statut. Un onglet filtré reste une liste simple.
+  const grouped = useMemo(() => {
+    if (tab !== "tous") return null;
+    const defs = GROUPS[kind] || [];
+    const buckets = defs.map(def => ({ ...def, rows: [] }));
+    const other = { ...OTHER_GROUP, rows: [] };
+    for (const d of rows) {
+      const st = isDevis ? d.status : getInvoiceDisplayStatus(d);
+      (buckets.find(b => b.match(st)) || other).rows.push(d);
+    }
+    return [...buckets, other].filter(g => g.rows.length > 0);
+  }, [rows, tab, kind, isDevis]);
+
+  const groupTotal = (list) => {
+    const byCurrency = new Map();
+    for (const d of list) byCurrency.set(d.currency || "", (byCurrency.get(d.currency || "") || 0) + (Number(d.amount) || 0));
+    // Jamais d'addition entre devises : un total par devise.
+    return [...byCurrency.entries()].map(([currency, total]) => money(total, currency || undefined)).join(" + ");
+  };
+
+  const orderedRows = useMemo(
+    () => (grouped ? grouped.flatMap(g => (collapsed.has(g.key) ? [] : g.rows)) : rows),
+    [grouped, rows, collapsed],
+  );
+  const toggleGroup = (key) => setCollapsed(prev => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+
+  // Clavier : J/K ou flèches pour parcourir, Entrée pour ouvrir, X pour
+  // cocher, A pour lancer la prochaine étape, C pour créer.
+  useEffect(() => {
+    if (mobile) return undefined;
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
+      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      const key = e.key.toLowerCase();
+      if (key === "c") { e.preventDefault(); go(isDevis ? "devis-new" : "facture-new"); return; }
+      if (!orderedRows.length) return;
+      const index = orderedRows.findIndex(d => d.id === cursorId);
+      const current = index >= 0 ? orderedRows[index] : null;
+      const move = (to) => {
+        const target = orderedRows[Math.max(0, Math.min(orderedRows.length - 1, to))];
+        setCursorId(target.id);
+        document.getElementById(`doc-row-${target.id}`)?.scrollIntoView({ block: "nearest" });
+      };
+      if (e.key === "ArrowDown" || key === "j") { e.preventDefault(); move(index + 1); }
+      else if (e.key === "ArrowUp" || key === "k") { e.preventDefault(); move(index < 0 ? 0 : index - 1); }
+      else if (!current) return;
+      else if (e.key === "Enter" && !["BUTTON", "A"].includes(e.target?.tagName)) { e.preventDefault(); open(current); }
+      else if (key === "x") { e.preventDefault(); toggleSelect(current.id); }
+      else if (key === "a") { const next = nextAction(current); if (next) { e.preventDefault(); next.run(); } }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const renderRow = (d) => {
-    const displayStatus = isDevis ? d.status : getInvoiceDisplayStatus(d);
+    const displayStatus = statusOf(d);
     const isSelected = selected.has(d.id);
     const RowCheck = isSelected ? CheckSquare : Square;
+    const next = nextAction(d);
 
     return (
       <div
         key={d.id}
+        id={`doc-row-${d.id}`}
         className={`otb-doc-row otb-doc-row--${kind}`}
         data-selected={isSelected ? "true" : undefined}
+        data-cursor={cursorId === d.id ? "true" : undefined}
         onClick={() => open(d)}
       >
         <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
@@ -395,6 +504,13 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         <Money className="text-right">{money(d.amount, d.currency)}</Money>
         <span className="flex justify-end" onClick={stop}>
           <StatusDropdown status={displayStatus} kind={d.kind === "CREDIT_NOTE" ? "avoir" : kind} onChangeStatus={(s) => handleStatusChange(d, s)} />
+        </span>
+        <span className="flex justify-end" onClick={stop}>
+          {next && (
+            <button type="button" className={`otb-doc-next otb-doc-next--${next.tone}`} onClick={next.run}>
+              {next.label}{cursorId === d.id && <kbd className="otb-kbd">A</kbd>}
+            </button>
+          )}
         </span>
         <span className="flex justify-end">
           <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
@@ -483,9 +599,27 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
               <span>Date</span>
               <span className="text-right">Montant</span>
               <span className="text-right">Statut</span>
+              <span className="text-right">Prochaine étape</span>
               <span></span>
             </div>
-            {rows.map(renderRow)}
+            {grouped ? grouped.map(g => (
+              <section key={g.key} className="otb-doc-group">
+                <button type="button" className="otb-doc-group__head" onClick={() => toggleGroup(g.key)} aria-expanded={!collapsed.has(g.key)}>
+                  <ChevronDown size={16} className="otb-doc-group__chev" />
+                  <span className={`otb-doc-pill otb-doc-pill--${g.tone}`}>{g.label}</span>
+                  <span className="otb-doc-group__count">{g.rows.length} {isDevis ? "devis" : g.rows.length > 1 ? "factures" : "facture"}</span>
+                  <span className="otb-doc-group__total">{groupTotal(g.rows)}</span>
+                </button>
+                {!collapsed.has(g.key) && g.rows.map(renderRow)}
+              </section>
+            )) : rows.map(renderRow)}
+            <div className="otb-doc-foot" aria-hidden="true">
+              <span><kbd className="otb-kbd">↑</kbd><kbd className="otb-kbd">↓</kbd>parcourir</span>
+              <span><kbd className="otb-kbd">↵</kbd>ouvrir</span>
+              <span><kbd className="otb-kbd">A</kbd>prochaine étape</span>
+              <span><kbd className="otb-kbd">X</kbd>cocher</span>
+              <span><kbd className="otb-kbd">C</kbd>{isDevis ? "nouveau devis" : "nouvelle facture"}</span>
+            </div>
           </Card>
         )
       )}

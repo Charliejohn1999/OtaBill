@@ -48,7 +48,7 @@ function getElapsed(date) {
 // (`extraActions`), le reste dans le menu « … » (`menuActions`), suppression
 // en dernier. L'enregistrement est automatique : « Enregistrer » reste
 // disponible mais secondaire.
-export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, saveState = "saved", saveError = "", onRetry, badge, extraActions, primaryAction, menuActions = [] }) {
+export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSaved, saveState = "saved", saveError = "", onRetry, badge, extraActions, primaryAction, menuActions = [], steps = null }) {
   const [elapsed, setElapsed] = useState(null);
   useEffect(() => {
     if (!lastSaved) { setElapsed(null); return; }
@@ -82,6 +82,15 @@ export function EditorTopBar({ title, onBack, onSave, onPreview, saving, lastSav
           </div>
         )}
         {badge}
+        {steps && (
+          <ol className="otb-steps" aria-label="Étapes du document">
+            {steps.labels.map((label, i) => (
+              <li key={label} data-state={i < steps.current ? "done" : i === steps.current ? "current" : "todo"} aria-current={i === steps.current ? "step" : undefined}>
+                <i>{i < steps.current ? <Check size={11} strokeWidth={3} /> : i + 1}</i>{label}
+              </li>
+            ))}
+          </ol>
+        )}
       </div>
       <div className="flex items-center gap-2 shrink-0">
         {extraActions}
@@ -316,7 +325,31 @@ function AutoTextarea({ value, className, style, ...props }) {
 // Ligne de prestation compacte : titre pleine largeur avec le total, puis
 // quantité, unité, prix (et TVA) sur une seule rangée, description dessous.
 // Le titre garde toute la place : c'est ce qui identifie la prestation.
-export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver, vatOptions, currency }) {
+// Saisie rapide : en tapant le titre, les prestations déjà facturées qui
+// correspondent sont proposées (Entrée ou clic reprend titre, unité, prix et
+// description). Entrée dans le prix passe à la ligne suivante.
+export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, dragHandlers, isDragging, isDragOver, vatOptions, currency, suggestions = null, onPick = null, onNext = null }) {
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(0);
+  const query = (line.label || "").trim().toLowerCase();
+  const matches = focused && onPick && Array.isArray(suggestions) && query.length >= 2
+    ? suggestions
+      .filter(s => !s.hidden && s.label && s.label.toLowerCase().includes(query) && s.label.toLowerCase() !== query)
+      .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0))
+      .slice(0, 5)
+    : [];
+  const onTitleKey = (e) => {
+    if (matches.length) {
+      if (e.key === "ArrowDown") { e.preventDefault(); setActive(a => (a + 1) % matches.length); return; }
+      if (e.key === "ArrowUp") { e.preventDefault(); setActive(a => (a - 1 + matches.length) % matches.length); return; }
+      if (e.key === "Enter") { e.preventDefault(); onPick(matches[Math.min(active, matches.length - 1)]); setFocused(false); return; }
+      if (e.key === "Escape") { setFocused(false); return; }
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      e.currentTarget.closest(".otb-line-card")?.querySelector(".otb-line__field--qty input")?.focus();
+    }
+  };
   const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
   const hasVat = vatOptions && vatOptions.length > 0;
   const { draggable, onDragStart, onDragEnd, ...dropHandlers } = dragHandlers || {};
@@ -347,7 +380,34 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
           placeholder="Titre de la prestation"
           aria-label={`Titre de la ligne ${n}`}
           className="otb-line__input otb-line__title"
+          onFocus={() => { setFocused(true); setActive(0); }}
+          onBlur={() => setFocused(false)}
+          onKeyDown={onTitleKey}
+          role={onPick ? "combobox" : undefined}
+          aria-expanded={onPick ? matches.length > 0 : undefined}
+          aria-autocomplete={onPick ? "list" : undefined}
+          autoComplete="off"
         />
+        {matches.length > 0 && (
+          <div className="otb-line-suggest" role="listbox" aria-label="Prestations déjà facturées">
+            <div className="otb-line-suggest__h">Déjà facturé</div>
+            {matches.map((s, i) => (
+              <button
+                type="button"
+                key={s.id || s.label}
+                role="option"
+                aria-selected={i === active}
+                className="otb-line-suggest__item"
+                onMouseDown={(e) => { e.preventDefault(); onPick(s); setFocused(false); }}
+                onMouseEnter={() => setActive(i)}
+              >
+                <span className="otb-line-suggest__label">{s.label}</span>
+                <span className="otb-line-suggest__price">{money(Number(s.lastPrice) || 0, currency)}</span>
+                {i === active && <kbd className="otb-kbd">↵</kbd>}
+              </button>
+            ))}
+          </div>
+        )}
         <span className="otb-line__total">{money(lineTotal, currency)}</span>
         <span className="otb-line__actions">
           <button type="button" onClick={onDuplicate} aria-label={`Dupliquer la ligne ${n}`} title="Dupliquer" className="otb-line__icon"><Copy size={13} /></button>
@@ -358,6 +418,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         <label className="otb-line__field otb-line__field--qty">
           <span className="otb-line__lbl">Qté</span>
           <input type="number" min="0.01" step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.closest(".otb-line-card")?.querySelector(".otb-line__field--price input")?.focus(); } }}
             aria-label={`Quantité de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
         </label>
         <label className="otb-line__field otb-line__field--unit">
@@ -370,6 +431,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         <label className="otb-line__field otb-line__field--price">
           <span className="otb-line__lbl">Prix unitaire</span>
           <input type="number" min="0" step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
+            onKeyDown={onNext ? (e) => { if (e.key === "Enter") { e.preventDefault(); onNext(); } } : undefined}
             aria-label={`Prix unitaire de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
         </label>
         {hasVat && (

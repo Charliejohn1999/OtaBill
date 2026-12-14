@@ -128,7 +128,7 @@ const KANBAN_CSS = `
 .kb__card{position:relative; background:var(--bg-app); border:1px solid var(--card-border); border-radius:14px;
   padding:12px 13px; cursor:grab; transition:transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease), opacity .16s var(--ease);
   animation:kbIn .35s var(--ease) both}
-.kb__card:hover{transform:translateY(-2px); border-color:var(--accent-soft); box-shadow:0 12px 24px -14px var(--accent-glow)}
+.kb__card:hover{border-color:var(--border-strong)}
 .kb__card:active{cursor:grabbing}
 .kb__card.is-dragging{opacity:.45; cursor:grabbing}
 @keyframes kbIn{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
@@ -354,20 +354,34 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
       key: "dbrouillons", bucket: "draftQuotes", title: "Brouillons", accent: "var(--text-muted)",
       empty: "Aucun devis en préparation.", hint: "Envoyez-les depuis l'éditeur.",
       list: { view: "devis", tab: "brouillon" },
-      render: (q, i) => card(q, i, { docType: "devis", colKey: "dbrouillons", accent: "linear-gradient(135deg,#9AA3B2,#6B7385)", status: "brouillon", dateLabel: "Créé", dateValue: formatShortDate(q.date) }),
+      render: (q, i) => card(q, i, { docType: "devis", colKey: "dbrouillons", accent: "var(--text-subtle)", status: "brouillon", dateLabel: "Créé", dateValue: formatShortDate(q.date),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-gray-bg)", color: "var(--pill-gray-fg)" }}
+            onClick={(e) => { e.stopPropagation(); go("devis-edit", q.id); }}>
+            Terminer
+          </button>
+        ),
+      }),
     },
     {
       key: "envoyes", bucket: "sentQuotes", title: "Envoyés", accent: "var(--info)",
       empty: "Aucun devis en attente de réponse.", hint: "Glissez vers Acceptés une fois signé.",
       list: { view: "devis", tab: "envoyé" },
-      render: (q, i) => card(q, i, { docType: "devis", colKey: "envoyes", accent: "linear-gradient(135deg,#39A9FF,#2E6BFF)", status: "envoyé", dateLabel: "Émis", dateValue: formatShortDate(q.date) }),
+      render: (q, i) => card(q, i, { docType: "devis", colKey: "envoyes", accent: "var(--info)", status: "envoyé", dateLabel: "Émis", dateValue: formatShortDate(q.date),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-yellow-bg)", color: "var(--pill-yellow-fg)" }}
+            onClick={(e) => { e.stopPropagation(); go("devis-edit", q.id); }}>
+            Relancer
+          </button>
+        ),
+      }),
     },
     {
       key: "acceptes", bucket: "acceptedQuotes", title: "Acceptés", accent: "var(--success)",
       empty: "Aucun devis accepté.", hint: "Glissez vers Factures · Brouillons pour facturer.",
       list: { view: "devis", tab: "accepté" },
       render: (q, i) => card(q, i, {
-        docType: "devis", colKey: "acceptes", accent: "linear-gradient(135deg,#16B57F,#0C7A55)", status: "accepté", dateLabel: "Émis", dateValue: formatShortDate(q.date),
+        docType: "devis", colKey: "acceptes", accent: "var(--success)", status: "accepté", dateLabel: "Émis", dateValue: formatShortDate(q.date),
         quickAction: invoiced.has(q.id)
           ? <span className="kb__card-date">{Icons.check({ size: 13 })} Facturé</span>
           : (
@@ -385,20 +399,34 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
       key: "fbrouillons", bucket: "draftInvoices", title: "Brouillons", accent: "var(--text-muted)",
       empty: "Aucune facture en préparation.", hint: "Émettez-les depuis l'éditeur.",
       list: { view: "factures", tab: "brouillon" },
-      render: (f, i) => card(f, i, { docType: "facture", colKey: "fbrouillons", accent: "linear-gradient(135deg,#9AA3B2,#6B7385)", status: "brouillon", dateLabel: "Créée", dateValue: formatShortDate(f.date) }),
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "fbrouillons", accent: "var(--text-subtle)", status: "brouillon", dateLabel: "Créée", dateValue: formatShortDate(f.date),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-gray-bg)", color: "var(--pill-gray-fg)" }}
+            onClick={(e) => { e.stopPropagation(); go("facture-edit", f.id); }}>
+            Terminer
+          </button>
+        ),
+      }),
     },
     {
       key: "encaisser", bucket: "pendingInvoices", title: "À encaisser", accent: "var(--warning)",
       empty: "Aucune facture en attente de paiement.", hint: "Glissez vers Payées une fois réglée.",
       list: { view: "factures", tab: "envoyée" },
-      render: (f, i) => card(f, i, { docType: "facture", colKey: "encaisser", accent: "linear-gradient(135deg,#39A9FF,#2E6BFF)", status: getInvoiceDisplayStatus(f), dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate) }),
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "encaisser", accent: "var(--info)", status: getInvoiceDisplayStatus(f), dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-green-bg)", color: "var(--pill-green-fg)" }}
+            onClick={(e) => { e.stopPropagation(); setPayingInvoice(f); }}>
+            Encaisser
+          </button>
+        ),
+      }),
     },
     {
       key: "retard", bucket: "lateInvoices", title: "En retard", accent: "var(--danger)",
       empty: "Aucune facture en retard.", hint: "",
       list: { view: "factures", tab: "en retard" },
       render: (f, i) => card(f, i, {
-        docType: "facture", colKey: "retard", accent: "linear-gradient(135deg,#F0506A,#C32742)", status: "en retard", dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
+        docType: "facture", colKey: "retard", accent: "var(--danger)", status: "en retard", dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
         quickAction: (
           <button type="button" className="kb__qa kb__qa--relance" title="Relancer par email"
             onClick={(e) => { e.stopPropagation(); go("facture-edit", f.id, { openSend: true }); }}>
@@ -411,7 +439,7 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
       key: "recus", bucket: "paidInvoices", title: "Payées", accent: "var(--success)",
       empty: "Aucun paiement enregistré.", hint: "",
       list: { view: "factures", tab: "payée" },
-      render: (f, i) => card(f, i, { docType: "facture", colKey: "recus", accent: "linear-gradient(135deg,#16B57F,#0C7A55)", status: "payée", dateLabel: "Payée", dateValue: formatShortDate(f.paidAt || f.date) }),
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "recus", accent: "var(--success)", status: "payée", dateLabel: "Payée", dateValue: formatShortDate(f.paidAt || f.date) }),
     },
   ];
 
@@ -477,8 +505,7 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
   return (
     <div className="kb-page">
       <div className="kb-head">
-        <div className="kb-head__t">Suivi financier</div>
-        <div className="kb-head__s">Totaux sur tout le compte · glissez les cartes pour faire avancer devis et factures</div>
+        <div className="kb-head__s">Chaque carte porte sa prochaine étape. Vous pouvez aussi la glisser vers la colonne suivante.</div>
       </div>
 
       {summaryError && (

@@ -38,7 +38,7 @@
   --ai-grad-soft:linear-gradient(135deg,#FDF1EF,#FDF1EF); --ai-glow:0 0 0 1px rgba(218,41,28,.16); --ai-fg:#B92015;
   --accent-from:#DA291C; --accent-to:#DA291C; --accent-solid:#DA291C;
   --accent-grad:linear-gradient(135deg,var(--accent-from),var(--accent-to));
-  --accent-fg:#0E1F3D; --accent-glow:rgba(218,41,28,.28); --accent-soft:rgba(14,31,61,.07);
+  --accent-fg:#0E1F3D; --accent-glow:transparent; --accent-soft:rgba(14,31,61,.07);
   --pad:22px; --gap:18px; --ih:34px; --radius:12px; --radius-sm:9px;
   --font:'Geist', system-ui, -apple-system, sans-serif;
   --mono:'Geist Mono', ui-monospace, monospace;

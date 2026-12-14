@@ -147,7 +147,9 @@ function DashboardView({ go, clients, devis, factures, summary = null, summaryEr
       <header className="home__hello">
         <h1>{firstName ? `Bonjour ${firstName}` : "Bonjour"}<span>Que facturons-nous aujourd'hui ?</span></h1>
         <button type="button" className="home__orb" onClick={() => go("assistant")} title="Demander à Otarie IA" aria-label="Demander à Otarie IA">
-          {Icons.ia({ size: 30 })}
+          <span className="home__orbcore">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c.9 5.6 4.4 9.1 10 10-5.6.9-9.1 4.400-10 10-.9-5.600-4.400-9.100-10-10 5.600-.9 9.100-4.400 10-10z" /></svg>
+          </span>
         </button>
       </header>
 

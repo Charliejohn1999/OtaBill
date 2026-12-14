@@ -58,7 +58,7 @@ export function OtarieOrb({ size = 40, state = "idle" }) {
   .orb__ring{transform-box:fill-box;transform-origin:center}
   @keyframes orbBreathe{0%,100%{transform:scale(1);opacity:.7}50%{transform:scale(1.12);opacity:1}}
   @keyframes orbSpin{to{transform:rotate(360deg)}}
-  @keyframes orbSparkIdle{0%,100%{opacity:.5;r:2.4px}50%{opacity:1;r:3.4px}}
+  @keyframes orbSparkIdle{0%,100%{opacity:.6}50%{opacity:1}}
   /* Au repos l'orbe est immobile : une animation infinie sur un halo flouté
      et sur du SVG force un redessin à chaque image (mesuré : ~85 % du CPU
      d'un portable moyen, en permanence). Elle s'anime quand Otarie travaille
@@ -79,9 +79,9 @@ export function OtarieOrb({ size = 40, state = "idle" }) {
       <svg width={size} height={size} viewBox="0 0 64 64" style={{ display: "block", position: "relative", zIndex: 1 }}>
         <defs>
           <radialGradient id={"og" + uid} cx=".35" cy=".3" r=".85">
-            <stop offset="0" stopColor="#9FB4FF"/>
-            <stop offset=".45" stopColor="#5B6CFF"/>
-            <stop offset="1" stopColor="#7C3AED"/>
+            <stop offset="0" stopColor="#FFC2A1"/>
+            <stop offset=".5" stopColor="#F0553A"/>
+            <stop offset="1" stopColor="#DA291C"/>
           </radialGradient>
           <radialGradient id={"oh" + uid} cx=".32" cy=".26" r=".5">
             <stop offset="0" stopColor="#fff" stopOpacity=".9"/><stop offset="1" stopColor="#fff" stopOpacity="0"/>
@@ -89,10 +89,7 @@ export function OtarieOrb({ size = 40, state = "idle" }) {
         </defs>
         <circle cx="32" cy="32" r="26" fill={"url(#og" + uid + ")"}/>
         <ellipse cx="25" cy="23" rx="11" ry="8" fill={"url(#oh" + uid + ")"}/>
-        <g className="orb__ring" stroke="#fff" strokeOpacity=".5" fill="none" strokeWidth="1.4">
-          <ellipse cx="32" cy="32" rx="25" ry="10" transform="rotate(-22 32 32)"/>
-        </g>
-        <circle className="orb__spark" cx="32" cy="32" r="3" fill="#fff"/>
+        <path className="orb__spark" d="M32 21c.8 5.800 4.200 9.200 10 10-5.800.8-9.200 4.200-10 10-.8-5.800-4.200-9.200-10-10 5.800-.8 9.200-4.200 10-10z" fill="#FFF6DB"/>
       </svg>
     </span>
   );
