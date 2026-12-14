@@ -9,6 +9,7 @@ import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstrain
 import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
 import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
+import { deliverInvoiceEmail, InvoiceArtifactMissingError } from "../services/documentDelivery.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
@@ -801,47 +802,17 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       throw error;
     }
 
-    let pdf: Buffer;
     try {
-      const artifact = await app.prisma.factureArtifact.findFirst({
-        where: { factureId: facture.id },
-        select: { pdf: true },
-      });
-      if (!artifact) {
-        request.log.error({ factureId: facture.id }, "Facture émise sans artefact PDF");
-        return reply.code(500).send({ error: "L'artefact PDF émis est introuvable. Contactez le support." });
-      }
-      pdf = Buffer.from(artifact.pdf);
-    } catch (error) {
-      return prismaError(reply, error);
-    }
-
-    const user = await app.prisma.user.findUnique({ where: { id: userId } });
-
-    const publicToken = derivePublicToken(config.publicLinkSecret, { userId, docType: "facture", docId: facture.id, idempotencyKey });
-
-    try {
-      const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
-        docType: "facture",
-        doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, currency: facture.currency, payment: facture.payment },
-        emitter: user ?? {},
-        client: facture.client ?? {},
-        pdf,
-        publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
-        publicAccess: { tokenHash: hashPublicToken(publicToken) },
-        idempotencyKey,
-        body: request.body as SendBody,
-      });
-
-      // Livraison échouée : la facture est déjà émise (artifact figé) mais on ne
-      // la fait pas passer à SENT. Réponse 200, record.status = "failed".
-      let updated = facture;
-      if (sent && facture.status === "ISSUED") {
-        await transitionDocumentStatus(app.prisma, { userId, kind: "facture", id: facture.id, to: "SENT", source: "system" });
-        updated = await app.prisma.facture.findFirst({ where: { id: facture.id, userId }, include: includeRelations }) ?? facture;
-      }
+      const { record, transitioned } = await deliverInvoiceEmail({ prisma: app.prisma, mailer }, userId, facture, idempotencyKey, request.body as SendBody);
+      const updated = transitioned
+        ? await app.prisma.facture.findFirst({ where: { id: facture.id, userId }, include: includeRelations }) ?? facture
+        : facture;
       return { email: serializeEmail(record), facture: serializeFactureWithRelations(updated) };
     } catch (error) {
+      if (error instanceof InvoiceArtifactMissingError) {
+        request.log.error({ factureId: facture.id }, "Facture émise sans artefact PDF");
+        return reply.code(500).send({ error: error.message });
+      }
       if (error instanceof SendDocumentError) {
         return reply.code(error.statusCode).send({ error: error.message });
       }

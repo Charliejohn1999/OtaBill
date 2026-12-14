@@ -32,9 +32,12 @@ test("notifications get no response and malformed messages get JSON-RPC errors",
 });
 
 const WRITE_TOOLS = ["create_client", "create_quote", "create_invoice"];
+const APP_TOOLS = ["update_draft", "confirm_document"];
+const EVERY_SCOPE: McpContext["scopes"] = ["otabill:read", "otabill:propose", "otabill:write", "otabill:act"];
 
 test("tools are read-only, proposals or draft creation, and scopes filter the list", async () => {
-  const all = (await call({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ["otabill:read", "otabill:propose", "otabill:write"])).result.tools;
+  // Sans aperçu déclaré, même toutes les autorisations ne montrent aucun outil réservé à la vue.
+  const all = (await call({ jsonrpc: "2.0", id: 1, method: "tools/list" }, EVERY_SCOPE)).result.tools;
   assert.equal(all.length, OTARIE_TOOLS.length + 1 + WRITE_TOOLS.length, "un nouvel outil doit être classé avant d'être exposé");
   for (const tool of all) {
     assert.equal(tool.annotations.destructiveHint, false);
@@ -80,7 +83,7 @@ test("previews are self-contained MCP Apps resources linked from their tools", a
   const listed = (await call({ jsonrpc: "2.0", id: 1, method: "resources/list" })).result.resources;
   assert.deepEqual(listed.map((item: any) => item.uri), ["ui://otabill/document.html", "ui://otabill/bilan.html"]);
   assert.ok(listed.every((item: any) => item.mimeType === "text/html;profile=mcp-app"));
-  const tools = mcpToolsFor(["otabill:read", "otabill:propose", "otabill:write"]) as any[];
+  const tools = mcpToolsFor(EVERY_SCOPE) as any[];
   const linked = Object.fromEntries(tools.filter((tool) => tool._meta).map((tool) => [tool.name, tool._meta.ui.resourceUri]));
   assert.deepEqual(linked, {
     get_document: "ui://otabill/document.html", create_quote: "ui://otabill/document.html",
@@ -92,10 +95,51 @@ test("previews are self-contained MCP Apps resources linked from their tools", a
     assert.match(read.text, /^<!DOCTYPE html>/);
     assert.match(read.text, /ui\/initialize/);
     // Aucune ressource externe : la politique par défaut de l'hôte suffit.
-    assert.doesNotMatch(read.text, /(src|href)=["']?https?:|@import|fetch\(|XMLHttpRequest|innerHTML|tools\/call/);
+    assert.doesNotMatch(read.text, /(src|href)=["']?https?:|@import|fetch\(|XMLHttpRequest|innerHTML/);
+    // Seul l'aperçu d'un document appelle des outils, et seulement les deux réservés à la vue.
+    const isDocument = resource.uri === "ui://otabill/document.html";
+    assert.equal(read.text.includes("tools/call"), isDocument);
+    assert.deepEqual([...read.text.matchAll(/run\("([a-z_]+)"/g)].map((match: RegExpMatchArray) => match[1]).sort(), isDocument ? ["confirm_document", "update_draft"] : []);
   }
   assert.equal((await call({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "ui://otabill/other.html" } })).error.code, -32002);
   assert.deepEqual((await call({ jsonrpc: "2.0", id: 4, method: "resources/templates/list" })).result, { resourceTemplates: [] });
+});
+
+test("view-only tools are hidden from the assistant and refused without a declared preview", async () => {
+  const hidden = mcpToolsFor(EVERY_SCOPE).map((tool) => tool.name);
+  assert.ok(APP_TOOLS.every((name) => !hidden.includes(name)));
+  const shown = mcpToolsFor(EVERY_SCOPE, true) as any[];
+  for (const name of APP_TOOLS) {
+    const tool = shown.find((item) => item.name === name);
+    assert.deepEqual(tool._meta.ui.visibility, ["app"], name);
+    assert.equal(tool._meta["ui/resourceUri"], undefined);
+  }
+  // Les autorisations restent nécessaires même avec l'aperçu.
+  assert.ok(!mcpToolsFor(["otabill:read", "otabill:write"], true).some((tool) => tool.name === "confirm_document"));
+  assert.ok(!mcpToolsFor(["otabill:read", "otabill:act"], true).some((tool) => tool.name === "update_draft"));
+
+  resetMcpWriteLimit();
+  const args = { type: "invoice", id: "f1", version: 0, action: "issue", ticket: "x".repeat(40) };
+  const noPreview = await call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "confirm_document", arguments: args } }, EVERY_SCOPE);
+  assert.equal(noPreview.result.isError, true);
+  assert.match(noPreview.result.content[0].text, /réservé à l'aperçu/);
+  const withPreview = (message: unknown, scopes: McpContext["scopes"]) => handleMcpMessage(message, { ...ctx(scopes), appsUi: true }) as Promise<any>;
+  const noScope = await withPreview({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "confirm_document", arguments: args } }, ["otabill:read", "otabill:write"]);
+  assert.match(noScope.result.content[0].text, /otabill:act/);
+  // Ticket inventé : refus avant tout accès base.
+  const forged = await withPreview({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "confirm_document", arguments: args } }, EVERY_SCOPE);
+  assert.equal(forged.result.isError, true);
+  assert.match(forged.result.content[0].text, /plus valable/);
+  resetMcpWriteLimit();
+});
+
+test("initialize reports whether the client declared the preview extension", async () => {
+  const seen: boolean[] = [];
+  const init = (capabilities: unknown) => handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities } }, { ...ctx(), onAppsUi: async (declared) => { seen.push(declared); } });
+  await init({});
+  await init({ extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } });
+  await init({ extensions: { other: {} } });
+  assert.deepEqual(seen, [false, true, false]);
 });
 
 test("a tool outside the granted scope is refused before any database access", async () => {

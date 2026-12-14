@@ -48,6 +48,7 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const [allowProposals, setAllowProposals] = useState(true);
   // La création est un choix explicite : jamais cochée d'avance.
   const [allowCreation, setAllowCreation] = useState(false);
+  const [allowActions, setAllowActions] = useState(false);
   const [pending, setPending] = useState("");
   const [leaving, setLeaving] = useState("");
 
@@ -68,7 +69,9 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
     setPending(approve ? "approve" : "deny");
     try {
       const scopes = request.scopes.filter((scope) => (
-        scope === "otabill:propose" ? allowProposals : scope === "otabill:write" ? allowCreation : true
+        scope === "otabill:propose" ? allowProposals
+          : scope === "otabill:write" ? allowCreation
+            : scope === "otabill:act" ? allowActions : true
       ));
       const result = await api.oauth.decide(Object.fromEntries(new URLSearchParams(search)), approve, scopes);
       if (result.outcome !== "redirect") { setRequest(result); return; }
@@ -118,6 +121,7 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const name = request.client.name;
   const canPropose = request.scopes.includes("otabill:propose");
   const canCreate = request.scopes.includes("otabill:write");
+  const canAct = request.scopes.includes("otabill:act");
   return (
     <Shell dark={dark}>
       <header className="otb-connect__head">
@@ -138,12 +142,18 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
         )}
         {canCreate && (
           <Permission state={allowCreation ? "on" : "off"} title="Créer des clients et des brouillons"
-            detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture. Vous les relisez, les émettez et les envoyez vous-même.">
+            detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture, que vous pouvez corriger dans l'aperçu.">
             <Toggle id="oauth-allow-creation" checked={allowCreation} onChange={setAllowCreation} label="Créer des clients et des brouillons" />
           </Permission>
         )}
-        <Permission state="never" title="Jamais d'émission ni d'envoi à votre place"
-          detail="Impossible d'émettre, d'envoyer, de modifier, de supprimer ou d'encaisser.">Jamais</Permission>
+        {canAct && (
+          <Permission state={allowActions ? "on" : "off"} title="Émettre et envoyer depuis l'aperçu"
+            detail="L'aperçu affiché par l'application gagne les boutons Émettre et Envoyer. C'est vous qui cliquez et confirmez : l'assistant n'a pas cet outil.">
+            <Toggle id="oauth-allow-actions" checked={allowActions} onChange={setAllowActions} label="Émettre et envoyer depuis l'aperçu" />
+          </Permission>
+        )}
+        <Permission state="never" title="Rien ne part sans vous"
+          detail="L'assistant ne peut ni émettre, ni envoyer, ni supprimer, ni encaisser.">Jamais</Permission>
       </ul>
 
       <p className="otb-connect__return">

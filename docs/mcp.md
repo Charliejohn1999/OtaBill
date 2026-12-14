@@ -55,6 +55,8 @@ d'adresse postale, d'IBAN ni de numéro d'identification de client.
 | `create_client` | `otabill:write` | Crée une fiche client (doublon de nom refusé sauf confirmation) |
 | `create_quote` | `otabill:write` | Crée un devis en brouillon |
 | `create_invoice` | `otabill:write` | Crée une facture en brouillon, libre ou depuis un devis accepté |
+| `update_draft` | `otabill:write`, vue seulement | Remplace le titre et les lignes d'un brouillon, depuis l'aperçu |
+| `confirm_document` | `otabill:act`, vue seulement | Émet une facture en brouillon, ou envoie un devis en brouillon ou une facture émise, depuis l'aperçu |
 
 Une proposition renvoie un lien OtaBill (`/devis/nouveau?brouillon=…`,
 `/factures/<id>?relance=1`, `/factures/nouvelle?devis=…`). L'utilisateur
@@ -70,11 +72,11 @@ Les outils `create_*` écrivent dans le compte, avec ces limites :
 - le statut `DRAFT` est imposé par le serveur
   (`backend/src/domain/draftDocuments.ts`, mêmes règles que `POST /api/devis`
   et `POST /api/factures` : TVA du Country Pack, numéro réservé en
-  transaction, montant strictement positif). Aucun outil n'émet, n'envoie,
-  n'accepte, ne modifie, ne supprime ni n'encaisse : l'émission reste
-  `POST /:id/issue`, déclenchée par l'utilisateur dans OtaBill ;
+  transaction, montant strictement positif). Aucun outil de l'assistant
+  n'émet, n'envoie, n'accepte, ne modifie, ne supprime ni n'encaisse :
+  l'émission reste un geste de l'utilisateur, dans OtaBill ou dans l'aperçu ;
 - le client, et le devis source d'une facture, doivent appartenir au compte ;
-- plafond de 30 créations par 10 minutes et par connexion (en mémoire, par
+- plafond de 30 écritures par 10 minutes et par connexion (en mémoire, par
   processus), en plus de la limite de requêtes ;
 - le résultat donne le lien du brouillon dans OtaBill, où l'utilisateur relit,
   corrige, émet, envoie ou supprime.
@@ -88,8 +90,36 @@ l'extension MCP Apps (`io.modelcontextprotocol/ui`, spécification
 (`backend/src/services/mcp/ui.ts`) sont des ressources `ui://otabill/…`
 servies par `resources/read` : HTML autonome, sans script, style, police ni
 appel réseau externe, donc sous la politique de sécurité par défaut de
-l'hôte. Une vue ne reçoit que le résultat de l'outil, n'appelle aucun outil
-et ne fait qu'une demande à l'hôte : ouvrir le document dans OtaBill.
+l'hôte. La vue du bilan ne reçoit que le résultat de l'outil et n'appelle
+aucun outil. La vue d'un document peut en plus appeler les deux outils qui
+lui sont réservés.
+
+### Corriger, émettre, envoyer depuis l'aperçu (`otabill:act`)
+
+Dans l'aperçu d'un brouillon, l'utilisateur peut modifier les lignes
+(« Modifier », puis « Enregistrer » : `update_draft`) et, s'il a activé
+« Émettre et envoyer depuis l'aperçu » sur l'écran de consentement, émettre
+une facture ou envoyer le document à son client (`confirm_document`, après
+une confirmation qui rappelle le montant et le destinataire masqué).
+L'assistant n'a pas ces outils :
+
+- ils portent `_meta.ui.visibility: ["app"]` : l'hôte les réserve à la vue ;
+- le serveur ne les liste et ne les accepte que si le client a déclaré
+  l'extension MCP Apps à `initialize` (mémorisé par connexion,
+  `OAuthGrant.appsUi`) ;
+- les droits de la vue (`canEdit`, `actions`, destinataire masqué, ticket)
+  voyagent dans `_meta.otabill` du résultat, que l'hôte remet à la vue et non
+  au modèle ;
+- `confirm_document` exige ce ticket : HMAC (`PUBLIC_LINK_SECRET`) sur la
+  connexion, le document, sa version et une échéance de 30 minutes. Une
+  correction change la version et invalide le ticket ;
+- l'émission passe par `issueFactureIfNeeded`, l'envoi par
+  `backend/src/services/documentDelivery.ts` (partagé avec les routes
+  `/:id/send`), avec une clé d'idempotence par version : un double clic
+  n'envoie qu'un email. Le destinataire est l'email de la fiche client.
+
+Un client sans MCP Apps garde le comportement précédent : brouillon créé,
+lien vers OtaBill.
 
 Un outil ajouté à Otarie n'est **pas** exposé en MCP tant qu'il n'est pas
 classé dans `TOOL_META` (`backend/src/services/mcp/server.ts`) ; un test échoue
@@ -147,7 +177,8 @@ confidentialité avant l'ouverture à des comptes clients.
 - L'écran de consentement affiche le compte, les droits et la destination du
   retour ; la décision est protégée par la garde d'origine (CSRF) et
   revalidée entièrement côté serveur. L'utilisateur peut accorder moins que
-  demandé, jamais plus ; la création n'est accordée que sur choix explicite.
+  demandé, jamais plus ; la création, et l'émission ou l'envoi depuis
+  l'aperçu, ne sont accordés que sur deux choix explicites distincts.
 - Une réinitialisation de mot de passe révoque toutes les applications
   connectées, en même temps que les sessions.
 - Chaque requête MCP revérifie le jeton, la révocation, le statut du compte et
@@ -163,7 +194,8 @@ confidentialité avant l'ouverture à des comptes clients.
 
 ## Activation en production
 
-1. Appliquer la migration `20261214090000_mcp_oauth` (déploiement normal).
+1. Appliquer les migrations `20261214090000_mcp_oauth` et
+   `20261214170000_mcp_apps_ui` (déploiement normal).
 2. Définir `MCP_ENABLED=true` dans `.env`. Sans cette variable, la production
    reste fermée : `/mcp`, la découverte et `/api/oauth/*` répondent 404.
 3. Vérifier que `FRONTEND_URL` est l'URL publique exacte (elle sert d'émetteur

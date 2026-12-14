@@ -11,9 +11,10 @@ const dateFormat = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "sh
 const day = (value) => (value ? dateFormat.format(new Date(value)) : null);
 
 const accessLabel = (scopes) => (
-  scopes.includes("otabill:write")
+  (scopes.includes("otabill:write")
     ? "Lecture et création de brouillons"
-    : scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule"
+    : scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule")
+  + (scopes.includes("otabill:act") ? ", émission et envoi depuis l'aperçu" : "")
 );
 
 export function ConnectedApps({ toast }) {

@@ -1,14 +1,20 @@
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
-import { authenticateAccessToken, OAUTH_SCOPES, oauthUrls, type AccessContext } from "../services/oauth.js";
+import { authenticateAccessToken, OAUTH_SCOPES, oauthUrls, setGrantAppsUi, type AccessContext } from "../services/oauth.js";
+import type { Mailer } from "../services/mailer.js";
+import type { McpContext } from "../services/mcp/server.js";
 import { handleMcpMessage, MCP_PROTOCOL_VERSIONS } from "../services/mcp/server.js";
 
 // Point d'accès MCP (transport « Streamable HTTP », mode sans état) :
 // POST /mcp avec un jeton d'accès OAuth. Chaque requête reçoit une réponse
 // JSON ; le serveur n'ouvre aucun flux et n'émet aucune requête vers le client.
 
-type McpRouteOptions = { enabled?: boolean; frontendUrl?: string; rateLimitMax?: number };
+type McpRouteOptions = {
+  enabled?: boolean; frontendUrl?: string; rateLimitMax?: number;
+  // Remplaçables dans les tests d'intégration.
+  mailer?: Mailer; renderQuotePdf?: McpContext["renderQuotePdf"]; renderInvoicePdf?: McpContext["renderInvoicePdf"];
+};
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -70,6 +76,11 @@ export function makeMcpRoutes(options: McpRouteOptions = {}): FastifyPluginAsync
         frontendUrl,
         serverVersion: config.appVersion,
         grantId: access.grantId,
+        appsUi: access.appsUi,
+        onAppsUi: (declared) => setGrantAppsUi(app.prisma, access.grantId, declared),
+        mailer: options.mailer,
+        renderQuotePdf: options.renderQuotePdf,
+        renderInvoicePdf: options.renderInvoicePdf,
         log: request.log,
       });
       const method = (request.body as { method?: unknown } | null)?.method;

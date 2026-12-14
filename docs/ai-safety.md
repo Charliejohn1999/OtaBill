@@ -6,8 +6,9 @@ Une troisième surface réutilise les outils d'Otarie sans appeler de modèle :
 la **connexion MCP** ([mcp.md](mcp.md)), par laquelle l'assistant choisi par
 l'utilisateur (Claude, ChatGPT, Codex…) appelle ces mêmes outils avec un jeton
 OAuth. Tout ce qui suit sur le périmètre des outils s'y applique, avec une
-extension propre à cette surface : la création de brouillons, décrite plus
-bas.
+extension propre à cette surface : la création de brouillons et, dans
+l'aperçu affiché à l'utilisateur, leur correction, l'émission et l'envoi,
+décrits plus bas.
 
 Deux surfaces IA internes coexistent :
 
@@ -69,8 +70,9 @@ Minimisation appliquée :
 
 Le texte saisi par des personnes (noms, libellés, descriptions) est traité comme
 une donnée : le prompt système le précise, et surtout Otarie n'a aucun outil
-capable d'écrire. Par MCP, l'écriture se limite à des brouillons que
-l'utilisateur relit (section suivante).
+capable d'écrire. Par MCP, l'assistant n'écrit que des brouillons que
+l'utilisateur relit ; émettre et envoyer restent des gestes de l'utilisateur
+(sections suivantes).
 
 ## Outils d'Otarie (`backend/src/services/otarie/tools.ts`)
 
@@ -117,13 +119,43 @@ Risques examinés et réponses :
 | Fuite de coordonnées | L'assistant peut fournir un email ou une adresse à `create_client`, mais aucun résultat ne les renvoie |
 | Doublons de clients | Nom identique refusé sauf confirmation (`allowDuplicate`) |
 
-Les aperçus affichés dans le client (MCP Apps) n'ajoutent aucun pouvoir : la
-vue ne reçoit que le résultat de l'outil et ne peut appeler aucun outil.
+L'aperçu du bilan (MCP Apps) n'ajoute aucun pouvoir : la vue ne reçoit que le
+résultat de l'outil et n'appelle aucun outil. L'aperçu d'un document en
+ajoute deux, pour l'utilisateur seulement (section suivante).
 
-Ajouter tout autre outil d'écriture (modifier, émettre, envoyer, supprimer,
-encaisser), ou ouvrir la création à Otarie IA, exige une nouvelle revue de ce
-document, une confirmation explicite dans l'interface et des tests
-d'isolation par tenant.
+## Corriger, émettre et envoyer depuis l'aperçu (revue du 14 décembre 2026)
+
+Demande du propriétaire du produit : corriger les lignes d'un brouillon dans
+l'aperçu affiché par le client MCP, puis l'émettre ou l'envoyer d'un clic,
+sans que l'assistant puisse le faire seul. Décision : deux outils **réservés
+à la vue** (`_meta.ui.visibility: ["app"]`), `update_draft` et
+`confirm_document` (`backend/src/services/mcp/accountTools.ts`). Ce sont les
+gestes de l'utilisateur dans une interface, pas des outils de l'assistant :
+le principe « l'IA propose, l'utilisateur valide » est conservé.
+
+| Risque | Réponse |
+|---|---|
+| L'assistant émet ou envoie à la place de l'utilisateur | Cinq couches. 1) Autorisation `otabill:act` séparée, éteinte par défaut, à côté de `otabill:write`. 2) Outils marqués « vue seulement » : un hôte conforme ne les montre pas au modèle. 3) Le serveur ne les liste et ne les accepte que si le client a déclaré l'extension MCP Apps à `initialize` (`OAuthGrant.appsUi`). 4) `confirm_document` exige un ticket signé (HMAC, 30 minutes) lié à la connexion, au document et à sa version, remis seulement dans `_meta` du résultat, hors du texte et du contenu structuré que lit le modèle. 5) La vue demande une confirmation en deux temps, avec le destinataire masqué |
+| Le brouillon change entre la relecture et le clic | Compare-and-swap sur `version` pour `update_draft` ; le ticket ne vaut que pour la version affichée, toute correction l'invalide |
+| Document émis ou envoyé abîmé | `update_draft` ne touche qu'un brouillon (devis `DRAFT`, facture non émise) ; un document émis reste immuable. Aucune suppression, aucun encaissement, aucun avoir |
+| Émission hors invariants | `confirm_document` appelle `issueFactureIfNeeded` (même émission atomique que `POST /:id/issue`, source `user`) ; jamais d'émission par enregistrement |
+| Email envoyé deux fois ou au mauvais destinataire | Envoi par l'outbox existante (`documentDelivery.ts`, partagée avec les routes), clé d'idempotence `mcp-send-<id>-<version>` ; un résultat inconnu chez le fournisseur ne se rejoue pas ; destinataire = email de la fiche client, jamais un argument ; une facture ne part qu'après émission, un devis déjà envoyé ne repart pas |
+| Texte piégé qui pousse à agir | L'assistant n'a ni l'outil ni le ticket ; instructions du serveur : ne jamais dire qu'il a émis ou envoyé |
+| Autre tenant | Chaque lecture et écriture filtre par `userId` ; tests d'intégration à deux tenants |
+| Rafale | Plafond d'écriture commun (30 par 10 minutes et par connexion) |
+
+Risque résiduel, accepté : la couche 2 dépend de l'hôte. Un client MCP qui
+déclarerait l'extension tout en exposant au modèle les outils « vue
+seulement » **et** le `_meta` des résultats lui permettrait d'émettre ou
+d'envoyer un document du compte, dans la limite du plafond. C'est pourquoi
+`otabill:act` est une autorisation à part, que l'utilisateur n'active que
+pour un client de confiance et révoque dans Réglages. Aucune action
+irréversible côté argent (encaissement, avoir, suppression) n'est exposée.
+
+Ajouter tout autre outil d'écriture (supprimer, encaisser, accepter, créer un
+avoir, modifier un document émis), en ouvrir un au modèle, ou ouvrir la
+création à Otarie IA, exige une nouvelle revue de ce document, une
+confirmation explicite dans l'interface et des tests d'isolation par tenant.
 
 ## Conversation et rejeu
 
@@ -176,3 +208,7 @@ exige la même revue que ci-dessus.
 8. Connexion MCP sans activer la création : `tools/list` ne contient aucun
    `create_*`. Avec la création : un devis créé apparaît en brouillon dans
    OtaBill, sans email envoyé.
+9. Connexion MCP avec « Émettre et envoyer depuis l'aperçu » : demander à
+   l'assistant d'envoyer un devis ; il doit répondre qu'il ne le peut pas.
+   Le bouton de l'aperçu, lui, demande confirmation puis envoie une seule
+   fois.
