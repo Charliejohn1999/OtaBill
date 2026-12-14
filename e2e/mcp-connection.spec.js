@@ -48,6 +48,7 @@ test("une application se connecte en lecture seule puis est déconnectée depuis
   await expect(page.getByText("127.0.0.1:53999")).toBeVisible();
   // La création n'est jamais cochée d'avance.
   await expect(page.locator("#oauth-allow-creation")).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("#oauth-allow-actions")).toHaveAttribute("aria-checked", "false");
   await page.locator("#oauth-allow-proposals").click();
   await expect(page.locator("#oauth-allow-proposals")).toHaveAttribute("aria-checked", "false");
   await page.getByRole("button", { name: "Autoriser" }).click();

@@ -23,8 +23,8 @@ test("redirect matching is exact, except the port of a loopback address", () => 
 });
 
 test("scopes default to everything, ignore unknown values and keep a canonical order", () => {
-  assert.deepEqual(resolveScopes(undefined), ["otabill:read", "otabill:propose", "otabill:write"]);
-  assert.deepEqual(resolveScopes(""), ["otabill:read", "otabill:propose", "otabill:write"]);
+  assert.deepEqual(resolveScopes(undefined), ["otabill:read", "otabill:propose", "otabill:write", "otabill:act"]);
+  assert.deepEqual(resolveScopes(""), ["otabill:read", "otabill:propose", "otabill:write", "otabill:act"]);
   assert.deepEqual(resolveScopes("otabill:write otabill:read"), ["otabill:read", "otabill:write"]);
   assert.deepEqual(resolveScopes("otabill:propose  offline_access otabill:read"), ["otabill:read", "otabill:propose"]);
   assert.deepEqual(resolveScopes("otabill:read"), ["otabill:read"]);

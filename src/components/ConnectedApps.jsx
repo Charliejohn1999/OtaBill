@@ -87,6 +87,7 @@ export function ConnectedApps({ toast }) {
                 {grant.scopes.includes("otabill:write")
                   ? "Lecture et création de brouillons"
                   : grant.scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule"}
+                {grant.scopes.includes("otabill:act") ? ", émission et envoi depuis l'aperçu" : ""}
                 {" · "}connectée le {day(grant.createdAt)}
                 {" · "}{grant.lastUsedAt ? `utilisée le ${day(grant.lastUsedAt)}` : "jamais utilisée"}
               </div>

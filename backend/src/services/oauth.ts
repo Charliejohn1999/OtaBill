@@ -9,10 +9,11 @@ import { fetchClientMetadata, isClientMetadataUrl } from "./oauthClientMetadata.
 //   révocables et sans clé de signature à protéger ;
 // - jeton de rafraîchissement à usage unique ; le rejouer révoque l'accès.
 
-// « otabill:write » (création de brouillons) n'est jamais accordé par défaut :
-// l'utilisateur l'active explicitement sur l'écran de consentement.
-export const OAUTH_SCOPES = ["otabill:read", "otabill:propose", "otabill:write"] as const;
-export const OPT_IN_SCOPES: readonly string[] = ["otabill:write"];
+// « otabill:write » (création et édition de brouillons) et « otabill:act »
+// (émettre et envoyer depuis l'aperçu) ne sont jamais accordés par défaut :
+// l'utilisateur les active explicitement sur l'écran de consentement.
+export const OAUTH_SCOPES = ["otabill:read", "otabill:propose", "otabill:write", "otabill:act"] as const;
+export const OPT_IN_SCOPES: readonly string[] = ["otabill:write", "otabill:act"];
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
 
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
@@ -442,7 +443,7 @@ export async function revokeToken(prisma: PrismaClient, token: unknown) {
   if (record) await revokeGrant(prisma, { id: record.grantId });
 }
 
-export type AccessContext = { userId: string; grantId: string; scopes: OAuthScope[]; clientName: string };
+export type AccessContext = { userId: string; grantId: string; scopes: OAuthScope[]; clientName: string; appsUi: boolean };
 
 export async function authenticateAccessToken(prisma: PrismaClient, token: string): Promise<AccessContext | null> {
   const record = await prisma.oAuthToken.findUnique({
@@ -460,7 +461,13 @@ export async function authenticateAccessToken(prisma: PrismaClient, token: strin
     grantId: record.grantId,
     scopes: scopesFromString(record.grant.scope),
     clientName: record.grant.client.name,
+    appsUi: Boolean(record.grant.appsUi),
   };
+}
+
+// Mémorise si le client a déclaré savoir afficher les aperçus (MCP Apps).
+export async function setGrantAppsUi(prisma: PrismaClient, grantId: string, appsUi: boolean) {
+  await prisma.oAuthGrant.updateMany({ where: { id: grantId, appsUi: !appsUi }, data: { appsUi } });
 }
 
 // Prisma call non exécuté, à inclure dans un $transaction : une

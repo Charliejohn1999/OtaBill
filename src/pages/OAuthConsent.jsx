@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeftRight, Ban, Eye, FilePenLine, FilePlus2, ShieldCheck } from "lucide-react";
+import { ArrowLeftRight, Ban, Eye, FilePenLine, FilePlus2, Send, ShieldCheck } from "lucide-react";
 import { api } from "../utils/api";
 import { AppLoader } from "../components/AppLoader";
 import { BrandMark } from "../components/BrandMark";
@@ -42,6 +42,7 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const [allowProposals, setAllowProposals] = useState(true);
   // La création est un choix explicite : jamais cochée d'avance.
   const [allowCreation, setAllowCreation] = useState(false);
+  const [allowActions, setAllowActions] = useState(false);
   const [pending, setPending] = useState("");
   const [leaving, setLeaving] = useState("");
 
@@ -62,7 +63,9 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
     setPending(approve ? "approve" : "deny");
     try {
       const scopes = request.scopes.filter((scope) => (
-        scope === "otabill:propose" ? allowProposals : scope === "otabill:write" ? allowCreation : true
+        scope === "otabill:propose" ? allowProposals
+          : scope === "otabill:write" ? allowCreation
+            : scope === "otabill:act" ? allowActions : true
       ));
       const result = await api.oauth.decide(Object.fromEntries(new URLSearchParams(search)), approve, scopes);
       if (result.outcome !== "redirect") { setRequest(result); return; }
@@ -115,6 +118,7 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const name = request.client.name;
   const canPropose = request.scopes.includes("otabill:propose");
   const canCreate = request.scopes.includes("otabill:write");
+  const canAct = request.scopes.includes("otabill:act");
   return (
     <Shell dark={dark}>
       <Card style={{ padding: 28 }}>
@@ -143,12 +147,18 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
           )}
           {canCreate && (
             <Row icon={FilePlus2} tone={allowCreation ? "accent" : "muted"} title="Créer des clients et des brouillons"
-              detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture. Tu les relis, les émets et les envoies toi-même.">
+              detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture, que tu peux corriger dans l'aperçu.">
               <Switch id="oauth-allow-creation" checked={allowCreation} onChange={setAllowCreation} />
             </Row>
           )}
-          <Row icon={ShieldCheck} tone="muted" title="Jamais d'émission ni d'envoi à ta place"
-            detail="Impossible d'émettre, d'envoyer, de modifier, de supprimer ou d'encaisser." />
+          {canAct && (
+            <Row icon={Send} tone={allowActions ? "accent" : "muted"} title="Émettre et envoyer depuis l'aperçu"
+              detail="L'aperçu affiché par l'application gagne les boutons Émettre et Envoyer. C'est toi qui cliques et confirmes : l'assistant n'a pas cet outil.">
+              <Switch id="oauth-allow-actions" checked={allowActions} onChange={setAllowActions} />
+            </Row>
+          )}
+          <Row icon={ShieldCheck} tone="muted" title="Rien ne part sans toi"
+            detail="L'assistant ne peut ni émettre, ni envoyer, ni supprimer, ni encaisser." />
         </div>
 
         <p className="text-xs mt-5" style={{ color: "var(--text-muted)" }}>

@@ -1,7 +1,14 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
-import { createDraftInvoice, createDraftQuote, DRAFT_DUE_MODES, DraftDocumentError } from "../../domain/draftDocuments.js";
+import { config } from "../../config.js";
+import { createDraftInvoice, createDraftQuote, DRAFT_DUE_MODES, DraftDocumentError, updateDraftDocument } from "../../domain/draftDocuments.js";
+import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded } from "../../domain/issuance.js";
+import { SendDocumentError } from "../../domain/sendDocument.js";
+import { deliverInvoiceEmail, deliverQuoteEmail, InvoiceArtifactMissingError } from "../documentDelivery.js";
+import { createMailer, type Mailer } from "../mailer.js";
+import { generateDocumentPdf, PdfServiceError } from "../pdfService.js";
 import { quoteExpiry } from "../../domain/followUp.js";
 import { fromCents, fromMilli, lineTotalCents } from "../../domain/money.js";
 import { statusLabel } from "../../domain/status.js";
@@ -16,12 +23,33 @@ import { DOCUMENT_UI_URI, REVIEW_UI_URI } from "./ui.js";
 // - création de BROUILLONS (client, devis, facture) sous l'autorisation
 //   « otabill:write », que l'utilisateur active lui-même à la connexion ;
 // - bilan du compte (lecture).
-// Garde-fous (docs/ai-safety.md) : filtrage par tenant, statut DRAFT imposé,
-// aucune émission, aucun envoi, aucune modification ni suppression, plafond
-// de créations par connexion, résultats sans donnée de contact.
+//
+// Deux outils sont réservés à l'aperçu (`appOnly`) : l'assistant ne les voit
+// pas, seul un geste de l'utilisateur dans la vue les déclenche.
+// - update_draft : corriger les lignes d'un brouillon (« otabill:write ») ;
+// - confirm_document : émettre une facture ou envoyer un document au client
+//   (« otabill:act »), avec un ticket signé que seule la vue reçoit.
+// Garde-fous (docs/ai-safety.md) : filtrage par tenant, statut DRAFT imposé à
+// la création, aucune suppression, aucun encaissement, plafond d'écritures
+// par connexion, résultats sans donnée de contact.
 
-export type McpToolContext = { prisma: PrismaClient; userId: string; frontendUrl: string; now: Date; log?: FastifyBaseLogger };
-export type McpToolOutcome = { content: string; isError?: boolean; structured?: Record<string, unknown> };
+export type McpToolContext = {
+  prisma: PrismaClient;
+  userId: string;
+  frontendUrl: string;
+  now: Date;
+  log?: FastifyBaseLogger;
+  scopes?: readonly OAuthScope[];
+  // Identité de la connexion : lie les tickets d'action à leur émetteur.
+  grantId?: string;
+  // Le client a déclaré savoir afficher les aperçus (MCP Apps).
+  appsUi?: boolean;
+  // Remplaçables dans les tests.
+  mailer?: Mailer;
+  renderQuotePdf?: (prisma: any, userId: string, devisId: string) => Promise<Buffer>;
+  renderInvoicePdf?: (prisma: any, userId: string, factureId: string, source: any) => Promise<Buffer>;
+};
+export type McpToolOutcome = { content: string; isError?: boolean; structured?: Record<string, unknown>; meta?: Record<string, unknown> };
 export type McpOwnTool = {
   name: string;
   title: string;
@@ -30,6 +58,8 @@ export type McpOwnTool = {
   inputSchema: Record<string, unknown>;
   input: z.ZodTypeAny;
   uiResource?: string;
+  // Réservé à l'aperçu : jamais proposé à l'assistant.
+  appOnly?: boolean;
   run: (input: any, ctx: McpToolContext) => Promise<McpToolOutcome>;
 };
 
@@ -62,8 +92,8 @@ const text = (max: number) => z.string().trim().max(max).optional();
 // MCP. Jamais d'email, de téléphone, d'adresse ni d'IBAN.
 export async function documentView(prisma: PrismaClient, userId: string, type: "quote" | "invoice", where: { id?: string; number?: string }, frontendUrl: string) {
   const filter = { userId, ...(where.id ? { id: where.id } : { number: { equals: String(where.number).trim(), mode: "insensitive" as const } }) };
-  const lines = { orderBy: { id: "asc" as const }, select: { label: true, description: true, quantityMilli: true, unitPriceCts: true, unit: true, vatRatePpm: true } };
-  const common = { id: true, number: true, status: true, amountCts: true, currency: true, subtitle: true, payment: true, issueDate: true, createdAt: true, client: { select: { name: true, city: true } }, lines };
+  const lines = { orderBy: { id: "asc" as const }, select: { label: true, description: true, quantityMilli: true, unitPriceCts: true, unit: true, vatRateCode: true, vatRatePpm: true } };
+  const common = { id: true, number: true, status: true, version: true, amountCts: true, currency: true, subtitle: true, payment: true, issueDate: true, createdAt: true, client: { select: { name: true, city: true } }, lines };
   const quote = type === "quote" ? await prisma.devis.findFirst({ where: filter, select: { ...common, validityMode: true, validityDate: true } }) : null;
   const invoice = type === "invoice" ? await prisma.facture.findFirst({ where: filter, select: { ...common, kind: true, dueDate: true, due: true, paidAt: true } }) : null;
   const doc = quote ?? invoice;
@@ -78,6 +108,8 @@ export async function documentView(prisma: PrismaClient, userId: string, type: "
     id: doc.id,
     number: doc.number,
     status: statusLabel(type === "quote" ? "devis" : "facture", doc.status),
+    state: doc.status,
+    version: doc.version,
     draft: doc.status === "DRAFT",
     title: doc.subtitle?.trim() || null,
     date: iso(doc.issueDate ?? doc.createdAt),
@@ -89,6 +121,8 @@ export async function documentView(prisma: PrismaClient, userId: string, type: "
       description: line.description,
       quantity: fromMilli(line.quantityMilli),
       unit: unitLabel(line.unit),
+      unitCode: line.unit ?? "flat",
+      vatRateCode: line.vatRateCode,
       unitPrice: fromCents(line.unitPriceCts),
       total: fromCents(lineTotalCents(line.quantityMilli, line.unitPriceCts)),
     })),
@@ -105,6 +139,74 @@ export async function documentView(prisma: PrismaClient, userId: string, type: "
 }
 
 export type DocumentView = NonNullable<Awaited<ReturnType<typeof documentView>>>;
+
+// --- Tickets d'action -------------------------------------------------------
+// Un ticket autorise « émettre » ou « envoyer » pour UN document, dans UNE
+// version, par UNE connexion, pendant 30 minutes. Il voyage dans `_meta` du
+// résultat, que l'hôte remet à la vue et non à l'assistant : c'est une
+// seconde barrière, en plus de la visibilité « app » de l'outil.
+const TICKET_TTL_MS = 30 * 60_000;
+const ticketSignature = (parts: Array<string | number>) => createHmac("sha256", config.publicLinkSecret).update(["mcp-action", ...parts].join("|")).digest("base64url");
+const ticketOwner = (ctx: McpToolContext) => ctx.grantId ?? `user:${ctx.userId}`;
+
+export function mintActionTicket(ctx: McpToolContext, type: string, id: string, version: number) {
+  const expires = ctx.now.getTime() + TICKET_TTL_MS;
+  return `${expires}.${ticketSignature([ticketOwner(ctx), type, id, version, expires])}`;
+}
+
+export function checkActionTicket(ctx: McpToolContext, ticket: string, type: string, id: string, version: number) {
+  const [rawExpires, signature = ""] = ticket.split(".");
+  const expires = Number(rawExpires);
+  if (!Number.isSafeInteger(expires) || expires < ctx.now.getTime() || expires > ctx.now.getTime() + TICKET_TTL_MS) return false;
+  const expected = Buffer.from(ticketSignature([ticketOwner(ctx), type, id, version, expires]));
+  const given = Buffer.from(signature);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+const maskEmail = (email: string | null | undefined) => {
+  const [local, domain] = (email ?? "").trim().split("@");
+  return local && domain ? `${local.slice(0, 1)}•••@${domain}` : null;
+};
+
+// Ce que la vue a le droit de faire sur ce document, pour cette connexion.
+// Rien n'est proposé à un client qui n'a pas déclaré les aperçus.
+async function viewMeta(view: DocumentView, ctx: McpToolContext) {
+  const scopes = ctx.scopes ?? [];
+  if (!ctx.appsUi) return undefined;
+  const canEdit = view.draft && view.kind !== "Avoir" && scopes.includes("otabill:write");
+  const actions: string[] = [];
+  if (scopes.includes("otabill:act") && view.kind !== "Avoir") {
+    if (view.type === "quote" && view.state === "DRAFT") actions.push("send");
+    if (view.type === "invoice" && view.state === "DRAFT") actions.push("issue");
+    if (view.type === "invoice" && view.state === "ISSUED") actions.push("send");
+  }
+  if (!canEdit && !actions.length) return undefined;
+  let recipient: string | null = null;
+  if (actions.length) {
+    const owner = view.type === "quote"
+      ? await ctx.prisma.devis.findFirst({ where: { id: view.id, userId: ctx.userId }, select: { client: { select: { email: true } } } })
+      : await ctx.prisma.facture.findFirst({ where: { id: view.id, userId: ctx.userId }, select: { client: { select: { email: true } } } });
+    recipient = maskEmail(owner?.client.email);
+  }
+  return {
+    otabill: {
+      canEdit,
+      actions,
+      // Adresse masquée : la vue confirme le destinataire sans l'exposer.
+      recipient,
+      ...(actions.length ? { ticket: mintActionTicket(ctx, view.type, view.id, view.version) } : {}),
+    },
+  };
+}
+
+async function viewOutcome(view: DocumentView, ctx: McpToolContext, content: string): Promise<McpToolOutcome> {
+  return { content, structured: view, meta: await viewMeta(view, ctx) };
+}
+
+// Aperçu d'un document existant (get_document), avec les actions permises.
+export async function documentOutcomeMeta(view: DocumentView, ctx: McpToolContext) {
+  return viewMeta(view, ctx);
+}
 
 function createdOutcome(view: DocumentView): McpToolOutcome {
   const vat = view.vat.reduce((sum, entry) => sum + entry.amount, 0);
@@ -125,6 +227,10 @@ async function guarded(run: () => Promise<McpToolOutcome>): Promise<McpToolOutco
   } catch (error) {
     if (error instanceof DraftDocumentError) return fail(error.message);
     if (error instanceof DocumentNumberCollisionError) return fail("Le numéro du document n'a pas pu être réservé. Réessaie une fois.");
+    if (error instanceof IssueValidationError) return fail(`Émission impossible : ${error.issues.join(" ; ")}`);
+    if (error instanceof IssueInProgressError) return fail(error.message);
+    if (error instanceof PdfServiceError) return fail("Le service PDF ne répond pas. Réessaie dans un instant.");
+    if (error instanceof SendDocumentError || error instanceof InvoiceArtifactMissingError) return fail(error.message);
     throw error;
   }
 }
@@ -225,7 +331,7 @@ const createQuote: McpOwnTool = {
   run: (input, ctx) => guarded(async () => {
     const id = await createDraftQuote(ctx, { clientId: input.clientId, title: input.title, clientReference: input.clientReference, validityMode: input.validity, lines: input.lines });
     const view = await documentView(ctx.prisma, ctx.userId, "quote", { id }, ctx.frontendUrl);
-    return view ? createdOutcome(view) : fail("Le devis a été créé mais n'a pas pu être relu.");
+    return view ? { ...createdOutcome(view), meta: await viewMeta(view, ctx) } : fail("Le devis a été créé mais n'a pas pu être relu.");
   }),
 };
 
@@ -256,7 +362,7 @@ const createInvoice: McpOwnTool = {
   run: (input, ctx) => guarded(async () => {
     const id = await createDraftInvoice(ctx, input);
     const view = await documentView(ctx.prisma, ctx.userId, "invoice", { id }, ctx.frontendUrl);
-    return view ? createdOutcome(view) : fail("La facture a été créée mais n'a pas pu être relue.");
+    return view ? { ...createdOutcome(view), meta: await viewMeta(view, ctx) } : fail("La facture a été créée mais n'a pas pu être relue.");
   }),
 };
 
@@ -274,7 +380,113 @@ const accountReview: McpOwnTool = {
   },
 };
 
-export const MCP_OWN_TOOLS: McpOwnTool[] = [accountReview, createClient, createQuote, createInvoice];
+const documentRef = { type: z.enum(["quote", "invoice"]), id: z.string().min(1).max(100), version: z.number().int().min(0) };
+const documentRefSchema = {
+  type: { type: "string", enum: ["quote", "invoice"] },
+  id: { type: "string" },
+  version: { type: "integer", minimum: 0, description: "Version affichée dans l'aperçu" },
+};
+
+const updateDraft: McpOwnTool = {
+  name: "update_draft",
+  title: "Corriger un brouillon depuis l'aperçu",
+  scope: "otabill:write",
+  uiResource: DOCUMENT_UI_URI,
+  appOnly: true,
+  description: "Réservé à l'aperçu OtaBill : remplace l'objet et les lignes d'un brouillon de devis ou de facture quand l'utilisateur enregistre ses corrections.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      ...documentRefSchema,
+      title: { type: "string" },
+      lines: { type: "array", minItems: 1, maxItems: 30, items: { ...lineSchema, properties: { ...lineSchema.properties, vatRateCode: { type: "string" } } } },
+    },
+    required: ["type", "id", "version", "lines"],
+    additionalProperties: false,
+  },
+  input: z.object({
+    ...documentRef,
+    title: z.string().trim().max(160).optional(),
+    lines: z.array(lineInput.extend({ vatRateCode: z.string().max(30).nullish() })).min(1).max(30),
+  }).strict(),
+  run: (input, ctx) => guarded(async () => {
+    const id = await updateDraftDocument(ctx, input);
+    const view = await documentView(ctx.prisma, ctx.userId, input.type, { id }, ctx.frontendUrl);
+    if (!view) return fail("Le brouillon a été enregistré mais n'a pas pu être relu.");
+    return viewOutcome(view, ctx, `Brouillon ${view.number} corrigé par l'utilisateur depuis l'aperçu : ${view.lines.length} ligne(s), total ${view.total} ${view.currency}.`);
+  }),
+};
+
+const confirmDocument: McpOwnTool = {
+  name: "confirm_document",
+  title: "Émettre ou envoyer depuis l'aperçu",
+  scope: "otabill:act",
+  uiResource: DOCUMENT_UI_URI,
+  appOnly: true,
+  description: "Réservé à l'aperçu OtaBill : exécute le geste que l'utilisateur vient de confirmer dans la vue (émettre une facture, ou envoyer un devis ou une facture émise à son client). Exige le ticket remis à la vue.",
+  inputSchema: {
+    type: "object",
+    properties: { ...documentRefSchema, action: { type: "string", enum: ["issue", "send"] }, ticket: { type: "string" } },
+    required: ["type", "id", "version", "action", "ticket"],
+    additionalProperties: false,
+  },
+  input: z.object({ ...documentRef, action: z.enum(["issue", "send"]), ticket: z.string().min(10).max(200) }).strict(),
+  run: (input, ctx) => guarded(async () => {
+    const { type, id, version, action } = input as { type: "quote" | "invoice"; id: string; version: number; action: "issue" | "send" };
+    if (!checkActionTicket(ctx, input.ticket, type, id, version)) {
+      return fail("Cette confirmation n'est plus valable. Recharge l'aperçu du document, puis confirme à nouveau.");
+    }
+    const before = await documentView(ctx.prisma, ctx.userId, type, { id }, ctx.frontendUrl);
+    if (!before) return fail("Document introuvable sur ce compte.");
+    // On n'émet et n'envoie que ce que l'utilisateur a sous les yeux.
+    if (before.version !== version) return fail("Ce document a changé depuis l'affichage. Recharge l'aperçu avant de confirmer.");
+    if (before.kind === "Avoir") return fail("Les avoirs se gèrent dans OtaBill.");
+
+    let done = "";
+    if (action === "issue") {
+      if (type !== "invoice" || before.state !== "DRAFT") return fail("Seule une facture en brouillon peut être émise.");
+      const render = ctx.renderInvoicePdf ?? (async (prisma: any, userId: string, factureId: string, issuanceSource: any) =>
+        (await generateDocumentPdf(prisma, { userId, docType: "facture", docId: factureId, issuanceSource })).buffer);
+      const issued = await issueFactureIfNeeded(ctx.prisma, ctx.userId, id, (snapshot) => render(ctx.prisma, ctx.userId, id, snapshot), "user");
+      if (!issued) return fail("Document introuvable sur ce compte.");
+      done = `Facture ${before.number} émise par l'utilisateur depuis l'aperçu. Elle n'est pas encore envoyée.`;
+    } else {
+      const mailer = ctx.mailer ?? createMailer();
+      // Clé stable par version : un double clic n'envoie pas deux emails.
+      const idempotencyKey = `mcp-send-${id}-${version}`;
+      if (type === "quote") {
+        if (before.state !== "DRAFT") return fail("Ce devis a déjà été envoyé. Les renvois se font dans OtaBill.");
+        const devis = await ctx.prisma.devis.findFirst({ where: { id, userId: ctx.userId }, include: { client: true } });
+        if (!devis) return fail("Document introuvable sur ce compte.");
+        const renderPdf = ctx.renderQuotePdf ?? (async (prisma: any, userId: string, devisId: string) =>
+          (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
+        const { record, sent } = await deliverQuoteEmail({ prisma: ctx.prisma, mailer, renderPdf }, ctx.userId, devis, idempotencyKey);
+        if (!sent) return fail(undelivered(record, "Le devis reste en brouillon."));
+        done = `Devis ${before.number} envoyé au client par l'utilisateur depuis l'aperçu.`;
+      } else {
+        if (before.state !== "ISSUED") return fail("Seule une facture émise et pas encore envoyée peut être envoyée ici.");
+        const facture = await ctx.prisma.facture.findFirst({ where: { id, userId: ctx.userId }, include: { client: true } });
+        if (!facture) return fail("Document introuvable sur ce compte.");
+        const { record, sent } = await deliverInvoiceEmail({ prisma: ctx.prisma, mailer }, ctx.userId, facture, idempotencyKey);
+        if (!sent) return fail(undelivered(record, "La facture reste émise, non envoyée."));
+        done = `Facture ${before.number} envoyée au client par l'utilisateur depuis l'aperçu.`;
+      }
+    }
+    const view = await documentView(ctx.prisma, ctx.userId, type, { id }, ctx.frontendUrl);
+    return view ? viewOutcome(view, ctx, done) : { content: done };
+  }),
+};
+
+// Un résultat inconnu chez le fournisseur ne se rejoue pas : l'email est
+// peut-être parti, on renvoie vers OtaBill plutôt que risquer un doublon.
+function undelivered(record: { status?: string; error?: string | null } | null | undefined, kept: string): string {
+  if (record?.status === "unknown" || record?.status === "sending") {
+    return `L'envoi n'a pas pu être confirmé. ${kept} Vérifie dans OtaBill avant de réessayer.`;
+  }
+  return `L'email n'est pas parti${record?.error ? ` : ${record.error}` : "."} ${kept}`;
+}
+
+export const MCP_OWN_TOOLS: McpOwnTool[] = [accountReview, createClient, createQuote, createInvoice, updateDraft, confirmDocument];
 
 export async function runOwnTool(tool: McpOwnTool, input: unknown, ctx: McpToolContext): Promise<McpToolOutcome> {
   const parsed = tool.input.safeParse(input ?? {});

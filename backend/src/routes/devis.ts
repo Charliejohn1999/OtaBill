@@ -12,6 +12,7 @@ import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, status
 import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
+import { deliverQuoteEmail } from "../services/documentDelivery.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
@@ -772,58 +773,16 @@ export function makeDevisRoutes(
     });
     if (!devis) return notFound(reply, "Devis");
 
-    const user = await app.prisma.user.findUnique({ where: { id: userId } });
-
-    let pdf: Buffer;
     try {
-      pdf = await renderFor(app.prisma, userId, devis.id);
+      const { record, transitioned } = await deliverQuoteEmail({ prisma: app.prisma, mailer, renderPdf: renderFor }, userId, devis, idempotencyKey, request.body as SendBody);
+      const updated = transitioned
+        ? await app.prisma.devis.findFirst({ where: { id: devis.id, userId }, include: includeRelations }) ?? devis
+        : devis;
+      return { email: serializeEmail(record), devis: serializeDevis(updated) };
     } catch (error) {
       if (error instanceof PdfServiceError) {
         return reply.code(502).send({ error: "Génération du PDF indisponible. Réessaie plus tard." });
       }
-      return prismaError(reply, error);
-    }
-
-    // Token déterministe par intention d'envoi : un retry conserve le même
-    // lien, un nouvel envoi ajoute un accès sans invalider les précédents.
-    const publicToken = derivePublicToken(config.publicLinkSecret, { userId, docType: "devis", docId: devis.id, idempotencyKey });
-    const accepted = await app.prisma.devisAcceptance.findUnique({ where: { devisId: devis.id }, select: { devisId: true } });
-
-    try {
-      const { record, sent } = await sendDocumentEmail(app.prisma, userId, mailer, {
-        docType: "devis",
-        doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, currency: devis.currency, payment: devis.payment },
-        emitter: user ?? {},
-        client: devis.client ?? {},
-        pdf,
-        publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
-        publicAccess: { tokenHash: hashPublicToken(publicToken) },
-        idempotencyKey,
-        body: request.body as SendBody,
-      });
-
-      // Le lien versionné possède déjà son PDF exact. L'artefact global reste
-      // la dernière version partagée pour les anciens liens ; on ne le met à
-      // jour qu'après un succès/replay confirmé et jamais après un conflit de
-      // clé. Une version acceptée demeure strictement inchangée.
-      if (sent && !accepted) {
-        const artifactSha = createHash("sha256").update(pdf).digest("hex");
-        await app.prisma.devisArtifact.upsert({
-          where: { devisId: devis.id },
-          create: { devisId: devis.id, pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
-          update: { pdf: new Uint8Array(pdf), sha256: artifactSha, sizeBytes: pdf.length },
-        });
-      }
-
-      // Livraison échouée : on ne fait pas avancer le statut. La réponse reste
-      // un 200 (record.status = "failed", record.error décrit le motif).
-      let updated = devis;
-      if (sent && devis.status === "DRAFT") {
-        await transitionDocumentStatus(app.prisma, { userId, kind: "devis", id: devis.id, to: "SENT", source: "system" });
-        updated = await app.prisma.devis.findFirst({ where: { id: devis.id, userId }, include: includeRelations }) ?? devis;
-      }
-      return { email: serializeEmail(record), devis: serializeDevis(updated) };
-    } catch (error) {
       if (error instanceof SendDocumentError) {
         return reply.code(error.statusCode).send({ error: error.message });
       }

@@ -162,3 +162,54 @@ export async function createDraftInvoice({ prisma, userId, log, now = new Date()
   await recordDocumentEvent(prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
   return facture.id;
 }
+
+export type DraftUpdateInput = {
+  type: "quote" | "invoice";
+  id: string;
+  // Version affichée à l'utilisateur : la mise à jour échoue si le document a
+  // changé entre-temps (compare-and-swap, comme les éditeurs).
+  version: number;
+  title?: string | null;
+  lines: ApiLineInput[];
+};
+
+// Remplace l'objet et les lignes d'un BROUILLON. Un devis envoyé ou une
+// facture émise ne passent jamais par ici ; le statut ne change pas.
+export async function updateDraftDocument({ prisma, userId }: DraftDeps, input: DraftUpdateInput) {
+  const { lines, totals } = await resolveDocumentLines(prisma, userId, input.lines);
+  const label = input.type === "quote" ? "du devis" : "de la facture";
+  if (totals.totalCts <= 0) throw new DraftDocumentError(`Le montant ${label} doit être strictement positif.`);
+  const title = input.title === undefined ? undefined : (input.title?.trim() || null);
+  const conflict = "Ce document a été modifié ailleurs entre-temps. Recharge l'aperçu avant de réessayer.";
+  const locked = "Seul un brouillon peut être modifié ici.";
+
+  if (input.type === "quote") {
+    const existing = await prisma.devis.findFirst({ where: { id: input.id, userId }, select: { id: true, status: true } });
+    if (!existing) throw new DraftDocumentError("Ce devis n'existe pas sur ce compte.");
+    if (existing.status !== "DRAFT") throw new DraftDocumentError(locked);
+    await prisma.$transaction(async (tx) => {
+      const changed = await tx.devis.updateMany({
+        where: { id: existing.id, userId, version: input.version, status: "DRAFT" },
+        data: { version: { increment: 1 }, amountCts: totals.totalCts, ...(title === undefined ? {} : { subtitle: title }) },
+      });
+      if (changed.count !== 1) throw new DraftDocumentError(conflict);
+      await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
+      await tx.devisLine.createMany({ data: lines.map((line) => ({ ...line, devisId: existing.id })) });
+    });
+    return existing.id;
+  }
+
+  const existing = await prisma.facture.findFirst({ where: { id: input.id, userId }, select: { id: true, status: true, issuedAt: true, issuanceToken: true, kind: true } });
+  if (!existing) throw new DraftDocumentError("Cette facture n'existe pas sur ce compte.");
+  if (existing.status !== "DRAFT" || existing.issuedAt || existing.issuanceToken || existing.kind !== "INVOICE") throw new DraftDocumentError(locked);
+  await prisma.$transaction(async (tx) => {
+    const changed = await tx.facture.updateMany({
+      where: { id: existing.id, userId, version: input.version, status: "DRAFT", issuedAt: null, issuanceToken: null },
+      data: { version: { increment: 1 }, amountCts: totals.totalCts, ...(title === undefined ? {} : { subtitle: title, showSubtitle: Boolean(title) }) },
+    });
+    if (changed.count !== 1) throw new DraftDocumentError(conflict);
+    await tx.factureLine.deleteMany({ where: { factureId: existing.id } });
+    await tx.factureLine.createMany({ data: lines.map((line) => ({ ...line, factureId: existing.id })) });
+  });
+  return existing.id;
+}
