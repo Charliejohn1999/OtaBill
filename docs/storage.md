@@ -75,3 +75,11 @@ peut être vérifié depuis le dépôt. La migration future doit suivre cet ordr
 Le rollback d'un lot consiste à recopier l'objet distant vérifié dans `data`
 puis remettre `storageBackend=postgres`. Un basculement global sans double
 lecture, métriques d'erreur et vérification de hash est interdit.
+
+## Logos de clients
+
+- Etat sur la fiche (`Client.logoSource` : `site`, `upload`, `none`, `off`, ou vide tant que rien n'a ete tente), image dans la table `ClientLogo` (256 Ko au plus), servie par `GET /api/clients/:id/logo` a son seul proprietaire, avec `nosniff` et une CSP `sandbox`.
+- Recherche (`POST /api/clients/:id/logo/fetch`, `backend/src/services/clientLogo.ts`) : le serveur OtaBill interroge le site du client, deduit du domaine de son email. Aucun service tiers n'est appele et le navigateur ne contacte jamais ce site : la liste des clients ne sort pas d'OtaBill. Les messageries grand public (gmail, bluewin…) sont ignorees.
+- Garde-fous de la requete sortante : https uniquement, nom de domaine public (ni IP, ni nom interne), toutes les adresses resolues doivent etre publiques, redirections suivies a la main et revalidees (3 au plus), delai de 5 s, taille plafonnee, 30 recherches par minute et par compte. Risque residuel connu, partage avec les metadonnees de client OAuth : la resolution DNS est verifiee avant la requete et non epinglee.
+- Seules les images matricielles reconnues a leurs premiers octets sont gardees (PNG, JPEG, WebP, ICO) ; jamais de SVG.
+- L'utilisateur peut chercher a nouveau, importer son propre logo (PNG, JPEG, WebP) ou le retirer depuis la fiche du client. Un logo importe n'est jamais remplace par une recherche. Sans logo, l'interface affiche une tuile generique a l'initiale du client.

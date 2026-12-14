@@ -5,6 +5,7 @@ import { EDITOR_VIEWS, pathForView, routeFromPath } from "./utils/routing";
 import { draftToPrefill, OAUTH_AUTHORIZE_PATH, proposalFromLocation, rememberReturnPath, takeReturnPath } from "./utils/deepLinks";
 import { normalizeDocumentSettings } from "./utils/documentSettings";
 import { purgeLegacySensitiveStorage } from "./utils/privacyStorage";
+import { ClientLogosProvider } from "./components/ClientLogo";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
@@ -390,6 +391,9 @@ export default function App() {
     void refreshDashboard();
     return created;
   };
+  const replaceClient = (updated) => {
+    setClients(prev => prev.map(x => x.id === updated.id ? updated : x));
+  };
   const updateClient = async (c) => {
     try {
       const updated = await api.clients.update(c);
@@ -642,7 +646,7 @@ export default function App() {
         />
       );
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} user={user} onAdd={addClient} onDelete={deleteClient} hasMore={Boolean(pageCursors.clients)} onLoadMore={() => loadMoreResource("clients")} loadingMore={loadingMore === "clients"} toast={toast} />;
-      case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
+      case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onLogoChange={replaceClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList key="devis-list" kind="devis" onMergeDocs={(items) => mergeDocs("devis", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
       // Clé par route : passer d'un document à sa copie (ou à un autre)
       // remonte l'éditeur au lieu de garder l'état du précédent.
@@ -664,6 +668,7 @@ export default function App() {
   const isEditorView = EDITOR_VIEWS.includes(route.view);
 
   return (
+    <ClientLogosProvider clients={clients} onClientChange={replaceClient}>
     <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)" }}>
       <div style={{ display: "flex", height: "100vh", overflow: "hidden", position: "relative", zIndex: 1 }}>
         {!isEditorView && (
@@ -691,6 +696,7 @@ export default function App() {
         onDismiss={() => setToastMsg(null)}
       />
     </div>
+    </ClientLogosProvider>
   );
 }
 

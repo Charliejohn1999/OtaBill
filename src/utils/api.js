@@ -130,6 +130,11 @@ function mapClient(c) {
     registryFetchedAt: c.registryFetchedAt || "",
     // Sans couleur choisie, l'avatar prend une couleur stable dérivée du nom.
     color: c.color || null,
+    // Logo : "site" ou "upload" quand OtaBill en a un, sinon tuile générique.
+    logoSource: c.logoSource || null,
+    logoUrl: c.logoSource === "site" || c.logoSource === "upload"
+      ? `${API}/clients/${c.id}/logo?v=${encodeURIComponent(c.logoUpdatedAt || "")}`
+      : null,
   };
 }
 
@@ -307,6 +312,9 @@ export const api = {
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
+    fetchLogo: (id) => request(`/clients/${id}/logo/fetch`, { method: "POST" }).then(mapClient),
+    uploadLogo: (id, data) => request(`/clients/${id}/logo`, { method: "PUT", body: JSON.stringify({ data }) }).then(mapClient),
+    removeLogo: (id) => request(`/clients/${id}/logo`, { method: "DELETE" }).then(mapClient),
   },
 
   companyRegistry: {

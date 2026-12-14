@@ -332,6 +332,12 @@ model Client {
   registryExternalId  String?
   registryFetchedAt   DateTime?
   color               String?
+  // Logo : null = jamais cherché, "site" = trouvé sur le site du client,
+  // "upload" = déposé par l'utilisateur, "none" = cherché sans succès,
+  // "off" = retiré par l'utilisateur (ne plus chercher).
+  logoSource          String?
+  logoUpdatedAt       DateTime?
+  logo                ClientLogo?
   userId              String
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   devis               Devis[]
@@ -342,6 +348,15 @@ model Client {
   @@index([userId])
   @@index([userId, country, registryNumber])
   @@index([userId, createdAt, id])
+}
+
+// Image du logo d'un client, à part pour ne pas alourdir les listes.
+model ClientLogo {
+  clientId  String   @id
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  mime      String
+  data      Bytes
+  createdAt DateTime @default(now())
 }
 
 model Devis {
