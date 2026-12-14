@@ -2,9 +2,10 @@
 // io.modelcontextprotocol/ui, spécification 2026-01-26). Chaque ressource est
 // un document HTML autonome : aucun script, style, police ni appel réseau
 // externe, donc la politique de sécurité par défaut de l'hôte suffit. La vue
-// ne reçoit que le résultat de l'outil (structuredContent) et ne peut
-// appeler aucun outil : son seul geste est de demander à l'hôte d'ouvrir le
-// document dans OtaBill.
+// ne reçoit que le résultat de l'outil (structuredContent et _meta). L'aperçu
+// d'un document peut appeler deux outils réservés à la vue, et seulement sur
+// un geste de l'utilisateur : update_draft (enregistrer ses corrections) et
+// confirm_document (émettre ou envoyer, après une confirmation explicite).
 
 export const UI_MIME_TYPE = "text/html;profile=mcp-app";
 export const DOCUMENT_UI_URI = "ui://otabill/document.html";
@@ -39,8 +40,8 @@ function money(v,cur){var n=Number(v)||0;return n.toLocaleString("fr-CH",{minimu
 function day(s){if(!s)return"";var p=String(s).slice(0,10).split("-");return p.length===3?p[2]+"."+p[1]+"."+p[0]:String(s)}
 function applyContext(ctx){if(!ctx)return;var root=document.documentElement;if(ctx.theme)root.setAttribute("data-theme",ctx.theme);var vars=ctx.styles&&ctx.styles.variables;if(vars)for(var k in vars)if(vars[k]&&/^--[a-z0-9-]+$/.test(k))root.style.setProperty(k,vars[k])}
 function openLink(url){request("ui/open-link",{url:url}).catch(function(){window.open(url,"_blank","noopener")})}
-function reportSize(){notify("ui/notifications/size-changed",{width:Math.ceil(document.documentElement.scrollWidth),height:Math.ceil(document.documentElement.scrollHeight)})}
-function show(result){var root=document.getElementById("root");root.textContent="";var data=result&&result.structuredContent;if(result&&result.isError||!data){var t=result&&result.content&&result.content[0]&&result.content[0].text;root.appendChild(el("div","card empty",t||"Rien à afficher."))}else{render(root,data)}reportSize()}
+function reportSize(){notify("ui/notifications/size-changed",{width:Math.ceil(document.documentElement.scrollWidth),height:Math.ceil(document.body.getBoundingClientRect().height)})}
+function show(result){var root=document.getElementById("root");root.textContent="";var data=result&&result.structuredContent;if(result&&result.isError||!data){var t=result&&result.content&&result.content[0]&&result.content[0].text;root.appendChild(el("div","card empty",t||"Rien à afficher."))}else{render(root,data,(result._meta&&result._meta.otabill)||{})}reportSize()}
 window.addEventListener("message",function(e){var m=e.data;if(!m||m.jsonrpc!=="2.0")return;
 if(m.id!==undefined&&!m.method){var p=pending[m.id];if(p){delete pending[m.id];if(m.error)p.rej(new Error(m.error.message||"error"));else p.res(m.result)}return}
 if(m.method==="ui/notifications/tool-result")show(m.params);
@@ -62,26 +63,88 @@ const DOCUMENT_CSS = `
 .totals{margin:12px 0 0 auto;width:min(100%,280px)}.totals div{display:flex;justify-content:space-between;padding:4px 0}
 .totals .grand{border-top:1px solid var(--line);margin-top:6px;padding-top:10px;font-size:16px;font-weight:650}
 .foot{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}.draft{color:var(--warn)}.paid{color:var(--good)}
-@media(max-width:480px){.hide-s{display:none}}
+.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn2{appearance:none;border:1px solid var(--line);border-radius:10px;padding:8px 13px;font:inherit;font-weight:600;background:transparent;color:var(--ink);cursor:pointer}
+.btn2:focus-visible{outline:2px solid var(--ink);outline-offset:2px}.btn[disabled],.btn2[disabled]{opacity:.5;cursor:default}
+.panel{margin-top:16px;padding:14px;border-radius:12px;background:var(--bg2)}.panel p{margin:0 0 12px}
+.msg{margin-top:12px;font-size:13px;color:var(--bad)}.ok{color:var(--good)}
+input,textarea,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 9px;width:100%;min-width:0}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+textarea{resize:vertical;min-height:34px}
+.eline{display:grid;grid-template-columns:1fr 78px 104px 104px 34px;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);align-items:start}
+.eline .full{grid-column:1/-1}.x{appearance:none;border:0;background:transparent;color:var(--ink2);cursor:pointer;font:inherit;font-size:18px;line-height:1;padding:7px 0;border-radius:8px}
+.x:focus-visible{outline:2px solid var(--ink)}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media(max-width:480px){.hide-s{display:none}.eline{grid-template-columns:62px 1fr 1fr 28px;gap:6px}.eline .lab{grid-column:1/-1}}
 `;
 
 const DOCUMENT_JS = `
+var cur=null,perm={},mode="view",busy=false,note=null,draftLines=null,draftTitle="";
+function callTool(name,args){return request("tools/call",{name:name,arguments:args})}
+function tellModel(text){request("ui/update-model-context",{content:[{type:"text",text:text}]}).catch(function(){})}
+var UNITS=[["flat","Forfait"],["hour","Heure"],["minute","Minute"],["day","Jour"],["unit","Unité"]];
 function unitText(q,u){if(!u)return"";var t=String(u).toLowerCase();return" "+(Number(q)>=2&&!/s$/.test(t)?t+"s":t)}
-function render(root,d){var card=el("div","card");
-var head=el("div","row");var left=el("div");left.appendChild(el("div","muted small",d.issuer||"OtaBill"));left.appendChild(el("h1",null,d.kind+" "+d.number));if(d.title)left.appendChild(el("div","muted",d.title));head.appendChild(left);
+function render(root,d,p){cur=d;perm=p||{};mode="view";busy=false;draftLines=null;paint()}
+function paint(){var root=document.getElementById("root");root.textContent="";root.appendChild(mode==="edit"?editCard():viewCard());reportSize()}
+function fail(e){busy=false;note={bad:true,text:(e&&e.message)||"Action impossible pour le moment."};paint()}
+function run(name,args,after){busy=true;note=null;paint();callTool(name,args).then(function(r){busy=false;var t=r&&r.content&&r.content[0]&&r.content[0].text;
+if(!r||r.isError||!r.structuredContent){note={bad:true,text:t||"Action impossible."};if(mode!=="edit")mode="view";paint();return}
+cur=r.structuredContent;perm=(r._meta&&r._meta.otabill)||{};mode="view";draftLines=null;note={bad:false,text:after};if(t)tellModel(t);paint()}).catch(fail)}
+function header(card,d){var head=el("div","row");var left=el("div");left.appendChild(el("div","muted small",d.issuer||"OtaBill"));left.appendChild(el("h1",null,d.kind+" "+d.number));if(d.title&&mode!=="edit")left.appendChild(el("div","muted",d.title));head.appendChild(left);
 var st=String(d.status||"");head.appendChild(el("span","chip"+(d.draft?" draft":d.paidOn?" paid":""),st.charAt(0).toUpperCase()+st.slice(1)));card.appendChild(head);
 var parties=el("div","parties");var c=el("div");c.appendChild(el("div","label","Client"));c.appendChild(el("div",null,d.client.name));if(d.client.city)c.appendChild(el("div","muted small",d.client.city));parties.appendChild(c);
 var dates=el("div");dates.appendChild(el("div","label","Date"));dates.appendChild(el("div",null,day(d.date)));
-var extra=d.type==="quote"?(d.validUntil?"Valable jusqu'au "+day(d.validUntil):""):(d.paidOn?"Payée le "+day(d.paidOn):d.dueOn?"Échéance le "+day(d.dueOn):(d.dueLabel||""));if(extra)dates.appendChild(el("div","muted small",extra));parties.appendChild(dates);card.appendChild(parties);
+var extra=d.type==="quote"?(d.validUntil?"Valable jusqu'au "+day(d.validUntil):""):(d.paidOn?"Payée le "+day(d.paidOn):d.dueOn?"Échéance le "+day(d.dueOn):(d.dueLabel||""));if(extra)dates.appendChild(el("div","muted small",extra));parties.appendChild(dates);card.appendChild(parties)}
+function noteRow(card){if(note)card.appendChild(el("div","msg"+(note.bad?"":" ok"),note.text))}
+function button(cls,text,fn){var b=el("button",cls,text);b.type="button";if(busy)b.disabled=true;b.addEventListener("click",fn);return b}
+function viewCard(){var d=cur,card=el("div","card");header(card,d);
 var table=el("table");table.style.marginTop="18px";var hr=el("tr");[["Prestation",""],["Quantité","r hide-s"],["Prix unitaire","r hide-s"],["Total","r"]].forEach(function(h){hr.appendChild(el("th",h[1],h[0]))});var thead=el("thead");thead.appendChild(hr);table.appendChild(thead);
 var body=el("tbody");d.lines.forEach(function(l){var tr=el("tr");var td=el("td");td.appendChild(el("div",null,l.label));if(l.description)td.appendChild(el("div","desc",l.description));tr.appendChild(td);
 tr.appendChild(el("td","r num hide-s",String(l.quantity).replace(".",",")+unitText(l.quantity,l.unit)));tr.appendChild(el("td","r num hide-s",money(l.unitPrice)));tr.appendChild(el("td","r num",money(l.total)));body.appendChild(tr)});table.appendChild(body);card.appendChild(table);
 var totals=el("div","totals");function line(label,value,cls){var r=el("div",cls);r.appendChild(el("span",cls?null:"muted",label));r.appendChild(el("span","num",value));totals.appendChild(r)}
 if(d.vat&&d.vat.length){line("Total hors taxes",money(d.subtotal,d.currency));d.vat.forEach(function(v){line("TVA "+String(v.ratePercent).replace(".",",")+" %",money(v.amount,d.currency))})}
 line(d.vat&&d.vat.length?"Total TTC":"Total",money(d.total,d.currency),"grand");card.appendChild(totals);
-var foot=el("div","foot row");foot.style.alignItems="center";var note=el("div","muted small");note.style.flex="1";note.style.minWidth="200px";
-note.textContent=d.draft?(d.type==="quote"?"Brouillon enregistré dans OtaBill. Rien n'est envoyé : relis-le puis envoie-le toi-même.":"Brouillon enregistré dans OtaBill. Rien n'est émis ni envoyé : relis-la puis émets-la toi-même."):(d.paymentTerms||"");foot.appendChild(note);
-var b=el("button","btn",d.draft?"Relire dans OtaBill":"Ouvrir dans OtaBill");b.type="button";b.addEventListener("click",function(){openLink(d.url)});foot.appendChild(b);card.appendChild(foot);root.appendChild(card)}
+if(mode==="issue"||mode==="send")card.appendChild(confirmPanel(d));
+noteRow(card);
+var foot=el("div","foot row");foot.style.alignItems="center";var info=el("div","muted small");info.style.flex="1";info.style.minWidth="180px";
+info.textContent=d.draft?(d.type==="quote"?"Brouillon enregistré dans OtaBill. Rien n'est envoyé sans ton accord.":"Brouillon enregistré dans OtaBill. Rien n'est émis ni envoyé sans ton accord."):(d.paymentTerms||"");foot.appendChild(info);
+var acts=el("div","acts"),actions=perm.actions||[],plain=mode==="view";
+if(perm.canEdit&&plain)acts.appendChild(button("btn2","Modifier",function(){startEdit()}));
+if(plain&&actions.indexOf("issue")>=0)acts.appendChild(button("btn2","Émettre",function(){mode="issue";note=null;paint()}));
+if(plain&&actions.indexOf("send")>=0)acts.appendChild(button("btn2","Envoyer au client",function(){mode="send";note=null;paint()}));
+acts.appendChild(button("btn",d.draft?"Relire dans OtaBill":"Ouvrir dans OtaBill",function(){openLink(d.url)}));foot.appendChild(acts);card.appendChild(foot);return card}
+function confirmPanel(d){var p=el("div","panel"),issue=mode==="issue",what=(d.type==="quote"?"le devis ":"la facture ")+d.number,sum=money(d.total,d.currency),q;
+if(issue)q="Émettre "+what+" de "+sum+" pour "+d.client.name+" ? Une facture émise ne peut plus être modifiée.";
+else if(!perm.recipient)q="Ce client n'a pas d'adresse email. Ajoute-la sur sa fiche dans OtaBill, puis recharge l'aperçu.";
+else q="Envoyer "+what+" de "+sum+" à "+d.client.name+" ("+perm.recipient+") ? L'email part tout de suite, avec le PDF.";
+p.appendChild(el("p",null,q));var acts=el("div","acts");acts.appendChild(button("btn2","Annuler",function(){mode="view";paint()}));
+if(issue||perm.recipient){var act=mode;acts.appendChild(button("btn",busy?"En cours…":(issue?"Confirmer l'émission":"Confirmer l'envoi"),function(){
+run("confirm_document",{type:d.type,id:d.id,version:d.version,action:act,ticket:perm.ticket||""},issue?"Facture émise.":"Email envoyé au client.")}))}
+p.appendChild(acts);return p}
+function startEdit(){draftTitle=cur.title||"";draftLines=cur.lines.map(function(l){return{label:l.label,description:l.description||"",quantity:String(l.quantity),unitPrice:String(l.unitPrice),unit:l.unitCode||"flat",vatRateCode:l.vatRateCode||null}});mode="edit";note=null;paint()}
+function field(labelText,node){var w=el("label");w.appendChild(el("span","sr",labelText));w.appendChild(node);return w}
+function input(type,value,ph,fn){var n=document.createElement(type==="area"?"textarea":"input");if(type!=="area"){n.type=type==="num"?"number":"text";if(type==="num"){n.min="0";n.step="any";n.inputMode="decimal"}}else n.rows=Math.min(6,Math.max(1,String(value).split("\\n").length));n.value=value;n.placeholder=ph;if(busy)n.disabled=true;n.addEventListener("input",function(){fn(n.value);if(type==="num")sumEdit()});return n}
+function num(v){return Number(String(v).replace(",","."))}
+function sumEdit(){var t=0;draftLines.forEach(function(l){var v=num(l.quantity)*num(l.unitPrice);if(isFinite(v))t+=v});var n=document.getElementById("esum");if(n)n.textContent=money(Math.round(t*100)/100,cur.currency)}
+function editCard(){var d=cur,card=el("div","card");header(card,d);
+var tw=el("div");tw.style.marginTop="18px";tw.appendChild(el("div","label","Objet"));tw.appendChild(field("Objet",input("text",draftTitle,"Objet du document",function(v){draftTitle=v})));card.appendChild(tw);
+var list=el("div");list.style.marginTop="8px";draftLines.forEach(function(l,i){var row=el("div","eline");
+var lab=field("Prestation "+(i+1),input("text",l.label,"Prestation",function(v){l.label=v}));lab.className="lab";row.appendChild(lab);
+row.appendChild(field("Quantité",input("num",l.quantity,"Qté",function(v){l.quantity=v})));
+var sel=document.createElement("select");UNITS.forEach(function(u){var o=el("option",null,u[1]);o.value=u[0];if(u[0]===l.unit)o.selected=true;sel.appendChild(o)});if(busy)sel.disabled=true;sel.addEventListener("change",function(){l.unit=sel.value});row.appendChild(field("Unité",sel));
+row.appendChild(field("Prix unitaire hors taxes",input("num",l.unitPrice,"Prix",function(v){l.unitPrice=v})));
+var x=button("x","×",function(){if(draftLines.length>1){draftLines.splice(i,1);paint()}});x.setAttribute("aria-label","Supprimer la ligne "+(i+1));if(draftLines.length<2)x.disabled=true;row.appendChild(x);
+var full=field("Détail",input("area",l.description,"Détail (facultatif)",function(v){l.description=v}));full.className="full";row.appendChild(full);list.appendChild(row)});card.appendChild(list);
+var more=el("div","row");more.style.marginTop="12px";more.style.alignItems="center";more.appendChild(button("btn2","Ajouter une ligne",function(){if(draftLines.length<30){draftLines.push({label:"",description:"",quantity:"1",unitPrice:"0",unit:"flat",vatRateCode:null});paint()}}));
+var sum=el("div","muted");sum.appendChild(document.createTextNode("Total hors taxes "));var sv=el("strong","num");sv.id="esum";sum.appendChild(sv);more.appendChild(sum);card.appendChild(more);
+noteRow(card);
+var foot=el("div","foot row");foot.style.alignItems="center";var info=el("div","muted small","La TVA et le total sont recalculés à l'enregistrement.");info.style.flex="1";info.style.minWidth="180px";foot.appendChild(info);
+var acts=el("div","acts");acts.appendChild(button("btn2","Annuler",function(){mode="view";note=null;paint()}));acts.appendChild(button("btn",busy?"Enregistrement…":"Enregistrer",save));foot.appendChild(acts);card.appendChild(foot);
+setTimeout(sumEdit,0);return card}
+function save(){var lines=[],bad=null;draftLines.forEach(function(l,i){var q=num(l.quantity),p=num(l.unitPrice);if(!String(l.label).trim())bad="La ligne "+(i+1)+" n'a pas d'intitulé.";else if(!(q>0))bad="La quantité de la ligne "+(i+1)+" doit être positive.";else if(!(p>=0))bad="Le prix de la ligne "+(i+1)+" est invalide.";
+var o={label:String(l.label).trim(),quantity:q,unitPrice:p,unit:l.unit};if(String(l.description).trim())o.description=String(l.description).trim();if(l.vatRateCode)o.vatRateCode=l.vatRateCode;lines.push(o)});
+if(bad){note={bad:true,text:bad};paint();return}
+var args={type:cur.type,id:cur.id,version:cur.version,lines:lines};if(String(draftTitle).trim())args.title=String(draftTitle).trim();
+run("update_draft",args,"Brouillon enregistré.")}
 `;
 
 const REVIEW_CSS = `

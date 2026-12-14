@@ -123,7 +123,7 @@ function provider() {
   return { oauth, store };
 }
 
-async function connect(scopes?: string[]) {
+async function connect(scopes?: string[], capabilities: Record<string, unknown> = {}) {
   const { oauth, store } = provider();
   const first = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { authProvider: oauth });
   const probe = new Client({ name: "otabill-integration", version: "1.0.0" });
@@ -134,7 +134,7 @@ async function connect(scopes?: string[]) {
   assert.equal(redirect.searchParams.get("iss"), baseUrl);
   await first.finishAuth(redirect.searchParams.get("code")!);
 
-  const client = new Client({ name: "otabill-integration", version: "1.0.0" });
+  const client = new Client({ name: "otabill-integration", version: "1.0.0" }, { capabilities: capabilities as any });
   await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { authProvider: oauth }));
   return { client, store, screen };
 }
@@ -266,6 +266,8 @@ integration("draft creation needs the explicit write permission and stays inside
   const { tools } = await client.listTools();
   assert.deepEqual(tools.filter((tool) => tool.name.startsWith("create_")).map((tool) => tool.name).sort(), ["create_client", "create_invoice", "create_quote"]);
   assert.equal((tools.find((tool) => tool.name === "create_quote")?._meta as any)?.ui?.resourceUri, "ui://otabill/document.html");
+  // Sans aperçu déclaré par le client, les outils de la vue n'existent pas.
+  assert.ok(tools.every((tool) => !["update_draft", "confirm_document"].includes(tool.name)));
 
   // Client : doublon refusé, création dans le bon tenant, rien du contact ne ressort.
   const duplicate = await client.callTool({ name: "create_client", arguments: { name: `atelier alpha ${runId}` } });
@@ -333,6 +335,32 @@ integration("draft creation needs the explicit write permission and stays inside
   assert.deepEqual(resources.map((resource) => resource.uri), ["ui://otabill/document.html", "ui://otabill/bilan.html"]);
   const page = await client.readResource({ uri: "ui://otabill/document.html" });
   assert.match(String((page.contents[0] as { text?: string }).text), /^<!DOCTYPE html>/);
+  await client.close();
+});
+
+integration("a client that declared the preview gets view-only edit and confirm tools, and the ticket outside the text", async () => {
+  const APPS = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } };
+  const { client } = await connect([...ALL_SCOPES, "otabill:act"], APPS);
+  const tools = (await client.listTools()).tools;
+  for (const name of ["update_draft", "confirm_document"]) {
+    assert.deepEqual((tools.find((tool) => tool.name === name)?._meta as any)?.ui?.visibility, ["app"], name);
+  }
+  const made = await client.callTool({ name: "create_quote", arguments: { clientId: clientAId, title: "Aperçu", lines: [{ label: "Atelier", quantity: 1, unitPrice: 400 }] } });
+  const doc = made.structuredContent as any;
+  const powers = (made._meta as any).otabill;
+  assert.equal(powers.canEdit, true);
+  assert.deepEqual(powers.actions, ["send"]);
+  assert.match(powers.ticket, /^\d+\.[\w-]{20,}$/);
+  assert.doesNotMatch(JSON.stringify([made.content, made.structuredContent]), new RegExp(powers.ticket.split(".")[1]));
+
+  const fixed = await client.callTool({ name: "update_draft", arguments: { type: "quote", id: doc.id, version: doc.version, lines: [{ label: "Atelier", quantity: 2, unitPrice: 450 }] } });
+  assert.notEqual(fixed.isError, true, textOf(fixed));
+  assert.equal((fixed.structuredContent as any).total, 900);
+  // Le ticket d'avant la correction ne vaut plus, et rien n'est parti.
+  const stale = await client.callTool({ name: "confirm_document", arguments: { type: "quote", id: doc.id, version: doc.version, action: "send", ticket: powers.ticket } });
+  assert.equal(stale.isError, true);
+  assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: doc.id } })).status, "DRAFT");
+  assert.equal((await prisma.oAuthGrant.findFirstOrThrow({ where: { userId: userA }, orderBy: { createdAt: "desc" } })).appsUi, true);
   await client.close();
 });
 
