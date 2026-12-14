@@ -356,7 +356,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       <EditorTopBar
         title={isCreditNote ? "Avoir" : "Édition de la facture"}
         steps={isCreditNote || displayStatus === "annulée" ? null : {
-          labels: ["Rédiger", "Émettre", "Envoyer", "Encaisser"],
+          labels: ["Rédaction", "Émission", "Envoi", "Encaissement"],
           current: displayStatus === "payée" ? 4 : ["envoyée", "en retard"].includes(displayStatus) ? 3 : isIssued ? 2 : 0,
         }}
         onBack={guardedBack}

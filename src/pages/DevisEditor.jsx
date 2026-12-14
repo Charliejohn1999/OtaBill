@@ -423,7 +423,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
         onRetry={() => save(false, { priority: "manual" })}
         badge={<Badge kind={status}>{status}</Badge>}
         steps={["refusé", "annulé"].includes(status) ? null : {
-          labels: ["Rédiger", "Envoyer", "Accord du client", "Facturer"],
+          labels: ["Rédaction", "Envoi", "Accord du client", "Facturation"],
           current: invoice ? 4 : status === "accepté" ? 3 : status === "envoyé" ? 2 : validLines.length > 0 && clientId ? 1 : 0,
         }}
         primaryAction={

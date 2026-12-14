@@ -51,7 +51,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Lignes dynamiques : ajout, suppression, duplication, reordonnancement (drag-and-drop)
 - Ligne de prestation compacte (`ArticleCard`) : titre pleine largeur avec le total et les actions, puis quantite, unite, prix (et TVA) sur une rangee, description dessous qui s'agrandit avec le texte ; sous 480 px de large (container query), les champs passent en grille avec etiquettes au-dessus
 - Saisie rapide d'une ligne : en tapant le titre, les prestations déjà facturées sont proposées (Entrée reprend titre, unité, prix, description) ; Entrée passe au champ suivant puis crée la ligne suivante
-- Étapes du document dans la barre (devis : Rédiger, Envoyer, Accord du client, Facturer ; facture : Rédiger, Émettre, Envoyer, Encaisser), lues sur le statut, à partir de 1180 px
+- Étapes du document dans la barre (devis : Rédaction, Envoi, Accord du client, Facturation ; facture : Rédaction, Émission, Envoi, Encaissement), lues sur le statut, à partir de 1180 px
 - Selection client avec autocomplete (`ServicePicker`)
 - Preview PDF live a droite via `DocPreview` + `PdfCanvasPreview`
 - Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
