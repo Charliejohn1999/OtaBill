@@ -30,3 +30,15 @@
 
 .otb-doc-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .otb-doc-who .otb-doc-title { flex: 1; }
+
+/* Suggestion de site web dans le formulaire de client. */
+.otb-site-hint {
+  display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 10px 12px;
+  border-radius: 12px; box-shadow: inset 0 0 0 1px var(--card-border); background: var(--surface-sunken);
+}
+.otb-site-hint__text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.otb-site-hint__text strong { font-size: 13.5px; font-weight: 600; color: var(--text-strong); }
+.otb-site-hint__text span { font-size: 12.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otb-site-hint__close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: var(--text-muted); }
+.otb-site-hint__close:hover { background: var(--kbd-bg); color: var(--text-strong); }
+.otb-site-hint__wait { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; color: var(--text-muted); }

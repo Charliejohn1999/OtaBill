@@ -1,7 +1,7 @@
 import { clientActivity } from "../services/clientActivity.js";
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
-import { decodeUploadedLogo, findClientLogo } from "../services/clientLogo.js";
+import { decodeUploadedLogo, findClientLogo, findClientSite } from "../services/clientLogo.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 
@@ -205,7 +205,32 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
     // Un logo déposé à la main n'est jamais remplacé par une recherche.
     if (existing.logoSource === "upload") return existing;
     const found = await findClientLogo(existing).catch(() => null);
-    return saveLogo(existing.id, found ? "site" : "none", found, found?.domain ?? null);
+    const saved = await saveLogo(existing.id, found ? "site" : "none", found, found?.domain ?? null);
+    // Le site deviné à partir du nom complète la fiche quand elle n'en a pas.
+    if (found && !existing.website) return app.prisma.client.update({ where: { id: existing.id }, data: { website: found.domain } });
+    return saved;
+  });
+
+  // Suggestion pendant la saisie d'un client : le site (et son logo) que le
+  // serveur trouve pour ce nom. Rien n'est enregistré, l'utilisateur confirme.
+  app.post<{ Body: { name: string; email?: string | null; country?: string | null } }>("/site-suggestion", {
+    config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+    schema: { body: {
+      type: "object", required: ["name"], additionalProperties: false,
+      properties: {
+        name: { type: "string", minLength: 3, maxLength: 200 },
+        email: { type: ["string", "null"], maxLength: 200 },
+        country: { type: ["string", "null"], maxLength: 100 },
+      },
+    } },
+  }, async (request) => {
+    const site = await findClientSite(request.body).catch(() => null);
+    if (!site) return { domain: null };
+    return {
+      domain: site.domain,
+      title: site.title,
+      logo: site.logo ? `data:${site.logo.mime};base64,${site.logo.data.toString("base64")}` : null,
+    };
   });
 
   app.put<{ Params: IdParams; Body: { data: string } }>("/:id/logo", { schema: { body: {

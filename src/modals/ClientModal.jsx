@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Building2, Check, Loader2, Search, UserPlus } from "lucide-react";
+import { Building2, Check, Loader2, Search, UserPlus, X } from "lucide-react";
 import { Btn, InputField } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
 import { api } from "../utils/api";
+import { ClientLogo } from "../components/ClientLogo";
 
 const COUNTRIES = [
   { value: "FR", label: "France" },
@@ -83,6 +84,26 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
   }, [initial, registryCountry, registryQuery]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Site web : tant que le champ est vide, OtaBill cherche le site de
+  // l'entreprise à partir de son nom et le propose ; l'utilisateur confirme.
+  const [siteHint, setSiteHint] = useState(null);
+  const [siteSearching, setSiteSearching] = useState(false);
+  const dismissedSites = useRef(new Set());
+  useEffect(() => {
+    const query = name.trim();
+    setSiteHint(null);
+    if (website.trim() || query.length < 3) { setSiteSearching(false); return undefined; }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setSiteSearching(true);
+      api.clients.suggestSite({ name: query, email: email.trim(), country: country.trim() || defaultCountry, signal: controller.signal })
+        .then((found) => { if (found?.domain && !dismissedSites.current.has(found.domain)) setSiteHint(found); })
+        .catch(() => {})
+        .finally(() => { if (!controller.signal.aborted) setSiteSearching(false); });
+    }, 800);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [name, email, country, website, defaultCountry]);
 
   const applyCompany = async (result) => {
     abortRef.current?.abort();
@@ -260,7 +281,23 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
         <InputField label="Contact" value={contact} onChange={setContact} placeholder="Nom du contact" />
         <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="Téléphone du client" />
         <div className="sm:col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>
-        <div className="sm:col-span-2"><InputField label="Site web" value={website} onChange={setWebsite} placeholder="exemple.ch (sert à retrouver le logo)" /></div>
+        <div className="sm:col-span-2">
+          <InputField label="Site web" value={website} onChange={setWebsite} placeholder="exemple.ch (sert à retrouver le logo)" />
+          {siteHint ? (
+            <div className="otb-site-hint" role="status">
+              <ClientLogo name={name} src={siteHint.logo} size={36} />
+              <div className="otb-site-hint__text">
+                <strong>{siteHint.domain}</strong>
+                <span>{siteHint.title || "Site trouvé pour cette entreprise"}</span>
+              </div>
+              <Btn variant="ghost" size="sm" onClick={() => setWebsite(siteHint.domain)}>Utiliser ce site</Btn>
+              <button type="button" className="otb-site-hint__close" aria-label="Ce n'est pas le bon site"
+                onClick={() => { dismissedSites.current.add(siteHint.domain); setSiteHint(null); }}><X size={15} /></button>
+            </div>
+          ) : siteSearching ? (
+            <p className="otb-site-hint__wait" role="status"><Loader2 size={13} className="animate-spin" /> Recherche du site de l'entreprise…</p>
+          ) : null}
+        </div>
         <div className="sm:col-span-2"><InputField label="Adresse" value={addressLine1} onChange={(value) => { setAddressLine1(value); setAddress(value); }} placeholder="Adresse du client" /></div>
         <div className="sm:col-span-2"><InputField label="Complément d'adresse" value={addressLine2} onChange={setAddressLine2} placeholder="Complément d'adresse" /></div>
         <InputField label="Code postal" value={postalCode} onChange={setPostalCode} placeholder="Code postal" />

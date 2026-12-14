@@ -262,36 +262,52 @@ async function bestIcon(page: { url: URL; body: Buffer }): Promise<LogoImage | n
   return best ? { mime: best.mime, data: best.data } : null;
 }
 
-async function logoFromDomain(domain: string, mustMatchName: string | null): Promise<FoundLogo | null> {
+export type FoundSite = { domain: string; title: string; logo: LogoImage | null };
+
+function pageTitle(html: string): string {
+  const raw = /<title[^>]*>([^<]{1,300})/i.exec(html)?.[1] ?? "";
+  return raw.replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&[a-z0-9#]+;/gi, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
+// Le site d'un domaine : sa page d'accueil doit répondre et, pour un domaine
+// deviné, parler de l'entreprise. Le logo peut manquer, le site reste trouvé.
+async function siteFromDomain(domain: string, mustMatchName: string | null): Promise<FoundSite | null> {
   for (const host of [domain, `www.${domain}`]) {
     const home = safeUrl(`https://${host}/`);
     const page = home ? await httpGet(home, PAGE_MAX_BYTES, "text/html,application/xhtml+xml") : null;
     if (!page) continue;
-    if (mustMatchName && !pageMatchesName(page.body.toString("utf8"), mustMatchName)) return null;
-    const icon = await bestIcon(page);
-    return icon ? { ...icon, domain } : null;
+    const html = page.body.toString("utf8");
+    if (mustMatchName && !pageMatchesName(html, mustMatchName)) return null;
+    return { domain, title: pageTitle(html), logo: await bestIcon(page) };
   }
   return null;
 }
 
 // La chaîne complète : site renseigné, domaine de l'email, puis domaines
-// déduits du nom (vérifiés contre le titre de la page).
-export async function findClientLogo(subject: LogoSubject): Promise<FoundLogo | null> {
+// déduits du nom (vérifiés contre le titre de la page). `needLogo` passe au
+// domaine suivant quand le site trouvé n'a aucune icône exploitable.
+export async function findClientSite(subject: LogoSubject, needLogo = false): Promise<FoundSite | null> {
   const name = subject.companyName || subject.name || "";
   const known = [...new Set([hostFromWebsite(subject.website), logoDomainFromEmail(subject.email)].filter((host): host is string => Boolean(host)))];
-  for (const domain of known) {
-    const found = await logoFromDomain(domain, null);
-    if (found) return found;
+  const candidates = [
+    ...known.map((domain) => ({ domain, check: null as string | null })),
+    ...guessDomains(name, subject.country).filter((domain) => !known.includes(domain)).map((domain) => ({ domain, check: name })),
+  ];
+  let withoutLogo: FoundSite | null = null;
+  for (const { domain, check } of candidates) {
+    const found = await siteFromDomain(domain, check);
+    if (!found) continue;
+    if (found.logo || !needLogo) return found;
+    withoutLogo ??= found;
   }
-  for (const domain of guessDomains(name, subject.country)) {
-    if (known.includes(domain)) continue;
-    const found = await logoFromDomain(domain, name);
-    if (found) return found;
-  }
-  return null;
+  return needLogo ? null : withoutLogo;
 }
 
-// Logo déposé par l'utilisateur : PNG, JPEG ou WebP, taille plafonnée.
+export async function findClientLogo(subject: LogoSubject): Promise<FoundLogo | null> {
+  const site = await findClientSite(subject, true);
+  return site?.logo ? { ...site.logo, domain: site.domain } : null;
+}
+
 export function decodeUploadedLogo(base64: string): LogoImage | null {
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(base64) || base64.length > Math.ceil(LOGO_MAX_BYTES / 3) * 4 + 4) return null;
   const data = Buffer.from(base64, "base64");
