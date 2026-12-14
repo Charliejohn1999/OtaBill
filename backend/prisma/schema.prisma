@@ -758,6 +758,8 @@ model OAuthClient {
   name         String
   clientUri    String?
   redirectUris String[]
+  // Client décrit par un document (CIMD) : date de la dernière lecture.
+  metadataFetchedAt DateTime?
   createdAt    DateTime                 @default(now())
   grants       OAuthGrant[]
   codes        OAuthAuthorizationCode[]

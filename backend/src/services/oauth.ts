@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { fetchClientMetadata, isClientMetadataUrl } from "./oauthClientMetadata.js";
 
 // Serveur d'autorisation OAuth 2.1 de la connexion MCP (docs/mcp.md).
 // Choix structurants :
@@ -21,6 +22,7 @@ const MAX_REDIRECT_URIS = 10;
 const MAX_URI_LENGTH = 2000;
 const STALE_CLIENT_DAYS = 30;
 const LAST_USED_THROTTLE_MS = 60_000;
+const CLIENT_METADATA_TTL_MS = 60 * 60 * 1000;
 
 const BLOCKED_REDIRECT_SCHEMES = new Set(["javascript:", "data:", "vbscript:", "file:", "blob:", "about:", "ws:", "wss:", "ftp:"]);
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -132,12 +134,7 @@ function httpsUrlOrNull(value: unknown) {
   }
 }
 
-export async function registerClient(prisma: PrismaClient, body: unknown) {
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    throw new OAuthError("invalid_client_metadata", "Le corps doit être un objet JSON.");
-  }
-  const metadata = body as Record<string, unknown>;
-  const uris = metadata.redirect_uris;
+function validRedirectUris(uris: unknown) {
   if (!Array.isArray(uris) || uris.length < 1 || uris.length > MAX_REDIRECT_URIS) {
     throw new OAuthError("invalid_redirect_uri", `redirect_uris doit contenir entre 1 et ${MAX_REDIRECT_URIS} adresses.`);
   }
@@ -149,6 +146,36 @@ export async function registerClient(prisma: PrismaClient, body: unknown) {
     }
     if (!redirectUris.includes(normalized)) redirectUris.push(normalized);
   }
+  return redirectUris;
+}
+
+// Client identifié par l'URL de son document de métadonnées (CIMD) : le
+// document est relu au plus une fois par heure et doit se désigner lui-même.
+async function resolveMetadataClient(prisma: PrismaClient, clientId: string) {
+  const known = await prisma.oAuthClient.findUnique({ where: { clientId } });
+  if (known?.metadataFetchedAt && Date.now() - known.metadataFetchedAt.getTime() < CLIENT_METADATA_TTL_MS) return known;
+  try {
+    const document = await fetchClientMetadata(clientId);
+    if (document.client_id !== clientId) throw new Error("client_id mismatch");
+    const data = {
+      name: cleanDisplayText(document.client_name, 80) || new URL(clientId).hostname,
+      clientUri: httpsUrlOrNull(document.client_uri),
+      redirectUris: validRedirectUris(document.redirect_uris),
+      metadataFetchedAt: new Date(),
+    };
+    return await prisma.oAuthClient.upsert({ where: { clientId }, create: { clientId, ...data }, update: data });
+  } catch {
+    // Document injoignable : la dernière version connue reste valable.
+    return known?.metadataFetchedAt ? known : null;
+  }
+}
+
+export async function registerClient(prisma: PrismaClient, body: unknown) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new OAuthError("invalid_client_metadata", "Le corps doit être un objet JSON.");
+  }
+  const metadata = body as Record<string, unknown>;
+  const redirectUris = validRedirectUris(metadata.redirect_uris);
   const grantTypes = metadata.grant_types;
   if (grantTypes !== undefined && (!Array.isArray(grantTypes) || !grantTypes.includes("authorization_code"))) {
     throw new OAuthError("invalid_client_metadata", "Seul le parcours authorization_code est pris en charge.");
@@ -227,10 +254,12 @@ function sameResource(value: string, resource: string) {
 
 export async function checkAuthorizeRequest(prisma: PrismaClient, params: AuthorizeParams, frontendUrl: string): Promise<AuthorizeCheck> {
   const urls = oauthUrls(frontendUrl);
-  if (typeof params.client_id !== "string" || !params.client_id || params.client_id.length > 200) {
+  if (typeof params.client_id !== "string" || !params.client_id || params.client_id.length > 500) {
     return { outcome: "invalid", message: "Cette demande de connexion est incomplète (application inconnue)." };
   }
-  const client = await prisma.oAuthClient.findUnique({ where: { clientId: params.client_id } });
+  const client = isClientMetadataUrl(params.client_id)
+    ? await resolveMetadataClient(prisma, params.client_id)
+    : await prisma.oAuthClient.findUnique({ where: { clientId: params.client_id } });
   if (!client) {
     return { outcome: "invalid", message: "Cette application n'est pas enregistrée auprès d'OtaBill. Relance la connexion depuis l'application." };
   }
@@ -429,6 +458,12 @@ export async function authenticateAccessToken(prisma: PrismaClient, token: strin
     scopes: scopesFromString(record.grant.scope),
     clientName: record.grant.client.name,
   };
+}
+
+// Prisma call non exécuté, à inclure dans un $transaction : une
+// réinitialisation de mot de passe coupe aussi les applications connectées.
+export function revokeAllUserGrantsOp(prisma: any, userId: string) {
+  return prisma.oAuthGrant.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
 export async function listGrants(prisma: PrismaClient, userId: string) {

@@ -76,6 +76,9 @@ confidentialité avant l'ouverture à des comptes clients.
     dans l'en-tête `WWW-Authenticate` du 401) et
     `/.well-known/oauth-authorization-server` (RFC 8414) ;
   - inscription dynamique des clients (RFC 7591) : `POST /api/oauth/register` ;
+  - ou document de métadonnées de client (CIMD) : le `client_id` est une URL
+    `https` que le serveur lit, au plus une fois par heure
+    (`backend/src/services/oauthClientMetadata.ts`) ;
   - consentement : page `/oauth/authorize` de la SPA, sous session OtaBill ;
   - jetons : `POST /api/oauth/token`, révocation `POST /api/oauth/revoke`.
 - **Modèle** (`OAuthClient`, `OAuthGrant`, `OAuthAuthorizationCode`,
@@ -93,10 +96,17 @@ confidentialité avant l'ouverture à des comptes clients.
   schéma d'application ; `javascript:`, `data:`, `file:` et consorts refusés.
   Une demande dont l'adresse de retour ne correspond pas au client enregistré
   n'est jamais redirigée.
+- Document de client (CIMD) : seule requête sortante déclenchée par un tiers.
+  Elle exige une session OtaBill, une URL `https` sur un nom de domaine public
+  (ni adresse IP, ni nom interne), des adresses résolues toutes publiques,
+  aucune redirection, 5 secondes et 64 Ko au plus ; le document doit porter
+  son propre `client_id`.
 - L'écran de consentement affiche le compte, les droits et la destination du
   retour ; la décision est protégée par la garde d'origine (CSRF) et
   revalidée entièrement côté serveur. L'utilisateur peut accorder moins que
   demandé, jamais plus.
+- Une réinitialisation de mot de passe révoque toutes les applications
+  connectées, en même temps que les sessions.
 - Chaque requête MCP revérifie le jeton, la révocation, le statut du compte et
   la vérification d'email. Un compte suspendu perd l'accès immédiatement.
 - Isolation : chaque outil filtre par `userId` ; test d'intégration à deux
@@ -140,8 +150,4 @@ RUN_DB_INTEGRATION=1 npm run test:integration   # parcours complet, client MCP o
 
 ## Limites connues et suites prévues
 
-- Les documents de métadonnées de client (CIMD) ne sont pas encore acceptés ;
-  l'inscription dynamique couvre les clients actuels.
-- Une réinitialisation de mot de passe ne révoque pas encore les applications
-  connectées (à faire dans Réglages).
 - Pas de ressources ni de prompts MCP, pas de sortie structurée.

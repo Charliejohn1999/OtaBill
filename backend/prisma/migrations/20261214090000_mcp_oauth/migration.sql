@@ -5,6 +5,7 @@ CREATE TABLE "OAuthClient" (
     "name" TEXT NOT NULL,
     "clientUri" TEXT,
     "redirectUris" TEXT[],
+    "metadataFetchedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "OAuthClient_pkey" PRIMARY KEY ("id")

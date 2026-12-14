@@ -333,3 +333,42 @@ integration("an authorization code is single-use, bound to PKCE, and a suspended
   assert.equal(refresh.body.error, "invalid_grant");
   await prisma.user.update({ where: { id: userA }, data: { status: "ACTIVE" } });
 });
+
+integration("a client described by a metadata document (CIMD) connects without prior registration", async () => {
+  const { overrideClientMetadataFetcher } = await import("../services/oauthClientMetadata.js");
+  const clientId = `https://assistant-${runId}.example/oauth/client.json`;
+  clientIdsCreated.push(clientId);
+  let fetched = 0;
+  overrideClientMetadataFetcher(async (url) => {
+    fetched++;
+    return { client_id: url.includes("liar") ? "https://someone-else.example/client.json" : url, client_name: "Assistant CIMD", redirect_uris: ["https://assistant.example/callback"] };
+  });
+  try {
+    const verifier = randomBytes(40).toString("base64url");
+    const request = (id: string, redirect = "https://assistant.example/callback") => {
+      const url = new URL(`${baseUrl}/oauth/authorize`);
+      url.search = new URLSearchParams({ response_type: "code", client_id: id, redirect_uri: redirect, code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256" }).toString();
+      return url;
+    };
+    const screen = async (url: URL) => (await fetch(`${baseUrl}/api/oauth/authorize?${url.searchParams}`, { headers: cookie() })).json() as Promise<any>;
+
+    const { redirect } = await consent(request(clientId));
+    assert.equal(redirect.origin + redirect.pathname, "https://assistant.example/callback");
+    const issued = await tokenRequest({ grant_type: "authorization_code", code: redirect.searchParams.get("code")!, client_id: clientId, redirect_uri: "https://assistant.example/callback", code_verifier: verifier });
+    assert.equal(issued.status, 200, JSON.stringify(issued.body));
+    assert.equal((await rawMcp(issued.body.access_token)).status, 200);
+    assert.equal(fetched, 1, "le document est mis en cache");
+
+    assert.equal((await screen(request(clientId, "https://evil.example/callback"))).outcome, "invalid");
+    assert.equal((await screen(request(`https://liar-${runId}.example/client.json`))).outcome, "invalid", "le document doit se désigner lui-même");
+    const before = fetched;
+    for (const internal of ["https://127.0.0.1/client.json", "https://backend/client.json", "https://db.internal/client.json", "http://assistant.example/client.json", "https://assistant.example/"]) {
+      assert.equal((await screen(request(internal))).outcome, "invalid", internal);
+    }
+    assert.equal(fetched, before, "aucune requête vers une adresse interne ou non https");
+    const metadata = await (await fetch(`${baseUrl}/.well-known/oauth-authorization-server`)).json() as any;
+    assert.equal(metadata.client_id_metadata_document_supported, true);
+  } finally {
+    overrideClientMetadataFetcher(null);
+  }
+});
