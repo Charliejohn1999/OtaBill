@@ -316,6 +316,8 @@ export const api = {
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
+    suggestSite: ({ name, email, country, signal }) =>
+      request("/clients/site-suggestion", { method: "POST", signal, body: JSON.stringify({ name, email: email || null, country: country || null }) }),
     fetchLogo: (id) => request(`/clients/${id}/logo/fetch`, { method: "POST" }).then(mapClient),
     uploadLogo: (id, data) => request(`/clients/${id}/logo`, { method: "PUT", body: JSON.stringify({ data }) }).then(mapClient),
     removeLogo: (id) => request(`/clients/${id}/logo`, { method: "DELETE" }).then(mapClient),

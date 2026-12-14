@@ -225,3 +225,41 @@ test("an uploaded logo is validated, is not replaced by a search, and can be rem
   assert.equal(prisma.logos.size, 0);
   assert.equal((await app.inject({ method: "GET", url: "/api/clients/c1/logo" })).statusCode, 404);
 });
+
+test("the site of a company is suggested from its name, and completes the client once its logo is found", async (t) => {
+  fakeWeb({
+    "https://fnac.ch/": page("Fnac Suisse : achat en ligne"),
+    "https://fnac.ch/apple-touch-icon.png": PNG,
+    "https://atelier-lumen.ch/": page("Atelier Lumen &amp; fils"),
+    "https://lumen.ch/": page("lumen.ch - domain for sale"),
+  });
+  t.after(() => overrideLogoHttp(null));
+  const clients: Record<string, any> = {
+    c1: { id: "c1", userId: "user-a", name: "Fnac Suisse SA", country: "CH", website: null, logoSource: null },
+    c2: { id: "c2", userId: "user-a", name: "Fnac Suisse SA", country: "CH", website: "boutique-fnac.ch", logoSource: null },
+  };
+  const app = await buildApp(fakePrisma(clients));
+  t.after(() => app.close());
+
+  const suggest = (payload: object) => app.inject({ method: "POST", url: "/api/clients/site-suggestion", payload });
+
+  const fnac = (await suggest({ name: "Fnac Suisse SA", country: "CH" })).json();
+  assert.equal(fnac.domain, "fnac.ch");
+  assert.equal(fnac.title, "Fnac Suisse : achat en ligne");
+  assert.ok(fnac.logo.startsWith("data:image/png;base64,"));
+
+  // Un site sans icône exploitable reste une bonne suggestion de site.
+  const lumen = (await suggest({ name: "Atelier Lumen", country: "Suisse" })).json();
+  assert.deepEqual(lumen, { domain: "atelier-lumen.ch", title: "Atelier Lumen & fils", logo: null });
+
+  assert.deepEqual((await suggest({ name: "Garage Introuvable", country: "CH" })).json(), { domain: null });
+  assert.equal((await suggest({ name: "AB" })).statusCode, 400);
+
+  // La recherche de logo complète le site d'une fiche qui n'en a pas, sans
+  // jamais remplacer celui que l'utilisateur a saisi.
+  const found = (await app.inject({ method: "POST", url: "/api/clients/c1/logo/fetch" })).json();
+  assert.equal(found.logoSource, "site");
+  assert.equal(found.website, "fnac.ch");
+  await app.inject({ method: "POST", url: "/api/clients/c2/logo/fetch" });
+  assert.equal(clients.c2.website, "boutique-fnac.ch");
+});
