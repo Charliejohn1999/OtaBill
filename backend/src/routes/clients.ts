@@ -75,7 +75,14 @@ function clientData(body: ClientBody) {
   };
 }
 
+type SiteSuggestion = { domain: string; title: string; logo: string | null } | { domain: null };
+const SUGGESTION_DEADLINE_MS = 7000;
+const SUGGESTION_CACHE_SIZE = 300;
+const SUGGESTION_HIT_TTL_MS = 24 * 60 * 60 * 1000;
+const SUGGESTION_MISS_TTL_MS = 10 * 60 * 1000;
+
 export const clientRoutes: FastifyPluginAsync = async (app) => {
+  const suggestionCache = new Map<string, { value: SiteSuggestion; expires: number }>();
   await app.register(rateLimit, { global: false, keyGenerator: (request) => request.user?.userId ?? request.ip });
 
   app.post<{ Body: { clientIds: string[] } }>("/activity", { schema: { body: {
@@ -224,13 +231,23 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       },
     } },
   }, async (request) => {
-    const site = await findClientSite(request.body).catch(() => null);
-    if (!site) return { domain: null };
-    return {
-      domain: site.domain,
-      title: site.title,
-      logo: site.logo ? `data:${site.logo.mime};base64,${site.logo.data.toString("base64")}` : null,
-    };
+    // Mémoire courte par compte : retaper ou corriger un nom ne relance rien.
+    const { name, email, country } = request.body;
+    const key = [request.user.userId, name.trim().toLowerCase(), (country ?? "").trim().toLowerCase(), (email ?? "").trim().toLowerCase().split("@")[1] ?? ""].join("|");
+    const cached = suggestionCache.get(key);
+    if (cached && cached.expires > Date.now()) return cached.value;
+    const site = await Promise.race([
+      findClientSite(request.body).catch(() => null),
+      new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SUGGESTION_DEADLINE_MS).unref(); }),
+    ]);
+    // Délai dépassé : on répond « rien » sans le retenir, le prochain essai repartira.
+    if (site === undefined) return { domain: null };
+    const value: SiteSuggestion = site
+      ? { domain: site.domain, title: site.title, logo: site.logo ? `data:${site.logo.mime};base64,${site.logo.data.toString("base64")}` : null }
+      : { domain: null };
+    if (suggestionCache.size >= SUGGESTION_CACHE_SIZE) suggestionCache.delete(suggestionCache.keys().next().value as string);
+    suggestionCache.set(key, { value, expires: Date.now() + (site ? SUGGESTION_HIT_TTL_MS : SUGGESTION_MISS_TTL_MS) });
+    return value;
   });
 
   app.put<{ Params: IdParams; Body: { data: string } }>("/:id/logo", { schema: { body: {

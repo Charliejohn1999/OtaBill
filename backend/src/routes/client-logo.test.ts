@@ -315,3 +315,31 @@ test("the optional web search finds a site whose address does not look like the 
   assert.equal((await findClientLogo({ name: "Fnac Suisse SA", country: "CH" }))?.domain, "fnac.ch");
   assert.deepEqual(queries, []);
 });
+
+test("a silent site does not hold back a valid one, and a repeated suggestion is served from memory", async (t) => {
+  t.after(() => overrideLogoHttp(null));
+  let calls = 0;
+  const pages: Record<string, string | Buffer> = {
+    "https://atelier-lumen.ch/": page("Atelier Lumen"),
+    "https://atelier-lumen.ch/favicon.ico": PNG,
+  };
+  overrideLogoHttp(async (url) => {
+    calls += 1;
+    // atelierlumen.ch, mieux classé, ne répond jamais dans les temps.
+    if (url.hostname.endsWith("atelierlumen.ch")) await new Promise((resolve) => setTimeout(resolve, 2500));
+    const hit = pages[url.href];
+    return hit === undefined ? null : { url, body: typeof hit === "string" ? Buffer.from(hit) : hit };
+  });
+  const app = await buildApp(fakePrisma({}));
+  t.after(() => app.close());
+
+  const started = Date.now();
+  const first = await app.inject({ method: "POST", url: "/api/clients/site-suggestion", payload: { name: "Atelier Lumen", country: "CH" } });
+  assert.equal(first.json().domain, "atelier-lumen.ch");
+  assert.ok(Date.now() - started < 1500, `réponse en ${Date.now() - started} ms`);
+
+  const before = calls;
+  const again = await app.inject({ method: "POST", url: "/api/clients/site-suggestion", payload: { name: " atelier lumen ", country: "CH" } });
+  assert.equal(again.json().domain, "atelier-lumen.ch");
+  assert.equal(calls, before);
+});
