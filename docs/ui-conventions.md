@@ -3,23 +3,20 @@
 ## Layout principal
 
 ```text
-┌────────────────────────────────────────────────┐
-│                   Topbar (60px, sticky)         │
-├──────────┬─────────────────────────────────────┤
-│ Sidebar  │                                     │
-│ (248px)  │       Contenu principal             │
-│ fixe     │       max ~1280px, centre           │
-│          │       padding 24px (mobile) / 32px  │
-│ hidden   │                                     │
+┌──────────┬─────────────────────────────────────┐
+│ Sidebar  │  Panneau arrondi, fond quadrillé    │
+│ (252px)  │  ┌ En-tête (64px) : titre, thème,   │
+│ blanche  │  │ action principale + touche C     │
+│ hidden   │  └ Contenu, padding 32px            │
 │ < md     │                                     │
 ├──────────┴─────────────────────────────────────┤
 │        Mobile bottom nav (< md, fixed, z-30)   │
 └────────────────────────────────────────────────┘
 ```
 
-- Sidebar : navigation, cachee en mobile
-- Topbar : titre + sous-titre a gauche, recherche, toggle theme ; bouton d'action seulement sur les pages sans action principale propre (tableau de bord, suivi : « Nouveau devis »), jamais en double avec la barre d'une liste
-- Contenu : `flex-1`, `overflow-y-auto`
+- Sidebar : logo, recherche (Ctrl K), navigation (À traiter avec son compteur, Devis, Factures, Clients, Suivi financier), vues rapides (factures en retard, devis à facturer, devis en attente), Otarie IA, Réglages, carte du compte ; cachée en mobile
+- En-tête : titre de la page (la date sur l'accueil), toggle thème ; bouton d'action seulement sur les pages sans action principale propre (accueil, suivi : « Nouveau devis », touche C hors saisie), jamais en double avec la barre d'une liste
+- Contenu : panneau `.shell-panel` (bord arrondi, quadrillage qui s'estompe), `overflow-y-auto`
 
 ## Navigation
 
@@ -64,13 +61,15 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ### Tableau de bord et suivi financier
 
 - Chiffres serveur (`/api/dashboard/summary`) sur tout le compte, jamais sur les seuls documents charges ; le suivi financier affiche les memes totaux que le tableau de bord
-- Bloc « A faire » : factures en retard (les plus anciennes d'abord), devis envoyes qui expirent sous 7 jours ou ont expire, devis acceptes sans facture ; 3 lignes par groupe, « Voir les N » ouvre la liste filtree
-- Pipeline devis : brouillon, envoye, accepte ; les refus sont comptes a part, ce n'est pas une etape
+- Accueil « À traiter » (`Dashboard.jsx`, `src/styles/home.css`) : salutation et orbe Otarie IA, trois chiffres (à encaisser avec la part en retard, chiffre d'affaires encaissé, devis en attente), puis la liste groupée par statut avec une pastille de groupe : En retard (factures, les plus anciennes d'abord), À facturer (devis acceptés sans facture), Sans réponse (devis envoyés qui expirent sous 7 jours ou ont expiré) ; 3 lignes par groupe, « Tout voir » ouvre la liste filtrée
+- Chaque ligne porte son action en pastille avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1240 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
+- « Activité récente » : cinq derniers mouvements, statut en pastille
+- Plus de graphique ni de pipeline sur l'accueil : ils vivent dans le suivi financier
 - Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 
 ### Otarie IA
 
-- Acces : bouton Otarie IA de la barre laterale (en-tete sur mobile), zone Otarie du tableau de bord (le texte saisi lance la generation), « Preparer avec Otarie » dans la barre de la liste des devis
+- Acces : bouton Otarie IA de la barre laterale (en-tete sur mobile), orbe Otarie de l'accueil, « Preparer avec Otarie » dans la barre de la liste des devis
 - Page assistant sans brouillon : trois etapes (decrire, brouillon propose sans rien creer, validation dans l'editeur) sous le compositeur
 
 ### Settings (Apparence, Settings)
@@ -145,5 +144,5 @@ Proviennent de `OtaBill Design System/components/` :
 ## Responsive
 
 - Mobile : sidebar cachee, bottom nav, padding 24px
-- Desktop (>= md) : sidebar 248px, pas de bottom nav, padding 32px
+- Desktop (>= md) : sidebar 252px, pas de bottom nav, padding 32px
 - Breakpoint principal : `md` (768px, Tailwind default)

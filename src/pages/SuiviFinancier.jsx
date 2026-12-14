@@ -81,7 +81,6 @@ const KANBAN_CSS = `
 .kb-kpi{flex:none; display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; margin-bottom:18px}
 .kb-kpi__c{background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius);
   box-shadow:var(--glass-shadow); padding:15px 17px; position:relative; overflow:hidden}
-.kb-kpi__c::before{content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--kb-accent)}
 .kb-kpi__l{font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:7px}
 .kb-kpi__v{font-family:var(--mono); font-weight:700; font-size:23px; letter-spacing:-.03em; color:var(--text-strong);
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
@@ -91,26 +90,11 @@ const KANBAN_CSS = `
 
 /* Zones : enveloppent les colonnes par type (devis / factures) */
 .kb-zone{position:relative; display:flex; flex-direction:column; min-height:0; min-width:0;
-  padding:14px; border-radius:22px; border:1px solid var(--kb-zone-bd); overflow:hidden;
-  background:
-    radial-gradient(130% 90% at 0% 0%, var(--kb-zone-glow), transparent 60%),
-    linear-gradient(160deg, var(--kb-zone-a), var(--kb-zone-b))}
-.kb-zone--devis{
-  --kb-zone-a:color-mix(in srgb, var(--info) 13%, var(--bg-app));
-  --kb-zone-b:color-mix(in srgb, var(--info) 4%, var(--bg-app));
-  --kb-zone-glow:color-mix(in srgb, var(--info) 22%, transparent);
-  --kb-zone-bd:color-mix(in srgb, var(--info) 28%, transparent);
-  --kb-zone-fg:var(--info)}
-.kb-zone--facture{
-  --kb-zone-a:color-mix(in srgb, var(--success) 13%, var(--bg-app));
-  --kb-zone-b:color-mix(in srgb, var(--success) 4%, var(--bg-app));
-  --kb-zone-glow:color-mix(in srgb, var(--success) 22%, transparent);
-  --kb-zone-bd:color-mix(in srgb, var(--success) 28%, transparent);
-  --kb-zone-fg:var(--success)}
+  padding:14px; border-radius:16px; border:1px solid var(--hairline); overflow:hidden; background:var(--side-bg)}
+.kb-zone--devis, .kb-zone--facture{--kb-zone-fg:var(--text-strong)}
 .kb-zone__head{flex:none; display:flex; align-items:center; gap:10px; padding:2px 6px 13px}
-.kb-zone__ic{flex:none; width:30px; height:30px; border-radius:10px; display:grid; place-items:center; color:#fff;
-  background:linear-gradient(135deg, color-mix(in srgb, var(--kb-zone-fg) 78%, #fff) , var(--kb-zone-fg));
-  box-shadow:0 6px 16px -6px var(--kb-zone-fg)}
+.kb-zone__ic{flex:none; width:30px; height:30px; border-radius:9px; display:grid; place-items:center;
+  color:var(--bg-app); background:var(--text-strong)}
 .kb-zone__t{font-size:15px; font-weight:700; letter-spacing:-.03em; color:var(--text-strong)}
 .kb-zone__sp{flex:1}
 .kb-zone__meta{font-family:var(--mono); font-size:12px; font-weight:600; color:color-mix(in srgb, var(--kb-zone-fg) 72%, var(--text-body));

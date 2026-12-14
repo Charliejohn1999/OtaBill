@@ -21,7 +21,7 @@ test("une panne du résumé laisse les clients accessibles et le nouvel essai re
   await expect(error).toBeVisible();
   await page.getByTitle("Clients", { exact: true }).click();
   await expect(page.getByRole("button", { name: "Nouveau client" })).toBeVisible();
-  await page.getByTitle("Tableau de bord", { exact: true }).click();
+  await page.getByTitle("À traiter", { exact: true }).click();
   const before = clients;
   const response = page.waitForResponse("**/api/dashboard/summary");
   await page.getByRole("button", { name: "Réessayer" }).click();

@@ -1,103 +1,56 @@
 import React, { useEffect } from "react";
-import { Icons, OtarieOrb } from "./Icons";
-import { BrandMark, BrandWordmark } from "./BrandMark";
+import { Icons } from "./Icons";
+import { BRAND_ASSETS, BrandWordmark } from "./BrandMark";
 
 export const NAV = [
-  { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
-  { id: "suivi", label: "Suivi financier", icon: "rapports" },
-  { id: "clients", label: "Clients", icon: "clients" },
+  { id: "dashboard", label: "À traiter", icon: "dashboard" },
   { id: "devis", label: "Devis", icon: "devis" },
   { id: "factures", label: "Factures", icon: "factures" },
+  { id: "clients", label: "Clients", icon: "clients" },
+  { id: "suivi", label: "Suivi financier", icon: "rapports" },
   { id: "settings", label: "Réglages", icon: "parametres" },
 ];
 
-const NAV_GROUPS = [
-  { group: "Pilotage", items: [
-    { id: "dashboard", label: "Tableau de bord", icon: "dashboard" },
-    { id: "suivi", label: "Suivi financier", icon: "rapports" },
-    { id: "clients", label: "Clients", icon: "clients" },
-  ]},
-  { group: "Facturation", items: [
-    { id: "devis", label: "Devis", icon: "devis" },
-    { id: "factures", label: "Factures", icon: "factures" },
-  ]},
-  { group: "Espace", items: [
-    { id: "settings", label: "Réglages", icon: "parametres" },
-  ]},
-];
+const MAIN_NAV = NAV.filter((item) => item.id !== "settings");
 
 const SIDEBAR_CSS = `
-.sb{flex:none; display:flex; flex-direction:column; position:relative; z-index:3;
-  width:266px; transition:width .36s var(--ease);
-  background:var(--glass-bg); -webkit-backdrop-filter:blur(var(--glass-blur));
-  backdrop-filter:blur(var(--glass-blur));
-  border-right:1px solid var(--glass-border); overflow:hidden}
-.sb.is-rail{width:80px}
-
-.sb__top{display:flex; align-items:center; gap:11px; padding:18px 16px 14px}
-.sb__brand{display:flex; align-items:center; gap:11px; min-width:0; flex:1}
-.sb__mark{flex:none; border-radius:9px; transition:transform .4s var(--spring);
-  box-shadow:0 8px 20px -8px rgba(218,41,28,.5)}
-.sb__mark:hover{transform:rotate(-7deg) scale(1.06)}
-.sb__wm{min-width:0; overflow:hidden; white-space:nowrap}
-.sb__name{color:var(--text-strong); line-height:0; padding-bottom:3px}
-.sb__sub{font-size:11px; color:var(--text-subtle); font-weight:450; margin-top:2px; letter-spacing:0}
-.sb__burger{flex:none; width:32px; height:32px; display:grid; place-items:center; border:none; cursor:pointer;
-  background:transparent; color:var(--text-muted); border-radius:9px; transition:.16s}
-.sb__burger:hover{background:var(--chip-bg); color:var(--text-strong)}
-
-.sb__nav{flex:1; overflow-y:auto; overflow-x:hidden; padding:2px 12px 8px}
-.sb__grp{font-family:var(--mono); font-size:10px; font-weight:500; letter-spacing:.14em; text-transform:uppercase;
-  color:var(--text-subtle); padding:14px 10px 7px; white-space:nowrap; overflow:hidden}
-.item{position:relative; display:flex; align-items:center; gap:12px; height:var(--ih); padding:0 12px; margin-bottom:3px;
-  border-radius:13px; cursor:pointer; color:var(--text-muted); background:transparent; border:none; width:100%;
-  font-family:inherit; font-size:14px; font-weight:500; letter-spacing:-.01em; text-align:left; white-space:nowrap;
-  transition:color .2s, background .26s var(--ease), box-shadow .26s var(--ease)}
+.sb{flex:none; display:flex; flex-direction:column; width:252px; padding:20px 14px 14px; background:var(--side-bg); overflow:hidden}
+.sb__brand{display:flex; align-items:flex-end; gap:8px; padding:0 10px; color:var(--text-strong)}
+.sb__brand img{width:30px; height:30px; display:block}
+.sb__brand svg{margin-bottom:3px}
+.sb__search{display:flex; align-items:center; gap:9px; width:100%; height:38px; margin:22px 0 12px; padding:0 9px 0 12px;
+  border:1px solid var(--hairline); border-radius:11px; background:var(--bg-app); color:var(--text-muted);
+  font-family:inherit; font-size:14px; cursor:pointer; text-align:left}
+.sb__search:hover{border-color:var(--border-strong)}
+.sb__search span{flex:1}
+.kbd{display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 5px; border-radius:5px;
+  background:var(--kbd-bg); color:var(--text-muted); font-family:var(--font); font-size:11px; font-weight:500; line-height:1}
+.sb__nav{display:grid; gap:2px}
+.item{display:flex; align-items:center; gap:12px; width:100%; height:40px; padding:0 12px; border:none; border-radius:11px;
+  background:transparent; color:var(--text-body); font-family:inherit; font-size:14.5px; font-weight:500; text-align:left;
+  white-space:nowrap; cursor:pointer}
 .item:hover{color:var(--text-strong); background:var(--chip-bg)}
-.item__ic{flex:none; display:grid; place-items:center; width:24px; height:24px; transition:transform .3s var(--spring)}
-.item:hover .item__ic{transform:translateX(1px) scale(1.1)}
+.item__ic{flex:none; display:grid; place-items:center; width:20px; height:20px}
 .item__lb{flex:1; overflow:hidden; text-overflow:ellipsis}
-.item.on{color:#fff; font-weight:600; background:var(--accent-grad);
-  box-shadow:0 12px 26px -10px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.22)}
-.item.on .item__ic{filter:drop-shadow(0 1px 2px rgba(0,0,0,.22))}
-
-.sb__ia{margin:8px 14px 4px; position:relative}
-.iaBtn{position:relative; display:flex; align-items:center; gap:12px; width:100%; height:var(--ih); padding:0 12px;
-  border-radius:14px; cursor:pointer; border:1px solid transparent; overflow:hidden;
-  background:linear-gradient(135deg, var(--accent-soft), transparent 80%);
-  box-shadow:inset 0 0 0 1px var(--accent-soft);
-  font-family:inherit; font-size:14px; font-weight:600; letter-spacing:-.01em; color:var(--accent-fg); transition:.22s}
-.iaBtn:hover{transform:translateY(-1px); box-shadow:0 12px 26px -10px var(--accent-glow), inset 0 0 0 1px var(--accent-soft)}
-.iaBtn.on{color:#fff; background:var(--accent-grad); box-shadow:0 14px 30px -10px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.22)}
-.iaBtn__lb{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:flex; flex-direction:column; line-height:1.1}
-.iaBtn__lb small{font-size:10.5px; font-weight:500; opacity:.72; letter-spacing:0; margin-top:2px}
-.iaBtn__shine{position:absolute; inset:0; background:linear-gradient(105deg,transparent 35%,rgba(255,255,255,.4) 50%,transparent 65%);
-  transform:translateX(-130%)}
-.iaBtn:hover .iaBtn__shine{animation:iaShine 1s var(--ease)}
-@keyframes iaShine{to{transform:translateX(130%)}}
-
-.sb__foot{flex:none; padding:10px 12px 14px; border-top:1px solid var(--hairline)}
-.usr{display:flex; align-items:center; gap:11px; padding:8px; border-radius:14px; cursor:pointer; transition:.16s; border:1px solid transparent}
-.usr:hover{background:var(--chip-bg); border-color:var(--chip-border)}
-.usr__av{flex:none; position:relative; width:38px; height:38px; border-radius:12px; display:grid; place-items:center;
-  font-weight:700; font-size:14px; color:#fff; letter-spacing:-.02em; background:var(--accent-grad); box-shadow:0 6px 16px -6px var(--accent-glow)}
-.usr__dot{position:absolute; right:-2px; bottom:-2px; width:11px; height:11px; border-radius:50%; background:var(--success); border:2.5px solid var(--bg-app)}
-.usr__meta{flex:1; min-width:0; overflow:hidden}
-.usr__nm{font-weight:600; font-size:13.5px; color:var(--text-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.2}
-.usr__org{font-size:11.5px; color:var(--text-subtle); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.usr__out{flex:none; width:32px; height:32px; display:grid; place-items:center; border:none; cursor:pointer; background:transparent;
-  color:var(--text-subtle); border-radius:9px; transition:.16s}
+.item__n{display:inline-grid; place-items:center; min-width:22px; height:22px; padding:0 6px; border-radius:11px;
+  background:var(--pill-gray-bg); color:var(--pill-gray-fg); font-size:12px; font-weight:600; font-variant-numeric:tabular-nums}
+.item__n--ball{background:var(--ball); color:#0E1F3D}
+.item.on{background:var(--chip-bg); color:var(--text-strong); font-weight:600}
+.item__sq{flex:none; width:12px; height:12px; margin:0 4px; border-radius:4px; background:var(--ball)}
+.item__sq--late{background:var(--danger)}
+.item__sq--ok{background:var(--success)}
+.sb__sec{margin:20px 0 8px; padding:18px 12px 0; border-top:1px solid var(--hairline); font-size:13.5px; font-weight:500; color:var(--text-strong)}
+.sb__foot{margin-top:auto; display:grid; gap:2px}
+.usr{display:flex; align-items:center; gap:11px; margin-top:10px; padding:9px 8px 9px 10px; border:1px solid var(--hairline); border-radius:14px; background:var(--bg-app)}
+.usr__av{flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:50%;
+  background:var(--text-strong); color:var(--bg-app); font-size:12.5px; font-weight:600}
+.usr__meta{flex:1; min-width:0}
+.usr__nm{font-size:14px; font-weight:500; color:var(--text-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.25}
+.usr__org{font-size:12px; color:var(--text-subtle); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.usr__out{flex:none; display:grid; place-items:center; width:30px; height:30px; border:none; border-radius:8px;
+  background:transparent; color:var(--text-subtle); cursor:pointer}
 .usr__out:hover{background:var(--danger-subtle); color:var(--danger)}
-
-.sb.is-rail .sb__wm, .sb.is-rail .sb__sub, .sb.is-rail .sb__grp, .sb.is-rail .item__lb,
-.sb.is-rail .iaBtn__lb, .sb.is-rail .usr__meta, .sb.is-rail .usr__out{opacity:0; pointer-events:none; width:0; flex:0}
-.sb.is-rail .sb__top{justify-content:center}
-.sb.is-rail .sb__brand{flex:0 0 auto; gap:0}
-.sb.is-rail .item, .sb.is-rail .iaBtn, .sb.is-rail .usr{justify-content:center; padding:0; gap:0}
-
-@media (max-width:767px){
-  .sb{display:none}
-}
+@media (max-width:767px){ .sb{display:none} }
 `;
 
 function getInitials(name) {
@@ -122,7 +75,11 @@ export function normalizeRoute(view) {
   return map[base] || map[view] || base;
 }
 
-export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
+export const OPEN_SEARCH_EVENT = "otabill:open-search";
+
+// `counts` : compteurs du résumé serveur ({ todo, overdue, toInvoice, sent }),
+// absents tant que le résumé n'est pas chargé.
+export function Sidebar({ view, go, user, onLogout, counts = null }) {
   const active = normalizeRoute(view);
 
   useEffect(() => {
@@ -130,68 +87,60 @@ export function Sidebar({ view, go, user, onLogout, rail, onToggleRail }) {
     const s = document.createElement("style"); s.id = "sb-css"; s.textContent = SIDEBAR_CSS; document.head.appendChild(s);
   }, []);
 
-  // Le bouton Administration n'est proposé qu'aux administrateurs. La sécurité
-  // réelle reste assurée côté backend.
-  const navGroups = user?.role === "ADMIN"
-    ? NAV_GROUPS.map((g) => g.group === "Espace"
-        ? { ...g, items: [...g.items, { id: "admin", label: "Administration", icon: "admin" }] }
-        : g)
-    : NAV_GROUPS;
+  const views = [
+    { key: "overdue", label: "Factures en retard", tone: "late", count: counts?.overdue, open: () => go("factures", null, { tab: "en retard" }) },
+    { key: "toInvoice", label: "Devis à facturer", tone: "ok", count: counts?.toInvoice, open: () => go("devis", null, { tab: "accepté" }) },
+    { key: "sent", label: "Devis en attente", tone: "wait", count: counts?.sent, open: () => go("devis", null, { tab: "envoyé" }) },
+  ];
+
+  const Item = ({ id, label, icon, count }) => (
+    <button type="button" className={"item" + (active === id ? " on" : "")} onClick={() => go(id)} title={label} aria-current={active === id ? "page" : undefined}>
+      <span className="item__ic">{Icons[icon]({ size: 19 })}</span>
+      <span className="item__lb">{label}</span>
+      {count > 0 && <span className="item__n item__n--ball">{count}</span>}
+    </button>
+  );
 
   return (
-    <aside className={"sb" + (rail ? " is-rail" : "")}>
-      <div className="sb__top">
-        <div className="sb__brand">
-          <div className="sb__mark"><BrandMark size={40} /></div>
-          <div className="sb__wm">
-            <div className="sb__name"><BrandWordmark height={19} /></div>
-            <div className="sb__sub">Devis &amp; factures · IA</div>
-          </div>
-        </div>
-        {!rail && (
-          <button className="sb__burger" onClick={onToggleRail} title="Réduire">
-            {Icons.collapse({ size: 19 })}
-          </button>
-        )}
+    <aside className="sb">
+      <div className="sb__brand">
+        <img src={BRAND_ASSETS.symbol} alt="" />
+        <BrandWordmark height={18} />
       </div>
 
-      <nav className="sb__nav">
-        {navGroups.map((g) => (
-          <div key={g.group}>
-            <div className="sb__grp">{g.group}</div>
-            {g.items.map((it) => (
-              <button key={it.id} className={"item" + (active === it.id ? " on" : "")} onClick={() => go(it.id)} title={it.label}>
-                <span className="item__ic">{Icons[it.icon]({ size: 20 })}</span>
-                <span className="item__lb">{it.label}</span>
-              </button>
-            ))}
-          </div>
+      <button type="button" className="sb__search" onClick={() => window.dispatchEvent(new Event(OPEN_SEARCH_EVENT))}>
+        {Icons.search({ size: 16 })}
+        <span>Rechercher</span>
+        <kbd className="kbd">Ctrl K</kbd>
+      </button>
+
+      <nav className="sb__nav" aria-label="Navigation principale">
+        {MAIN_NAV.map((it) => <Item key={it.id} {...it} count={it.id === "dashboard" ? counts?.todo : 0} />)}
+      </nav>
+
+      <div className="sb__sec">Vues rapides</div>
+      <nav className="sb__nav" aria-label="Vues rapides">
+        {views.map((v) => (
+          <button type="button" key={v.key} className="item" onClick={v.open}>
+            <span className={`item__sq item__sq--${v.tone}`} />
+            <span className="item__lb">{v.label}</span>
+            {v.count > 0 && <span className="item__n">{v.count}</span>}
+          </button>
         ))}
       </nav>
 
-      <div className="sb__ia">
-        <button className={"iaBtn" + (active === "assistant" ? " on" : "")} onClick={() => go("assistant")} title="Assistant Otarie IA">
-          <span className="iaBtn__shine" />
-          <OtarieOrb size={26} state="idle" />
-          <span className="iaBtn__lb">
-            Otarie IA
-            {!rail && <small>Votre copilote</small>}
-          </span>
-        </button>
-      </div>
-
       <div className="sb__foot">
+        <Item id="assistant" label="Otarie IA" icon="ia" />
+        <Item id="settings" label="Réglages" icon="parametres" />
+        {user?.role === "ADMIN" && <Item id="admin" label="Administration" icon="admin" />}
         <div className="usr">
-          <div className="usr__av">
-            {getInitials(user?.name)}
-            <span className="usr__dot" />
-          </div>
+          <div className="usr__av">{getInitials(user?.name)}</div>
           <div className="usr__meta">
             <div className="usr__nm">{user?.name || "Utilisateur"}</div>
-            <div className="usr__org">{user?.company || ""}</div>
+            {user?.company && <div className="usr__org">{user.company}</div>}
           </div>
-          <button className="usr__out" title="Se déconnecter" onClick={onLogout}>
-            {Icons.logout({ size: 18 })}
+          <button type="button" className="usr__out" title="Se déconnecter" aria-label="Se déconnecter" onClick={onLogout}>
+            {Icons.logout({ size: 17 })}
           </button>
         </div>
       </div>

@@ -856,3 +856,23 @@
   .otb-line__field--vat { grid-column: 1 / -1; }
   .otb-line__desc { margin-left: 0; width: 100%; }
 }
+
+/* ─── Direction « File » : en-têtes de tableau en minuscules ─── */
+.otb-page { max-width: none; }
+@media (min-width: 768px) {
+  .otb-page { padding: 8px 32px 32px; }
+}
+
+.otb-doc-table-head,
+.otb-client-row--head,
+.otb-contact-line__label,
+.otb-search-panel__section-title {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: var(--fw-medium, 500);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.otb-doc-card .otb-doc-row:hover { background: var(--surface-hover); }
+.otb-doc-card .otb-doc-row[data-selected="true"] { background: var(--selected); }

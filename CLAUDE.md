@@ -57,7 +57,7 @@ pytest tests/test_context.py
 | Fichier | Contenu |
 |---|---|
 | `docs/architecture.md` | Structure, data model, flux |
-| `docs/design-system.md` | Tokens UI (source : DS teal) |
+| `docs/design-system.md` | Tokens UI (direction File : encre, rouge suisse, pastilles) |
 | `docs/pdf-spec.md` | Spec du PDF facture/devis actif |
 | `docs/ui-conventions.md` | Patterns d'ecran, etats, responsive |
 | `docs/business-rules.md` | Numerotation, TVA, echeances, mentions |

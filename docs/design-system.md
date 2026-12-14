@@ -4,24 +4,28 @@ Ce fichier documente les tokens de design utilises dans l'UI produit. Le PDF a s
 
 Le Design System vit dans `OtaBill Design System/` et ses tokens CSS dans `OtaBill Design System/tokens/`.
 
-## Palette UI — brand teal
+## Palette UI — direction « File » (déc. 2026)
 
-Couleur primaire produit : **teal `#0E9C8A`** (calme, ocean, clin d'oeil a Otarie).
+L'application connectée n'utilise plus le teal ni le violet Aurora. Les valeurs sont posées dans `src/index.css` (bloc « Jetons File »), par-dessus les primitives du Design System.
 
-### Primitives teal
+| Rôle | Jeton | Clair | Usage |
+|---|---|---|---|
+| Encre | `--text-strong`, `--ink` | `#0E1F3D` | Titres, texte fort, sélection de navigation |
+| Action principale | `--brand` | `#DA291C` (rouge suisse) | Un seul bouton rouge par écran |
+| Sélection | `--selected`, `--brand-subtle` | `#FFF6DB` | Ligne sélectionnée, compteur « À traiter » (`--ball` `#FFB800`) |
+| Panneau | `--panel-bg`, `--grid-line` | `#FBFCFE`, `#EAF0F6` | Fond quadrillé du panneau de contenu (`.shell-panel`) |
+| Pastilles | `--pill-{red,green,yellow,blue,gray}-{bg,fg}` | tons doux | Groupes de statut et actions de ligne (`.pill--late/ok/wait/info`) |
+| Salutation | `--hello-grad` | rouge vers ambre | Deuxième ligne de la salutation de l'accueil uniquement |
+
+Règles : le rouge reste l'action principale ; une pastille dit un statut (rouge en retard, vert à facturer ou payé, jaune en attente, bleu envoyé, gris brouillon) ; pas de dégradé décoratif ailleurs que sur la salutation et l'orbe Otarie.
+
+Les primitives teal ci-dessous restent dans le Design System mais ne sont plus branchées sur `--brand`.
+
+### Primitives teal (historique)
 
 | Token | Valeur | Usage |
 |---|---|---|
-| `--teal-50` | `#ECFAF6` | Fond subtil brand |
-| `--teal-100` | `#D2F2EB` | Fond subtil 2 |
-| `--teal-200` | `#A6E7DA` | Bordure brand |
-| `--teal-300` | `#6BD6C2` | — |
-| `--teal-400` | `#2DBBA4` | — |
-| `--teal-500` | `#0E9C8A` | **Brand primary** |
-| `--teal-600` | `#0B8377` | Hover |
-| `--teal-700` | `#0A6A61` | Active / texte brand |
-| `--teal-800` | `#0A554E` | — |
-| `--teal-900` | `#093E39` | — |
+| `--teal-500` | `#0E9C8A` | Ancienne couleur primaire |
 
 ### Neutrals (cool slate)
 
@@ -161,8 +165,4 @@ Active via la classe `.dark` ou l'attribut `[data-theme="dark"]`. Les overrides 
 
 ## Coexistence avec les anciens tokens
 
-Les pages metier non encore migrees (P1+) utilisent encore les tokens de `src/data/theme.js` :
-- `--accent` = `#5B57E0` (violet, legacy)
-- `--bg`, `--surface`, `--text`, `--muted`, etc.
-
-Ces tokens doivent rester disponibles tant que la migration P1 n'est pas terminee. Les nouveaux composants doivent utiliser les tokens semantiques du DS (voir aliases ci-dessus).
+Les anciens noms (`--accent`, `--bg`, `--surface`, `--text`, `--muted`…) restent disponibles par un pont dans `src/index.css`. `--accent` vaut désormais l'encre (plus de violet) ; `--accent-grad` vaut le rouge de l'action principale. Les nouveaux composants utilisent les jetons sémantiques ci-dessus.

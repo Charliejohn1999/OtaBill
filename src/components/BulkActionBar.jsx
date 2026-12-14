@@ -23,7 +23,7 @@ export function BulkActionBar({ kind, count, selected, rows, clients, onAction, 
         }}>
         <div className="flex items-center gap-2 pr-3" style={{ borderRight: "1px solid var(--border)" }}>
           <span className="inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold"
-            style={{ background: "var(--accent)", color: "#fff" }}>{count}</span>
+            style={{ background: "var(--accent)", color: "var(--bg-app)" }}>{count}</span>
           <span className="text-sm font-medium whitespace-nowrap" style={{ color: "var(--text)" }}>
             sélectionné{count > 1 ? "s" : ""}
           </span>
