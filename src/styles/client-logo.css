@@ -1,0 +1,32 @@
+/* Logos de clients : tuile carrée aux coins doux. */
+.otb-clogo {
+  flex: none; display: inline-grid; place-items: center; overflow: hidden;
+  width: var(--clogo-size, 28px); height: var(--clogo-size, 28px);
+  border-radius: calc(var(--clogo-size, 28px) * .28);
+  background: var(--clogo-bg, var(--surface-sunken)); color: var(--clogo-fg, var(--text-body));
+  font-family: var(--font); font-size: calc(var(--clogo-size, 28px) * .46); font-weight: 700; line-height: 1;
+  letter-spacing: -.02em; font-style: normal;
+}
+.otb-clogo img { width: 100%; height: 100%; object-fit: contain; background: #FFFFFF; }
+.otb-clogo:not([data-tone]) { box-shadow: inset 0 0 0 1px var(--card-border); }
+
+.otb-clogo[data-tone="pine"]  { --clogo-bg: #DCF1E7; --clogo-fg: #0B6A4C; }
+.otb-clogo[data-tone="ink"]   { --clogo-bg: #0E1F3D; --clogo-fg: #FFFFFF; }
+.otb-clogo[data-tone="ochre"] { --clogo-bg: #FBEBC2; --clogo-fg: #7A5A00; }
+.otb-clogo[data-tone="clay"]  { --clogo-bg: #F8DDD3; --clogo-fg: #9A3F22; }
+.otb-clogo[data-tone="slate"] { --clogo-bg: #DEE7F0; --clogo-fg: #35506B; }
+.otb-clogo[data-tone="rose"]  { --clogo-bg: #F3DCE1; --clogo-fg: #8A3350; }
+.otb-clogo[data-tone="olive"] { --clogo-bg: #E7EDC9; --clogo-fg: #5A6B1E; }
+.otb-clogo[data-tone="sand"]  { --clogo-bg: #EFE7DA; --clogo-fg: #6B5536; }
+
+[data-theme="dark"] .otb-clogo[data-tone="pine"]  { --clogo-bg: rgba(47,197,142,.18); --clogo-fg: #6FDDAE; }
+[data-theme="dark"] .otb-clogo[data-tone="ink"]   { --clogo-bg: #F2F2F3; --clogo-fg: #101011; }
+[data-theme="dark"] .otb-clogo[data-tone="ochre"] { --clogo-bg: rgba(255,184,0,.18); --clogo-fg: #FFD15C; }
+[data-theme="dark"] .otb-clogo[data-tone="clay"]  { --clogo-bg: rgba(224,116,90,.20); --clogo-fg: #F0A08A; }
+[data-theme="dark"] .otb-clogo[data-tone="slate"] { --clogo-bg: rgba(134,165,196,.20); --clogo-fg: #A9C3DC; }
+[data-theme="dark"] .otb-clogo[data-tone="rose"]  { --clogo-bg: rgba(214,120,146,.20); --clogo-fg: #EBA3B6; }
+[data-theme="dark"] .otb-clogo[data-tone="olive"] { --clogo-bg: rgba(167,214,75,.16); --clogo-fg: #C8E486; }
+[data-theme="dark"] .otb-clogo[data-tone="sand"]  { --clogo-bg: rgba(255,255,255,.10); --clogo-fg: #D9CDB8; }
+
+.otb-doc-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.otb-doc-who .otb-doc-title { flex: 1; }

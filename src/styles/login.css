@@ -8,8 +8,8 @@
 
 .otb-auth {
   /* ---- Primitives ---- */
-  --swiss-50:#FEF2F1; --swiss-200:#FAC3BD; --swiss-400:#EA5F51; --swiss-500:#DA291C;
-  --swiss-600:#BC2016; --swiss-700:#9A1A12;
+  --pine-50:#EEF8F3; --pine-200:#BFE5D3; --pine-400:#1FA971; --pine-500:#0E7C5A;
+  --pine-600:#0B6A4C; --pine-700:#095A41;
   --ball-400:#FFB800;
   --graphite-950:#0D0E10; --graphite-900:#18191C; --graphite-800:#26282C; --graphite-700:#2A2C31;
   --gray-0:#FFFFFF; --gray-50:#F6F8FA; --gray-150:#E5E9ED; --gray-300:#C3CAD2;
@@ -24,11 +24,11 @@
   --auth-line-strong:var(--gray-300);
   --auth-field:var(--gray-0);
   --auth-hover:var(--gray-50);
-  --auth-brand:var(--swiss-500);
-  --auth-brand-hover:var(--swiss-600);
-  --auth-brand-fg:var(--swiss-600);
+  --auth-brand:var(--pine-500);
+  --auth-brand-hover:var(--pine-600);
+  --auth-brand-fg:var(--pine-600);
   --auth-on-brand:#FFFFFF;
-  --auth-ring:rgba(218,41,28,.28);
+  --auth-ring:rgba(14,124,90,.28);
   --auth-dark-btn:var(--graphite-900);
   --auth-dark-btn-hover:var(--graphite-800);
   --auth-on-dark:#F6F8FA;
@@ -66,7 +66,7 @@
   --auth-line-strong:rgba(255,255,255,.22);
   --auth-field:rgba(255,255,255,.04);
   --auth-hover:rgba(255,255,255,.07);
-  --auth-brand-fg:var(--swiss-400);
+  --auth-brand-fg:var(--pine-400);
   --auth-ring:rgba(234,95,81,.35);
   --auth-dark-btn:#F4F4F5;
   --auth-dark-btn-hover:#FFFFFF;
@@ -116,7 +116,7 @@
 }
 .otb-auth__brand::before {
   right:-22%; top:-6%; width:78%; height:52%;
-  background:radial-gradient(closest-side, rgba(218,41,28,.50), rgba(218,41,28,.12) 55%, transparent);
+  background:radial-gradient(closest-side, rgba(14,124,90,.50), rgba(14,124,90,.12) 55%, transparent);
   mix-blend-mode:screen; filter:blur(8px);
   animation:otb-auth-bloom 5.5s cubic-bezier(.45,0,.55,1) infinite alternate;
 }
@@ -145,7 +145,7 @@
 .otb-auth__logo-mark {
   width:42px; height:42px; flex:none; border-radius:12px; background:#fff;
   display:grid; place-items:center;
-  box-shadow:0 6px 18px -8px rgba(218,41,28,.6);
+  box-shadow:0 6px 18px -8px rgba(14,124,90,.6);
 }
 .otb-auth__logo-mark img { width:30px; height:30px; display:block }
 
@@ -154,7 +154,7 @@
   font-size:clamp(26px, 2.1vw, 32px); line-height:1.18;
   font-weight:600; letter-spacing:-.03em; color:var(--hero-title);
 }
-.otb-auth__title span { color:var(--swiss-400) }
+.otb-auth__title span { color:var(--pine-400) }
 .otb-auth__copy {
   margin:12px 0 0; max-width:var(--measure);
   font-size:16px; line-height:24px; color:var(--hero-copy);
@@ -191,7 +191,7 @@
   box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);
 }
 .otb-auth__card-ico svg { width:16px; height:16px }
-.otb-auth__card-ico--red  { background:linear-gradient(135deg, var(--swiss-400), var(--swiss-700)) }
+.otb-auth__card-ico--red  { background:linear-gradient(135deg, var(--pine-400), var(--pine-700)) }
 .otb-auth__card-ico--ball { background:linear-gradient(135deg, var(--ball-400), #C77A00); color:var(--graphite-900) }
 .otb-auth__card-ico--dark { background:linear-gradient(135deg, var(--gray-600), var(--graphite-900)) }
 
@@ -205,7 +205,7 @@
   display:grid; grid-template-columns:1fr 1fr; gap:14px 18px;
 }
 .otb-auth__mark { display:flex; align-items:center; gap:8px; font-size:14px; font-weight:500; color:rgba(220,228,245,.66); white-space:nowrap }
-.otb-auth__mark svg { width:16px; height:16px; flex:none; color:var(--swiss-400) }
+.otb-auth__mark svg { width:16px; height:16px; flex:none; color:var(--pine-400) }
 
 .otb-auth__legal { margin:0; white-space:nowrap; font-size:14px; line-height:20px; color:var(--hero-faint) }
 .otb-auth__legal svg { display:inline-block; vertical-align:-2px; margin:0 2px }
@@ -302,7 +302,7 @@
   display:flex; align-items:center; justify-content:center; gap:8px; width:100%; height:42px;
   border:0; border-radius:10px; background:var(--auth-brand); color:var(--auth-on-brand);
   font-size:15px; font-weight:600; cursor:pointer;
-  box-shadow:0 8px 20px -10px rgba(218,41,28,.7);
+  box-shadow:0 8px 20px -10px rgba(14,124,90,.7);
   transition:background-color .15s ease, transform .1s ease;
 }
 @media (hover:hover) { .otb-auth__cta:hover { background:var(--auth-brand-hover) } }
@@ -344,7 +344,7 @@
     display:grid; grid-template-columns:minmax(0,1fr);
     grid-template-rows:auto auto 1fr auto;
     background:
-      radial-gradient(90% 38% at 100% 0%, rgba(218,41,28,.42), transparent 70%),
+      radial-gradient(90% 38% at 100% 0%, rgba(14,124,90,.42), transparent 70%),
       linear-gradient(180deg, var(--graphite-900), var(--graphite-950) 40%);
   }
 

@@ -5,6 +5,7 @@ import { EDITOR_VIEWS, pathForView, routeFromPath } from "./utils/routing";
 import { draftToPrefill, OAUTH_AUTHORIZE_PATH, proposalFromLocation, rememberReturnPath, takeReturnPath } from "./utils/deepLinks";
 import { normalizeDocumentSettings } from "./utils/documentSettings";
 import { purgeLegacySensitiveStorage } from "./utils/privacyStorage";
+import { ClientLogosProvider } from "./components/ClientLogo";
 import { Sidebar } from "./components/Sidebar";
 import { Topbar } from "./components/Topbar";
 import { MobileTabBar } from "./components/MobileTabBar";
@@ -61,23 +62,24 @@ const ANONYMOUS_PAGES = new Set(["landing", "login", "register"]);
 const TOPBAR_CTA = {
   dashboard: { label: "Nouveau devis", view: "devis-new" },
   suivi: { label: "Nouveau devis", view: "devis-new" },
+  assistant: null,
 };
 
 const TITLES = {
-  dashboard: ["Tableau de bord", "Vue d'ensemble"],
-  suivi: ["Suivi financier", "Pilotage"],
-  clients: ["Clients", "Espace"],
-  client: ["Fiche client", "Clients"],
-  devis: ["Devis", "Facturation"],
-  "devis-new": ["Nouveau devis", "Facturation"],
-  "devis-edit": ["Modifier le devis", "Facturation"],
-  factures: ["Factures", "Facturation"],
-  "facture-new": ["Nouvelle facture", "Facturation"],
-  "facture-edit": ["Modifier la facture", "Facturation"],
-  apparence: ["Apparence", "Espace"],
-  settings: ["Reglages", "Espace"],
-  assistant: ["Otarie IA", "Copilote"],
-  admin: ["Administration", "Espace"],
+  dashboard: ["À traiter"],
+  suivi: ["Suivi financier"],
+  clients: ["Clients"],
+  client: ["Fiche client"],
+  devis: ["Devis"],
+  "devis-new": ["Nouveau devis"],
+  "devis-edit": ["Modifier le devis"],
+  factures: ["Factures"],
+  "facture-new": ["Nouvelle facture"],
+  "facture-edit": ["Modifier la facture"],
+  apparence: ["Apparence"],
+  settings: ["Réglages"],
+  assistant: ["Otarie IA"],
+  admin: ["Administration"],
 };
 
 export default function App() {
@@ -87,7 +89,6 @@ export default function App() {
     const stored = localStorage.getItem("otabill_dark");
     return stored !== null ? stored === "true" : true;
   });
-  const [rail, setRail] = useState(false);
   const [user, setUser] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
@@ -230,27 +231,9 @@ export default function App() {
   }, [user, location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
   const logout = doLogout;
 
-  // Doit rester avant tout return conditionnel (règle des hooks React).
-  const railAutoCollapsedRef = useRef(false);
-
   useEffect(() => {
     const [viewTitle] = TITLES[route.view] || [];
     document.title = viewTitle ? `${viewTitle} — OtaBill` : "OtaBill — Devis & Factures IA";
-  }, [route.view]);
-
-  // Réduit la sidebar à l'entrée de l'éditeur pour gagner de la place, et la
-  // restaure en sortie uniquement si c'est nous qui l'avons réduite. En effet
-  // (et non dans go) pour couvrir aussi le bouton retour du navigateur.
-  useEffect(() => {
-    const isEditor = EDITOR_VIEWS.includes(route.view);
-    if (isEditor && !rail) {
-      setRail(true);
-      railAutoCollapsedRef.current = true;
-    } else if (!isEditor && railAutoCollapsedRef.current) {
-      setRail(false);
-      railAutoCollapsedRef.current = false;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.view]);
 
   useEffect(() => {
@@ -382,7 +365,17 @@ export default function App() {
     navigate(pathForView(view, id), prefill ? { state: { prefill } } : undefined);
   };
   const toast = (m) => { setToastMsg(m); };
-  const [title, sub] = TITLES[route.view] || ["", ""];
+  // L'accueil porte sa propre salutation : l'en-tête n'y affiche que la date.
+  const title = route.view === "dashboard"
+    ? new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long" }).format(new Date()).replace(/^./, (c) => c.toUpperCase())
+    : (TITLES[route.view] || [""])[0];
+  const todoSummary = dashboardSummary?.todo;
+  const sidebarCounts = dashboardSummary ? {
+    todo: todoSummary ? todoSummary.overdueCount + todoSummary.expiringCount + todoSummary.toInvoiceCount : 0,
+    overdue: dashboardSummary.overdueCount || 0,
+    toInvoice: todoSummary?.toInvoiceCount || 0,
+    sent: (dashboardSummary.devis || []).find((g) => g.status === "SENT")?.count || 0,
+  } : null;
 
   const addClient = async (c) => {
     try {
@@ -397,6 +390,9 @@ export default function App() {
     setClients(prev => [created, ...prev]);
     void refreshDashboard();
     return created;
+  };
+  const replaceClient = (updated) => {
+    setClients(prev => prev.map(x => x.id === updated.id ? updated : x));
   };
   const updateClient = async (c) => {
     try {
@@ -650,7 +646,7 @@ export default function App() {
         />
       );
       case "clients": return <Clients go={go} clients={clients} devis={devis} factures={factures} user={user} onAdd={addClient} onDelete={deleteClient} hasMore={Boolean(pageCursors.clients)} onLoadMore={() => loadMoreResource("clients")} loadingMore={loadingMore === "clients"} toast={toast} />;
-      case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onDelete={deleteClient} toast={toast} />;
+      case "client": return <ClientDetail id={route.id} go={go} clients={clients} devis={devis} factures={factures} user={user} onUpdate={updateClient} onLogoChange={replaceClient} onDelete={deleteClient} toast={toast} />;
       case "devis": return <DocList key="devis-list" kind="devis" onMergeDocs={(items) => mergeDocs("devis", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.devis)} onLoadMore={() => loadMoreResource("devis")} loadingMore={loadingMore === "devis"} toast={toast} />;
       // Clé par route : passer d'un document à sa copie (ou à un autre)
       // remonte l'éditeur au lieu de garder l'état du précédent.
@@ -672,16 +668,15 @@ export default function App() {
   const isEditorView = EDITOR_VIEWS.includes(route.view);
 
   return (
+    <ClientLogosProvider clients={clients} onClientChange={replaceClient}>
     <div data-theme={dark ? "dark" : "light"} style={{ minHeight: "100vh", background: "var(--bg-app)", color: "var(--text-body)", fontFamily: "var(--font)" }}>
-      <div className="aurora" />
-
       <div style={{ display: "flex", height: "100vh", overflow: "hidden", position: "relative", zIndex: 1 }}>
         {!isEditorView && (
-          <Sidebar view={route.view} go={go} user={user} onLogout={logout} rail={rail} onToggleRail={() => setRail(r => !r)} />
+          <Sidebar view={route.view} go={go} user={user} onLogout={logout} counts={sidebarCounts} />
         )}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", overflow: "hidden", minWidth: 0 }}>
+        <div className={"shell-panel" + (isEditorView ? " shell-panel--editor" : "")}>
           {!isEditorView && (
-            <Topbar title={title} sub={sub} dark={dark} setDark={setDark} go={go} rail={rail} onExpandRail={() => setRail(false)} cta={TOPBAR_CTA[route.view] || null} />
+            <Topbar title={title} quiet={route.view === "dashboard"} dark={dark} setDark={setDark} go={go} cta={TOPBAR_CTA[route.view] || null} />
           )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             <Suspense fallback={<div className="otb-page" aria-busy="true" />}>
@@ -701,6 +696,7 @@ export default function App() {
         onDismiss={() => setToastMsg(null)}
       />
     </div>
+    </ClientLogosProvider>
   );
 }
 

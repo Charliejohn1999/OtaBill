@@ -1,0 +1,140 @@
+/* ===========================================================================
+   OtaBill — Accès connecté
+   Écran de consentement (/oauth/authorize) et section « Applications
+   connectées » des Réglages. Jetons scopés sous .otb-connect / .otb-capps,
+   dans la lignée de la page de connexion (neutres graphite, rouge suisse
+   réservé à l'action principale). Une colonne centrée, sans carte.
+   =========================================================================== */
+
+.otb-connect, .otb-capps {
+  --pine-400:#1FA971; --pine-500:#0E7C5A; --pine-600:#0B6A4C;
+  --c-brand:var(--pine-500);
+  --c-brand-hover:var(--pine-600);
+  --c-brand-fg:var(--pine-600);
+  --c-on-brand:#FFFFFF;
+  --c-ring:rgba(14,124,90,.28);
+  --c-mono:ui-monospace, 'Geist Mono', SFMono-Regular, Menlo, monospace;
+}
+.otb-connect {
+  --c-page:#FFFFFF;
+  --c-paper:#FFFFFF;
+  --c-ink:#181C22;
+  --c-muted:#6B7480;
+  --c-subtle:#9AA3AE;
+  --c-line:#E5E9ED;
+  --c-line-strong:#C3CAD2;
+  --c-soft:#F6F8FA;
+  --c-toggle-on:#181C22;
+  --c-toggle-knob:#FFFFFF;
+
+  display:grid; place-items:center;
+  min-height:100vh; min-height:100dvh;
+  width:100%; padding:40px 24px;
+  font-family:var(--font, 'Geist', system-ui, -apple-system, sans-serif);
+  background:var(--c-page);
+  color:var(--c-ink);
+  -webkit-font-smoothing:antialiased;
+}
+.otb-connect[data-theme="dark"] {
+  --c-page:#111214;
+  --c-paper:#111214;
+  --c-ink:#F4F4F5;
+  --c-muted:#9A9CA3;
+  --c-subtle:#74767D;
+  --c-line:rgba(255,255,255,.10);
+  --c-line-strong:rgba(255,255,255,.24);
+  --c-soft:rgba(255,255,255,.05);
+  --c-brand-fg:var(--pine-400);
+  --c-ring:rgba(234,95,81,.35);
+  --c-toggle-on:#F4F4F5;
+  --c-toggle-knob:#111214;
+}
+[data-theme="dark"] .otb-capps { --c-brand-fg:var(--pine-400); --c-ring:rgba(234,95,81,.35); }
+
+:where(.otb-connect, .otb-capps) *, :where(.otb-connect, .otb-capps) *::before, :where(.otb-connect, .otb-capps) *::after { box-sizing:border-box }
+:where(.otb-connect, .otb-capps) :where(button) { font:inherit; color:inherit; background:none; border:0; cursor:pointer }
+:where(.otb-connect, .otb-capps) :where(h1, h3, p, ul, dl, dd) { margin:0; padding:0 }
+:where(.otb-connect, .otb-capps) ul { list-style:none }
+
+/* ---------- Consentement ---------- */
+.otb-connect__sheet { width:100%; max-width:440px }
+.otb-connect__logo { display:flex; justify-content:center; margin-bottom:36px; color:var(--c-ink) }
+.otb-connect__head, .otb-connect__notice { text-align:center }
+.otb-connect h1 { font-size:26px; line-height:1.2; font-weight:600; letter-spacing:-.02em; color:var(--c-ink) }
+.otb-connect__lede { margin-top:10px; font-size:15px; line-height:1.5; color:var(--c-muted) }
+.otb-connect__lede b { font-weight:500; color:var(--c-ink); overflow-wrap:anywhere }
+.otb-connect__mono { font-family:var(--c-mono); font-size:.92em; color:var(--c-ink); overflow-wrap:anywhere }
+
+.otb-connect__perms { margin-top:28px; border-top:1px solid var(--c-line) }
+.otb-connect__perm { display:flex; align-items:flex-start; gap:14px; padding:16px 0; border-bottom:1px solid var(--c-line) }
+.otb-connect__perm-text { flex:1; min-width:0 }
+.otb-connect__perm-text b { display:block; font-size:14.5px; line-height:1.35; font-weight:500; color:var(--c-ink) }
+.otb-connect__perm-text span { display:block; margin-top:3px; font-size:13px; line-height:1.45; color:var(--c-muted) }
+.otb-connect__perm[data-state="off"] .otb-connect__perm-text b { color:var(--c-muted) }
+.otb-connect__state { flex:none; min-width:40px; display:flex; justify-content:flex-end; padding-top:1px; font-size:12.5px; color:var(--c-subtle) }
+
+.otb-toggle { position:relative; flex:none; width:40px; height:22px; border-radius:999px; background:var(--c-line-strong) !important; transition:background .18s ease }
+.otb-toggle span { position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:var(--c-toggle-knob); transition:transform .18s cubic-bezier(.2,.8,.2,1); box-shadow:0 1px 2px rgba(0,0,0,.18) }
+.otb-toggle[aria-checked="true"] { background:var(--c-toggle-on) !important }
+.otb-toggle[aria-checked="true"] span { transform:translateX(18px) }
+.otb-toggle:focus-visible, .otb-connect__btn:focus-visible { outline:3px solid var(--c-ring); outline-offset:2px }
+
+.otb-connect__return { margin-top:18px; font-size:12.5px; line-height:1.55; color:var(--c-muted) }
+.otb-connect__actions { display:flex; flex-direction:column-reverse; gap:6px; margin-top:22px }
+.otb-connect__btn { height:48px; padding:0 22px; border-radius:12px; font-size:15px; font-weight:600; transition:background .15s ease, color .15s ease, transform .1s ease }
+.otb-connect__btn:active { transform:scale(.985) }
+.otb-connect__btn:disabled { opacity:.5; cursor:default }
+.otb-connect__btn--primary { background:var(--c-brand); color:var(--c-on-brand) }
+.otb-connect__btn--primary:hover:not(:disabled) { background:var(--c-brand-hover) }
+.otb-connect__btn--quiet { font-weight:500; color:var(--c-muted) }
+.otb-connect__btn--quiet:hover:not(:disabled) { color:var(--c-ink); background:var(--c-soft) }
+.otb-connect__fine { margin-top:14px; font-size:12px; line-height:1.5; text-align:center; color:var(--c-subtle) }
+
+.otb-connect__notice p { margin-top:10px; font-size:15px; line-height:1.5; color:var(--c-muted) }
+.otb-connect__notice .otb-connect__fine { font-size:12.5px; color:var(--c-subtle) }
+.otb-connect__notice .otb-connect__btn { margin-top:22px; border:1px solid var(--c-line-strong); color:var(--c-ink) }
+.otb-connect__notice-ico { display:grid; place-items:center; width:40px; height:40px; margin:0 auto 16px; border-radius:50%; color:var(--c-brand-fg); border:1px solid var(--c-line) }
+
+/* ---------- Mobile ---------- */
+@media (max-width:740px) {
+  .otb-connect { place-items:start center; padding:28px 22px 32px }
+  .otb-connect h1 { font-size:23px }
+  .otb-connect__logo { margin-bottom:28px }
+}
+@media (prefers-reduced-motion:reduce) {
+  .otb-toggle, .otb-toggle span, .otb-connect__btn { transition:none }
+}
+
+/* ==========================================================================
+   Réglages — Applications connectées
+   Surfaces et textes : jetons de l'app (la section vit dans la coque).
+   ========================================================================== */
+.otb-capps {
+  padding:24px; border-radius:16px;
+  background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow);
+  color:var(--text-body); font-family:var(--font);
+}
+.otb-capps h3 { font-size:15px; font-weight:600; color:var(--text-strong) }
+.otb-capps__intro { margin-top:4px; max-width:62ch; font-size:13px; line-height:1.5; color:var(--text-muted) }
+.otb-capps__address { margin-top:18px }
+.otb-capps__label { display:block; margin-bottom:6px; font-size:12px; font-weight:500; color:var(--text-muted) }
+.otb-capps__field { display:flex; align-items:center; gap:8px; height:44px; padding:0 6px 0 14px; border-radius:10px; border:1px solid var(--border); background:var(--surface) }
+.otb-capps__field code { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--c-mono); font-size:13.5px; color:var(--text-strong) }
+.otb-capps__field button { display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500; color:var(--text-strong) }
+.otb-capps__field button:hover { background:var(--surface2) }
+.otb-capps__help { margin-top:8px; font-size:12px; line-height:1.5; color:var(--text-subtle) }
+.otb-capps__empty { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); font-size:13px; color:var(--text-muted) }
+.otb-capps__list { margin-top:18px; border-top:1px solid var(--border) }
+.otb-capps__row { display:grid; grid-template-columns:1fr auto; column-gap:16px; align-items:center; padding:14px 0; border-bottom:1px solid var(--border) }
+.otb-capps__row:last-child { border-bottom:0; padding-bottom:0 }
+.otb-capps__name { grid-column:1; font-size:14px; font-weight:500; color:var(--text-strong) }
+.otb-capps__meta { grid-column:1; margin-top:2px; font-size:12.5px; line-height:1.5; color:var(--text-muted) }
+.otb-capps__meta > span + span::before { content:" · " }
+.otb-capps__revoke { grid-column:2; grid-row:1 / span 2; height:34px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500; color:var(--c-brand-fg) !important }
+.otb-capps__revoke:hover:not(:disabled) { background:var(--surface2) }
+.otb-capps__revoke:disabled { opacity:.5 }
+.otb-capps button:focus-visible { outline:3px solid var(--c-ring); outline-offset:2px }
+
+@media (max-width:860px) {
+  .otb-capps { padding:20px }
+}

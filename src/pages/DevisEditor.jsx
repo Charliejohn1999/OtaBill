@@ -156,6 +156,20 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const removeLine = useCallback((i) => setLines(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev), []);
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
+  // Saisie au clavier : Entrée dans le prix de la dernière ligne en ajoute une
+  // et place le curseur dans son titre.
+  const focusLine = useCallback((index) => {
+    requestAnimationFrame(() => document.querySelectorAll(".otb-line__title")[index]?.focus());
+  }, []);
+  const nextLine = useCallback((index) => {
+    if (index >= lines.length - 1) addLine();
+    focusLine(index + 1);
+  }, [lines.length, addLine, focusLine]);
+  const pickSuggestion = useCallback((index, s) => {
+    setLines(prev => prev.map((l, idx) => idx === index
+      ? { ...l, label: s.label, description: s.description || l.description || "", unit: normalizeUnit(s.unit), price: s.lastPrice }
+      : l));
+  }, []);
   const handleSuggestionSelect = useCallback((s) => {
     setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: normalizeUnit(s.unit), qty: 1, price: s.lastPrice }]);
   }, []);
@@ -408,6 +422,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
         saveError={saveError}
         onRetry={() => save(false, { priority: "manual" })}
         badge={<Badge kind={status}>{status}</Badge>}
+        steps={["refusé", "annulé"].includes(status) ? null : {
+          labels: ["Rédaction", "Envoi", "Accord du client", "Facturation"],
+          current: invoice ? 4 : status === "accepté" ? 3 : status === "envoyé" ? 2 : validLines.length > 0 && clientId ? 1 : 0,
+        }}
         primaryAction={
           status === "accepté" ? (
             invoice ? (
@@ -553,6 +571,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                     isDragOver={dragOverIdx === i && dragIdx !== i}
                     vatOptions={vatOptions}
                     currency={docCurrency}
+                    suggestions={suggestions}
+                    onPick={(sug) => pickSuggestion(i, sug)}
+                    onNext={() => nextLine(i)}
                   />
                 ))}
               </div>
@@ -563,6 +584,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 <button onClick={() => setShowSuggestions(true)} className="inline-flex items-center gap-1.5 text-[12px] font-medium px-3 py-2 rounded-lg" style={{ background: "var(--surface2)", color: "var(--muted)", border: "1px solid var(--border)" }}>
                   <History size={13} /> Réutiliser
                 </button>
+                <span className="otb-line-hint">Tapez un titre pour retrouver une prestation déjà facturée. <kbd className="otb-kbd">↵</kbd> passe au champ suivant, puis à une nouvelle ligne.</span>
               </div>
               <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
             </EditorSection>

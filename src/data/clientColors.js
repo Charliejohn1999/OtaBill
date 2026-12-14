@@ -1,6 +1,15 @@
-// Palette purement visuelle pour les avatars clients. Les anciennes fixtures
-// de démonstration ont été supprimées : les clients réels viennent de l'API.
-export const CLIENT_COLORS = [
-  "#0F529F", "#1A9E5F", "#C2790B", "#9B5BE0", "#D63B3B",
-  "#5B57E0", "#0891B2", "#DB2777", "#4F46E5", "#059669",
-];
+// Teintes des logos génériques de clients : un fond doux et une encre de la
+// même famille, choisies pour s'accorder au vert sapin. Le nom du client
+// décide de la teinte, donc elle reste la même partout dans l'app.
+export const CLIENT_TONES = ["pine", "ink", "ochre", "clay", "slate", "rose", "olive", "sand"];
+
+export function clientTone(name = "") {
+  let hash = 0;
+  for (const char of String(name).trim().toLowerCase()) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+  return CLIENT_TONES[hash % CLIENT_TONES.length];
+}
+
+export function clientInitial(name = "") {
+  const match = String(name).trim().match(/[\p{L}\p{N}]/u);
+  return match ? match[0].toUpperCase() : "?";
+}

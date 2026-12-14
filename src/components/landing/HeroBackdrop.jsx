@@ -19,8 +19,8 @@ function readColors(el) {
   const cs = getComputedStyle(el);
   const g = (n, f) => (cs.getPropertyValue(n).trim() || f);
   return {
-    brand: hexRgb(g("--brand", "#DA291C")),
-    subtle: hexRgb(g("--brand-subtle-2", "#FDE1DE")),
+    brand: hexRgb(g("--brand", "#0E7C5A")),
+    subtle: hexRgb(g("--brand-subtle-2", "#DCF1E7")),
     tile: hexRgb(g("--gray-100", "#EEF1F4")),
   };
 }

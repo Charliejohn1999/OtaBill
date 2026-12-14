@@ -1,37 +1,43 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeftRight, Ban, Eye, FilePenLine, FilePlus2, Send, ShieldCheck } from "lucide-react";
+import { Ban } from "lucide-react";
 import { api } from "../utils/api";
 import { AppLoader } from "../components/AppLoader";
-import { BrandMark } from "../components/BrandMark";
-import { Btn, Card, Switch } from "../components/primitives";
+import { BrandInlineLockup } from "../components/BrandMark";
+import "../styles/connect.css";
 
 // Écran de consentement d'une connexion d'application (MCP, docs/mcp.md).
 // L'application tierce envoie l'utilisateur ici ; rien n'est accordé tant
 // qu'il n'a pas cliqué sur « Autoriser ». Le serveur revalide toute la
 // demande à la décision : cet écran n'est qu'un affichage.
 
-function Row({ icon: Ico, tone = "accent", title, detail, children }) {
-  const tones = {
-    accent: { background: "var(--accent-soft)", color: "var(--accent-text)" },
-    muted: { background: "var(--surface2)", color: "var(--text-muted)" },
-  };
+function Toggle({ id, checked, onChange, label }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl px-3 py-3" style={{ background: "var(--surface2)" }}>
-      <span className="grid place-items-center w-9 h-9 rounded-xl shrink-0" style={tones[tone]}><Ico size={17} /></span>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium" style={{ color: "var(--text-strong)" }}>{title}</div>
-        <div className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{detail}</div>
+    <button type="button" role="switch" id={id} aria-checked={checked} aria-label={label}
+      className="otb-toggle" onClick={() => onChange(!checked)}>
+      <span />
+    </button>
+  );
+}
+
+function Permission({ state, title, detail, children }) {
+  return (
+    <li className="otb-connect__perm" data-state={state}>
+      <div className="otb-connect__perm-text">
+        <b>{title}</b>
+        <span>{detail}</span>
       </div>
-      {children}
-    </div>
+      <span className="otb-connect__state">{children}</span>
+    </li>
   );
 }
 
 function Shell({ dark, children }) {
   return (
-    <div data-theme={dark ? "dark" : "light"} className="min-h-screen grid place-items-center px-4 py-10"
-      style={{ background: "var(--bg-app)", fontFamily: "var(--font)" }}>
-      <main className="w-full" style={{ maxWidth: 460 }}>{children}</main>
+    <div className="otb-connect" data-theme={dark ? "dark" : "light"}>
+      <main className="otb-connect__sheet">
+        <div className="otb-connect__logo"><BrandInlineLockup symbol={30} text={18} /></div>
+        {children}
+      </main>
     </div>
   );
 }
@@ -86,17 +92,14 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
     const name = request?.client?.name || "l'application";
     return (
       <Shell dark={dark}>
-        <Card className="text-center" style={{ padding: 28 }}>
-          <BrandMark size={44} style={{ margin: "0 auto" }} />
-          <h1 className="text-lg font-semibold mt-4" style={{ color: "var(--text-strong)" }}>
-            {leaving === "approved" ? `${name} est connecté à OtaBill` : "Connexion refusée"}
-          </h1>
-          <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>
+        <div className="otb-connect__notice">
+          <h1>{leaving === "approved" ? `${name} est connecté à OtaBill` : "Connexion refusée"}</h1>
+          <p>
             {leaving === "approved"
-              ? "Retour vers l'application. Tu peux fermer cette page si rien ne se passe."
-              : "Aucun accès n'a été accordé. Tu peux fermer cette page."}
+              ? "Retour vers l'application. Vous pouvez fermer cette page si rien ne se passe."
+              : "Aucun accès n'a été accordé. Vous pouvez fermer cette page."}
           </p>
-        </Card>
+        </div>
       </Shell>
     );
   }
@@ -104,13 +107,13 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   if (error || request.outcome === "invalid") {
     return (
       <Shell dark={dark}>
-        <Card className="text-center" style={{ padding: 28 }}>
-          <span className="grid place-items-center w-11 h-11 rounded-xl mx-auto" style={{ background: "var(--danger-subtle)", color: "var(--danger)" }}><Ban size={20} /></span>
-          <h1 className="text-lg font-semibold mt-4" style={{ color: "var(--text-strong)" }}>Connexion impossible</h1>
-          <p className="text-sm mt-2" style={{ color: "var(--text-muted)" }}>{error || request.message}</p>
-          <p className="text-xs mt-2" style={{ color: "var(--text-subtle)" }}>Aucun accès n'a été accordé.</p>
-          <div className="mt-5 flex justify-center"><Btn variant="soft" onClick={onLeave}>Retour à OtaBill</Btn></div>
-        </Card>
+        <div className="otb-connect__notice">
+          <span className="otb-connect__notice-ico"><Ban size={18} strokeWidth={1.75} /></span>
+          <h1>Connexion impossible</h1>
+          <p>{error || request.message}</p>
+          <p className="otb-connect__fine">Aucun accès n'a été accordé.</p>
+          <button type="button" className="otb-connect__btn otb-connect__btn--quiet" onClick={onLeave}>Retour à OtaBill</button>
+        </div>
       </Shell>
     );
   }
@@ -121,63 +124,54 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const canAct = request.scopes.includes("otabill:act");
   return (
     <Shell dark={dark}>
-      <Card style={{ padding: 28 }}>
-        <div className="flex items-center justify-center gap-3" aria-hidden="true">
-          <BrandMark size={44} />
-          <ArrowLeftRight size={18} style={{ color: "var(--text-subtle)" }} />
-          <span className="grid place-items-center w-11 h-11 rounded-xl text-base font-semibold" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-            {name.slice(0, 1).toUpperCase()}
-          </span>
-        </div>
-        <h1 className="text-xl font-semibold text-center mt-5" style={{ color: "var(--text-strong)", letterSpacing: "-0.01em" }}>
-          Connecter {name} à OtaBill ?
-        </h1>
-        <p className="text-sm text-center mt-2" style={{ color: "var(--text-muted)" }}>
-          Cette application demande l'accès au compte <span style={{ color: "var(--text-strong)" }}>{user?.email}</span>.
+      <header className="otb-connect__head">
+        <h1>Connecter {name} à OtaBill ?</h1>
+        <p className="otb-connect__lede">
+          Cette application demande l'accès au compte <b>{user?.email}</b>.
         </p>
+      </header>
 
-        <div className="flex flex-col gap-2 mt-6">
-          <Row icon={Eye} title="Lire tes clients, devis, factures et chiffres"
-            detail="Sans les emails, téléphones, adresses ni IBAN de tes clients." />
-          {canPropose && (
-            <Row icon={FilePenLine} tone={allowProposals ? "accent" : "muted"} title="Préparer des brouillons et des relances"
-              detail="Tu reçois un lien : rien n'est créé ni envoyé sans ta validation dans OtaBill.">
-              <Switch id="oauth-allow-proposals" checked={allowProposals} onChange={setAllowProposals} />
-            </Row>
-          )}
-          {canCreate && (
-            <Row icon={FilePlus2} tone={allowCreation ? "accent" : "muted"} title="Créer des clients et des brouillons"
-              detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture, que tu peux corriger dans l'aperçu.">
-              <Switch id="oauth-allow-creation" checked={allowCreation} onChange={setAllowCreation} />
-            </Row>
-          )}
-          {canAct && (
-            <Row icon={Send} tone={allowActions ? "accent" : "muted"} title="Émettre et envoyer depuis l'aperçu"
-              detail="L'aperçu affiché par l'application gagne les boutons Émettre et Envoyer. C'est toi qui cliques et confirmes : l'assistant n'a pas cet outil.">
-              <Switch id="oauth-allow-actions" checked={allowActions} onChange={setAllowActions} />
-            </Row>
-          )}
-          <Row icon={ShieldCheck} tone="muted" title="Rien ne part sans toi"
-            detail="L'assistant ne peut ni émettre, ni envoyer, ni supprimer, ni encaisser." />
-        </div>
+      <ul className="otb-connect__perms">
+        <Permission state="on" title="Lire vos clients, devis, factures et chiffres"
+          detail="Sans les emails, téléphones, adresses ni IBAN de vos clients.">Inclus</Permission>
+        {canPropose && (
+          <Permission state={allowProposals ? "on" : "off"} title="Préparer des brouillons et des relances"
+            detail="Vous recevez un lien : rien n'est créé ni envoyé sans votre validation dans OtaBill.">
+            <Toggle id="oauth-allow-proposals" checked={allowProposals} onChange={setAllowProposals} label="Préparer des brouillons et des relances" />
+          </Permission>
+        )}
+        {canCreate && (
+          <Permission state={allowCreation ? "on" : "off"} title="Créer des clients et des brouillons"
+            detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture, que vous pouvez corriger dans l'aperçu.">
+            <Toggle id="oauth-allow-creation" checked={allowCreation} onChange={setAllowCreation} label="Créer des clients et des brouillons" />
+          </Permission>
+        )}
+        {canAct && (
+          <Permission state={allowActions ? "on" : "off"} title="Émettre et envoyer depuis l'aperçu"
+            detail="L'aperçu affiché par l'application gagne les boutons Émettre et Envoyer. C'est vous qui cliquez et confirmez : l'assistant n'a pas cet outil.">
+            <Toggle id="oauth-allow-actions" checked={allowActions} onChange={setAllowActions} label="Émettre et envoyer depuis l'aperçu" />
+          </Permission>
+        )}
+        <Permission state="never" title="Rien ne part sans vous"
+          detail="L'assistant ne peut ni émettre, ni envoyer, ni supprimer, ni encaisser.">Jamais</Permission>
+      </ul>
 
-        <p className="text-xs mt-5" style={{ color: "var(--text-muted)" }}>
-          Après ton accord, tu seras renvoyé vers{" "}
-          <span className="font-mono" style={{ color: "var(--text-strong)" }}>{request.redirectTarget}</span>
-          {request.redirectLocal ? " (une application installée sur cet appareil)." : "."}{" "}
-          N'autorise que si tu viens de lancer cette connexion toi-même.
-        </p>
+      <p className="otb-connect__return">
+        Après votre accord, vous serez renvoyé vers{" "}
+        <span className="otb-connect__mono">{request.redirectTarget}</span>
+        {request.redirectLocal ? " (une application installée sur cet appareil)." : "."}{" "}
+        N'autorisez que si vous venez de lancer cette connexion vous-même.
+      </p>
 
-        <div className="flex gap-3 mt-5">
-          <Btn variant="ghost" size="lg" style={{ flex: 1 }} disabled={Boolean(pending)} onClick={() => decide(false)}>Refuser</Btn>
-          <Btn size="lg" style={{ flex: 1 }} disabled={Boolean(pending)} onClick={() => decide(true)}>
-            {pending === "approve" ? "Connexion…" : "Autoriser"}
-          </Btn>
-        </div>
-        <p className="text-[11px] text-center mt-4" style={{ color: "var(--text-subtle)" }}>
-          Tu peux couper cet accès à tout moment dans Réglages, sous Applications connectées.
-        </p>
-      </Card>
+      <div className="otb-connect__actions">
+        <button type="button" className="otb-connect__btn otb-connect__btn--quiet" disabled={Boolean(pending)} onClick={() => decide(false)}>Refuser</button>
+        <button type="button" className="otb-connect__btn otb-connect__btn--primary" disabled={Boolean(pending)} onClick={() => decide(true)}>
+          {pending === "approve" ? "Connexion…" : "Autoriser"}
+        </button>
+      </div>
+      <p className="otb-connect__fine">
+        Accès révocable à tout moment dans Réglages, sous Applications connectées.
+      </p>
     </Shell>
   );
 }

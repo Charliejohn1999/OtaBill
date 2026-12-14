@@ -1,44 +1,44 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Icons } from "./Icons";
 import { SearchPanel } from "./SearchPanel";
+import { OPEN_SEARCH_EVENT } from "./Sidebar";
 
 const TOPBAR_CSS = `
-.topbar{flex:none; height:66px; display:flex; align-items:center; gap:14px; padding:0 30px; position:relative; z-index:2;
-  border-bottom:1px solid var(--hairline); background:var(--glass-bg);
-  -webkit-backdrop-filter:blur(var(--glass-blur)); backdrop-filter:blur(var(--glass-blur))}
-.topbar .crumb{font-family:var(--mono); font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-subtle)}
-.topbar h1{margin:2px 0 0; font-size:18px; font-weight:650; letter-spacing:-.03em; color:var(--text-strong)}
+.topbar{flex:none; height:64px; display:flex; align-items:center; gap:8px; padding:0 32px}
+.topbar__date{margin:0; font-size:15px; font-weight:500; color:var(--text-strong)}
+.topbar h1{margin:0; font-size:22px; font-weight:700; letter-spacing:-.035em; color:var(--text-strong); white-space:nowrap}
 .tb-sp{flex:1}
-.tbBtn{width:40px; height:40px; flex:none; display:grid; place-items:center; border:1px solid var(--chip-border);
-  background:var(--chip-bg); color:var(--text-muted); border-radius:12px; cursor:pointer; transition:.16s; position:relative}
-.tbBtn:hover{color:var(--text-strong); transform:translateY(-1px); border-color:var(--accent-soft)}
-.tbCta{flex:none; height:40px; padding:0 16px; display:inline-flex; align-items:center; gap:8px; border:none; cursor:pointer; border-radius:12px;
-  background:var(--accent-grad); color:#fff; font-family:inherit; font-weight:600; font-size:13.5px; letter-spacing:-.01em;
-  box-shadow:0 10px 24px -10px var(--accent-glow); transition:.16s}
-.tbCta:hover{filter:brightness(1.05); transform:translateY(-1px)}
-.tbBtn--ia{display:none}
-
+.tbBtn{width:36px; height:36px; flex:none; display:grid; place-items:center; border:none; background:transparent;
+  color:var(--text-muted); border-radius:9px; cursor:pointer}
+.tbBtn:hover{color:var(--text-strong); background:var(--chip-bg)}
+.tbCta{flex:none; height:36px; margin-left:6px; padding:0 8px 0 12px; display:inline-flex; align-items:center; gap:8px; border:none; cursor:pointer;
+  border-radius:9px; background:var(--brand); color:#fff; font-family:inherit; font-weight:600; font-size:13.5px}
+.tbCta:hover{background:var(--brand-hover)}
+.tbCta .kbd{background:rgba(255,255,255,.2); color:#fff}
+.tbBtn--search, .tbBtn--ia{display:none}
 @media (max-width:767px){
-  .tbBtn--rail{display:none}
-  .tbBtn--ia{display:grid}
-}
-@media (max-width:860px){
-  .topbar{padding:0 16px; gap:8px}
-  .tbCta span{display:none}
-  .tbCta{width:40px; padding:0; gap:0}
+  .topbar{padding:0 16px}
+  .tbBtn--search, .tbBtn--ia{display:grid}
+  .tbCta .kbd{display:none}
+  .tbCta{padding:0 12px}
 }
 @media (max-width:480px){
-  .topbar .crumb{display:none}
-  .topbar h1{font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:38vw}
+  .topbar h1{font-size:19px; overflow:hidden; text-overflow:ellipsis; max-width:42vw}
+  .tbCta span{display:none}
+  .tbCta{width:36px; padding:0; justify-content:center}
 }
 `;
 
+const isTyping = (target) => {
+  const tag = target?.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
+};
+
 // `cta` : action principale de la page courante ({ label, view }), ou null
 // quand la page porte déjà son propre bouton (listes, fiche client, réglages).
-export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail, cta = null }) {
+// Elle répond aussi à la touche C, hors saisie.
+export function Topbar({ title, quiet = false, dark, setDark, go, cta = null }) {
   const [searchOpen, setSearchOpen] = useState(false);
-
-  const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   useEffect(() => {
@@ -51,26 +51,28 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail, cta 
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
+        return;
+      }
+      if (cta && !searchOpen && e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping(e.target)) {
+        e.preventDefault();
+        go(cta.view);
       }
     };
+    const onOpen = () => setSearchOpen(true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    window.addEventListener(OPEN_SEARCH_EVENT, onOpen);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(OPEN_SEARCH_EVENT, onOpen);
+    };
+  }, [cta, go, searchOpen]);
 
   return (
     <>
       <header className="topbar">
-        {rail && (
-          <button className="tbBtn tbBtn--rail" onClick={onExpandRail} title="Déployer la barre latérale">
-            {Icons.collapse({ size: 18 })}
-          </button>
-        )}
-        <div>
-          {sub && <div className="crumb">{sub}</div>}
-          <h1>{title}</h1>
-        </div>
+        {quiet ? <p className="topbar__date">{title}</p> : <h1>{title}</h1>}
         <div className="tb-sp" />
-        <button className="tbBtn" onClick={openSearch} title="Rechercher (⌘K)" aria-label="Rechercher (⌘K)">
+        <button className="tbBtn tbBtn--search" onClick={() => setSearchOpen(true)} title="Rechercher" aria-label="Rechercher">
           {Icons.search({ size: 18 })}
         </button>
         <button className="tbBtn tbBtn--ia" onClick={() => go("assistant")} title="Otarie IA" aria-label="Ouvrir Otarie IA">
@@ -81,7 +83,7 @@ export function Topbar({ title, sub, dark, setDark, go, rail, onExpandRail, cta 
         </button>
         {cta && (
           <button className="tbCta" onClick={() => go(cta.view)} title={cta.label} aria-label={cta.label}>
-            {Icons.plus({ size: 17 })} <span>{cta.label}</span>
+            {Icons.plus({ size: 16 })} <span>{cta.label}</span> <kbd className="kbd">C</kbd>
           </button>
         )}
       </header>

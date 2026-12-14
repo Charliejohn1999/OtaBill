@@ -6,69 +6,91 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Aurora 2026 design tokens ─── */
-:root {
+/* ─── Jetons « File » (déc. 2026) ───
+   Fond blanc, encre marine, lignes fines. Le vert sapin est réservé à
+   l'action principale, le jaune de la balle marque la sélection. */
+:root, .otb-ds-scope {
   --ota-navy-950:#0A1730; --ota-navy-900:#0E1F3D; --ota-navy-800:#122A50;
   --ota-electric:#2E6BFF; --ota-sky:#39A9FF;
-  --success:#16B57F; --success-fg:#0C7A55; --success-subtle:rgba(22,181,127,.14);
-  --warning:#F4A93C; --warning-fg:#A56708; --warning-subtle:rgba(244,169,60,.16);
-  --danger:#F0506A; --danger-fg:#C32742; --danger-subtle:rgba(240,80,106,.14);
-  --info:#4C82FF; --info-subtle:rgba(76,130,255,.14);
-  --bg-app:#EBEDF8; --bg-app-2:#F2F1FB;
-  --text-strong:#14182A; --text-body:#333B54; --text-muted:#697287; --text-subtle:#97A0B4;
-  --glass-bg:rgba(255,255,255,.62); --glass-bg-2:rgba(255,255,255,.46);
-  --glass-border:rgba(255,255,255,.85); --glass-blur:14px;
-  --card-bg:rgba(255,255,255,.90); --card-border:rgba(200,210,240,.55);
-  --glass-shadow:0 1px 0 rgba(255,255,255,.6) inset, 0 18px 40px -18px rgba(28,40,90,.34), 0 4px 14px -8px rgba(28,40,90,.18);
-  --hairline:rgba(20,30,70,.08); --chip-bg:rgba(255,255,255,.55); --chip-border:rgba(20,30,70,.08);
-  --accent-from:#3B6BFF; --accent-to:#8B5CF6; --accent-solid:#5566FF;
+  --ink:#0E1F3D; --pine:#0E7C5A; --ball:#FFB800;
+  --success:#1E9E6A; --success-fg:#12704A; --success-subtle:rgba(30,158,106,.12);
+  --warning:#FFB800; --warning-fg:#8A6A00; --warning-subtle:#FFF6DB;
+  --danger:#DA291C; --danger-fg:#B92015; --danger-subtle:rgba(218,41,28,.09);
+  --info:#3E6FD8; --info-fg:#2B55B3; --info-subtle:rgba(62,111,216,.1);
+  --bg-app:#FFFFFF; --bg-app-2:#F3F6FA; --bg-subtle:#F3F6FA;
+  --surface-raised:#FFFFFF; --surface-sunken:#F3F6FA; --surface-hover:#F3F6FA; --surface-active:#E9EEF4;
+  --text-strong:#0E1F3D; --text-body:#23324D; --text-muted:#5D6B82; --text-subtle:#93A0B4; --text-link:#0E1F3D;
+  --border-strong:#D3DCE7; --border-subtle:#EDF1F6; --divider:#E4EAF1;
+  --side-bg:#FFFFFF; --selected:#FFF6DB; --kbd-bg:#E9EEF4;
+  --panel-bg:#FBFCFE; --grid-line:#EAF0F6;
+  --pill-red-bg:#FFE3DE; --pill-red-fg:#A1200F; --pill-green-bg:#D5F4E4; --pill-green-fg:#0E6A44;
+  --pill-yellow-bg:#FFEFC0; --pill-yellow-fg:#7A5A00; --pill-blue-bg:#DCE8FF; --pill-blue-fg:#1F4BB5;
+  --pill-gray-bg:#EDF1F6; --pill-gray-fg:#44536B;
+  --hello-grad:linear-gradient(90deg,#0B6A4C 0%,#1FA971 55%,#8CCB4A 100%);
+  --glass-bg:#FFFFFF; --glass-bg-2:#F3F6FA; --glass-border:#E4EAF1; --glass-blur:0px;
+  --card-bg:#FFFFFF; --card-border:#E4EAF1;
+  --glass-shadow:0 1px 2px rgba(14,31,61,.05);
+  --hairline:#E4EAF1; --chip-bg:#F3F6FA; --chip-border:#E4EAF1;
+  --brand:#0E7C5A; --brand-hover:#0B6A4C; --brand-active:#095A41;
+  --brand-subtle:#FFF6DB; --brand-subtle-2:#FFEDB8; --brand-border:#F2D27A; --brand-fg:#0E1F3D; --on-brand:#FFFFFF;
+  --ring:rgba(14,31,61,.28);
+  --ai-from:#0E7C5A; --ai-to:#1FA971; --ai-grad:linear-gradient(135deg,#0E7C5A,#1FA971);
+  --ai-grad-soft:linear-gradient(135deg,#EEF8F3,#EEF8F3); --ai-glow:0 0 0 1px rgba(14,124,90,.16); --ai-fg:#0B6A4C;
+  --accent-from:#0E7C5A; --accent-to:#0E7C5A; --accent-solid:#0E7C5A;
   --accent-grad:linear-gradient(135deg,var(--accent-from),var(--accent-to));
-  --accent-fg:#5B5BE6; --accent-glow:rgba(108,94,245,.45); --accent-soft:rgba(108,94,245,.12);
-  --pad:22px; --gap:18px; --ih:46px; --radius:22px; --radius-sm:14px;
+  --accent-fg:#0E1F3D; --accent-glow:transparent; --accent-soft:rgba(14,31,61,.07);
+  --pad:22px; --gap:18px; --ih:34px; --radius:12px; --radius-sm:9px;
   --font:'Geist', system-ui, -apple-system, sans-serif;
   --mono:'Geist Mono', ui-monospace, monospace;
   --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.34,1.32,.5,1);
 }
-[data-theme="dark"] {
-  --bg-app:#070A16; --bg-app-2:#0B1024;
-  --text-strong:#F1F4FF; --text-body:#C7CEE2; --text-muted:#8590AC; --text-subtle:#5E688A;
-  --glass-bg:rgba(20,26,46,.82); --glass-bg-2:rgba(15,20,38,.76);
-  --glass-border:rgba(160,176,235,.14);
-  --glass-shadow:0 1px 0 rgba(255,255,255,.06) inset, 0 24px 50px -22px rgba(0,0,0,.7), 0 6px 18px -10px rgba(0,0,0,.5);
-  --hairline:rgba(160,176,235,.1); --chip-bg:rgba(146,162,220,.08); --chip-border:rgba(160,176,235,.12);
-  --accent-fg:#A7A0FF; --accent-soft:rgba(123,107,255,.2);
-  --success-subtle:rgba(22,181,127,.18); --warning-subtle:rgba(244,169,60,.18);
-  --danger-subtle:rgba(240,80,106,.2); --info-subtle:rgba(76,130,255,.2);
-  --danger-fg:#FF8FA3;
-  --card-bg:rgba(16,20,44,.88); --card-border:rgba(160,176,235,.14);
+[data-theme="dark"], [data-theme="dark"] .otb-ds-scope {
+  --ink:#F2F2F3;
+  --bg-app:#101011; --bg-app-2:#0A0A0B; --bg-subtle:#0A0A0B;
+  --surface-raised:#1A1A1C; --surface-sunken:#0A0A0B; --surface-hover:rgba(255,255,255,.05); --surface-active:rgba(255,255,255,.09);
+  --text-strong:#F2F2F3; --text-body:#CFCFD3; --text-muted:#9C9CA3; --text-subtle:#6B6B72; --text-link:#F2F2F3;
+  --border-strong:rgba(255,255,255,.16); --border-subtle:rgba(255,255,255,.06); --divider:rgba(255,255,255,.08);
+  --side-bg:#101011; --selected:rgba(255,184,0,.11); --kbd-bg:rgba(255,255,255,.09);
+  --panel-bg:#131314; --grid-line:rgba(255,255,255,.045);
+  --pill-red-bg:rgba(218,41,28,.22); --pill-red-fg:#FF9A8E; --pill-green-bg:rgba(30,158,106,.22); --pill-green-fg:#6FDDAE;
+  --pill-yellow-bg:rgba(255,184,0,.18); --pill-yellow-fg:#FFD15C; --pill-blue-bg:rgba(62,111,216,.26); --pill-blue-fg:#9DBBFA;
+  --pill-gray-bg:rgba(255,255,255,.08); --pill-gray-fg:#BDBDC2;
+  --hello-grad:linear-gradient(90deg,#3DD39A 0%,#7BE0A6 55%,#C8EC7A 100%);
+  --glass-bg:#101011; --glass-bg-2:#0A0A0B; --glass-border:rgba(255,255,255,.08);
+  --glass-shadow:0 1px 2px rgba(0,0,0,.3);
+  --hairline:rgba(255,255,255,.08); --chip-bg:rgba(255,255,255,.06); --chip-border:rgba(255,255,255,.08);
+  --card-bg:#171718; --card-border:rgba(255,255,255,.08);
+  --brand:#17A374; --brand-hover:#1FB683; --brand-active:#0E7C5A;
+  --brand-subtle:rgba(255,184,0,.11); --brand-subtle-2:rgba(255,184,0,.18); --brand-border:rgba(255,184,0,.35); --brand-fg:#F2F2F3; --on-brand:#FFFFFF;
+  --ring:rgba(242,242,243,.35);
+  --ai-grad-soft:linear-gradient(135deg,rgba(23,163,116,.16),rgba(23,163,116,.16)); --ai-fg:#5FD3A2;
+  --accent-fg:#F2F2F3; --accent-soft:rgba(255,255,255,.08);
+  --success-fg:#5FD3A2; --success-subtle:rgba(30,158,106,.18);
+  --warning-fg:#FFCF5C; --warning-subtle:rgba(255,184,0,.14);
+  --danger-fg:#FF8A7E; --danger-subtle:rgba(218,41,28,.18);
+  --info-fg:#8FB0F5; --info-subtle:rgba(62,111,216,.2);
 }
 
-/* ─── Legacy token bridge — old --surface/--border/etc. → Aurora ─── */
-:root {
+/* ─── Pont vers les anciens noms (--surface, --accent…) ─── */
+:root, .otb-ds-scope {
   --bg: var(--bg-app); --surface: var(--card-bg); --surface2: var(--chip-bg);
   --border: var(--card-border); --border2: var(--hairline);
   --text: var(--text-strong); --muted: var(--text-muted); --faint: var(--text-subtle);
   --display: var(--font); --body: var(--font);
-  --accent: var(--accent-solid); --accent-hover: #4444DD;
-  --accent-soft: rgba(108,94,245,.12); --accent-text: var(--accent-fg);
+  --accent: var(--ink); --accent-hover: #1B315A; --accent-text: var(--accent-fg);
   --green: var(--success); --green-soft: var(--success-subtle);
   --amber: var(--warning); --amber-soft: var(--warning-subtle);
   --red: var(--danger); --red-soft: var(--danger-subtle);
-  --shadow: 0 1px 3px rgba(28,40,90,.06), 0 4px 12px rgba(28,40,90,.06);
-  --shadow-lg: 0 8px 32px rgba(28,40,90,.12);
+  --shadow: 0 1px 2px rgba(14,31,61,.05);
+  --shadow-lg: 0 18px 44px -16px rgba(14,31,61,.28);
 }
-[data-theme="dark"] {
+[data-theme="dark"], [data-theme="dark"] .otb-ds-scope {
   --bg: var(--bg-app); --surface: var(--card-bg); --surface2: var(--chip-bg);
   --border: var(--card-border); --border2: var(--hairline);
   --text: var(--text-strong); --muted: var(--text-muted); --faint: var(--text-subtle);
-  --display: var(--font); --body: var(--font);
-  --accent: var(--accent-fg); --accent-hover: #B8B4FF;
-  --accent-soft: rgba(123,107,255,.2); --accent-text: var(--accent-fg);
-  --green: var(--success); --green-soft: var(--success-subtle);
-  --amber: var(--warning); --amber-soft: var(--warning-subtle);
-  --red: var(--danger); --red-soft: var(--danger-subtle);
-  --shadow: 0 2px 8px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3);
-  --shadow-lg: 0 12px 48px rgba(0,0,0,.6);
+  --accent-hover: #FFFFFF;
+  --shadow: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-lg: 0 18px 48px -14px rgba(0,0,0,.65);
 }
 
 /* Pastille neutre (ex. « brouillon ») : le gris clair du design system
@@ -80,7 +102,7 @@
 
 /* ─── Phase 1: focus visible & micro-interactions ─── */
 button:focus-visible, a:focus-visible, [role="button"]:focus-visible, [role="switch"]:focus-visible, [tabindex]:focus-visible {
-  outline: 2px solid var(--accent-fg); outline-offset: 2px;
+  outline: 2px solid var(--ring); outline-offset: 2px;
 }
 input:focus, textarea:focus, select:focus {
   outline: none; box-shadow: 0 0 0 3px var(--accent-soft);
@@ -90,20 +112,8 @@ input:focus, textarea:focus, select:focus {
 .dropdown-anim{animation:dropdownIn .14s var(--ease)}
 
 .article-card{transition:box-shadow .18s var(--ease), border-color .18s var(--ease)}
-.article-card:hover{box-shadow:0 4px 16px -8px rgba(28,40,90,.18)}
+.article-card:hover{box-shadow:0 4px 16px -8px rgba(14,31,61,.18)}
 [data-theme="dark"] .article-card:hover{box-shadow:0 4px 16px -8px rgba(0,0,0,.45)}
-
-/* ─── Aurora background — static gradient, zero animation overhead ─── */
-.aurora{position:fixed;inset:0;z-index:0;pointer-events:none;
-  background:
-    radial-gradient(ellipse 80% 60% at 5% 0%, rgba(59,107,255,.14) 0%, transparent 55%),
-    radial-gradient(ellipse 60% 55% at 100% 0%, rgba(139,92,246,.11) 0%, transparent 50%),
-    radial-gradient(ellipse 50% 40% at 55% 110%, rgba(57,169,255,.08) 0%, transparent 50%)}
-[data-theme="dark"] .aurora{
-  background:
-    radial-gradient(ellipse 80% 60% at 5% 0%, rgba(59,107,255,.28) 0%, transparent 55%),
-    radial-gradient(ellipse 60% 55% at 100% 0%, rgba(139,92,246,.22) 0%, transparent 50%),
-    radial-gradient(ellipse 50% 40% at 55% 110%, rgba(57,169,255,.14) 0%, transparent 50%)}
 
 @layer base {
   :root {
@@ -197,3 +207,15 @@ textarea::placeholder {
   color: var(--faint);
   opacity: 0.58;
 }
+
+/* ─── Coque : le contenu vit dans un panneau arrondi au fond quadrillé ─── */
+.shell-panel { flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden; margin:10px 10px 10px 0;
+  border:1px solid var(--hairline); border-radius:22px; background-color:var(--panel-bg); position:relative }
+.shell-panel::before { content:""; position:absolute; inset:0; pointer-events:none;
+  background-image:linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size:44px 44px; background-position:-1px -1px;
+  -webkit-mask-image:linear-gradient(180deg,#000 0,#000 180px,transparent 520px); mask-image:linear-gradient(180deg,#000 0,#000 180px,transparent 520px) }
+.shell-panel > * { position:relative }
+.shell-panel--editor { margin:0; border:0; border-radius:0 }
+.shell-panel--editor::before { display:none }
+@media (max-width:767px) { .shell-panel { margin:0; border:0; border-radius:0 } }

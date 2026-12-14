@@ -1,11 +1,12 @@
 import { useClientActivity } from "../components/useClientActivity";
 import { api } from "../utils/api";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
-  Pencil, FileText, ReceiptText, Users, FilePlus2,
+  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff,
 } from "lucide-react";
-import { Avatar, Button, Card, Input, Select } from "../design-system";
+import { Button, Card, Input, Select } from "../design-system";
+import { ClientLogo } from "../components/ClientLogo";
 import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ConfirmModal } from "../modals/ConfirmModal";
@@ -23,7 +24,6 @@ const SORT_OPTIONS = [
   ["name", "Nom"],
 ];
 
-const avatarStyle = (c) => (c.color ? { background: c.color } : undefined);
 const clientSubtitle = (c) => [c.city, c.email].filter(Boolean).join(" · ") || "Aucune coordonnée";
 
 function DueAmount({ stats, fallbackCurrency }) {
@@ -157,7 +157,7 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
           {rows.map(({ client: c, stats }) => (
             <div key={c.id} className="otb-client-row" onClick={() => open(c)}>
               <span className="otb-client-row__who">
-                <Avatar name={c.name} size="md" style={avatarStyle(c)} />
+                <ClientLogo name={c.name} src={c.logoUrl} size={36} />
                 <span className="min-w-0 grid">
                   <button type="button" className="otb-client-row__name otb-doc-truncate" onClick={(e) => { stop(e); open(c); }}>{c.name}</button>
                   <span className="otb-client-row__sub otb-doc-truncate">{clientSubtitle(c)}</span>
@@ -237,7 +237,7 @@ function HistoryRow({ kind, doc, factures, onOpen }) {
   );
 }
 
-export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUpdate, onDelete, toast }) {
+export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUpdate, onLogoChange, onDelete, toast }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const activity = useClientActivity([id], devis.map((d) => d.id + d.version).join() + factures.map((f) => f.id + f.version).join());
@@ -284,6 +284,28 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
     toast("Client mis à jour");
   };
 
+  // Logo : chercher sur le site du client, déposer le sien ou le retirer.
+  const logoInput = useRef(null);
+  const changeLogo = async (run, done) => {
+    try {
+      const updated = await run();
+      onLogoChange?.(updated);
+      toast(typeof done === "function" ? done(updated) : done);
+    } catch (err) { toast("Erreur : " + err.message); }
+  };
+  const searchLogo = () => changeLogo(() => api.clients.fetchLogo(c.id),
+    (updated) => (updated.logoUrl ? "Logo trouvé" : "Aucun logo trouvé sur le site de ce client"));
+  const uploadLogo = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (file.size > 256 * 1024) { toast("Erreur : le logo doit peser 256 Ko au plus"); return; }
+    const reader = new FileReader();
+    reader.onload = () => changeLogo(() => api.clients.uploadLogo(c.id, String(reader.result).split(",")[1] || ""), "Logo enregistré");
+    reader.readAsDataURL(file);
+  };
+  const removeLogo = () => changeLogo(() => api.clients.removeLogo(c.id), "Logo retiré");
+
   const handleDelete = async () => {
     await onDelete(c.id);
     go("clients");
@@ -298,7 +320,8 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
 
       <Card className="otb-profile-card">
         <div className="otb-profile-card__top">
-          <Avatar name={c.name} size="xl" style={avatarStyle(c)} />
+          <ClientLogo name={c.name} src={c.logoUrl} size={56} />
+          <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={uploadLogo} />
           <div className="flex-1 min-w-0">
             <div className="otb-client-profile__name">{c.name}</div>
             <div className="otb-client-meta">
@@ -310,6 +333,9 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
             <Button variant="secondary" iconLeft={<ReceiptText />} onClick={() => go("facture-new", null, { clientId: c.id })}>Nouvelle facture</Button>
             <RowActionsMenu label={`Actions pour ${c.name}`} actions={[
               { label: "Modifier le client", icon: Pencil, onSelect: () => setEditing(true) },
+              { label: "Chercher le logo", icon: Search, onSelect: searchLogo },
+              { label: "Importer un logo", icon: Upload, onSelect: () => logoInput.current?.click() },
+              ...(c.logoUrl ? [{ label: "Retirer le logo", icon: ImageOff, onSelect: removeLogo }] : []),
               { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) },
             ]} />
           </div>

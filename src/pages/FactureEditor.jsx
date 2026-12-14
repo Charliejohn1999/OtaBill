@@ -111,6 +111,20 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const removeLine = useCallback((i) => setLines(prev => prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev), []);
   const duplicateLine = useCallback((i) => setLines(prev => { const copy = { ...prev[i] }; const next = [...prev]; next.splice(i + 1, 0, copy); return next; }), []);
   const addLine = useCallback(() => setLines(prev => [...prev, emptyLine()]), []);
+  // Saisie au clavier : Entrée dans le prix de la dernière ligne en ajoute une
+  // et place le curseur dans son titre.
+  const focusLine = useCallback((index) => {
+    requestAnimationFrame(() => document.querySelectorAll(".otb-line__title")[index]?.focus());
+  }, []);
+  const nextLine = useCallback((index) => {
+    if (index >= lines.length - 1) addLine();
+    focusLine(index + 1);
+  }, [lines.length, addLine, focusLine]);
+  const pickSuggestion = useCallback((index, s) => {
+    setLines(prev => prev.map((l, idx) => idx === index
+      ? { ...l, label: s.label, description: s.description || l.description || "", unit: normalizeUnit(s.unit), price: s.lastPrice }
+      : l));
+  }, []);
   const handleSuggestionSelect = useCallback((s) => {
     setLines(prev => [...prev, { label: s.label, description: s.description || "", unit: normalizeUnit(s.unit), qty: 1, price: s.lastPrice }]);
   }, []);
@@ -341,6 +355,10 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     <div className="flex flex-col" style={{ height: "100vh" }}>
       <EditorTopBar
         title={isCreditNote ? "Avoir" : "Édition de la facture"}
+        steps={isCreditNote || displayStatus === "annulée" ? null : {
+          labels: ["Rédaction", "Émission", "Envoi", "Encaissement"],
+          current: displayStatus === "payée" ? 4 : ["envoyée", "en retard"].includes(displayStatus) ? 3 : isIssued ? 2 : 0,
+        }}
         onBack={guardedBack}
         onSave={isIssued ? null : save}
         onPreview={openPreview}
@@ -549,6 +567,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                           isDragOver={dragOverIdx === i && dragIdx !== i}
                           vatOptions={vatOptions}
                           currency={docCurrency}
+                          suggestions={suggestions}
+                          onPick={(sug) => pickSuggestion(i, sug)}
+                          onNext={() => nextLine(i)}
                         />
                       ))}
                     </div>

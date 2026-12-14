@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Check, Copy, Plug, Unplug } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 import { api } from "../utils/api";
-import { Card } from "./primitives";
+import "../styles/connect.css";
 
 // Réglages : adresse de connexion MCP et applications autorisées (docs/mcp.md).
 // La section n'apparaît que si la connexion d'applications est activée sur
@@ -9,6 +9,13 @@ import { Card } from "./primitives";
 
 const dateFormat = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", year: "numeric" });
 const day = (value) => (value ? dateFormat.format(new Date(value)) : null);
+
+const accessLabel = (scopes) => (
+  (scopes.includes("otabill:write")
+    ? "Lecture et création de brouillons"
+    : scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule")
+  + (scopes.includes("otabill:act") ? ", émission et envoi depuis l'aperçu" : "")
+);
 
 export function ConnectedApps({ toast }) {
   const [grants, setGrants] = useState(null);
@@ -48,58 +55,43 @@ export function ConnectedApps({ toast }) {
   };
 
   return (
-    <Card>
-      <div className="flex items-start gap-3">
-        <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-          <Plug size={18} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Applications connectées</h3>
-          <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
-            Connectez OtaBill à Claude, ChatGPT, Codex ou tout assistant compatible MCP. Il lit vos chiffres, fait le bilan du compte et prépare des brouillons ; rien n'est émis ni envoyé sans vous.
-          </p>
-        </div>
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)" }}>
-        <span className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Adresse du serveur</span>
-        <code className="flex-1 min-w-0 truncate text-sm font-mono" style={{ color: "var(--text-strong)" }}>{serverUrl}</code>
-        <button type="button" onClick={copy} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium"
-          style={{ background: "var(--accent-soft)", color: "var(--accent-text)" }}>
-          {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copiée" : "Copier"}
-        </button>
-      </div>
-      <p className="text-[11px] mt-2" style={{ color: "var(--text-subtle)" }}>
-        Dans votre assistant, ajoutez un connecteur (ou serveur MCP) personnalisé avec cette adresse, puis autorisez l'accès sur l'écran OtaBill qui s'ouvre.
+    <section className="otb-capps">
+      <h3>Applications connectées</h3>
+      <p className="otb-capps__intro">
+        Branchez Claude, ChatGPT, Codex ou tout assistant compatible MCP. Il lit vos chiffres et prépare des brouillons ; rien n'est émis ni envoyé sans vous.
       </p>
-
-      <div className="mt-4 flex flex-col gap-2">
-        {grants.length === 0 && (
-          <div className="rounded-xl px-3 py-3 text-sm" style={{ border: "1px dashed var(--border)", color: "var(--text-muted)" }}>
-            Aucune application connectée pour l'instant. Copiez l'adresse ci-dessus pour brancher votre premier assistant.
-          </div>
-        )}
-        {grants.map((grant) => (
-          <div key={grant.id} className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5" style={{ border: "1px solid var(--border)" }}>
-            <div className="flex-1 min-w-[180px]">
-              <div className="text-sm font-medium" style={{ color: "var(--text-strong)" }}>{grant.clientName}</div>
-              <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>
-                {grant.scopes.includes("otabill:write")
-                  ? "Lecture et création de brouillons"
-                  : grant.scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule"}
-                {grant.scopes.includes("otabill:act") ? ", émission et envoi depuis l'aperçu" : ""}
-                {" · "}connectée le {day(grant.createdAt)}
-                {" · "}{grant.lastUsedAt ? `utilisée le ${day(grant.lastUsedAt)}` : "jamais utilisée"}
-              </div>
-            </div>
-            <button type="button" onClick={() => revoke(grant)} disabled={revoking === grant.id}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-medium"
-              style={{ background: "var(--danger-subtle)", color: "var(--danger)", opacity: revoking === grant.id ? 0.5 : 1 }}>
-              <Unplug size={14} />Déconnecter
-            </button>
-          </div>
-        ))}
+      <div className="otb-capps__address">
+        <span className="otb-capps__label">Adresse du serveur</span>
+        <div className="otb-capps__field">
+          <code>{serverUrl}</code>
+          <button type="button" onClick={copy}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copiée" : "Copier"}
+          </button>
+        </div>
+        <p className="otb-capps__help">
+          Ajoutez-la comme connecteur personnalisé dans votre assistant, puis autorisez l'accès sur l'écran OtaBill qui s'ouvre.
+        </p>
       </div>
-    </Card>
+
+      {grants.length === 0 ? (
+        <p className="otb-capps__empty">Aucune application connectée pour l'instant.</p>
+      ) : (
+        <ul className="otb-capps__list">
+          {grants.map((grant) => (
+            <li key={grant.id} className="otb-capps__row">
+              <b className="otb-capps__name">{grant.clientName}</b>
+              <span className="otb-capps__meta">
+                <span>{accessLabel(grant.scopes)}</span>
+                <span>connectée le {day(grant.createdAt)}</span>
+                <span>{grant.lastUsedAt ? `utilisée le ${day(grant.lastUsedAt)}` : "jamais utilisée"}</span>
+              </span>
+              <button type="button" className="otb-capps__revoke" onClick={() => revoke(grant)} disabled={revoking === grant.id}>
+                Déconnecter
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

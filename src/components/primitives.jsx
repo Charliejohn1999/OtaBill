@@ -4,18 +4,16 @@ import {
 } from "lucide-react";
 
 export function Badge({ kind, children }) {
-  const map = {
-    brouillon: ["--muted", "--surface2"], envoyé: ["--accent-text", "--accent-soft"], envoyée: ["--accent-text", "--accent-soft"],
-    accepté: ["--green", "--green-soft"], refusé: ["--red", "--red-soft"],
-    payé: ["--green", "--green-soft"], payée: ["--green", "--green-soft"], impayé: ["--amber", "--amber-soft"],
-    retard: ["--red", "--red-soft"], "en retard": ["--red", "--red-soft"],
+  // Statut discret : un point de couleur et le libellé, sans fond. Le ton
+  // sert de nom de style ; voir src/styles/status.css.
+  const tones = {
+    brouillon: "neutral", envoyé: "info", envoyée: "info", accepté: "ok", refusé: "late",
+    payé: "ok", payée: "ok", impayé: "wait", retard: "late", "en retard": "late",
   };
-  const [c, bg] = map[kind] || ["--muted", "--surface2"];
   const dot = { brouillon: CircleDot, envoyé: Send, envoyée: Send, accepté: Check, refusé: X, payé: CircleCheck, payée: CircleCheck, impayé: Clock, retard: AlertCircle, "en retard": AlertCircle }[kind] || CircleDot;
   const Ico = dot;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-      style={{ color: `var(${c})`, background: `var(${bg})` }}>
+    <span className="otb-st" data-tone={tones[kind] || "neutral"}>
       <Ico size={12} /> {typeof children === "string" ? children.charAt(0).toUpperCase() + children.slice(1) : children}
     </span>
   );

@@ -150,7 +150,9 @@ confidentialité avant l'ouverture à des comptes clients.
   - ou document de métadonnées de client (CIMD) : le `client_id` est une URL
     `https` que le serveur lit, au plus une fois par heure
     (`backend/src/services/oauthClientMetadata.ts`) ;
-  - consentement : page `/oauth/authorize` de la SPA, sous session OtaBill ;
+  - consentement : page `/oauth/authorize` de la SPA, sous session OtaBill
+    (styles scopés dans `src/styles/connect.css`, partagés avec la section
+    « Applications connectées » des Réglages) ;
   - jetons : `POST /api/oauth/token`, révocation `POST /api/oauth/revoke`.
 - **Modèle** (`OAuthClient`, `OAuthGrant`, `OAuthAuthorizationCode`,
   `OAuthToken`) : une ligne `OAuthGrant` = une application connectée d'un

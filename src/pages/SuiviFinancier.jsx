@@ -81,7 +81,6 @@ const KANBAN_CSS = `
 .kb-kpi{flex:none; display:grid; grid-template-columns:repeat(4, 1fr); gap:14px; margin-bottom:18px}
 .kb-kpi__c{background:var(--card-bg); border:1px solid var(--card-border); border-radius:var(--radius);
   box-shadow:var(--glass-shadow); padding:15px 17px; position:relative; overflow:hidden}
-.kb-kpi__c::before{content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background:var(--kb-accent)}
 .kb-kpi__l{font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:7px}
 .kb-kpi__v{font-family:var(--mono); font-weight:700; font-size:23px; letter-spacing:-.03em; color:var(--text-strong);
   margin-top:7px; font-variant-numeric:tabular-nums; line-height:1}
@@ -91,26 +90,11 @@ const KANBAN_CSS = `
 
 /* Zones : enveloppent les colonnes par type (devis / factures) */
 .kb-zone{position:relative; display:flex; flex-direction:column; min-height:0; min-width:0;
-  padding:14px; border-radius:22px; border:1px solid var(--kb-zone-bd); overflow:hidden;
-  background:
-    radial-gradient(130% 90% at 0% 0%, var(--kb-zone-glow), transparent 60%),
-    linear-gradient(160deg, var(--kb-zone-a), var(--kb-zone-b))}
-.kb-zone--devis{
-  --kb-zone-a:color-mix(in srgb, var(--info) 13%, var(--bg-app));
-  --kb-zone-b:color-mix(in srgb, var(--info) 4%, var(--bg-app));
-  --kb-zone-glow:color-mix(in srgb, var(--info) 22%, transparent);
-  --kb-zone-bd:color-mix(in srgb, var(--info) 28%, transparent);
-  --kb-zone-fg:var(--info)}
-.kb-zone--facture{
-  --kb-zone-a:color-mix(in srgb, var(--success) 13%, var(--bg-app));
-  --kb-zone-b:color-mix(in srgb, var(--success) 4%, var(--bg-app));
-  --kb-zone-glow:color-mix(in srgb, var(--success) 22%, transparent);
-  --kb-zone-bd:color-mix(in srgb, var(--success) 28%, transparent);
-  --kb-zone-fg:var(--success)}
+  padding:14px; border-radius:16px; border:1px solid var(--hairline); overflow:hidden; background:var(--side-bg)}
+.kb-zone--devis, .kb-zone--facture{--kb-zone-fg:var(--text-strong)}
 .kb-zone__head{flex:none; display:flex; align-items:center; gap:10px; padding:2px 6px 13px}
-.kb-zone__ic{flex:none; width:30px; height:30px; border-radius:10px; display:grid; place-items:center; color:#fff;
-  background:linear-gradient(135deg, color-mix(in srgb, var(--kb-zone-fg) 78%, #fff) , var(--kb-zone-fg));
-  box-shadow:0 6px 16px -6px var(--kb-zone-fg)}
+.kb-zone__ic{flex:none; width:30px; height:30px; border-radius:9px; display:grid; place-items:center;
+  color:var(--bg-app); background:var(--text-strong)}
 .kb-zone__t{font-size:15px; font-weight:700; letter-spacing:-.03em; color:var(--text-strong)}
 .kb-zone__sp{flex:1}
 .kb-zone__meta{font-family:var(--mono); font-size:12px; font-weight:600; color:color-mix(in srgb, var(--kb-zone-fg) 72%, var(--text-body));
@@ -144,7 +128,7 @@ const KANBAN_CSS = `
 .kb__card{position:relative; background:var(--bg-app); border:1px solid var(--card-border); border-radius:14px;
   padding:12px 13px; cursor:grab; transition:transform .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease), opacity .16s var(--ease);
   animation:kbIn .35s var(--ease) both}
-.kb__card:hover{transform:translateY(-2px); border-color:var(--accent-soft); box-shadow:0 12px 24px -14px var(--accent-glow)}
+.kb__card:hover{border-color:var(--border-strong)}
 .kb__card:active{cursor:grabbing}
 .kb__card.is-dragging{opacity:.45; cursor:grabbing}
 @keyframes kbIn{from{opacity:0; transform:translateY(8px)}to{opacity:1; transform:none}}
@@ -370,20 +354,34 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
       key: "dbrouillons", bucket: "draftQuotes", title: "Brouillons", accent: "var(--text-muted)",
       empty: "Aucun devis en préparation.", hint: "Envoyez-les depuis l'éditeur.",
       list: { view: "devis", tab: "brouillon" },
-      render: (q, i) => card(q, i, { docType: "devis", colKey: "dbrouillons", accent: "linear-gradient(135deg,#9AA3B2,#6B7385)", status: "brouillon", dateLabel: "Créé", dateValue: formatShortDate(q.date) }),
+      render: (q, i) => card(q, i, { docType: "devis", colKey: "dbrouillons", accent: "var(--text-subtle)", status: "brouillon", dateLabel: "Créé", dateValue: formatShortDate(q.date),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-gray-bg)", color: "var(--pill-gray-fg)" }}
+            onClick={(e) => { e.stopPropagation(); go("devis-edit", q.id); }}>
+            Terminer
+          </button>
+        ),
+      }),
     },
     {
       key: "envoyes", bucket: "sentQuotes", title: "Envoyés", accent: "var(--info)",
       empty: "Aucun devis en attente de réponse.", hint: "Glissez vers Acceptés une fois signé.",
       list: { view: "devis", tab: "envoyé" },
-      render: (q, i) => card(q, i, { docType: "devis", colKey: "envoyes", accent: "linear-gradient(135deg,#39A9FF,#2E6BFF)", status: "envoyé", dateLabel: "Émis", dateValue: formatShortDate(q.date) }),
+      render: (q, i) => card(q, i, { docType: "devis", colKey: "envoyes", accent: "var(--info)", status: "envoyé", dateLabel: "Émis", dateValue: formatShortDate(q.date),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-yellow-bg)", color: "var(--pill-yellow-fg)" }}
+            onClick={(e) => { e.stopPropagation(); go("devis-edit", q.id); }}>
+            Relancer
+          </button>
+        ),
+      }),
     },
     {
       key: "acceptes", bucket: "acceptedQuotes", title: "Acceptés", accent: "var(--success)",
       empty: "Aucun devis accepté.", hint: "Glissez vers Factures · Brouillons pour facturer.",
       list: { view: "devis", tab: "accepté" },
       render: (q, i) => card(q, i, {
-        docType: "devis", colKey: "acceptes", accent: "linear-gradient(135deg,#16B57F,#0C7A55)", status: "accepté", dateLabel: "Émis", dateValue: formatShortDate(q.date),
+        docType: "devis", colKey: "acceptes", accent: "var(--success)", status: "accepté", dateLabel: "Émis", dateValue: formatShortDate(q.date),
         quickAction: invoiced.has(q.id)
           ? <span className="kb__card-date">{Icons.check({ size: 13 })} Facturé</span>
           : (
@@ -401,20 +399,34 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
       key: "fbrouillons", bucket: "draftInvoices", title: "Brouillons", accent: "var(--text-muted)",
       empty: "Aucune facture en préparation.", hint: "Émettez-les depuis l'éditeur.",
       list: { view: "factures", tab: "brouillon" },
-      render: (f, i) => card(f, i, { docType: "facture", colKey: "fbrouillons", accent: "linear-gradient(135deg,#9AA3B2,#6B7385)", status: "brouillon", dateLabel: "Créée", dateValue: formatShortDate(f.date) }),
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "fbrouillons", accent: "var(--text-subtle)", status: "brouillon", dateLabel: "Créée", dateValue: formatShortDate(f.date),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-gray-bg)", color: "var(--pill-gray-fg)" }}
+            onClick={(e) => { e.stopPropagation(); go("facture-edit", f.id); }}>
+            Terminer
+          </button>
+        ),
+      }),
     },
     {
       key: "encaisser", bucket: "pendingInvoices", title: "À encaisser", accent: "var(--warning)",
       empty: "Aucune facture en attente de paiement.", hint: "Glissez vers Payées une fois réglée.",
       list: { view: "factures", tab: "envoyée" },
-      render: (f, i) => card(f, i, { docType: "facture", colKey: "encaisser", accent: "linear-gradient(135deg,#39A9FF,#2E6BFF)", status: getInvoiceDisplayStatus(f), dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate) }),
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "encaisser", accent: "var(--info)", status: getInvoiceDisplayStatus(f), dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
+        quickAction: (
+          <button type="button" className="kb__qa kb__qa--relance" style={{ background: "var(--pill-green-bg)", color: "var(--pill-green-fg)" }}
+            onClick={(e) => { e.stopPropagation(); setPayingInvoice(f); }}>
+            Encaisser
+          </button>
+        ),
+      }),
     },
     {
       key: "retard", bucket: "lateInvoices", title: "En retard", accent: "var(--danger)",
       empty: "Aucune facture en retard.", hint: "",
       list: { view: "factures", tab: "en retard" },
       render: (f, i) => card(f, i, {
-        docType: "facture", colKey: "retard", accent: "linear-gradient(135deg,#F0506A,#C32742)", status: "en retard", dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
+        docType: "facture", colKey: "retard", accent: "var(--danger)", status: "en retard", dateLabel: "Éch.", dateValue: formatShortDate(f.dueDate),
         quickAction: (
           <button type="button" className="kb__qa kb__qa--relance" title="Relancer par email"
             onClick={(e) => { e.stopPropagation(); go("facture-edit", f.id, { openSend: true }); }}>
@@ -427,7 +439,7 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
       key: "recus", bucket: "paidInvoices", title: "Payées", accent: "var(--success)",
       empty: "Aucun paiement enregistré.", hint: "",
       list: { view: "factures", tab: "payée" },
-      render: (f, i) => card(f, i, { docType: "facture", colKey: "recus", accent: "linear-gradient(135deg,#16B57F,#0C7A55)", status: "payée", dateLabel: "Payée", dateValue: formatShortDate(f.paidAt || f.date) }),
+      render: (f, i) => card(f, i, { docType: "facture", colKey: "recus", accent: "var(--success)", status: "payée", dateLabel: "Payée", dateValue: formatShortDate(f.paidAt || f.date) }),
     },
   ];
 
@@ -493,8 +505,7 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
   return (
     <div className="kb-page">
       <div className="kb-head">
-        <div className="kb-head__t">Suivi financier</div>
-        <div className="kb-head__s">Totaux sur tout le compte · glissez les cartes pour faire avancer devis et factures</div>
+        <div className="kb-head__s">Chaque carte porte sa prochaine étape. Vous pouvez aussi la glisser vers la colonne suivante.</div>
       </div>
 
       {summaryError && (

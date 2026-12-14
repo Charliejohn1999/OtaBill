@@ -3,7 +3,6 @@ import { Building2, Check, Loader2, Search, UserPlus } from "lucide-react";
 import { Btn, InputField } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
-import { CLIENT_COLORS } from "../data/clientColors";
 import { api } from "../utils/api";
 
 const COUNTRIES = [
@@ -148,7 +147,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
       vatNumber: vatNumber.trim(), legalForm: legalForm.trim(),
       registrySource: registrySource.trim(), registryExternalId: registryExternalId.trim(),
       registryFetchedAt: registryFetchedAt || null, type: type.trim(),
-      color: initial?.color || CLIENT_COLORS[Math.floor(Math.random() * CLIENT_COLORS.length)],
+      color: initial?.color || null,
     });
   };
 
@@ -165,9 +164,9 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
         </>
       }
     >
-      <div className="mb-4 rounded-2xl p-4" style={{ background: "linear-gradient(135deg, var(--accent-soft), var(--surface2))", border: "1px solid var(--border)" }}>
+      <div className="mb-4 rounded-2xl p-4" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
         <div className="flex items-center gap-3">
-          <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent)", color: "#fff", boxShadow: "0 12px 28px rgba(91, 87, 224, .28)" }}>
+          <div className="grid place-items-center w-10 h-10 rounded-xl shrink-0" style={{ background: "var(--accent)", color: "var(--bg-app)", boxShadow: "0 12px 28px rgba(91, 87, 224, .28)" }}>
             <UserPlus size={18} />
           </div>
           <div className="min-w-0">

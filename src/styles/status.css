@@ -1,0 +1,41 @@
+/* Statuts discrets (direction File).
+   La couleur ne vit que dans un petit carré de 8 px aux coins à peine arrondis ; libellés, groupes et
+   prochaines étapes restent en encre et en gris. */
+:root { --st-late: var(--danger); --st-ok: var(--success); --st-wait: var(--ball); --st-info: var(--info); --st-neutral: var(--text-subtle); }
+
+.otb-st { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 500; color: var(--text-body); white-space: nowrap; }
+.otb-st svg { display: none; }
+.otb-st::before,
+:root .pill:not(button)::before,
+:root .otb-doc-pill::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 2.5px; background: var(--st-dot, var(--st-neutral)); }
+
+:root .item__sq { --st-dot: var(--st-wait); }
+.otb-st[data-tone="late"], :root .pill--late, :root .otb-doc-pill--late, :root [class*="sq--late"], :root [class*="sq--soft-late"] { --st-dot: var(--st-late); }
+.otb-st[data-tone="ok"], :root .pill--ok, :root .otb-doc-pill--ok, :root [class*="sq--ok"], :root [class*="sq--soft-ok"] { --st-dot: var(--st-ok); }
+.otb-st[data-tone="wait"], :root .pill--wait, :root .otb-doc-pill--wait, :root [class*="sq--wait"], :root [class*="sq--soft-wait"] { --st-dot: var(--st-wait); }
+.otb-st[data-tone="info"], :root .pill--info, :root [class*="sq--info"], :root [class*="sq--soft-info"] { --st-dot: var(--st-info); }
+
+/* Libellés de statut et titres de groupe : texte seul, sans fond. */
+:root .pill:not(button),
+:root .otb-doc-pill { height: auto; padding: 0; border-radius: 0; background: none; color: var(--text-body); font-weight: 500; gap: 8px; }
+:root .pill--lg:not(button),
+:root .otb-doc-pill { color: var(--text-strong); font-weight: 600; font-size: 13.5px; }
+
+/* Prochaine étape : bouton neutre à filet fin. */
+:root button.pill,
+:root .otb-doc-next { background: transparent; color: var(--text-strong); box-shadow: inset 0 0 0 1px var(--border); font-weight: 500; }
+:root button.pill:hover,
+:root .otb-doc-next:hover { background: var(--kbd-bg); filter: none; }
+:root button.pill .kbd,
+:root .otb-doc-next .otb-kbd { background: var(--kbd-bg); color: var(--text-muted); }
+
+/* Repères de couleur : le même petit carré partout. */
+:root .home__sq,
+:root .item__sq { width: 8px; height: 8px; margin: 0 6px 0 2px; border-radius: 2.5px; background: var(--st-dot, var(--st-neutral)); }
+:root .home__tile small .home__sq { margin: 0 8px 1px 0; vertical-align: middle; }
+
+/* Échéances : gris, l'urgence passe par l'encre et la graisse. */
+:root .otb-doc-deadline[data-tone] { color: var(--text-muted); font-weight: 400; }
+:root .otb-doc-deadline[data-tone="danger"],
+:root .home__due--late { color: var(--text-strong); font-weight: 600; }
+:root .home__tile span { color: var(--text-muted); }

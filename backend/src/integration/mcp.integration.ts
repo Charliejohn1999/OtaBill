@@ -311,7 +311,9 @@ integration("draft creation needs the explicit write permission and stays inside
   assert.equal(invoiceView.url, `${baseUrl}/factures/${invoiceView.id}`);
 
   // Isolation : ni le client ni le devis d'un autre compte ne sont utilisables.
-  const quotesBefore = await prisma.devis.count();
+  // Comptes bornés aux deux comptes du test : les fichiers d'intégration
+  // tournent en parallèle sur la même base, un compte global est instable.
+  const quotesBefore = await prisma.devis.count({ where: { userId: { in: [userA, userB] } } });
   const invoicesBefore = await prisma.facture.count({ where: { userId: { in: [userA, userB] } } });
   const foreignClient = await client.callTool({ name: "create_quote", arguments: { clientId: clientBId, title: "Intrusion", lines: [{ label: "A", quantity: 1, unitPrice: 10 }] } });
   assert.equal(foreignClient.isError, true);
@@ -323,7 +325,7 @@ integration("draft creation needs the explicit write permission and stays inside
   assert.doesNotMatch(textOf(foreignQuote), /confidentielle/);
   const zero = await client.callTool({ name: "create_quote", arguments: { clientId: newClient.id, title: "Gratuit", lines: [{ label: "Offert", quantity: 1, unitPrice: 0 }] } });
   assert.equal(zero.isError, true);
-  assert.equal(await prisma.devis.count(), quotesBefore);
+  assert.equal(await prisma.devis.count({ where: { userId: { in: [userA, userB] } } }), quotesBefore);
   assert.equal(await prisma.facture.count({ where: { userId: { in: [userA, userB] } } }), invoicesBefore);
   assert.equal(await prisma.facture.count({ where: { userId: userB } }), 1);
 

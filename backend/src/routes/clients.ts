@@ -1,5 +1,7 @@
 import { clientActivity } from "../services/clientActivity.js";
+import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
+import { decodeUploadedLogo, fetchSiteLogo, logoDomainFromEmail } from "../services/clientLogo.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 
@@ -72,6 +74,8 @@ function clientData(body: ClientBody) {
 }
 
 export const clientRoutes: FastifyPluginAsync = async (app) => {
+  await app.register(rateLimit, { global: false, keyGenerator: (request) => request.user?.userId ?? request.ip });
+
   app.post<{ Body: { clientIds: string[] } }>("/activity", { schema: { body: {
     type: "object", required: ["clientIds"], additionalProperties: false,
     properties: { clientIds: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 100 } } },
@@ -158,5 +162,61 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       return prismaError(reply, error);
     }
   });
-};
 
+  // Logo du client. L'image n'est servie qu'à son propriétaire, avec son vrai
+  // type (vérifié à l'enregistrement) et sans interprétation par le navigateur.
+  app.get<{ Params: IdParams }>("/:id/logo", async (request, reply) => {
+    const { userId } = request.user;
+    const logo = await app.prisma.clientLogo.findFirst({ where: { clientId: request.params.id, client: { userId } } });
+    if (!logo) return notFound(reply, "Logo");
+    return reply
+      .header("content-type", logo.mime)
+      .header("x-content-type-options", "nosniff")
+      .header("content-security-policy", "default-src 'none'; sandbox")
+      .header("cache-control", "private, max-age=31536000, immutable")
+      .send(Buffer.from(logo.data));
+  });
+
+  const saveLogo = (clientId: string, source: string, image: { mime: string; data: Buffer } | null) => app.prisma.$transaction(async (tx) => {
+    if (image) {
+      const data = new Uint8Array(image.data);
+      await tx.clientLogo.upsert({ where: { clientId }, create: { clientId, mime: image.mime, data }, update: { mime: image.mime, data } });
+    } else {
+      await tx.clientLogo.deleteMany({ where: { clientId } });
+    }
+    return tx.client.update({ where: { id: clientId }, data: { logoSource: source, logoUpdatedAt: new Date() } });
+  });
+
+  // Cherche le logo sur le site du client (domaine de son email). Le serveur
+  // interroge ce site lui-même : aucun service tiers n'est appelé.
+  app.post<{ Params: IdParams }>("/:id/logo/fetch", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request, reply) => {
+    const { userId } = request.user;
+    const existing = await app.prisma.client.findFirst({ where: { id: request.params.id, userId } });
+    if (!existing) return notFound(reply, "Client");
+    // Un logo déposé à la main n'est jamais remplacé par une recherche.
+    if (existing.logoSource === "upload") return existing;
+    const domain = logoDomainFromEmail(existing.email);
+    const image = domain ? await fetchSiteLogo(domain).catch(() => null) : null;
+    return saveLogo(existing.id, image ? "site" : "none", image);
+  });
+
+  app.put<{ Params: IdParams; Body: { data: string } }>("/:id/logo", { schema: { body: {
+    type: "object", required: ["data"], additionalProperties: false,
+    properties: { data: { type: "string", minLength: 1, maxLength: 360000 } },
+  } } }, async (request, reply) => {
+    const { userId } = request.user;
+    const existing = await app.prisma.client.findFirst({ where: { id: request.params.id, userId } });
+    if (!existing) return notFound(reply, "Client");
+    const image = decodeUploadedLogo(request.body.data);
+    if (!image) return reply.code(400).send({ error: "Le logo doit être une image PNG, JPEG ou WebP de 256 Ko au plus." });
+    return saveLogo(existing.id, "upload", image);
+  });
+
+  // Retirer le logo : la tuile générique revient et OtaBill ne le cherche plus.
+  app.delete<{ Params: IdParams }>("/:id/logo", async (request, reply) => {
+    const { userId } = request.user;
+    const existing = await app.prisma.client.findFirst({ where: { id: request.params.id, userId } });
+    if (!existing) return notFound(reply, "Client");
+    return saveLogo(existing.id, "off", null);
+  });
+};

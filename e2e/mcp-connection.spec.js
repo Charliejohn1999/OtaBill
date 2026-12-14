@@ -71,7 +71,7 @@ test("une application se connecte en lecture seule puis est déconnectée depuis
   expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
 
   await page.goto("/reglages");
-  const row = page.getByText("Assistant E2E", { exact: true }).locator("..").locator("..");
+  const row = page.getByText("Assistant E2E", { exact: true }).locator("..");
   await expect(row).toContainText("Lecture seule");
   await row.getByRole("button", { name: "Déconnecter" }).click();
   await expect(page.getByText("Assistant E2E", { exact: true })).toBeHidden();
