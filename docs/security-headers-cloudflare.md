@@ -36,7 +36,11 @@ en rootfs read-only, vérifie l'utilisateur non-root et contrôle tous les heade
    de document ; respecter `private, no-store` de l'origine ;
 5. ne pas exposer directement les ports 3001, 5432, 8000 ou 11434 au firewall ;
 6. limiter taille/rate au edge sans être plus permissif que Nginx/Fastify ;
-7. vérifier après déploiement les headers sur HTML, asset, API authentifiée,
+7. si la connexion MCP est activée ([mcp.md](mcp.md)) : exclure `/mcp`,
+   `/api/oauth/token`, `/api/oauth/register`, `/api/oauth/revoke` et
+   `/.well-known/oauth-*` des défis anti-bot et du cache (clients non
+   navigateurs) ;
+8. vérifier après déploiement les headers sur HTML, asset, API authentifiée,
    lien public et PDF, ainsi que l'absence de cache HIT sur les documents.
 
 HSTS doit être activé seulement lorsque tous les sous-domaines inclus servent

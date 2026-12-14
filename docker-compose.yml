@@ -204,6 +204,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-otabill}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-otabill}?schema=public
       CORS_ORIGIN: ${CORS_ORIGIN:-https://otabill.com}
       REGISTRATION_MODE: ${REGISTRATION_MODE:-closed}
+      # Connexion MCP (docs/mcp.md) : fermée tant qu'elle n'est pas activée.
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_RATE_LIMIT_MAX: ${MCP_RATE_LIMIT_MAX:-120}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-hermes3}
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-60000}

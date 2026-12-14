@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRe
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { api, setToken, onAuthError } from "./utils/api";
 import { EDITOR_VIEWS, pathForView, routeFromPath } from "./utils/routing";
+import { draftToPrefill, OAUTH_AUTHORIZE_PATH, proposalFromLocation, rememberReturnPath, takeReturnPath } from "./utils/deepLinks";
 import { normalizeDocumentSettings } from "./utils/documentSettings";
 import { purgeLegacySensitiveStorage } from "./utils/privacyStorage";
 import { Sidebar } from "./components/Sidebar";
@@ -36,6 +37,7 @@ const pageLoaders = {
   apparence: () => import("./pages/Apparence"),
   suivi: () => import("./pages/SuiviFinancier"),
   admin: () => import("./pages/Admin"),
+  oauthConsent: () => import("./pages/OAuthConsent"),
 };
 const lazyPage = (loader, name) => lazy(() => loader().then((m) => ({ default: m[name] })));
 const LandingPage = lazyPage(pageLoaders.landing, "LandingPage");
@@ -51,6 +53,7 @@ const Settings = lazyPage(pageLoaders.settings, "Settings");
 const Apparence = lazyPage(pageLoaders.apparence, "Apparence");
 const SuiviFinancier = lazyPage(pageLoaders.suivi, "SuiviFinancier");
 const Admin = lazyPage(pageLoaders.admin, "Admin");
+const OAuthConsent = lazyPage(pageLoaders.oauthConsent, "OAuthConsent");
 const ANONYMOUS_PAGES = new Set(["landing", "login", "register"]);
 
 // Bouton d'en-tête : seulement sur les pages sans action principale propre
@@ -185,6 +188,38 @@ export default function App() {
   }, [user, initialLoading, allResourcesFailed]);
 
   const login = (u) => { setUser(u); void loadInitialData(); navigate("/", { replace: true }); };
+
+  // Retour après connexion (mot de passe ou Google) : la demande mémorisée
+  // avant l'écran de connexion est reprise une fois le compte connu. Cet effet
+  // passe après la redirection vers l'accueil et la remplace.
+  useEffect(() => {
+    if (!user) return;
+    const back = takeReturnPath();
+    if (back) navigate(back, { replace: true });
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Lien de proposition (préparée par une application connectée) : l'URL est
+  // traduite en pré-remplissage de l'éditeur, puis nettoyée. Rien n'est créé.
+  useEffect(() => {
+    const proposal = user ? proposalFromLocation(location.pathname, location.search) : null;
+    if (!proposal) return undefined;
+    if (proposal.type === "prefill") {
+      navigate(location.pathname, { replace: true, state: { prefill: proposal.prefill } });
+      return undefined;
+    }
+    let cancelled = false;
+    api.ai.getDraft(proposal.draftId).then((draft) => {
+      if (cancelled) return;
+      const prefill = draftToPrefill(draft, proposal.clientId);
+      if (!prefill) throw new Error("brouillon illisible");
+      navigate(location.pathname, { replace: true, state: { prefill } });
+    }).catch(() => {
+      if (cancelled) return;
+      setToastMsg("Erreur : ce brouillon est introuvable ou a déjà été supprimé.");
+      navigate(location.pathname, { replace: true });
+    });
+    return () => { cancelled = true; };
+  }, [user, location.pathname, location.search]); // eslint-disable-line react-hooks/exhaustive-deps
   const logout = doLogout;
 
   // Doit rester avant tout return conditionnel (règle des hooks React).
@@ -315,12 +350,24 @@ export default function App() {
     if (location.pathname === "/") {
       return <Suspense fallback={anonymousFallback}><LandingPage onGoLogin={() => navigate("/connexion")} onGoRegister={() => navigate("/inscription")} /></Suspense>;
     }
+    // Demande de connexion d'une application ou lien de proposition : on
+    // retient la page pour y revenir juste après la connexion.
+    rememberReturnPath(location.pathname, location.search);
     return <Navigate to="/connexion" replace />;
   }
 
   // Un utilisateur connecté n'a rien à faire sur les écrans d'auth.
   if (location.pathname === "/connexion" || location.pathname === "/inscription") {
     return <Navigate to="/" replace />;
+  }
+
+  // Demande de connexion d'une application : écran plein, hors de la coque.
+  if (location.pathname === OAUTH_AUTHORIZE_PATH) {
+    return (
+      <Suspense fallback={anonymousFallback}>
+        <OAuthConsent user={user} dark={dark} search={location.search} onLeave={() => navigate("/", { replace: true })} />
+      </Suspense>
+    );
   }
 
   const go = (view, id = null, prefill = null) => {

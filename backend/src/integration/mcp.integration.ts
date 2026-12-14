@@ -1,0 +1,335 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import test, { after, before } from "node:test";
+import { PrismaClient } from "@prisma/client";
+import type { FastifyInstance } from "fastify";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
+import { deleteIntegrationTenants } from "./testCleanup.js";
+
+// Connexion MCP de bout en bout, sur PostgreSQL réel et un vrai port HTTP,
+// avec le client officiel @modelcontextprotocol/sdk : découverte, inscription
+// dynamique, PKCE, consentement par session, outils, isolation entre tenants,
+// rotation et révocation.
+
+const enabled = process.env.RUN_DB_INTEGRATION === "1";
+const integration = enabled ? test : test.skip;
+const prisma = new PrismaClient();
+const runId = randomUUID().slice(0, 8);
+const sessionA = randomBytes(32).toString("base64url");
+const port = 20000 + Math.floor(Math.random() * 20000);
+const baseUrl = `http://127.0.0.1:${port}`;
+const REDIRECT = "http://127.0.0.1:53682/callback";
+let app: FastifyInstance | null = null;
+let userA = "";
+let userB = "";
+let invoiceB = "";
+let clientIdsCreated: string[] = [];
+
+before(async () => {
+  if (!enabled) return;
+  // L'émetteur OAuth est l'URL publique : elle doit être connue avant le
+  // chargement de la configuration, d'où l'import dynamique de l'application
+  // et l'absence d'import statique d'un module qui lit la configuration.
+  process.env.FRONTEND_URL = baseUrl;
+  process.env.MCP_ENABLED = "true";
+  const { buildApp } = await import("../app.js");
+
+  const users = await Promise.all(["a", "b"].map((suffix) => prisma.user.create({
+    data: {
+      email: `mcp-${runId}-${suffix}@integration.test`,
+      passwordHash: "integration",
+      name: `Tenant ${suffix.toUpperCase()}`,
+      initials: `T${suffix.toUpperCase()}`,
+      emailVerified: true,
+      company: `Tenant ${suffix.toUpperCase()} SA`,
+      countryCode: "CH",
+      defaultCurrency: "CHF",
+    },
+  })));
+  [userA, userB] = users.map((user) => user.id);
+  const [clientA, clientB] = await Promise.all([
+    prisma.client.create({ data: { userId: userA, name: `Atelier Alpha ${runId}`, email: "alpha@integration.test" } }),
+    prisma.client.create({ data: { userId: userB, name: `Bureau Secret ${runId}`, email: "secret@integration.test" } }),
+  ]);
+  // Une facture naît en brouillon : ses lignes sont inaltérables une fois émise.
+  const issue = async (userId: string, clientId: string, number: string, amountCts: number, label: string, dueDate?: Date) => {
+    const draft = await prisma.facture.create({
+      data: { userId, clientId, number, status: "DRAFT", amountCts, currency: "CHF", lines: { create: [{ label, quantityMilli: 1000, unitPriceCts: amountCts, unit: "flat" }] } },
+    });
+    await prisma.facture.update({ where: { id: draft.id }, data: { status: "SENT", issuedAt: new Date(), ...(dueDate ? { dueDate } : {}) } });
+    return draft.id;
+  };
+  await issue(userA, clientA.id, `F-2041-${runId}`, 120000, "Audit Alpha", new Date(Date.now() - 5 * 86_400_000));
+  invoiceB = await issue(userB, clientB.id, `F-2042-${runId}`, 990000, "Mission confidentielle");
+  await prisma.session.create({ data: { userId: userA, tokenHash: createHash("sha256").update(sessionA).digest("hex"), expiresAt: new Date(Date.now() + 3_600_000) } });
+
+  app = buildApp();
+  await app.listen({ port, host: "127.0.0.1" });
+});
+
+after(async () => {
+  if (app) await app.close();
+  if (enabled) {
+    await prisma.oAuthClient.deleteMany({ where: { clientId: { in: clientIdsCreated } } });
+    await deleteIntegrationTenants(prisma, [userA, userB].filter(Boolean));
+  }
+  await prisma.$disconnect();
+});
+
+const cookie = () => ({ cookie: `otabill_session=${sessionA}` });
+
+// Ce que fait la page de consentement : lire la demande, puis l'approuver.
+async function consent(authorizationUrl: URL, approve = true, scopes?: string[]) {
+  const params = Object.fromEntries(authorizationUrl.searchParams);
+  const shown = await fetch(`${baseUrl}/api/oauth/authorize?${authorizationUrl.searchParams}`, { headers: cookie() });
+  assert.equal(shown.status, 200);
+  const screen = await shown.json() as { outcome: string; client?: { name: string }; redirectTarget?: string };
+  assert.equal(screen.outcome, "ok", JSON.stringify(screen));
+  const decided = await fetch(`${baseUrl}/api/oauth/authorize`, {
+    method: "POST",
+    headers: { ...cookie(), "content-type": "application/json" },
+    body: JSON.stringify({ approve, params, ...(scopes ? { scopes } : {}) }),
+  });
+  assert.equal(decided.status, 200);
+  const { redirectTo } = await decided.json() as { redirectTo: string };
+  return { screen, redirect: new URL(redirectTo) };
+}
+
+function provider() {
+  const store: { client?: any; tokens?: any; verifier?: string; authorizationUrl?: URL } = {};
+  const oauth: OAuthClientProvider = {
+    get redirectUrl() { return REDIRECT; },
+    get clientMetadata() {
+      return { client_name: "Client de test MCP", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
+    },
+    clientInformation: () => store.client,
+    saveClientInformation: (info) => { store.client = info; clientIdsCreated.push(info.client_id); },
+    tokens: () => store.tokens,
+    saveTokens: (tokens) => { store.tokens = tokens; },
+    redirectToAuthorization: (url) => { store.authorizationUrl = url; },
+    saveCodeVerifier: (verifier) => { store.verifier = verifier; },
+    codeVerifier: () => store.verifier!,
+  };
+  return { oauth, store };
+}
+
+async function connect(scopes?: string[]) {
+  const { oauth, store } = provider();
+  const first = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { authProvider: oauth });
+  const probe = new Client({ name: "otabill-integration", version: "1.0.0" });
+  await assert.rejects(probe.connect(first), UnauthorizedError);
+  assert.ok(store.authorizationUrl, "le client doit avoir été envoyé vers l'écran de consentement");
+  assert.equal(store.authorizationUrl.origin + store.authorizationUrl.pathname, `${baseUrl}/oauth/authorize`);
+  const { screen, redirect } = await consent(store.authorizationUrl, true, scopes);
+  assert.equal(redirect.searchParams.get("iss"), baseUrl);
+  await first.finishAuth(redirect.searchParams.get("code")!);
+
+  const client = new Client({ name: "otabill-integration", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { authProvider: oauth }));
+  return { client, store, screen };
+}
+
+const textOf = (result: any) => (result.content as Array<{ type: string; text: string }>).map((item) => item.text).join("\n");
+
+async function rawMcp(token: string | null, body: unknown = { jsonrpc: "2.0", id: 1, method: "tools/list" }) {
+  return fetch(`${baseUrl}/mcp`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+}
+
+async function tokenRequest(fields: Record<string, string>) {
+  const response = await fetch(`${baseUrl}/api/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields) });
+  return { status: response.status, body: await response.json() as any, headers: response.headers };
+}
+
+integration("an unauthenticated MCP request is challenged with the discovery metadata", async () => {
+  const response = await rawMcp(null);
+  assert.equal(response.status, 401);
+  const challenge = response.headers.get("www-authenticate") ?? "";
+  assert.match(challenge, new RegExp(`resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"`));
+  const metadata = await (await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`)).json() as any;
+  assert.equal(metadata.resource, `${baseUrl}/mcp`);
+  assert.deepEqual(metadata.authorization_servers, [baseUrl]);
+  const server = await (await fetch(`${baseUrl}/.well-known/oauth-authorization-server`)).json() as any;
+  assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
+  assert.equal((await rawMcp("otb_at_not-a-real-token")).status, 401);
+  assert.equal((await fetch(`${baseUrl}/mcp`)).status, 405);
+});
+
+integration("the consent screen requires an OtaBill session and never redirects to an unregistered address", async () => {
+  const { oauth, store } = provider();
+  await assert.rejects(new Client({ name: "probe", version: "1" }).connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), { authProvider: oauth })), UnauthorizedError);
+  const url = store.authorizationUrl!;
+  assert.equal((await fetch(`${baseUrl}/api/oauth/authorize?${url.searchParams}`)).status, 401);
+  const anonymous = await fetch(`${baseUrl}/api/oauth/authorize`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ approve: true, params: Object.fromEntries(url.searchParams) }) });
+  assert.equal(anonymous.status, 401);
+  // Un site tiers ne peut pas approuver à la place de l'utilisateur (CSRF).
+  const forged = await fetch(`${baseUrl}/api/oauth/authorize`, { method: "POST", headers: { ...cookie(), origin: "https://evil.example", "content-type": "application/json" }, body: JSON.stringify({ approve: true, params: Object.fromEntries(url.searchParams) }) });
+  assert.equal(forged.status, 403);
+
+  const hijacked = new URLSearchParams(url.searchParams);
+  hijacked.set("redirect_uri", "https://evil.example/callback");
+  const refused = await (await fetch(`${baseUrl}/api/oauth/authorize?${hijacked}`, { headers: cookie() })).json() as any;
+  assert.equal(refused.outcome, "invalid");
+  assert.equal(refused.redirectTo, undefined);
+
+  const denied = await consent(url, false);
+  assert.equal(denied.redirect.searchParams.get("error"), "access_denied");
+  assert.equal(denied.redirect.searchParams.get("code"), null);
+});
+
+integration("the official MCP client connects through OAuth and only ever sees its own tenant", async () => {
+  const { client, screen } = await connect();
+  assert.equal(screen.client?.name, "Client de test MCP");
+  assert.equal(screen.redirectTarget, "127.0.0.1:53682");
+  assert.equal(client.getServerVersion()?.name, "otabill");
+  assert.match(client.getInstructions() ?? "", /propose_/);
+
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+    "get_account_summary", "get_document", "list_invoices", "list_quotes", "propose_invoice_from_quote",
+    "propose_invoice_reminder", "propose_quote", "search_clients", "search_price_history",
+  ]);
+  assert.equal(tools.find((tool) => tool.name === "list_invoices")?.annotations?.readOnlyHint, true);
+  assert.equal(tools.find((tool) => tool.name === "propose_quote")?.annotations?.readOnlyHint, false);
+  assert.ok(tools.every((tool) => tool.annotations?.destructiveHint === false));
+
+  const clients = textOf(await client.callTool({ name: "search_clients", arguments: {} }));
+  assert.match(clients, /Atelier Alpha/);
+  assert.doesNotMatch(clients, /Bureau Secret/);
+  assert.doesNotMatch(clients, /integration\.test/, "aucun email ne sort par MCP");
+
+  const invoices = textOf(await client.callTool({ name: "list_invoices", arguments: { status: "en retard" } }));
+  assert.match(invoices, new RegExp(`F-2041-${runId}`));
+  assert.doesNotMatch(invoices, /F-2042/);
+
+  const foreign = await client.callTool({ name: "get_document", arguments: { type: "invoice", id: invoiceB } });
+  assert.equal(foreign.isError, true);
+  assert.doesNotMatch(textOf(foreign), /confidentielle/);
+  const foreignByNumber = await client.callTool({ name: "get_document", arguments: { type: "invoice", number: `F-2042-${runId}` } });
+  assert.equal(foreignByNumber.isError, true);
+  const foreignReminder = await client.callTool({ name: "propose_invoice_reminder", arguments: { invoiceId: invoiceB } });
+  assert.equal(foreignReminder.isError, true);
+
+  const invalid = await client.callTool({ name: "list_quotes", arguments: { limit: 9999 } });
+  assert.equal(invalid.isError, true);
+
+  const before = await prisma.devis.count({ where: { userId: userA } });
+  const proposal = textOf(await client.callTool({ name: "propose_quote", arguments: { title: "Refonte du site", lines: [{ label: "Maquettes", quantity: 2, unitPrice: 800 }] } }));
+  const link = proposal.match(new RegExp(`${baseUrl}/devis/nouveau\\?brouillon=([a-z0-9]+)`));
+  assert.ok(link, proposal);
+  assert.equal(await prisma.devis.count({ where: { userId: userA } }), before, "une proposition ne crée aucun devis");
+  const draft = await prisma.aiDraft.findUniqueOrThrow({ where: { id: link[1] } });
+  assert.equal(draft.userId, userA);
+  assert.equal(Number(draft.totalAmount), 1600);
+  await client.close();
+
+  const granted = await (await fetch(`${baseUrl}/api/oauth/grants`, { headers: cookie() })).json() as any[];
+  assert.ok(granted.some((grant) => grant.clientName === "Client de test MCP" && grant.lastUsedAt));
+});
+
+integration("the user can grant read-only access on the consent screen, never more than requested", async () => {
+  const { client } = await connect(["otabill:read", "otabill:admin"]);
+  const { tools } = await client.listTools();
+  assert.equal(tools.length, 6);
+  assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint === true));
+  const refused = await client.callTool({ name: "propose_quote", arguments: { title: "Test", lines: [{ label: "A", quantity: 1, unitPrice: 1 }] } });
+  assert.equal(refused.isError, true);
+  assert.match(textOf(refused), /otabill:propose/);
+  await client.close();
+});
+
+integration("refresh tokens rotate, and revoking a connection cuts access at once", async () => {
+  const { store } = await connect();
+  const first = store.tokens as { access_token: string; refresh_token: string };
+  assert.equal((await rawMcp(first.access_token)).status, 200);
+
+  const rotated = await tokenRequest({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: store.client.client_id });
+  assert.equal(rotated.status, 200, JSON.stringify(rotated.body));
+  assert.equal(rotated.headers.get("cache-control"), "no-store");
+  assert.notEqual(rotated.body.refresh_token, first.refresh_token);
+  assert.equal((await rawMcp(first.access_token)).status, 401, "l'ancien jeton d'accès s'arrête à la rotation");
+  assert.equal((await rawMcp(rotated.body.access_token)).status, 200);
+
+  const replay = await tokenRequest({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: store.client.client_id });
+  assert.equal(replay.status, 400);
+  assert.equal(replay.body.error, "invalid_grant");
+  const wrongClient = await tokenRequest({ grant_type: "refresh_token", refresh_token: rotated.body.refresh_token, client_id: "otb_client_other" });
+  assert.equal(wrongClient.body.error, "invalid_grant");
+
+  // Rejeu hors délai de grâce : traité comme un vol, toute l'autorisation tombe.
+  const grant = await prisma.oAuthGrant.findFirstOrThrow({ where: { userId: userA, tokens: { some: { rotatedAt: { not: null } } } }, orderBy: { createdAt: "desc" } });
+  await prisma.oAuthToken.updateMany({ where: { grantId: grant.id, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 10 * 60_000) } });
+  await tokenRequest({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: store.client.client_id });
+  assert.equal((await rawMcp(rotated.body.access_token)).status, 401);
+
+  const second = await connect();
+  const tokens = second.store.tokens as { access_token: string; refresh_token: string };
+  const grants = await (await fetch(`${baseUrl}/api/oauth/grants`, { headers: cookie() })).json() as Array<{ id: string }>;
+  assert.ok(grants.length >= 1);
+  for (const item of grants) {
+    assert.equal((await fetch(`${baseUrl}/api/oauth/grants/${item.id}`, { method: "DELETE", headers: cookie() })).status, 204);
+  }
+  assert.equal((await rawMcp(tokens.access_token)).status, 401);
+  const afterRevoke = await tokenRequest({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: second.store.client.client_id });
+  assert.equal(afterRevoke.body.error, "invalid_grant");
+  await second.client.close().catch(() => undefined);
+});
+
+integration("an authorization code is single-use, bound to PKCE, and a suspended account loses access", async () => {
+  const registered = await (await fetch(`${baseUrl}/api/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Client PKCE", redirect_uris: [REDIRECT], token_endpoint_auth_method: "client_secret_post" }) })).json() as any;
+  clientIdsCreated.push(registered.client_id);
+  assert.equal(registered.token_endpoint_auth_method, "none");
+  assert.equal(registered.client_secret, undefined);
+
+  const authorize = async () => {
+    const verifier = randomBytes(40).toString("base64url");
+    const url = new URL(`${baseUrl}/oauth/authorize`);
+    url.search = new URLSearchParams({
+      response_type: "code", client_id: registered.client_id, redirect_uri: REDIRECT, state: "s-1",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256", resource: `${baseUrl}/mcp`,
+    }).toString();
+    const { redirect } = await consent(url);
+    assert.equal(redirect.searchParams.get("state"), "s-1");
+    return { code: redirect.searchParams.get("code")!, verifier };
+  };
+
+  const wrong = await authorize();
+  const badVerifier = await tokenRequest({ grant_type: "authorization_code", code: wrong.code, client_id: registered.client_id, redirect_uri: REDIRECT, code_verifier: randomBytes(40).toString("base64url") });
+  assert.equal(badVerifier.body.error, "invalid_grant");
+
+  const good = await authorize();
+  const exchange = { grant_type: "authorization_code", code: good.code, client_id: registered.client_id, redirect_uri: REDIRECT, code_verifier: good.verifier };
+  const issued = await tokenRequest(exchange);
+  assert.equal(issued.status, 200, JSON.stringify(issued.body));
+  assert.equal((await rawMcp(issued.body.access_token)).status, 200);
+  assert.equal(await prisma.oAuthToken.count({ where: { OR: [{ accessHash: issued.body.access_token }, { refreshHash: issued.body.refresh_token }] } }), 0, "aucun jeton en clair en base");
+  const replayed = await tokenRequest(exchange);
+  assert.equal(replayed.body.error, "invalid_grant");
+  assert.equal((await rawMcp(issued.body.access_token)).status, 401, "rejouer un code révoque l'autorisation qu'il avait créée");
+
+  const badResource = new URL(`${baseUrl}/oauth/authorize`);
+  badResource.search = new URLSearchParams({ response_type: "code", client_id: registered.client_id, redirect_uri: REDIRECT, code_challenge: "a".repeat(43), code_challenge_method: "S256", resource: "https://other.example/mcp" }).toString();
+  const target = await (await fetch(`${baseUrl}/api/oauth/authorize?${badResource.searchParams}`, { headers: cookie() })).json() as any;
+  assert.equal(new URL(target.redirectTo).searchParams.get("error"), "invalid_target");
+
+  const live = await authorize();
+  const active = await tokenRequest({ grant_type: "authorization_code", code: live.code, client_id: registered.client_id, redirect_uri: REDIRECT, code_verifier: live.verifier });
+  assert.equal((await rawMcp(active.body.access_token)).status, 200);
+  const revoked = await fetch(`${baseUrl}/api/oauth/revoke`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: active.body.refresh_token }) });
+  assert.equal(revoked.status, 200);
+  assert.equal((await rawMcp(active.body.access_token)).status, 401);
+
+  const last = await authorize();
+  const suspended = await tokenRequest({ grant_type: "authorization_code", code: last.code, client_id: registered.client_id, redirect_uri: REDIRECT, code_verifier: last.verifier });
+  assert.equal((await rawMcp(suspended.body.access_token)).status, 200);
+  await prisma.user.update({ where: { id: userA }, data: { status: "SUSPENDED" } });
+  assert.equal((await rawMcp(suspended.body.access_token)).status, 401);
+  const refresh = await tokenRequest({ grant_type: "refresh_token", refresh_token: suspended.body.refresh_token, client_id: registered.client_id });
+  assert.equal(refresh.body.error, "invalid_grant");
+  await prisma.user.update({ where: { id: userA }, data: { status: "ACTIVE" } });
+});

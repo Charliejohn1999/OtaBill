@@ -126,6 +126,17 @@ export function resolveAttachmentStorageBackend(env: NodeJS.ProcessEnv = process
   return backend as "postgres";
 }
 
+// Connexion MCP : fermée par défaut en production (comme l'inscription), pour
+// que l'ouverture d'un accès par jeton reste une décision explicite.
+export function resolveMcpEnabled(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const value = env.MCP_ENABLED?.trim().toLowerCase();
+  if (!value) return environment !== "production";
+  if (!["1", "true", "0", "false"].includes(value)) {
+    throw new Error("MCP_ENABLED must be 'true' or 'false'");
+  }
+  return value === "1" || value === "true";
+}
+
 function firstCorsOrigin(origin: string) {
   if (origin === "*") return "http://localhost:5173";
   return origin.split(",")[0]?.trim() || "http://localhost:5173";
@@ -197,6 +208,8 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL ?? "",
   remindersWorkerEnabled: process.env.REMINDERS_WORKER_ENABLED === "1",
   remindersCron: process.env.REMINDERS_CRON ?? "0 * * * *",
+  mcpEnabled: resolveMcpEnabled(),
+  mcpRateLimitMax: positiveIntegerEnvNumber("MCP_RATE_LIMIT_MAX", 120),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
   googleRedirectUri: process.env.GOOGLE_REDIRECT_URI ?? "",

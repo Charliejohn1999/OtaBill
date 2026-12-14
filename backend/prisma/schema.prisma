@@ -101,6 +101,8 @@ model User {
   publicDocumentAccesses PublicDocumentAccess[]
   documentEvents         DocumentEvent[]
   documentCounters       DocumentCounter[]
+  oauthGrants            OAuthGrant[]
+  oauthCodes             OAuthAuthorizationCode[]
 
   @@index([role])
   @@index([status])
@@ -746,3 +748,73 @@ model VatRateSchedule {
   @@index([country, code, validFrom])
 }
 
+
+// Connexion MCP (docs/mcp.md) : serveur d'autorisation OAuth 2.1 intégré.
+// Les clients s'enregistrent eux-mêmes (RFC 7591), sans secret : ce sont des
+// clients publics protégés par PKCE. Aucun jeton n'est stocké en clair.
+model OAuthClient {
+  id           String                   @id @default(cuid())
+  clientId     String                   @unique
+  name         String
+  clientUri    String?
+  redirectUris String[]
+  createdAt    DateTime                 @default(now())
+  grants       OAuthGrant[]
+  codes        OAuthAuthorizationCode[]
+
+  @@index([createdAt])
+}
+
+// Une autorisation accordée par un utilisateur à un client : c'est la ligne
+// « application connectée » des réglages. La révoquer coupe tous ses jetons.
+model OAuthGrant {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId   String
+  client     OAuthClient  @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  scope      String
+  createdAt  DateTime     @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  tokens     OAuthToken[]
+
+  @@index([userId, revokedAt])
+  @@index([clientId])
+}
+
+model OAuthAuthorizationCode {
+  id            String      @id @default(cuid())
+  codeHash      String      @unique
+  clientId      String
+  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  redirectUri   String
+  scope         String
+  codeChallenge String
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  // Autorisation née de ce code : rejouer le code la révoque.
+  grantId       String?
+  createdAt     DateTime    @default(now())
+
+  @@index([expiresAt])
+}
+
+// Une paire jeton d'accès / jeton de rafraîchissement. Le rafraîchissement
+// est à usage unique : le rejouer après rotation révoque toute l'autorisation.
+model OAuthToken {
+  id               String     @id @default(cuid())
+  grantId          String
+  grant            OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  accessHash       String     @unique
+  refreshHash      String     @unique
+  accessExpiresAt  DateTime
+  refreshExpiresAt DateTime
+  rotatedAt        DateTime?
+  createdAt        DateTime   @default(now())
+
+  @@index([grantId])
+  @@index([refreshExpiresAt])
+}
