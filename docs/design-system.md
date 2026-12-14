@@ -11,13 +11,13 @@ L'application connectée n'utilise plus le teal ni le violet Aurora. Les valeurs
 | Rôle | Jeton | Clair | Usage |
 |---|---|---|---|
 | Encre | `--text-strong`, `--ink` | `#0E1F3D` | Titres, texte fort, sélection de navigation |
-| Action principale | `--brand` | `#DA291C` (rouge suisse) | Un seul bouton rouge par écran |
+| Action principale | `--brand` | `#0E7C5A` (vert sapin ; `#17A374` en sombre) | Un seul bouton vert par écran |
 | Sélection | `--selected`, `--brand-subtle` | `#FFF6DB` | Ligne sélectionnée, compteur « À traiter » (`--ball` `#FFB800`) |
 | Panneau | `--panel-bg`, `--grid-line` | `#FBFCFE`, `#EAF0F6` | Fond quadrillé du panneau de contenu (`.shell-panel`) |
 | Pastilles | `--pill-{red,green,yellow,blue,gray}-{bg,fg}` | tons doux | Groupes de statut et actions de ligne (`.pill--late/ok/wait/info`) |
-| Salutation | `--hello-grad` | rouge vers ambre | Deuxième ligne de la salutation de l'accueil uniquement |
+| Salutation | `--hello-grad` | vert sapin vers vert tendre | Deuxième ligne de la salutation de l'accueil uniquement |
 
-Règles : le rouge reste l'action principale ; une pastille dit un statut (rouge en retard, vert à facturer ou payé, jaune en attente, bleu envoyé, gris brouillon) ; pas de dégradé décoratif ailleurs que sur la salutation et l'orbe Otarie.
+Règles : le vert sapin est l'action principale et la couleur de la marque (logo, favicon, landing, connexion) ; le rouge ne sert plus qu'à l'état « en retard » et aux actions destructrices. Un statut se lit par un petit carré de 8 px aux coins à peine arrondis suivi d'un libellé en encre (`src/styles/status.css`), jamais par une pastille à fond coloré ; les boutons de prochaine étape sont neutres, à filet fin. Le mode sombre est neutre (graphite `#101011`, cartes `#171718`), sans bleu ; pas de dégradé décoratif ailleurs que sur la salutation et l'orbe Otarie.
 
 Les primitives teal ci-dessous restent dans le Design System mais ne sont plus branchées sur `--brand`.
 

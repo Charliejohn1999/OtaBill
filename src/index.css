@@ -7,12 +7,12 @@
 @tailwind utilities;
 
 /* ─── Jetons « File » (déc. 2026) ───
-   Fond blanc, encre marine, lignes fines. Le rouge suisse est réservé à
+   Fond blanc, encre marine, lignes fines. Le vert sapin est réservé à
    l'action principale, le jaune de la balle marque la sélection. */
 :root, .otb-ds-scope {
   --ota-navy-950:#0A1730; --ota-navy-900:#0E1F3D; --ota-navy-800:#122A50;
   --ota-electric:#2E6BFF; --ota-sky:#39A9FF;
-  --ink:#0E1F3D; --swiss-red:#DA291C; --ball:#FFB800;
+  --ink:#0E1F3D; --pine:#0E7C5A; --ball:#FFB800;
   --success:#1E9E6A; --success-fg:#12704A; --success-subtle:rgba(30,158,106,.12);
   --warning:#FFB800; --warning-fg:#8A6A00; --warning-subtle:#FFF6DB;
   --danger:#DA291C; --danger-fg:#B92015; --danger-subtle:rgba(218,41,28,.09);
@@ -26,17 +26,17 @@
   --pill-red-bg:#FFE3DE; --pill-red-fg:#A1200F; --pill-green-bg:#D5F4E4; --pill-green-fg:#0E6A44;
   --pill-yellow-bg:#FFEFC0; --pill-yellow-fg:#7A5A00; --pill-blue-bg:#DCE8FF; --pill-blue-fg:#1F4BB5;
   --pill-gray-bg:#EDF1F6; --pill-gray-fg:#44536B;
-  --hello-grad:linear-gradient(90deg,#DA291C 0%,#F2701D 55%,#F5A300 100%);
+  --hello-grad:linear-gradient(90deg,#0B6A4C 0%,#1FA971 55%,#8CCB4A 100%);
   --glass-bg:#FFFFFF; --glass-bg-2:#F3F6FA; --glass-border:#E4EAF1; --glass-blur:0px;
   --card-bg:#FFFFFF; --card-border:#E4EAF1;
   --glass-shadow:0 1px 2px rgba(14,31,61,.05);
   --hairline:#E4EAF1; --chip-bg:#F3F6FA; --chip-border:#E4EAF1;
-  --brand:#DA291C; --brand-hover:#BC2016; --brand-active:#A31C13;
+  --brand:#0E7C5A; --brand-hover:#0B6A4C; --brand-active:#095A41;
   --brand-subtle:#FFF6DB; --brand-subtle-2:#FFEDB8; --brand-border:#F2D27A; --brand-fg:#0E1F3D; --on-brand:#FFFFFF;
   --ring:rgba(14,31,61,.28);
-  --ai-from:#DA291C; --ai-to:#EA5F51; --ai-grad:linear-gradient(135deg,#DA291C,#EA5F51);
-  --ai-grad-soft:linear-gradient(135deg,#FDF1EF,#FDF1EF); --ai-glow:0 0 0 1px rgba(218,41,28,.16); --ai-fg:#B92015;
-  --accent-from:#DA291C; --accent-to:#DA291C; --accent-solid:#DA291C;
+  --ai-from:#0E7C5A; --ai-to:#1FA971; --ai-grad:linear-gradient(135deg,#0E7C5A,#1FA971);
+  --ai-grad-soft:linear-gradient(135deg,#EEF8F3,#EEF8F3); --ai-glow:0 0 0 1px rgba(14,124,90,.16); --ai-fg:#0B6A4C;
+  --accent-from:#0E7C5A; --accent-to:#0E7C5A; --accent-solid:#0E7C5A;
   --accent-grad:linear-gradient(135deg,var(--accent-from),var(--accent-to));
   --accent-fg:#0E1F3D; --accent-glow:transparent; --accent-soft:rgba(14,31,61,.07);
   --pad:22px; --gap:18px; --ih:34px; --radius:12px; --radius-sm:9px;
@@ -45,26 +45,26 @@
   --ease:cubic-bezier(.22,1,.36,1); --spring:cubic-bezier(.34,1.32,.5,1);
 }
 [data-theme="dark"], [data-theme="dark"] .otb-ds-scope {
-  --ink:#EDF2F8;
-  --bg-app:#0B1629; --bg-app-2:#08111F; --bg-subtle:#08111F;
-  --surface-raised:#111F38; --surface-sunken:#08111F; --surface-hover:rgba(255,255,255,.05); --surface-active:rgba(255,255,255,.09);
-  --text-strong:#EDF2F8; --text-body:#C9D3E2; --text-muted:#93A3BB; --text-subtle:#61728D; --text-link:#EDF2F8;
+  --ink:#F2F2F3;
+  --bg-app:#101011; --bg-app-2:#0A0A0B; --bg-subtle:#0A0A0B;
+  --surface-raised:#1A1A1C; --surface-sunken:#0A0A0B; --surface-hover:rgba(255,255,255,.05); --surface-active:rgba(255,255,255,.09);
+  --text-strong:#F2F2F3; --text-body:#CFCFD3; --text-muted:#9C9CA3; --text-subtle:#6B6B72; --text-link:#F2F2F3;
   --border-strong:rgba(255,255,255,.16); --border-subtle:rgba(255,255,255,.06); --divider:rgba(255,255,255,.08);
-  --side-bg:#0B1629; --selected:rgba(255,184,0,.11); --kbd-bg:rgba(255,255,255,.09);
-  --panel-bg:#0D1A30; --grid-line:rgba(255,255,255,.045);
+  --side-bg:#101011; --selected:rgba(255,184,0,.11); --kbd-bg:rgba(255,255,255,.09);
+  --panel-bg:#131314; --grid-line:rgba(255,255,255,.045);
   --pill-red-bg:rgba(218,41,28,.22); --pill-red-fg:#FF9A8E; --pill-green-bg:rgba(30,158,106,.22); --pill-green-fg:#6FDDAE;
   --pill-yellow-bg:rgba(255,184,0,.18); --pill-yellow-fg:#FFD15C; --pill-blue-bg:rgba(62,111,216,.26); --pill-blue-fg:#9DBBFA;
-  --pill-gray-bg:rgba(255,255,255,.08); --pill-gray-fg:#B4C0D3;
-  --hello-grad:linear-gradient(90deg,#FF6A5C 0%,#FF9A45 55%,#FFC93C 100%);
-  --glass-bg:#0B1629; --glass-bg-2:#08111F; --glass-border:rgba(255,255,255,.08);
+  --pill-gray-bg:rgba(255,255,255,.08); --pill-gray-fg:#BDBDC2;
+  --hello-grad:linear-gradient(90deg,#3DD39A 0%,#7BE0A6 55%,#C8EC7A 100%);
+  --glass-bg:#101011; --glass-bg-2:#0A0A0B; --glass-border:rgba(255,255,255,.08);
   --glass-shadow:0 1px 2px rgba(0,0,0,.3);
   --hairline:rgba(255,255,255,.08); --chip-bg:rgba(255,255,255,.06); --chip-border:rgba(255,255,255,.08);
-  --card-bg:#0F1C33; --card-border:rgba(255,255,255,.08);
-  --brand:#DA291C; --brand-hover:#E5392C; --brand-active:#BC2016;
-  --brand-subtle:rgba(255,184,0,.11); --brand-subtle-2:rgba(255,184,0,.18); --brand-border:rgba(255,184,0,.35); --brand-fg:#EDF2F8; --on-brand:#FFFFFF;
-  --ring:rgba(237,242,248,.35);
-  --ai-grad-soft:linear-gradient(135deg,rgba(218,41,28,.14),rgba(218,41,28,.14)); --ai-fg:#FF8A7E;
-  --accent-fg:#EDF2F8; --accent-soft:rgba(255,255,255,.08);
+  --card-bg:#171718; --card-border:rgba(255,255,255,.08);
+  --brand:#17A374; --brand-hover:#1FB683; --brand-active:#0E7C5A;
+  --brand-subtle:rgba(255,184,0,.11); --brand-subtle-2:rgba(255,184,0,.18); --brand-border:rgba(255,184,0,.35); --brand-fg:#F2F2F3; --on-brand:#FFFFFF;
+  --ring:rgba(242,242,243,.35);
+  --ai-grad-soft:linear-gradient(135deg,rgba(23,163,116,.16),rgba(23,163,116,.16)); --ai-fg:#5FD3A2;
+  --accent-fg:#F2F2F3; --accent-soft:rgba(255,255,255,.08);
   --success-fg:#5FD3A2; --success-subtle:rgba(30,158,106,.18);
   --warning-fg:#FFCF5C; --warning-subtle:rgba(255,184,0,.14);
   --danger-fg:#FF8A7E; --danger-subtle:rgba(218,41,28,.18);

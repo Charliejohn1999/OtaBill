@@ -79,9 +79,9 @@ export function OtarieOrb({ size = 40, state = "idle" }) {
       <svg width={size} height={size} viewBox="0 0 64 64" style={{ display: "block", position: "relative", zIndex: 1 }}>
         <defs>
           <radialGradient id={"og" + uid} cx=".35" cy=".3" r=".85">
-            <stop offset="0" stopColor="#FFC2A1"/>
-            <stop offset=".5" stopColor="#F0553A"/>
-            <stop offset="1" stopColor="#DA291C"/>
+            <stop offset="0" stopColor="#B9F0D2"/>
+            <stop offset=".5" stopColor="#1FA971"/>
+            <stop offset="1" stopColor="#0E7C5A"/>
           </radialGradient>
           <radialGradient id={"oh" + uid} cx=".32" cy=".26" r=".5">
             <stop offset="0" stopColor="#fff" stopOpacity=".9"/><stop offset="1" stopColor="#fff" stopOpacity="0"/>

@@ -39,7 +39,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Actions secondaires dans un menu « … » (`RowActionsMenu`) : Dupliquer, Telecharger le PDF, Supprimer en dernier et en rouge
 - Onglets de statut : chaque onglet charge ses pages cote serveur (`/page?status=`), fusionnees dans la liste globale ; « En retard » suit la meme definition que le tableau de bord (`backend/src/domain/followUp.ts`), « Emise » et « Envoyee » excluent les factures en retard
 - Vue « Tous » groupée par statut, du plus urgent au moins urgent (factures : En retard, À encaisser, Brouillons, Payées ; devis : À facturer, En attente de réponse, Brouillons, Refusés) ; chaque groupe se replie et affiche le total de ses documents affichés, par devise
-- Colonne « Prochaine étape » : une pastille par ligne lance l'action suivante (Relancer, Encaisser ouvre la saisie du paiement, Facturer, Terminer)
+- Colonne « Prochaine étape » : un bouton neutre par ligne lance l'action suivante (Relancer, Encaisser ouvre la saisie du paiement, Facturer, Terminer)
 - Clavier : flèches ou J/K pour parcourir, Entrée pour ouvrir, A pour la prochaine étape, X pour cocher, C pour créer
 - Actions en masse : `BulkActionBar` en bas de l'ecran
 - Recherche globale : `SearchPanel` (Cmd+K / Ctrl+K), overlay z-90
@@ -67,8 +67,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 
 - Chiffres serveur (`/api/dashboard/summary`) sur tout le compte, jamais sur les seuls documents charges ; le suivi financier affiche les memes totaux que le tableau de bord
 - Accueil « À traiter » (`Dashboard.jsx`, `src/styles/home.css`) : salutation et orbe Otarie IA, trois chiffres (à encaisser avec la part en retard, chiffre d'affaires encaissé, devis en attente), puis la liste groupée par statut avec une pastille de groupe : En retard (factures, les plus anciennes d'abord), À facturer (devis acceptés sans facture), Sans réponse (devis envoyés qui expirent sous 7 jours ou ont expiré) ; 3 lignes par groupe, « Tout voir » ouvre la liste filtrée
-- Chaque ligne porte son action en pastille avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1240 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
-- « Activité récente » : cinq derniers mouvements, statut en pastille
+- Chaque ligne porte son action en bouton neutre avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1240 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
+- « Activité récente » : cinq derniers mouvements, statut en petit carré de couleur et libellé
 - Plus de graphique ni de pipeline sur l'accueil : ils vivent dans le suivi financier
 - Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 

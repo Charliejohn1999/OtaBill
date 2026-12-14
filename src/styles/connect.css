@@ -7,12 +7,12 @@
    =========================================================================== */
 
 .otb-connect, .otb-capps {
-  --swiss-400:#EA5F51; --swiss-500:#DA291C; --swiss-600:#BC2016;
-  --c-brand:var(--swiss-500);
-  --c-brand-hover:var(--swiss-600);
-  --c-brand-fg:var(--swiss-600);
+  --pine-400:#1FA971; --pine-500:#0E7C5A; --pine-600:#0B6A4C;
+  --c-brand:var(--pine-500);
+  --c-brand-hover:var(--pine-600);
+  --c-brand-fg:var(--pine-600);
   --c-on-brand:#FFFFFF;
-  --c-ring:rgba(218,41,28,.28);
+  --c-ring:rgba(14,124,90,.28);
   --c-mono:ui-monospace, 'Geist Mono', SFMono-Regular, Menlo, monospace;
 }
 .otb-connect {
@@ -44,12 +44,12 @@
   --c-line:rgba(255,255,255,.10);
   --c-line-strong:rgba(255,255,255,.24);
   --c-soft:rgba(255,255,255,.05);
-  --c-brand-fg:var(--swiss-400);
+  --c-brand-fg:var(--pine-400);
   --c-ring:rgba(234,95,81,.35);
   --c-toggle-on:#F4F4F5;
   --c-toggle-knob:#111214;
 }
-[data-theme="dark"] .otb-capps { --c-brand-fg:var(--swiss-400); --c-ring:rgba(234,95,81,.35); }
+[data-theme="dark"] .otb-capps { --c-brand-fg:var(--pine-400); --c-ring:rgba(234,95,81,.35); }
 
 :where(.otb-connect, .otb-capps) *, :where(.otb-connect, .otb-capps) *::before, :where(.otb-connect, .otb-capps) *::after { box-sizing:border-box }
 :where(.otb-connect, .otb-capps) :where(button) { font:inherit; color:inherit; background:none; border:0; cursor:pointer }
