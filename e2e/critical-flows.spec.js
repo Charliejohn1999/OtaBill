@@ -183,3 +183,32 @@ test("parcours payant critique, isolation tenant et erreur QR contrôlée", asyn
     await outsiderApi.dispose();
   }
 });
+
+// Régression : la fiche d'un client restait vide (ordre des hooks rompu une
+// fois les données chargées). Aucun test n'ouvrait cet écran.
+test("la fiche d'un client s'affiche depuis la liste", async ({ page }) => {
+  const { owner, password } = fixture();
+  const ownerApi = await authenticatedApi(owner.email, password);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    const client = await json(await ownerApi.post("/api/clients", {
+      data: { name: "Fiche Visible SA", email: "contact@fiche-visible.test", city: "Lausanne", country: "CH" },
+    }), 201);
+
+    await page.goto("/connexion");
+    await page.locator("#otb-auth-email").fill(owner.email);
+    await page.locator("#otb-auth-password").fill(password);
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+    await expect(page.getByText("Vues rapides")).toBeVisible();
+
+    await page.goto("/clients");
+    await page.getByRole("button", { name: "Fiche Visible SA", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${client.id}$`));
+    await expect(page.getByRole("button", { name: "Nouveau devis" }).first()).toBeVisible();
+    await expect(page.getByText("contact@fiche-visible.test")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await ownerApi.dispose();
+  }
+});

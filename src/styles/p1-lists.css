@@ -995,3 +995,23 @@
 .otb-steps li[data-state="current"] i { border-color: var(--text-strong); background: var(--text-strong); color: var(--bg-app); }
 .otb-steps li[data-state="done"] { color: var(--success-fg); }
 .otb-steps li[data-state="done"] i { border-color: var(--pill-green-bg); background: var(--pill-green-bg); }
+
+/* Écrans d'ordinateur étroits (fenêtre réduite, portable) : la table reste une
+   table, avec moins de colonnes. La date d'abord, puis le statut, que le
+   groupe ou l'onglet disent déjà. */
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .otb-doc-desktop--factures { display: block; }
+  .otb-doc-mobile--factures { display: none; }
+  .otb-doc-row--devis, .otb-doc-head--devis, .otb-doc-row--factures, .otb-doc-head--factures {
+    grid-template-columns: 32px minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, .9fr) 124px 118px 40px;
+  }
+  .otb-doc-row--devis > :nth-child(4), .otb-doc-head--devis > :nth-child(4),
+  .otb-doc-row--factures > :nth-child(4), .otb-doc-head--factures > :nth-child(4) { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .otb-doc-row--devis, .otb-doc-head--devis, .otb-doc-row--factures, .otb-doc-head--factures {
+    grid-template-columns: 32px minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, .9fr) 118px 40px;
+  }
+  .otb-doc-row--devis > :nth-child(6), .otb-doc-head--devis > :nth-child(6),
+  .otb-doc-row--factures > :nth-child(6), .otb-doc-head--factures > :nth-child(6) { display: none; }
+}

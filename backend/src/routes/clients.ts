@@ -1,7 +1,7 @@
 import { clientActivity } from "../services/clientActivity.js";
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
-import { decodeUploadedLogo, fetchSiteLogo, logoDomainFromEmail } from "../services/clientLogo.js";
+import { decodeUploadedLogo, findClientLogo } from "../services/clientLogo.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 
@@ -29,6 +29,7 @@ type ClientBody = {
   registryExternalId?: string | null;
   registryFetchedAt?: string | Date | null;
   color?: string | null;
+  website?: string | null;
 };
 
 const clientBodySchema = {
@@ -57,6 +58,7 @@ const clientBodySchema = {
     registryExternalId: { type: ["string", "null"] },
     registryFetchedAt: { type: ["string", "null"] },
     color: { type: ["string", "null"] },
+    website: { type: ["string", "null"], maxLength: 200 },
   },
 };
 
@@ -138,9 +140,15 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       });
       if (!existing) return notFound(reply, "Client");
 
+      const data = clientData(request.body as ClientBody);
+      // Nom, email ou site modifié : le logo trouvé automatiquement ne vaut
+      // plus, on le cherchera de nouveau. Un logo importé ou retiré reste.
+      const identityChanged = data.name !== existing.name || (data.email ?? null) !== existing.email || (data.website ?? null) !== existing.website;
+      const resetLogo = identityChanged && existing.logoSource !== "upload" && existing.logoSource !== "off" && existing.logoSource !== null;
+      if (resetLogo) await app.prisma.clientLogo.deleteMany({ where: { clientId: existing.id } });
       const client = await app.prisma.client.update({
         where: { id: existing.id },
-        data: clientData(request.body as ClientBody),
+        data: resetLogo ? { ...data, logoSource: null, logoDomain: null, logoUpdatedAt: null } : data,
       });
       return client;
     } catch (error) {
@@ -177,27 +185,27 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       .send(Buffer.from(logo.data));
   });
 
-  const saveLogo = (clientId: string, source: string, image: { mime: string; data: Buffer } | null) => app.prisma.$transaction(async (tx) => {
+  const saveLogo = (clientId: string, source: string, image: { mime: string; data: Buffer } | null, domain: string | null = null) => app.prisma.$transaction(async (tx) => {
     if (image) {
       const data = new Uint8Array(image.data);
       await tx.clientLogo.upsert({ where: { clientId }, create: { clientId, mime: image.mime, data }, update: { mime: image.mime, data } });
     } else {
       await tx.clientLogo.deleteMany({ where: { clientId } });
     }
-    return tx.client.update({ where: { id: clientId }, data: { logoSource: source, logoUpdatedAt: new Date() } });
+    return tx.client.update({ where: { id: clientId }, data: { logoSource: source, logoDomain: domain, logoUpdatedAt: new Date() } });
   });
 
-  // Cherche le logo sur le site du client (domaine de son email). Le serveur
-  // interroge ce site lui-même : aucun service tiers n'est appelé.
+  // Cherche le logo : site renseigné, domaine de l'email, puis domaines
+  // déduits du nom. Le serveur interroge ces sites lui-même : aucun service
+  // tiers n'est appelé.
   app.post<{ Params: IdParams }>("/:id/logo/fetch", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (request, reply) => {
     const { userId } = request.user;
     const existing = await app.prisma.client.findFirst({ where: { id: request.params.id, userId } });
     if (!existing) return notFound(reply, "Client");
     // Un logo déposé à la main n'est jamais remplacé par une recherche.
     if (existing.logoSource === "upload") return existing;
-    const domain = logoDomainFromEmail(existing.email);
-    const image = domain ? await fetchSiteLogo(domain).catch(() => null) : null;
-    return saveLogo(existing.id, image ? "site" : "none", image);
+    const found = await findClientLogo(existing).catch(() => null);
+    return saveLogo(existing.id, found ? "site" : "none", found, found?.domain ?? null);
   });
 
   app.put<{ Params: IdParams; Body: { data: string } }>("/:id/logo", { schema: { body: {

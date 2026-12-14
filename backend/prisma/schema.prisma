@@ -337,6 +337,9 @@ model Client {
   // "off" = retiré par l'utilisateur (ne plus chercher).
   logoSource          String?
   logoUpdatedAt       DateTime?
+  // Domaine où le logo a été trouvé, montré sur la fiche pour repérer un homonyme.
+  logoDomain          String?
+  website             String?
   logo                ClientLogo?
   userId              String
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)

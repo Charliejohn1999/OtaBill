@@ -113,6 +113,7 @@ function mapClient(c) {
     type: c.type || "",
     contact: c.contact || "",
     email: c.email || "",
+    website: c.website || "",
     phone: c.phone || "",
     address: c.address || "",
     addressLine1: c.addressLine1 || c.address || "",
@@ -132,6 +133,8 @@ function mapClient(c) {
     color: c.color || null,
     // Logo : "site" ou "upload" quand OtaBill en a un, sinon tuile générique.
     logoSource: c.logoSource || null,
+    logoDomain: c.logoDomain || "",
+    logoUpdatedAt: c.logoUpdatedAt || null,
     logoUrl: c.logoSource === "site" || c.logoSource === "upload"
       ? `${API}/clients/${c.id}/logo?v=${encodeURIComponent(c.logoUpdatedAt || "")}`
       : null,
@@ -145,6 +148,7 @@ function toApiClient(c) {
     type: c.type || null,
     contact: c.contact || null,
     email: c.email || null,
+    website: c.website || null,
     phone: c.phone || null,
     address: c.address || null,
     addressLine1: c.addressLine1 || c.address || null,

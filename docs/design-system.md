@@ -161,7 +161,7 @@ Les tokens PDF actifs sont documentes dans `docs/pdf-spec.md`. Le theme produit 
 
 ## Dark mode
 
-Active via la classe `.dark` ou l'attribut `[data-theme="dark"]`. Les overrides sont definis dans `OtaBill Design System/tokens/colors.css` en bas du fichier. Le toggle est dans la Topbar.
+Active via la classe `.dark` ou l'attribut `[data-theme="dark"]`. Les overrides sont definis dans `OtaBill Design System/tokens/colors.css` en bas du fichier. Le sombre est le theme par defaut pour tout le monde ; le bouton de la Topbar permet de passer en clair, choix garde dans `localStorage` (`otabill_theme` = `light`).
 
 ## Coexistence avec les anciens tokens
 

@@ -32,7 +32,7 @@ export function Checkbox({ checked, defaultChecked, onChange, label, disabled, c
     <label className={["otb-check", className].filter(Boolean).join(" ")}>
       <input type="checkbox" checked={checked} defaultChecked={defaultChecked} onChange={onChange} disabled={disabled} {...rest} />
       <span className="otb-check__box" aria-hidden="true">
-        <svg viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg viewBox="0 0 16 16" fill="none"><path d="M3.5 8.5l3 3 6-6.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
       </span>
       {label && <span className="otb-check__label">{label}</span>}
     </label>

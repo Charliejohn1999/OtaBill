@@ -86,8 +86,10 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const [dark, setDark] = useState(() => {
-    const stored = localStorage.getItem("otabill_dark");
-    return stored !== null ? stored === "true" : true;
+    // Sombre par défaut pour tout le monde : la préférence est relue sous une
+    // nouvelle clé, pour que l'ancien choix « clair » ne s'applique plus.
+    const stored = localStorage.getItem("otabill_theme");
+    return stored !== "light";
   });
   const [user, setUser] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
@@ -127,7 +129,8 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-    localStorage.setItem("otabill_dark", String(dark));
+    localStorage.setItem("otabill_theme", dark ? "dark" : "light");
+    localStorage.removeItem("otabill_dark");
   }, [dark]);
 
   useEffect(() => { purgeLegacySensitiveStorage(); }, []);
@@ -366,9 +369,10 @@ export default function App() {
   };
   const toast = (m) => { setToastMsg(m); };
   // L'accueil porte sa propre salutation : l'en-tête n'y affiche que la date.
-  const title = route.view === "dashboard"
+  const shownView = route.view === "admin" && user?.role !== "ADMIN" ? "dashboard" : route.view;
+  const title = shownView === "dashboard"
     ? new Intl.DateTimeFormat("fr-CH", { weekday: "long", day: "numeric", month: "long" }).format(new Date()).replace(/^./, (c) => c.toUpperCase())
-    : (TITLES[route.view] || [""])[0];
+    : (TITLES[shownView] || [""])[0];
   const todoSummary = dashboardSummary?.todo;
   const sidebarCounts = dashboardSummary ? {
     todo: todoSummary ? todoSummary.overdueCount + todoSummary.expiringCount + todoSummary.toInvoiceCount : 0,
@@ -676,7 +680,7 @@ export default function App() {
         )}
         <div className={"shell-panel" + (isEditorView ? " shell-panel--editor" : "")}>
           {!isEditorView && (
-            <Topbar title={title} quiet={route.view === "dashboard"} dark={dark} setDark={setDark} go={go} cta={TOPBAR_CTA[route.view] || null} />
+            <Topbar title={title} quiet={shownView === "dashboard"} dark={dark} setDark={setDark} go={go} cta={TOPBAR_CTA[shownView] || null} />
           )}
           <main style={{ flex: 1, overflowY: "auto", overflowX: "hidden" }}>
             <Suspense fallback={<div className="otb-page" aria-busy="true" />}>
