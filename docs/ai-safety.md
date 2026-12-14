@@ -2,7 +2,12 @@
 
 ## État actif
 
-Deux surfaces IA coexistent :
+Une troisième surface réutilise les outils d'Otarie sans appeler de modèle :
+la **connexion MCP** ([mcp.md](mcp.md)), par laquelle l'assistant choisi par
+l'utilisateur (Claude, ChatGPT, Codex…) appelle ces mêmes outils avec un jeton
+OAuth. Tout ce qui suit sur le périmètre des outils s'y applique.
+
+Deux surfaces IA internes coexistent :
 
 1. **Otarie IA conversationnelle** (page Otarie IA, zone Otarie du tableau de
    bord), active dès qu'une clé de fournisseur est configurée. Fournisseur
@@ -83,6 +88,9 @@ Propositions (aucun document métier créé) :
   ouvre la fenêtre de relance pré-remplie, l'utilisateur envoie lui-même ;
 - `propose_invoice_from_quote` : devis accepté et non facturé seulement ; la
   carte ouvre la facture pré-remplie, l'utilisateur l'émet lui-même.
+
+Ces outils sont aussi exposés par la connexion MCP, où une proposition devient
+un lien OtaBill que l'utilisateur ouvre ([mcp.md](mcp.md)).
 
 Il n'existe aucun outil pour créer, modifier, émettre, envoyer, supprimer ou
 encaisser. En ajouter un exige une revue de ce document, une confirmation

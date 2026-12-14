@@ -124,8 +124,10 @@ test("reset-password updates the password hash, consumes the token and revokes a
   const tokenHash = createHash("sha256").update(token).digest("hex");
   const updates: any[] = [];
   const sessionUpdateMany = mockFn(async () => ({ count: 2 }));
+  const grantUpdateMany = mockFn(async () => ({ count: 1 }));
   const prisma = {
     session: { updateMany: sessionUpdateMany },
+    oAuthGrant: { updateMany: grantUpdateMany },
     user: {
       update: mockFn(async (args: any) => {
         updates.push(args);
@@ -157,6 +159,8 @@ test("reset-password updates the password hash, consumes the token and revokes a
     assert.ok(prisma.passwordResetToken.update.calls[0][0].data.usedAt instanceof Date);
     // Toutes les sessions actives de l'utilisateur sont déconnectées.
     assert.deepEqual(sessionUpdateMany.calls[0][0].where, { userId: "user-a", revokedAt: null });
+    // Les applications connectées (MCP) tombent avec les sessions.
+    assert.deepEqual(grantUpdateMany.calls[0][0].where, { userId: "user-a", revokedAt: null });
   });
 });
 

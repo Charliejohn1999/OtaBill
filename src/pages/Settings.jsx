@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Save, Loader2, Palette, ArrowRight, LogOut, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
+import { ConnectedApps } from "../components/ConnectedApps";
 import { profileFormatErrors, missingProfileFields, PROFILE_FIELD_LABELS } from "../utils/profileSettings";
 
 const fieldId = (key) => `settings-${key}`;
@@ -364,6 +365,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
 
         </Column>
       </div>
+
+      <ConnectedApps toast={toast} />
 
       <div className="grid gap-5 md:grid-cols-2">
         <Card>

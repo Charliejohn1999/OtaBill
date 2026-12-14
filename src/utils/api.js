@@ -391,6 +391,14 @@ export const api = {
       streamChat(`${API}/ai/chat`, { ...(conversationId ? { conversationId } : {}), message }, { onEvent, signal }),
   },
 
+  // Connexion d'applications tierces (MCP, voir docs/mcp.md).
+  oauth: {
+    authorizeInfo: (search) => request(`/oauth/authorize${search}`),
+    decide: (params, approve, scopes) => request("/oauth/authorize", { method: "POST", body: JSON.stringify({ params, approve, scopes }) }),
+    listGrants: () => request("/oauth/grants"),
+    revokeGrant: (id) => request(`/oauth/grants/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  },
+
   services: {
     list: (params = {}) => {
       const q = new URLSearchParams();

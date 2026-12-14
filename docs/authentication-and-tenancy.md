@@ -37,6 +37,14 @@ révocation, le statut du compte et la vérification d'email. Une session d'un
 compte suspendu ou non vérifié est révoquée. La déconnexion révoque le jeton et
 efface le cookie. Il n'existe plus de secret JWT ni de bearer token applicatif.
 
+## Jetons d'accès des applications connectées (MCP)
+
+Seule exception au « cookie de session uniquement » : `POST /mcp` accepte un
+jeton d'accès OAuth (`Authorization: Bearer`), émis après consentement
+explicite de l'utilisateur sous session. Ces jetons sont opaques, hachés en
+base, révocables, limités aux outils de lecture et de proposition, et ne
+donnent accès à aucune route `/api/*` métier. Détail dans [mcp.md](mcp.md).
+
 ## Tenant V1 et propriété des ressources
 
 En V1, un `User` est le tenant. Il n'existe pas encore de modèle Organisation,

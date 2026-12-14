@@ -15,6 +15,9 @@ export default defineConfig({
         target: 'http://localhost:3001',
         changeOrigin: true,
       },
+      // Connexion MCP : point d'accès et documents de découverte OAuth.
+      '/mcp': { target: 'http://localhost:3001' },
+      '/.well-known': { target: 'http://localhost:3001' },
     },
   },
   // `vite preview` (sert le build dist/) n'utilise PAS server.proxy : on le
@@ -25,6 +28,9 @@ export default defineConfig({
         target: 'http://localhost:3001',
         changeOrigin: true,
       },
+      // Connexion MCP : point d'accès et documents de découverte OAuth.
+      '/mcp': { target: 'http://localhost:3001' },
+      '/.well-known': { target: 'http://localhost:3001' },
     },
   },
 })

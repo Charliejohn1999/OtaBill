@@ -28,6 +28,8 @@ Avant toute production, définir au minimum :
 - `CORS_ORIGIN`, `FRONTEND_URL`, `EMAIL_FROM`, `COMMERCIAL_EMAIL_ADDRESS` ;
 - `RESEND_API_KEY` ou `POSTMARK_SERVER_TOKEN` ;
 - `REGISTRATION_MODE=closed`, sauf lancement produit explicitement validé ;
+- `MCP_ENABLED=false` par défaut ; `true` seulement après la procédure
+  d'activation de [mcp.md](mcp.md) ;
 - `OTABILL_IMAGE_REPOSITORY` et un `OTABILL_IMAGE_TAG` immuable en cas de
   déploiement d'images préconstruites ;
 - `OLLAMA_DATA_DIR` sur un disque persistant du VPS.

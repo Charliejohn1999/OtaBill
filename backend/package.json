@@ -37,6 +37,7 @@
     "seed": "npx tsx src/seed.ts"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.5",
     "tsx": "^4.19.2",

@@ -1,9 +1,11 @@
-import cors from "@fastify/cors";
+import cors, { type FastifyCorsOptions } from "@fastify/cors";
 import Fastify from "fastify";
 import { config } from "./config.js";
 import { prismaPlugin } from "./plugins/prisma.js";
 import { authRoutes } from "./routes/auth.js";
 import { registerRoutes } from "./routes/index.js";
+import { mcpRoutes } from "./routes/mcp.js";
+import { OAUTH_PUBLIC_API_PATHS, oauthRoutes } from "./routes/oauth.js";
 import { createAuthenticate } from "./utils/authenticate.js";
 import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGuard.js";
 import { createPdfRateLimiter } from "./utils/pdfRateLimit.js";
@@ -16,6 +18,16 @@ function parseCorsOrigin(origin: string): string | string[] | boolean {
   if (origin === "*") return true;
   if (origin.includes(",")) return origin.split(",").map((o) => o.trim());
   return origin;
+}
+
+// Connexion MCP : ces routes sont appelées par des clients tiers, parfois
+// depuis un navigateur, sans cookie de session. Elles portent leur propre
+// autorisation (PKCE, jeton d'accès) et acceptent donc toute origine, sans
+// identifiants ; le reste de l'API garde l'origine configurée.
+export function isTokenAuthenticatedPath(url: string) {
+  const path = url.split("?")[0];
+  return path === "/mcp" || path.startsWith("/.well-known/oauth-")
+    || OAUTH_PUBLIC_API_PATHS.includes(path);
 }
 
 function positiveNumber(value: number, fallback: number) {
@@ -48,6 +60,7 @@ export function buildApp() {
 
   app.addHook("onRequest", async (request, reply) => {
     if (!request.url.startsWith("/api/") || !isStateChangingMethod(request.method)) return;
+    if (isTokenAuthenticatedPath(request.url)) return;
 
     const allowed = isAllowedRequestOrigin(request.headers.origin, config.corsOrigin, {
       host: request.headers.host,
@@ -66,10 +79,16 @@ export function buildApp() {
     windowMs: positiveNumber(config.pdfRateLimitWindowMs, 60000),
   });
 
-  app.register(cors, {
-    origin: parseCorsOrigin(config.corsOrigin),
-    credentials: true,
-    exposedHeaders: ["X-Request-Id"],
+  app.register(cors, () => (request: { url?: string }, callback: (error: Error | null, options?: FastifyCorsOptions) => void) => {
+    if (isTokenAuthenticatedPath(request.url ?? "")) {
+      callback(null, { origin: "*", credentials: false, exposedHeaders: ["X-Request-Id", "WWW-Authenticate"] });
+      return;
+    }
+    callback(null, {
+      origin: parseCorsOrigin(config.corsOrigin),
+      credentials: true,
+      exposedHeaders: ["X-Request-Id"],
+    });
   });
 
   app.decorate("authenticate", createAuthenticate(app));
@@ -87,7 +106,8 @@ export function buildApp() {
       url === "/health" ||
       url.startsWith("/api/auth/") ||
       url.startsWith("/api/webhooks/") ||
-      url.startsWith("/api/public/")
+      url.startsWith("/api/public/") ||
+      isTokenAuthenticatedPath(url)
     ) {
       return;
     }
@@ -101,6 +121,8 @@ export function buildApp() {
   });
 
   app.register(registerRoutes);
+  app.register(oauthRoutes);
+  app.register(mcpRoutes);
 
   app.get("/health", async () => ({
     status: "ok",

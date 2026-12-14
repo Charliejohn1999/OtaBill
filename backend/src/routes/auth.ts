@@ -6,6 +6,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { config, type RegistrationMode } from "../config.js";
 import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type GoogleProfile } from "../services/googleOAuth.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
+import { revokeAllUserGrantsOp } from "../services/oauth.js";
 import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
 
@@ -616,6 +617,7 @@ export function makeAuthRoutes(
       app.prisma.user.update({ where: { id: resetToken.user.id }, data: { passwordHash } }),
       app.prisma.passwordResetToken.update({ where: { id: resetToken.id }, data: { usedAt: new Date() } }),
       revokeAllUserSessionsOp(app.prisma, resetToken.user.id),
+      revokeAllUserGrantsOp(app.prisma, resetToken.user.id),
     ]);
 
     return reply.code(204).send();
