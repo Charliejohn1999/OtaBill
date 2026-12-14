@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
 import { clientRoutes } from "./clients.js";
-import { brandWords, decodeUploadedLogo, findClientLogo, guessDomains, iconLinksFromHtml, imageWidth, logoDomainFromEmail, overrideLogoHttp, pageMatchesName, sniffImage } from "../services/clientLogo.js";
+import { brandWords, decodeUploadedLogo, findClientLogo, guessDomains, iconLinksFromHtml, imageWidth, logoDomainFromEmail, overrideLogoHttp, overrideSiteSearch, pageMatchesName, sniffImage } from "../services/clientLogo.js";
 
 // PNG minimal avec un en-tête IHDR aux dimensions voulues.
 function png(width: number, height = width) {
@@ -262,4 +262,56 @@ test("the site of a company is suggested from its name, and completes the client
   assert.equal(found.website, "fnac.ch");
   await app.inject({ method: "POST", url: "/api/clients/c2/logo/fetch" });
   assert.equal(clients.c2.website, "boutique-fnac.ch");
+});
+
+test("acronyms and compound names are guessed, and a homonym on a shorter address is refused", async (t) => {
+  t.after(() => overrideLogoHttp(null));
+  assert.deepEqual(guessDomains("CPTS Montreuil", "France").slice(0, 3), ["cptsmontreuil.fr", "cpts-montreuil.fr", "cpts.fr"]);
+  assert.ok(guessDomains("CPTS Montreuil", "France").includes("cpts-montreuil.org"));
+  assert.ok(guessDomains("Communauté professionnelle territoriale santé", "FR").includes("cpts.fr"));
+
+  // L'adresse est le nom complet : retenue même si le titre développe le sigle.
+  assert.equal(pageMatchesName(page("Communauté professionnelle territoriale de santé"), "CPTS Montreuil", "cpts-montreuil.fr"), true);
+  // Un seul mot du nom ne suffit plus pour une adresse plus courte.
+  assert.equal(pageMatchesName(page("CPTS : le portail national"), "CPTS Montreuil", "cpts.fr"), false);
+  assert.equal(pageMatchesName(page("Accueil", '<meta name="description" content="La CPTS de Montreuil réunit les soignants">'), "CPTS Montreuil", "cpts.fr"), true);
+
+  fakeWeb({
+    "https://cpts.fr/": page("CPTS : le portail national"),
+    "https://cpts-montreuil.org/": page("Soigner ensemble à Montreuil"),
+    "https://cpts-montreuil.org/favicon.ico": PNG,
+  });
+  const found = await findClientLogo({ name: "CPTS Montreuil", country: "France" });
+  assert.equal(found?.domain, "cpts-montreuil.org");
+});
+
+test("the optional web search finds a site whose address does not look like the name", async (t) => {
+  t.after(() => { overrideLogoHttp(null); overrideSiteSearch(null); });
+  const web = {
+    "https://sante-est-ensemble.fr/": page("CPTS Montreuil, Bagnolet : communauté de santé"),
+    "https://sante-est-ensemble.fr/apple-touch-icon.png": PNG,
+    "https://autre-cabinet.fr/": page("Cabinet médical de Vincennes"),
+  };
+
+  // Éteinte par défaut : rien ne sort, rien n'est trouvé.
+  fakeWeb(web);
+  assert.equal(await findClientLogo({ name: "CPTS Montreuil", country: "France" }), null);
+
+  const queries: string[] = [];
+  overrideSiteSearch(async (name, country) => {
+    queries.push(`${name}|${country}`);
+    return ["https://www.linkedin.com/company/cpts-montreuil", "https://www.pagesjaunes.fr/pros/1", "https://autre-cabinet.fr/contact", "https://www.sante-est-ensemble.fr/la-cpts"];
+  });
+  const asked = fakeWeb(web);
+  const found = await findClientLogo({ name: "CPTS Montreuil", country: "France", email: "h.vasseur@gmail.com" });
+  assert.equal(found?.domain, "sante-est-ensemble.fr");
+  // Seuls le nom et le pays partent vers le moteur ; annuaires et réseaux ne sont jamais visités.
+  assert.deepEqual(queries, ["CPTS Montreuil|fr"]);
+  assert.ok(asked.every((url) => !/linkedin|pagesjaunes/.test(url)));
+
+  // Un site deviné suffit : le moteur n'est pas interrogé.
+  queries.length = 0;
+  fakeWeb({ "https://fnac.ch/": page("Fnac Suisse"), "https://fnac.ch/favicon.ico": PNG });
+  assert.equal((await findClientLogo({ name: "Fnac Suisse SA", country: "CH" }))?.domain, "fnac.ch");
+  assert.deepEqual(queries, []);
 });
