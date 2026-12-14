@@ -2,13 +2,12 @@
    OtaBill — Accès connecté
    Écran de consentement (/oauth/authorize) et section « Applications
    connectées » des Réglages. Jetons scopés sous .otb-connect / .otb-capps,
-   dans la lignée de la page de connexion (graphite + rouge suisse).
-   Exploration : trois directions via data-da (feuille, graphite, document).
+   dans la lignée de la page de connexion (neutres graphite, rouge suisse
+   réservé à l'action principale). Une colonne centrée, sans carte.
    =========================================================================== */
 
 .otb-connect, .otb-capps {
   --swiss-400:#EA5F51; --swiss-500:#DA291C; --swiss-600:#BC2016;
-  --graphite-950:#0D0E10; --graphite-900:#18191C; --graphite-700:#2A2C31;
   --c-brand:var(--swiss-500);
   --c-brand-hover:var(--swiss-600);
   --c-brand-fg:var(--swiss-600);
@@ -28,9 +27,9 @@
   --c-toggle-on:#181C22;
   --c-toggle-knob:#FFFFFF;
 
-  display:flex;
+  display:grid; place-items:center;
   min-height:100vh; min-height:100dvh;
-  width:100%;
+  width:100%; padding:40px 24px;
   font-family:var(--font, 'Geist', system-ui, -apple-system, sans-serif);
   background:var(--c-page);
   color:var(--c-ink);
@@ -57,12 +56,10 @@
 :where(.otb-connect, .otb-capps) :where(h1, h3, p, ul, dl, dd) { margin:0; padding:0 }
 :where(.otb-connect, .otb-capps) ul { list-style:none }
 
-/* ---------- Structure commune du consentement ---------- */
-.otb-connect__brand { display:none }
-.otb-connect__main { flex:1; min-width:0; display:grid; place-items:center; padding:40px 24px }
+/* ---------- Consentement ---------- */
 .otb-connect__sheet { width:100%; max-width:440px }
-.otb-connect__logo { display:flex; color:var(--c-ink) }
-.otb-connect__kicker, .otb-connect__meta, .otb-connect__num { display:none }
+.otb-connect__logo { display:flex; justify-content:center; margin-bottom:36px; color:var(--c-ink) }
+.otb-connect__head, .otb-connect__notice { text-align:center }
 .otb-connect h1 { font-size:26px; line-height:1.2; font-weight:600; letter-spacing:-.02em; color:var(--c-ink) }
 .otb-connect__lede { margin-top:10px; font-size:15px; line-height:1.5; color:var(--c-muted) }
 .otb-connect__lede b { font-weight:500; color:var(--c-ink); overflow-wrap:anywhere }
@@ -70,7 +67,6 @@
 
 .otb-connect__perms { margin-top:28px; border-top:1px solid var(--c-line) }
 .otb-connect__perm { display:flex; align-items:flex-start; gap:14px; padding:16px 0; border-bottom:1px solid var(--c-line) }
-.otb-connect__ico { display:none; flex:none; color:var(--c-muted) }
 .otb-connect__perm-text { flex:1; min-width:0 }
 .otb-connect__perm-text b { display:block; font-size:14.5px; line-height:1.35; font-weight:500; color:var(--c-ink) }
 .otb-connect__perm-text span { display:block; margin-top:3px; font-size:13px; line-height:1.45; color:var(--c-muted) }
@@ -92,124 +88,18 @@
 .otb-connect__btn--primary:hover:not(:disabled) { background:var(--c-brand-hover) }
 .otb-connect__btn--quiet { font-weight:500; color:var(--c-muted) }
 .otb-connect__btn--quiet:hover:not(:disabled) { color:var(--c-ink); background:var(--c-soft) }
-.otb-connect__fine { margin-top:14px; font-size:12px; line-height:1.5; color:var(--c-subtle) }
+.otb-connect__fine { margin-top:14px; font-size:12px; line-height:1.5; text-align:center; color:var(--c-subtle) }
 
-.otb-connect__notice { margin-top:28px }
 .otb-connect__notice p { margin-top:10px; font-size:15px; line-height:1.5; color:var(--c-muted) }
 .otb-connect__notice .otb-connect__fine { font-size:12.5px; color:var(--c-subtle) }
 .otb-connect__notice .otb-connect__btn { margin-top:22px; border:1px solid var(--c-line-strong); color:var(--c-ink) }
-.otb-connect__notice-ico { display:grid; place-items:center; width:40px; height:40px; margin-bottom:16px; border-radius:50%; color:var(--c-brand-fg); border:1px solid var(--c-line) }
-
-/* ==========================================================================
-   Direction 1 — Feuille : une colonne centrée, sans carte, lignes fines.
-   ========================================================================== */
-.otb-connect[data-da="feuille"] .otb-connect__head { text-align:center }
-.otb-connect[data-da="feuille"] .otb-connect__logo { justify-content:center; margin-bottom:36px }
-.otb-connect[data-da="feuille"] .otb-connect__fine { text-align:center }
-.otb-connect[data-da="feuille"] .otb-connect__notice { text-align:center }
-.otb-connect[data-da="feuille"] .otb-connect__notice-ico { margin-inline:auto }
-
-/* ==========================================================================
-   Direction 2 — Graphite : écran partagé, dans la suite de la page de connexion.
-   ========================================================================== */
-.otb-connect[data-da="graphite"] .otb-connect__brand {
-  position:relative; isolation:isolate; overflow:hidden;
-  flex:0 0 41.5%; max-width:calc(100% - 480px);
-  display:flex; flex-direction:column; justify-content:space-between; gap:24px;
-  padding:36px clamp(28px, 4.2vw, 64px);
-  color:#F4F4F5;
-  background:
-    radial-gradient(100% 60% at 100% 0%, var(--graphite-700) 0%, transparent 60%),
-    linear-gradient(180deg, var(--graphite-900) 0%, var(--graphite-950) 100%);
-}
-.otb-connect[data-da="graphite"] .otb-connect__brand::before {
-  content:""; position:absolute; z-index:-1; right:-22%; top:-6%; width:78%; height:52%; pointer-events:none;
-  background:radial-gradient(closest-side, rgba(218,41,28,.46), rgba(218,41,28,.10) 55%, transparent);
-  mix-blend-mode:screen; filter:blur(8px);
-}
-.otb-connect__tiles {
-  position:absolute; inset:0; z-index:-2; pointer-events:none; background:rgba(255,255,255,.035);
-  --sx:repeating-linear-gradient(90deg, #000 0 66px, transparent 66px 72px);
-  --sy:repeating-linear-gradient(180deg, #000 0 66px, transparent 66px 72px);
-  --fade:radial-gradient(90% 70% at 75% 25%, #000 15%, transparent 78%);
-  -webkit-mask-image:var(--fade), var(--sx), var(--sy); -webkit-mask-composite:source-in, source-in;
-  mask-image:var(--fade), var(--sx), var(--sy); mask-composite:intersect;
-}
-.otb-connect__pair { display:flex; align-items:center; gap:10px; margin-bottom:32px }
-.otb-connect__pair i { width:4px; height:4px; border-radius:50%; background:rgba(255,255,255,.32) }
-.otb-connect__pair span { display:grid; place-items:center; width:52px; height:52px; border-radius:14px; font-size:20px; font-weight:600; color:#F4F4F5; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14) }
-.otb-connect__brand-title { font-size:clamp(24px, 2.3vw, 32px); line-height:1.2; font-weight:600; letter-spacing:-.02em; color:#F4F4F5 }
-.otb-connect__brand-title em { font-style:normal; color:var(--swiss-400) }
-.otb-connect__brand-copy { max-width:340px; margin-top:14px; font-size:15px; line-height:1.55; color:rgba(255,255,255,.6) }
-.otb-connect__brand small { font-size:12.5px; color:rgba(255,255,255,.48) }
-
-.otb-connect[data-da="graphite"] .otb-connect__sheet { max-width:460px }
-.otb-connect[data-da="graphite"] .otb-connect__head .otb-connect__logo { display:none }
-.otb-connect[data-da="graphite"] .otb-connect__perms { border-top:0; margin-top:24px }
-.otb-connect[data-da="graphite"] .otb-connect__perm { border-bottom:0; padding:11px 0; align-items:center }
-.otb-connect[data-da="graphite"] .otb-connect__ico { display:grid; place-items:center; width:38px; height:38px; border-radius:11px; background:var(--c-soft); color:var(--c-ink); align-self:flex-start }
-.otb-connect[data-da="graphite"] .otb-connect__perm[data-state="off"] .otb-connect__ico { color:var(--c-subtle) }
-.otb-connect[data-da="graphite"] .otb-connect__state { font-size:0; min-width:0 }
-.otb-connect[data-da="graphite"] .otb-connect__return { margin-top:14px; padding-top:18px; border-top:1px solid var(--c-line) }
-.otb-connect[data-da="graphite"] .otb-connect__actions { flex-direction:row; gap:10px }
-.otb-connect[data-da="graphite"] .otb-connect__btn--quiet { flex:0 0 auto; border:1px solid var(--c-line-strong); color:var(--c-ink) }
-.otb-connect[data-da="graphite"] .otb-connect__btn--primary { flex:1; box-shadow:0 10px 24px -12px rgba(218,41,28,.7) }
-.otb-connect[data-da="graphite"] .otb-connect__notice { margin-top:0 }
-
-/* ==========================================================================
-   Direction 3 — Document : l'autorisation se lit comme une pièce OtaBill.
-   ========================================================================== */
-.otb-connect[data-da="document"] { --c-page:#F1F2F4 }
-.otb-connect[data-da="document"][data-theme="dark"] { --c-page:#0D0E10; --c-paper:#17181B }
-.otb-connect[data-da="document"] .otb-connect__sheet {
-  position:relative; max-width:640px; padding:44px 48px 36px;
-  background:var(--c-paper); border:1px solid var(--c-line); border-radius:6px;
-  box-shadow:0 1px 2px rgba(14,31,61,.04), 0 24px 48px -32px rgba(14,31,61,.22);
-}
-.otb-connect[data-da="document"] .otb-connect__sheet::before { content:""; position:absolute; left:-1px; right:-1px; top:-1px; height:4px; border-radius:6px 6px 0 0; background:var(--c-brand) }
-.otb-connect[data-da="document"] .otb-connect__head { display:grid; grid-template-columns:1fr auto; align-items:end; row-gap:36px }
-.otb-connect[data-da="document"] .otb-connect__kicker { display:block; font-family:var(--c-mono); font-size:11px; letter-spacing:.1em; text-transform:uppercase; color:var(--c-muted) }
-.otb-connect[data-da="document"] h1 { grid-column:1 / -1; font-size:24px }
-.otb-connect[data-da="document"] .otb-connect__lede { display:none }
-.otb-connect[data-da="document"] .otb-connect__meta { display:grid; grid-template-columns:1fr 1.5fr 1.1fr; gap:20px; margin-top:22px }
-.otb-connect__meta dt { font-family:var(--c-mono); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--c-subtle) }
-.otb-connect__meta dd { margin-top:5px; font-size:14px; font-weight:500; color:var(--c-ink); overflow-wrap:anywhere }
-.otb-connect[data-da="document"] .otb-connect__perms { margin-top:26px; border-top:1px solid var(--c-ink) }
-.otb-connect[data-da="document"] .otb-connect__perm { padding:15px 0 }
-.otb-connect[data-da="document"] .otb-connect__num { display:block; flex:none; width:26px; padding-top:2px; font-family:var(--c-mono); font-size:12px; color:var(--c-subtle) }
-.otb-connect[data-da="document"] .otb-connect__state { min-width:64px; font-family:var(--c-mono); font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--c-muted); padding-top:3px }
-.otb-connect[data-da="document"] .otb-connect__perm[data-state="never"] .otb-connect__state { color:var(--c-brand-fg) }
-.otb-connect[data-da="document"] .otb-connect__return { max-width:52ch }
-.otb-connect[data-da="document"] .otb-connect__return > .otb-connect__mono { font-family:inherit; font-size:inherit; font-weight:500 }
-.otb-connect[data-da="document"] .otb-connect__actions { flex-direction:row; justify-content:flex-end; gap:8px; margin-top:26px; padding-top:22px; border-top:1px solid var(--c-line) }
-.otb-connect[data-da="document"] .otb-connect__btn { height:44px; border-radius:8px }
-.otb-connect[data-da="document"] .otb-connect__btn--primary { min-width:168px }
-.otb-connect[data-da="document"] .otb-connect__fine { text-align:right }
+.otb-connect__notice-ico { display:grid; place-items:center; width:40px; height:40px; margin:0 auto 16px; border-radius:50%; color:var(--c-brand-fg); border:1px solid var(--c-line) }
 
 /* ---------- Mobile ---------- */
 @media (max-width:740px) {
-  .otb-connect__main { padding:28px 22px 32px; place-items:start center }
+  .otb-connect { place-items:start center; padding:28px 22px 32px }
   .otb-connect h1 { font-size:23px }
-  .otb-connect[data-da="feuille"] .otb-connect__logo { margin-bottom:28px }
-
-  /* Graphite : en-tête de marque, puis feuille claire arrondie (comme la connexion) */
-  .otb-connect[data-da="graphite"] { flex-direction:column; background:var(--graphite-950) }
-  .otb-connect[data-da="graphite"] .otb-connect__brand { flex:none; max-width:none; padding:22px 22px 46px; gap:0 }
-  .otb-connect[data-da="graphite"] .otb-connect__brand::before { right:-30%; top:-60%; width:110%; height:220% }
-  .otb-connect[data-da="graphite"] .otb-connect__brand-body,
-  .otb-connect[data-da="graphite"] .otb-connect__brand small { display:none }
-  .otb-connect[data-da="graphite"] .otb-connect__main { margin-top:-22px; border-radius:22px 22px 0 0; background:var(--c-paper); position:relative; padding-top:30px }
-  .otb-connect[data-da="graphite"] .otb-connect__btn--quiet { flex:0 0 auto }
-
-  .otb-connect[data-da="document"] .otb-connect__main { padding:0; place-items:stretch }
-  .otb-connect[data-da="document"] .otb-connect__sheet { max-width:none; padding:32px 22px 28px; border:0; border-radius:0; box-shadow:none }
-  .otb-connect[data-da="document"] .otb-connect__sheet::before { left:0; right:0; top:0; border-radius:0 }
-  .otb-connect[data-da="document"] .otb-connect__head { row-gap:28px }
-  .otb-connect[data-da="document"] .otb-connect__meta { grid-template-columns:1fr 1fr; gap:16px }
-  .otb-connect[data-da="document"] .otb-connect__meta div:nth-child(2) { grid-column:1 / -1; grid-row:2 }
-  .otb-connect[data-da="document"] .otb-connect__state { min-width:48px }
-  .otb-connect[data-da="document"] .otb-connect__btn--primary { flex:1 }
-  .otb-connect[data-da="document"] .otb-connect__fine { text-align:left }
+  .otb-connect__logo { margin-bottom:28px }
 }
 @media (prefers-reduced-motion:reduce) {
   .otb-toggle, .otb-toggle span, .otb-connect__btn { transition:none }
@@ -225,7 +115,7 @@
   color:var(--text-body); font-family:var(--font);
 }
 .otb-capps h3 { font-size:15px; font-weight:600; color:var(--text-strong) }
-.otb-capps__intro p { margin-top:4px; max-width:62ch; font-size:13px; line-height:1.5; color:var(--text-muted) }
+.otb-capps__intro { margin-top:4px; max-width:62ch; font-size:13px; line-height:1.5; color:var(--text-muted) }
 .otb-capps__address { margin-top:18px }
 .otb-capps__label { display:block; margin-bottom:6px; font-size:12px; font-weight:500; color:var(--text-muted) }
 .otb-capps__field { display:flex; align-items:center; gap:8px; height:44px; padding:0 6px 0 14px; border-radius:10px; border:1px solid var(--border); background:var(--surface) }
@@ -235,78 +125,16 @@
 .otb-capps__help { margin-top:8px; font-size:12px; line-height:1.5; color:var(--text-subtle) }
 .otb-capps__empty { margin-top:18px; padding-top:16px; border-top:1px solid var(--border); font-size:13px; color:var(--text-muted) }
 .otb-capps__list { margin-top:18px; border-top:1px solid var(--border) }
-.otb-capps__cols, .otb-capps__avatar { display:none }
 .otb-capps__row { display:grid; grid-template-columns:1fr auto; column-gap:16px; align-items:center; padding:14px 0; border-bottom:1px solid var(--border) }
 .otb-capps__row:last-child { border-bottom:0; padding-bottom:0 }
 .otb-capps__name { grid-column:1; font-size:14px; font-weight:500; color:var(--text-strong) }
 .otb-capps__meta { grid-column:1; margin-top:2px; font-size:12.5px; line-height:1.5; color:var(--text-muted) }
-.otb-capps__meta i { font-style:normal }
 .otb-capps__meta > span + span::before { content:" · " }
 .otb-capps__revoke { grid-column:2; grid-row:1 / span 2; height:34px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500; color:var(--c-brand-fg) !important }
 .otb-capps__revoke:hover:not(:disabled) { background:var(--surface2) }
 .otb-capps__revoke:disabled { opacity:.5 }
 .otb-capps button:focus-visible { outline:3px solid var(--c-ring); outline-offset:2px }
 
-/* ---- Graphite : bandeau de marque sombre, liste avec pastilles ---- */
-.otb-capps[data-da="graphite"] { padding:0; overflow:hidden }
-.otb-capps[data-da="graphite"] .otb-capps__top {
-  position:relative; isolation:isolate; overflow:hidden;
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); gap:32px; align-items:center;
-  padding:28px;
-  background:
-    radial-gradient(60% 140% at 100% 0%, rgba(218,41,28,.34), transparent 70%),
-    linear-gradient(180deg, var(--graphite-900), var(--graphite-950));
-}
-.otb-capps[data-da="graphite"] h3 { font-size:17px; color:#F4F4F5 }
-.otb-capps[data-da="graphite"] .otb-capps__intro p { color:rgba(255,255,255,.62) }
-.otb-capps[data-da="graphite"] .otb-capps__address { margin-top:0 }
-.otb-capps[data-da="graphite"] .otb-capps__label { color:rgba(255,255,255,.6) }
-.otb-capps[data-da="graphite"] .otb-capps__field { background:rgba(255,255,255,.06); border-color:rgba(255,255,255,.14) }
-.otb-capps[data-da="graphite"] .otb-capps__field code { color:#F4F4F5 }
-.otb-capps[data-da="graphite"] .otb-capps__field button { background:#F4F4F5; color:#18191C }
-.otb-capps[data-da="graphite"] .otb-capps__help { color:rgba(255,255,255,.48) }
-.otb-capps[data-da="graphite"] .otb-capps__list,
-.otb-capps[data-da="graphite"] .otb-capps__empty { margin:0; padding:6px 28px 10px; border-top:0 }
-.otb-capps[data-da="graphite"] .otb-capps__empty { padding:20px 28px }
-.otb-capps[data-da="graphite"] .otb-capps__row { grid-template-columns:auto 1fr auto; padding:14px 0 }
-.otb-capps[data-da="graphite"] .otb-capps__avatar { display:grid; place-items:center; grid-row:1 / span 2; width:38px; height:38px; border-radius:11px; font-size:15px; font-weight:600; color:var(--text-strong); background:var(--surface2) }
-.otb-capps[data-da="graphite"] .otb-capps__name,
-.otb-capps[data-da="graphite"] .otb-capps__meta { grid-column:2 }
-.otb-capps[data-da="graphite"] .otb-capps__revoke { grid-column:3; border:1px solid var(--border); color:var(--text-strong) !important }
-
-/* ---- Document : deux colonnes, connexions en tableau ---- */
-.otb-capps[data-da="document"] { border-radius:8px; padding:28px }
-.otb-capps[data-da="document"] .otb-capps__top { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:40px }
-.otb-capps[data-da="document"] .otb-capps__address { margin-top:0 }
-.otb-capps[data-da="document"] .otb-capps__label,
-.otb-capps[data-da="document"] .otb-capps__cols { font-family:var(--c-mono); font-size:10.5px; font-weight:400; letter-spacing:.1em; text-transform:uppercase; color:var(--text-subtle) }
-.otb-capps[data-da="document"] .otb-capps__field { border-radius:6px; background:var(--surface2); border-color:transparent }
-.otb-capps[data-da="document"] .otb-capps__list { margin-top:26px; border-top:1px solid var(--text-strong) }
-.otb-capps[data-da="document"] .otb-capps__cols,
-.otb-capps[data-da="document"] .otb-capps__row { display:grid; grid-template-columns:1.1fr 1.7fr 1fr 1fr 110px; column-gap:16px; align-items:center }
-.otb-capps[data-da="document"] .otb-capps__cols { padding:10px 0; border-bottom:1px solid var(--border) }
-.otb-capps[data-da="document"] .otb-capps__meta { display:contents }
-.otb-capps[data-da="document"] .otb-capps__meta > span { font-size:13px; color:var(--text-body) }
-.otb-capps[data-da="document"] .otb-capps__meta > span + span::before { content:none }
-.otb-capps[data-da="document"] .otb-capps__meta i { display:none }
-.otb-capps[data-da="document"] .otb-capps__name,
-.otb-capps[data-da="document"] .otb-capps__revoke { grid-column:auto; grid-row:auto }
-.otb-capps[data-da="document"] .otb-capps__revoke { justify-self:end; padding:0; text-decoration:underline; text-underline-offset:3px }
-.otb-capps[data-da="document"] .otb-capps__revoke:hover:not(:disabled) { background:none }
-
 @media (max-width:860px) {
   .otb-capps { padding:20px }
-  .otb-capps[data-da="graphite"] .otb-capps__top,
-  .otb-capps[data-da="document"] .otb-capps__top { grid-template-columns:1fr; gap:18px }
-  .otb-capps[data-da="graphite"] .otb-capps__top { padding:22px 20px }
-  .otb-capps[data-da="graphite"] .otb-capps__list { padding:4px 20px 8px }
-  .otb-capps[data-da="document"] { padding:22px 20px }
-  .otb-capps[data-da="document"] .otb-capps__cols { display:none }
-  .otb-capps[data-da="document"] .otb-capps__row { grid-template-columns:1fr auto }
-  .otb-capps[data-da="document"] .otb-capps__meta { display:block }
-  .otb-capps[data-da="document"] .otb-capps__meta > span { font-size:12.5px; color:var(--text-muted) }
-  .otb-capps[data-da="document"] .otb-capps__meta > span + span::before { content:" · " }
-  .otb-capps[data-da="document"] .otb-capps__meta i { display:inline }
-  .otb-capps[data-da="document"] .otb-capps__name { grid-column:1 }
-  .otb-capps[data-da="document"] .otb-capps__revoke { grid-column:2; grid-row:1 / span 2 }
 }

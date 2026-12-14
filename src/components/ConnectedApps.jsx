@@ -16,12 +16,6 @@ const accessLabel = (scopes) => (
     : scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule"
 );
 
-// Exploration visuelle : ?da=feuille|graphite|document. A retirer une fois la direction retenue.
-const direction = () => {
-  const wanted = new URLSearchParams(window.location.search).get("da");
-  return ["feuille", "graphite", "document"].includes(wanted) ? wanted : "feuille";
-};
-
 export function ConnectedApps({ toast }) {
   const [grants, setGrants] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -60,43 +54,35 @@ export function ConnectedApps({ toast }) {
   };
 
   return (
-    <section className="otb-capps" data-da={direction()}>
-      <div className="otb-capps__top">
-        <div className="otb-capps__intro">
-          <h3>Applications connectées</h3>
-          <p>
-            Branchez Claude, ChatGPT, Codex ou tout assistant compatible MCP. Il lit vos chiffres et prépare des brouillons ; rien n'est émis ni envoyé sans vous.
-          </p>
+    <section className="otb-capps">
+      <h3>Applications connectées</h3>
+      <p className="otb-capps__intro">
+        Branchez Claude, ChatGPT, Codex ou tout assistant compatible MCP. Il lit vos chiffres et prépare des brouillons ; rien n'est émis ni envoyé sans vous.
+      </p>
+      <div className="otb-capps__address">
+        <span className="otb-capps__label">Adresse du serveur</span>
+        <div className="otb-capps__field">
+          <code>{serverUrl}</code>
+          <button type="button" onClick={copy}>
+          {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copiée" : "Copier"}
+          </button>
         </div>
-        <div className="otb-capps__address">
-          <span className="otb-capps__label">Adresse du serveur</span>
-          <div className="otb-capps__field">
-            <code>{serverUrl}</code>
-            <button type="button" onClick={copy}>
-              {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copiée" : "Copier"}
-            </button>
-          </div>
-          <p className="otb-capps__help">
-            Ajoutez-la comme connecteur personnalisé dans votre assistant, puis autorisez l'accès sur l'écran OtaBill qui s'ouvre.
-          </p>
-        </div>
+        <p className="otb-capps__help">
+          Ajoutez-la comme connecteur personnalisé dans votre assistant, puis autorisez l'accès sur l'écran OtaBill qui s'ouvre.
+        </p>
       </div>
 
       {grants.length === 0 ? (
         <p className="otb-capps__empty">Aucune application connectée pour l'instant.</p>
       ) : (
         <ul className="otb-capps__list">
-          <li className="otb-capps__cols" aria-hidden="true">
-            <span>Application</span><span>Accès</span><span>Connectée</span><span>Dernière utilisation</span><span />
-          </li>
           {grants.map((grant) => (
             <li key={grant.id} className="otb-capps__row">
-              <span className="otb-capps__avatar" aria-hidden="true">{grant.clientName.slice(0, 1).toUpperCase()}</span>
               <b className="otb-capps__name">{grant.clientName}</b>
               <span className="otb-capps__meta">
                 <span>{accessLabel(grant.scopes)}</span>
-                <span><i>connectée le </i>{day(grant.createdAt)}</span>
-                <span>{grant.lastUsedAt ? <><i>utilisée le </i>{day(grant.lastUsedAt)}</> : "jamais utilisée"}</span>
+                <span>connectée le {day(grant.createdAt)}</span>
+                <span>{grant.lastUsedAt ? `utilisée le ${day(grant.lastUsedAt)}` : "jamais utilisée"}</span>
               </span>
               <button type="button" className="otb-capps__revoke" onClick={() => revoke(grant)} disabled={revoking === grant.id}>
                 Déconnecter
