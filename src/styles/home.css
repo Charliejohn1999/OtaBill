@@ -103,6 +103,6 @@ button.pill .kbd { background:rgba(255,255,255,.6); color:inherit }
   .home__card { padding:18px 14px 8px; border-radius:18px }
   .home__head { display:none }
   .home__row { grid-template-columns:minmax(0,1fr) auto; row-gap:0; min-height:64px; padding:8px 6px }
-  .home__t { flex-wrap:wrap; gap:2px 10px; white-space:normal } .home__t em { flex-basis:100%; padding-left:24px }
+  .home__t { flex-wrap:wrap; gap:2px 10px; white-space:normal } .home__t em { flex-basis:100%; padding-left:40px }
   .home__due { display:none } .home__hints { display:none }
 }

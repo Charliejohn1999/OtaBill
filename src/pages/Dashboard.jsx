@@ -6,6 +6,7 @@ import { getDashboardStats } from "../utils/dashboardStats";
 import { money } from "../utils";
 import { formatListDate } from "../utils/documentDeadline";
 import { Icons } from "../components/Icons";
+import { ClientLogo } from "../components/ClientLogo";
 import "../styles/home.css";
 
 const TODO_ROWS = 3;
@@ -198,7 +199,7 @@ function DashboardView({ go, clients, devis, factures, summary = null, summaryEr
                       onClick={() => (hasPeek ? setSelectedKey(it.key) : it.run())}
                     >
                       <button type="button" className="home__t" onClick={(e) => { if (hasPeek) return; e.stopPropagation(); it.run(); }}>
-                        <i className={`home__sq home__sq--soft-${it.tone}`} />
+                        <ClientLogo name={it.client} />
                         <b>{it.client}</b>
                         <em>{it.sub || it.number}</em>
                       </button>
@@ -230,7 +231,7 @@ function DashboardView({ go, clients, devis, factures, summary = null, summaryEr
                 {movements.slice(0, MOVEMENT_ROWS).map((m) => (
                   <li key={`${m.kind}-${m.id}`} className="home__row" onClick={() => openMovement(m)}>
                     <button type="button" className="home__t" onClick={(e) => { e.stopPropagation(); openMovement(m); }}>
-                      <i className={`home__sq home__sq--soft-${movementTone(m.status)}`} />
+                      <ClientLogo name={m.client} />
                       <b>{m.client}</b>
                       <em>{[m.kind, m.number].filter(Boolean).join(" ")}</em>
                     </button>

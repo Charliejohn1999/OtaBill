@@ -5,7 +5,8 @@ import {
   Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
   Pencil, FileText, ReceiptText, Users, FilePlus2,
 } from "lucide-react";
-import { Avatar, Button, Card, Input, Select } from "../design-system";
+import { Button, Card, Input, Select } from "../design-system";
+import { ClientLogo } from "../components/ClientLogo";
 import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ConfirmModal } from "../modals/ConfirmModal";
@@ -23,7 +24,6 @@ const SORT_OPTIONS = [
   ["name", "Nom"],
 ];
 
-const avatarStyle = (c) => (c.color ? { background: c.color } : undefined);
 const clientSubtitle = (c) => [c.city, c.email].filter(Boolean).join(" · ") || "Aucune coordonnée";
 
 function DueAmount({ stats, fallbackCurrency }) {
@@ -157,7 +157,7 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
           {rows.map(({ client: c, stats }) => (
             <div key={c.id} className="otb-client-row" onClick={() => open(c)}>
               <span className="otb-client-row__who">
-                <Avatar name={c.name} size="md" style={avatarStyle(c)} />
+                <ClientLogo name={c.name} size={36} />
                 <span className="min-w-0 grid">
                   <button type="button" className="otb-client-row__name otb-doc-truncate" onClick={(e) => { stop(e); open(c); }}>{c.name}</button>
                   <span className="otb-client-row__sub otb-doc-truncate">{clientSubtitle(c)}</span>
@@ -298,7 +298,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
 
       <Card className="otb-profile-card">
         <div className="otb-profile-card__top">
-          <Avatar name={c.name} size="xl" style={avatarStyle(c)} />
+          <ClientLogo name={c.name} size={56} />
           <div className="flex-1 min-w-0">
             <div className="otb-client-profile__name">{c.name}</div>
             <div className="otb-client-meta">

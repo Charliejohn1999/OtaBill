@@ -2,6 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles, ChevronDown } from "lucide-react";
 import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
+import { ClientLogo } from "../components/ClientLogo";
 import { StatusDropdown } from "../components/StatusDropdown";
 import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
@@ -24,6 +25,8 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 function DocTitle({ doc, client, onOpen }) {
   const { title, more, empty } = documentTitle(doc);
   return (
+    <span className="otb-doc-who">
+    <ClientLogo name={client} size={32} />
     <span className="otb-doc-title">
       <button type="button" onClick={onOpen} className="otb-doc-title__main otb-doc-truncate" title={title} data-empty={empty ? "true" : undefined}>
         {title}
@@ -32,6 +35,7 @@ function DocTitle({ doc, client, onOpen }) {
       <span className="otb-doc-title__meta otb-doc-truncate">
         {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{doc.number}</span>
       </span>
+    </span>
     </span>
   );
 }
