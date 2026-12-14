@@ -5,7 +5,9 @@
 Une troisième surface réutilise les outils d'Otarie sans appeler de modèle :
 la **connexion MCP** ([mcp.md](mcp.md)), par laquelle l'assistant choisi par
 l'utilisateur (Claude, ChatGPT, Codex…) appelle ces mêmes outils avec un jeton
-OAuth. Tout ce qui suit sur le périmètre des outils s'y applique.
+OAuth. Tout ce qui suit sur le périmètre des outils s'y applique, avec une
+extension propre à cette surface : la création de brouillons, décrite plus
+bas.
 
 Deux surfaces IA internes coexistent :
 
@@ -66,8 +68,9 @@ Minimisation appliquée :
   date du jour.
 
 Le texte saisi par des personnes (noms, libellés, descriptions) est traité comme
-une donnée : le prompt système le précise, et surtout le modèle n'a aucun outil
-capable d'écrire.
+une donnée : le prompt système le précise, et surtout Otarie n'a aucun outil
+capable d'écrire. Par MCP, l'écriture se limite à des brouillons que
+l'utilisateur relit (section suivante).
 
 ## Outils d'Otarie (`backend/src/services/otarie/tools.ts`)
 
@@ -92,9 +95,35 @@ Propositions (aucun document métier créé) :
 Ces outils sont aussi exposés par la connexion MCP, où une proposition devient
 un lien OtaBill que l'utilisateur ouvre ([mcp.md](mcp.md)).
 
-Il n'existe aucun outil pour créer, modifier, émettre, envoyer, supprimer ou
-encaisser. En ajouter un exige une revue de ce document, une confirmation
-explicite dans l'interface et des tests d'isolation par tenant.
+Otarie IA (chat intégré) n'a aucun outil pour créer, modifier, émettre,
+envoyer, supprimer ou encaisser.
+
+## Création de brouillons par MCP (revue du 14 décembre 2026)
+
+Demande du propriétaire du produit : qu'un assistant connecté puisse créer un
+devis ou une facture et le montrer aussitôt. Décision : la connexion MCP, et
+elle seule, expose `create_client`, `create_quote` et `create_invoice`
+(`backend/src/services/mcp/accountTools.ts`).
+
+Risques examinés et réponses :
+
+| Risque | Réponse |
+|---|---|
+| Un assistant écrit sans que l'utilisateur l'ait voulu | Autorisation `otabill:write` séparée, éteinte par défaut sur l'écran de consentement et accordée seulement si la décision la nomme ; les connexions existantes ne l'obtiennent pas. C'est la confirmation explicite dans l'interface ; le client MCP demande en plus son propre accord avant un outil non marqué lecture seule |
+| Un document part chez un client ou prend une valeur légale | Statut `DRAFT` imposé par le serveur ; aucun outil d'émission, d'envoi, d'acceptation ni d'encaissement. L'émission reste `POST /:id/issue`, dans OtaBill |
+| Donnée existante abîmée | Aucun outil de modification ni de suppression ; un brouillon créé se corrige ou se supprime dans OtaBill |
+| Texte piégé dans un nom ou un libellé (injection) qui pousse l'assistant à créer | Dégât borné à des brouillons visibles et supprimables ; plafond de 30 créations par 10 minutes et par connexion ; instructions du serveur : ne créer que sur demande explicite |
+| Écriture chez un autre tenant | Client et devis source vérifiés par `userId` ; tests d'intégration à deux tenants |
+| Fuite de coordonnées | L'assistant peut fournir un email ou une adresse à `create_client`, mais aucun résultat ne les renvoie |
+| Doublons de clients | Nom identique refusé sauf confirmation (`allowDuplicate`) |
+
+Les aperçus affichés dans le client (MCP Apps) n'ajoutent aucun pouvoir : la
+vue ne reçoit que le résultat de l'outil et ne peut appeler aucun outil.
+
+Ajouter tout autre outil d'écriture (modifier, émettre, envoyer, supprimer,
+encaisser), ou ouvrir la création à Otarie IA, exige une nouvelle revue de ce
+document, une confirmation explicite dans l'interface et des tests
+d'isolation par tenant.
 
 ## Conversation et rejeu
 
@@ -144,3 +173,6 @@ exige la même revue que ci-dessus.
 6. Inspecter les logs : aucun message, résultat d'outil ni réponse du modèle
    n'y apparaît (seuls le nom et le message d'erreur technique sont journalisés).
 7. `/api/tools` répond toujours 404.
+8. Connexion MCP sans activer la création : `tools/list` ne contient aucun
+   `create_*`. Avec la création : un devis créé apparaît en brouillon dans
+   OtaBill, sans email envoyé.

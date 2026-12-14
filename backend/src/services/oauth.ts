@@ -9,7 +9,10 @@ import { fetchClientMetadata, isClientMetadataUrl } from "./oauthClientMetadata.
 //   révocables et sans clé de signature à protéger ;
 // - jeton de rafraîchissement à usage unique ; le rejouer révoque l'accès.
 
-export const OAUTH_SCOPES = ["otabill:read", "otabill:propose"] as const;
+// « otabill:write » (création de brouillons) n'est jamais accordé par défaut :
+// l'utilisateur l'active explicitement sur l'écran de consentement.
+export const OAUTH_SCOPES = ["otabill:read", "otabill:propose", "otabill:write"] as const;
+export const OPT_IN_SCOPES: readonly string[] = ["otabill:write"];
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
 
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
@@ -308,7 +311,7 @@ export async function decideAuthorizeRequest(
   if (check.outcome !== "ok") return check;
   // L'utilisateur peut accorder moins que ce que le client demande, jamais
   // plus ; la lecture reste le socle de toute connexion.
-  const chosen = Array.isArray(decision.scopes) ? decision.scopes : check.scopes;
+  const chosen = Array.isArray(decision.scopes) ? decision.scopes : check.scopes.filter((scope) => !OPT_IN_SCOPES.includes(scope));
   const scopes = check.scopes.filter((scope) => scope === "otabill:read" || chosen.includes(scope));
   const { issuer } = oauthUrls(frontendUrl);
   if (!decision.approve) {

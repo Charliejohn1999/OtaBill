@@ -56,7 +56,7 @@ export function ConnectedApps({ toast }) {
         <div className="flex-1 min-w-0">
           <h3 className="text-sm font-semibold" style={{ color: "var(--text-strong)" }}>Applications connectées</h3>
           <p className="text-xs mt-0.5" style={{ color: "var(--text-subtle)" }}>
-            Connectez OtaBill à Claude, ChatGPT, Codex ou tout assistant compatible MCP. Il lit vos chiffres et prépare des brouillons ; vous validez toujours dans OtaBill.
+            Connectez OtaBill à Claude, ChatGPT, Codex ou tout assistant compatible MCP. Il lit vos chiffres, fait le bilan du compte et prépare des brouillons ; rien n'est émis ni envoyé sans vous.
           </p>
         </div>
       </div>
@@ -84,7 +84,9 @@ export function ConnectedApps({ toast }) {
             <div className="flex-1 min-w-[180px]">
               <div className="text-sm font-medium" style={{ color: "var(--text-strong)" }}>{grant.clientName}</div>
               <div className="text-[11px]" style={{ color: "var(--text-subtle)" }}>
-                {grant.scopes.includes("otabill:propose") ? "Lecture et brouillons" : "Lecture seule"}
+                {grant.scopes.includes("otabill:write")
+                  ? "Lecture et création de brouillons"
+                  : grant.scopes.includes("otabill:propose") ? "Lecture et propositions" : "Lecture seule"}
                 {" · "}connectée le {day(grant.createdAt)}
                 {" · "}{grant.lastUsedAt ? `utilisée le ${day(grant.lastUsedAt)}` : "jamais utilisée"}
               </div>

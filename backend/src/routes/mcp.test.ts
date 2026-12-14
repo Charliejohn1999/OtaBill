@@ -74,7 +74,7 @@ test("the MCP endpoint demands a valid, unexpired, unrevoked bearer token", asyn
   const app = await build(prismaWithToken());
   const anonymous = await post(app, null);
   assert.equal(anonymous.statusCode, 401);
-  assert.equal(anonymous.headers["www-authenticate"], `Bearer resource_metadata="${FRONTEND}/.well-known/oauth-protected-resource/mcp", scope="otabill:read otabill:propose"`);
+  assert.equal(anonymous.headers["www-authenticate"], `Bearer resource_metadata="${FRONTEND}/.well-known/oauth-protected-resource/mcp", scope="otabill:read otabill:propose otabill:write"`);
   const wrong = await post(app, "bad-token");
   assert.equal(wrong.statusCode, 401);
   assert.match(String(wrong.headers["www-authenticate"]), /error="invalid_token"/);

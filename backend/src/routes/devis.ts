@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
 import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
-import { normalizeLines } from "../domain/totals.js";
+import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { UNIT_CODES } from "../domain/units.js";
 import { packFor } from "../countries/index.js";
@@ -105,17 +105,6 @@ function validateValidity(body: DevisBody): string | null {
 
 function normalizedCustomValidityDate(body: DevisBody) {
   return parseValidityMode(body.validityMode) === "CUSTOM" ? parseNullableDate(body.validityDate) : null;
-}
-
-async function resolveLinesAndTotal(prisma: any, userId: string, rawLines: LineInput[]) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { countryCode: true, vatRegime: true, defaultCurrency: true },
-  });
-  const pack = packFor(user?.countryCode ?? "CH");
-  const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
-  const totals = computeVatTotals(lines);
-  return { lines, totals, currency: normalizeDocumentCurrency(user?.defaultCurrency, pack.currency) };
 }
 
 const devisBodySchema = {
