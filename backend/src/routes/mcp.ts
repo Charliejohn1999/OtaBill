@@ -69,6 +69,8 @@ export function makeMcpRoutes(options: McpRouteOptions = {}): FastifyPluginAsync
         clientName: access.clientName,
         frontendUrl,
         serverVersion: config.appVersion,
+        grantId: access.grantId,
+        log: request.log,
       });
       const method = (request.body as { method?: unknown } | null)?.method;
       const tool = method === "tools/call" ? (request.body as { params?: { name?: unknown } }).params?.name : undefined;

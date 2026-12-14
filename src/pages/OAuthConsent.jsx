@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeftRight, Ban, Eye, FilePenLine, ShieldCheck } from "lucide-react";
+import { ArrowLeftRight, Ban, Eye, FilePenLine, FilePlus2, ShieldCheck } from "lucide-react";
 import { api } from "../utils/api";
 import { AppLoader } from "../components/AppLoader";
 import { BrandMark } from "../components/BrandMark";
@@ -40,6 +40,8 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const [request, setRequest] = useState(null);
   const [error, setError] = useState("");
   const [allowProposals, setAllowProposals] = useState(true);
+  // La création est un choix explicite : jamais cochée d'avance.
+  const [allowCreation, setAllowCreation] = useState(false);
   const [pending, setPending] = useState("");
   const [leaving, setLeaving] = useState("");
 
@@ -59,7 +61,9 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   const decide = async (approve) => {
     setPending(approve ? "approve" : "deny");
     try {
-      const scopes = allowProposals ? request.scopes : request.scopes.filter((scope) => scope !== "otabill:propose");
+      const scopes = request.scopes.filter((scope) => (
+        scope === "otabill:propose" ? allowProposals : scope === "otabill:write" ? allowCreation : true
+      ));
       const result = await api.oauth.decide(Object.fromEntries(new URLSearchParams(search)), approve, scopes);
       if (result.outcome !== "redirect") { setRequest(result); return; }
       setLeaving(approve ? "approved" : "denied");
@@ -110,6 +114,7 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
 
   const name = request.client.name;
   const canPropose = request.scopes.includes("otabill:propose");
+  const canCreate = request.scopes.includes("otabill:write");
   return (
     <Shell dark={dark}>
       <Card style={{ padding: 28 }}>
@@ -136,7 +141,13 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
               <Switch id="oauth-allow-proposals" checked={allowProposals} onChange={setAllowProposals} />
             </Row>
           )}
-          <Row icon={ShieldCheck} tone="muted" title="Jamais d'action à ta place"
+          {canCreate && (
+            <Row icon={FilePlus2} tone={allowCreation ? "accent" : "muted"} title="Créer des clients et des brouillons"
+              detail="L'application enregistre elle-même des fiches clients et des brouillons de devis ou de facture. Tu les relis, les émets et les envoies toi-même.">
+              <Switch id="oauth-allow-creation" checked={allowCreation} onChange={setAllowCreation} />
+            </Row>
+          )}
+          <Row icon={ShieldCheck} tone="muted" title="Jamais d'émission ni d'envoi à ta place"
             detail="Impossible d'émettre, d'envoyer, de modifier, de supprimer ou d'encaisser." />
         </div>
 

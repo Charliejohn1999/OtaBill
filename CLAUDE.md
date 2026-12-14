@@ -50,7 +50,7 @@ pytest tests/test_context.py
 7. **Le Design System** (`OtaBill Design System/`) est la source de verite pour l'UI. Le PDF a ses propres tokens, documentes dans `docs/pdf-spec.md`.
 8. **Invariants backend** — l'emission d'un document est explicite et atomique (`/issue`, jamais via autosave) ; les transitions d'etat passent par des commandes versionnees (compare-and-swap sur `version`, conflit = 409) ; les migrations sont forward-only, jamais de `migrate reset`/`db push` en production.
 9. **Inscription fermee** par defaut en production (feature flag) ; le modele V1 est `User = tenant`. Voir `docs/authentication-and-tenancy.md`.
-10. **IA bornee** — Otarie n'a que des outils de lecture (filtres par tenant) et de proposition (l'utilisateur confirme) ; aucun outil write/send/delete/pay ne doit etre ajoute sans lire `docs/ai-safety.md`. Les memes outils sont exposes aux assistants externes par la connexion MCP (`docs/mcp.md`), fermee par defaut en production (`MCP_ENABLED`).
+10. **IA bornee** — Otarie n'a que des outils de lecture (filtres par tenant) et de proposition (l'utilisateur confirme). La connexion MCP (`docs/mcp.md`, fermee par defaut en production via `MCP_ENABLED`) expose ces outils, un bilan du compte et, sous l'autorisation `otabill:write` que l'utilisateur active lui-meme, la creation de brouillons (client, devis, facture). Aucun outil update/issue/send/delete/pay ne doit etre ajoute sans lire `docs/ai-safety.md`.
 
 ## Documentation detaillee
 
@@ -95,7 +95,7 @@ pytest tests/test_context.py
 | `backend/src/domain/sendDocument.ts` | Outbox email idempotente |
 | `backend/src/domain/units.ts` | Domaine unites |
 | `backend/src/services/otarie/` | Otarie IA : boucle de conversation et outils |
-| `backend/src/services/mcp/server.ts` + `backend/src/services/oauth.ts` | Serveur MCP (mêmes outils qu'Otarie) et serveur d'autorisation OAuth |
+| `backend/src/services/mcp/server.ts` + `backend/src/services/oauth.ts` | Serveur MCP (outils d'Otarie, bilan, création de brouillons, aperçus MCP Apps) et serveur d'autorisation OAuth |
 | `backend/src/domain/validity.ts` | Domaine validite devis |
 | `backend/src/utils/documentNumbers.ts` | Numerotation D-/F- transactionnelle |
 | `backend/src/integration/` | Tests d'integration PostgreSQL reelle |

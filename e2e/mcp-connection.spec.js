@@ -46,6 +46,8 @@ test("une application se connecte en lecture seule puis est déconnectée depuis
   await expect(page.getByRole("heading", { name: "Connecter Assistant E2E à OtaBill ?" })).toBeVisible();
   await expect(page.getByText(owner.email)).toBeVisible();
   await expect(page.getByText("127.0.0.1:53999")).toBeVisible();
+  // La création n'est jamais cochée d'avance.
+  await expect(page.locator("#oauth-allow-creation")).toHaveAttribute("aria-checked", "false");
   await page.locator("#oauth-allow-proposals").click();
   await expect(page.locator("#oauth-allow-proposals")).toHaveAttribute("aria-checked", "false");
   await page.getByRole("button", { name: "Autoriser" }).click();
@@ -64,7 +66,7 @@ test("une application se connecte en lecture seule puis est déconnectée depuis
 
   const listTools = () => api.post("/mcp", { headers: { authorization: `Bearer ${accessToken}` }, data: { jsonrpc: "2.0", id: 2, method: "tools/list" } });
   const tools = (await (await listTools()).json()).result.tools;
-  expect(tools).toHaveLength(6);
+  expect(tools).toHaveLength(7);
   expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
 
   await page.goto("/reglages");

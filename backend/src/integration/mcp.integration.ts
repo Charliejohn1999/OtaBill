@@ -25,6 +25,9 @@ let app: FastifyInstance | null = null;
 let userA = "";
 let userB = "";
 let invoiceB = "";
+let clientAId = "";
+let clientBId = "";
+let acceptedQuoteB = "";
 let clientIdsCreated: string[] = [];
 
 before(async () => {
@@ -61,6 +64,11 @@ before(async () => {
     await prisma.facture.update({ where: { id: draft.id }, data: { status: "SENT", issuedAt: new Date(), ...(dueDate ? { dueDate } : {}) } });
     return draft.id;
   };
+  clientAId = clientA.id;
+  clientBId = clientB.id;
+  acceptedQuoteB = (await prisma.devis.create({
+    data: { userId: userB, clientId: clientB.id, number: `D-2042-${runId}`, status: "ACCEPTED", amountCts: 500000, currency: "CHF", lines: { create: [{ label: "Offre confidentielle", quantityMilli: 1000, unitPriceCts: 500000, unit: "flat" }] } },
+  })).id;
   await issue(userA, clientA.id, `F-2041-${runId}`, 120000, "Audit Alpha", new Date(Date.now() - 5 * 86_400_000));
   invoiceB = await issue(userB, clientB.id, `F-2042-${runId}`, 990000, "Mission confidentielle");
   await prisma.session.create({ data: { userId: userA, tokenHash: createHash("sha256").update(sessionA).digest("hex"), expiresAt: new Date(Date.now() + 3_600_000) } });
@@ -191,7 +199,7 @@ integration("the official MCP client connects through OAuth and only ever sees i
 
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
-    "get_account_summary", "get_document", "list_invoices", "list_quotes", "propose_invoice_from_quote",
+    "get_account_review", "get_account_summary", "get_document", "list_invoices", "list_quotes", "propose_invoice_from_quote",
     "propose_invoice_reminder", "propose_quote", "search_clients", "search_price_history",
   ]);
   assert.equal(tools.find((tool) => tool.name === "list_invoices")?.annotations?.readOnlyHint, true);
@@ -235,11 +243,114 @@ integration("the official MCP client connects through OAuth and only ever sees i
 integration("the user can grant read-only access on the consent screen, never more than requested", async () => {
   const { client } = await connect(["otabill:read", "otabill:admin"]);
   const { tools } = await client.listTools();
-  assert.equal(tools.length, 6);
+  assert.equal(tools.length, 7);
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint === true));
   const refused = await client.callTool({ name: "propose_quote", arguments: { title: "Test", lines: [{ label: "A", quantity: 1, unitPrice: 1 }] } });
   assert.equal(refused.isError, true);
   assert.match(textOf(refused), /otabill:propose/);
+  await client.close();
+});
+
+const ALL_SCOPES = ["otabill:read", "otabill:propose", "otabill:write"];
+
+integration("draft creation needs the explicit write permission and stays inside the tenant", async () => {
+  // Sans choix explicite sur l'écran de consentement, la création n'est pas accordée.
+  const byDefault = await connect();
+  assert.ok((await byDefault.client.listTools()).tools.every((tool) => !tool.name.startsWith("create_")));
+  const refused = await byDefault.client.callTool({ name: "create_quote", arguments: { clientId: clientAId, title: "Test", lines: [{ label: "A", quantity: 1, unitPrice: 1 }] } });
+  assert.equal(refused.isError, true);
+  assert.match(textOf(refused), /otabill:write/);
+  await byDefault.client.close();
+
+  const { client } = await connect(ALL_SCOPES);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.filter((tool) => tool.name.startsWith("create_")).map((tool) => tool.name).sort(), ["create_client", "create_invoice", "create_quote"]);
+  assert.equal((tools.find((tool) => tool.name === "create_quote")?._meta as any)?.ui?.resourceUri, "ui://otabill/document.html");
+
+  // Client : doublon refusé, création dans le bon tenant, rien du contact ne ressort.
+  const duplicate = await client.callTool({ name: "create_client", arguments: { name: `atelier alpha ${runId}` } });
+  assert.equal(duplicate.isError, true);
+  assert.match(textOf(duplicate), new RegExp(clientAId));
+  const created = await client.callTool({ name: "create_client", arguments: { name: `Studio Nouveau ${runId}`, email: "nouveau@integration.test", city: "Lausanne" } });
+  assert.notEqual(created.isError, true, textOf(created));
+  assert.doesNotMatch(textOf(created), /integration\.test/);
+  const newClient = await prisma.client.findFirstOrThrow({ where: { name: `Studio Nouveau ${runId}` } });
+  assert.equal(newClient.userId, userA);
+  assert.equal(newClient.email, "nouveau@integration.test");
+
+  // Devis : toujours un brouillon numéroté, avec l'aperçu structuré.
+  const quote = await client.callTool({ name: "create_quote", arguments: { clientId: newClient.id, title: "Refonte du site", lines: [{ label: "Maquettes", description: "Accueil\nContact", quantity: 2, unitPrice: 800, unit: "day" }, { label: "Intégration", quantity: 1, unitPrice: 1500 }] } });
+  assert.notEqual(quote.isError, true, textOf(quote));
+  const view = quote.structuredContent as any;
+  assert.equal(view.view, "document");
+  assert.equal(view.draft, true);
+  assert.equal(view.total, 3100);
+  assert.equal(view.lines.length, 2);
+  assert.equal(view.url, `${baseUrl}/devis/${view.id}`);
+  assert.match(textOf(quote), /brouillon/i);
+  const storedQuote = await prisma.devis.findUniqueOrThrow({ where: { id: view.id }, include: { lines: true } });
+  assert.equal(storedQuote.userId, userA);
+  assert.equal(storedQuote.status, "DRAFT");
+  assert.equal(storedQuote.amountCts, 310000);
+  assert.match(storedQuote.number, /^D-\d{4}-/);
+  assert.equal(storedQuote.subtitle, "Refonte du site");
+  assert.equal(await prisma.emailMessage.count({ where: { userId: userA } }), 0, "rien n'est envoyé");
+
+  // Facture : brouillon, jamais émise.
+  const invoice = await client.callTool({ name: "create_invoice", arguments: { clientId: newClient.id, title: "Acompte", dueMode: "NET_30", lines: [{ label: "Acompte 30 %", quantity: 1, unitPrice: 930 }] } });
+  assert.notEqual(invoice.isError, true, textOf(invoice));
+  const invoiceView = invoice.structuredContent as any;
+  const storedInvoice = await prisma.facture.findUniqueOrThrow({ where: { id: invoiceView.id } });
+  assert.equal(storedInvoice.status, "DRAFT");
+  assert.equal(storedInvoice.issuedAt, null);
+  assert.equal(storedInvoice.snapshot, null);
+  assert.equal(storedInvoice.dueMode, "NET_30");
+  assert.ok(storedInvoice.dueDate);
+  assert.equal(invoiceView.url, `${baseUrl}/factures/${invoiceView.id}`);
+
+  // Isolation : ni le client ni le devis d'un autre compte ne sont utilisables.
+  const quotesBefore = await prisma.devis.count();
+  const invoicesBefore = await prisma.facture.count({ where: { userId: { in: [userA, userB] } } });
+  const foreignClient = await client.callTool({ name: "create_quote", arguments: { clientId: clientBId, title: "Intrusion", lines: [{ label: "A", quantity: 1, unitPrice: 10 }] } });
+  assert.equal(foreignClient.isError, true);
+  assert.doesNotMatch(textOf(foreignClient), /Bureau Secret/);
+  const foreignInvoice = await client.callTool({ name: "create_invoice", arguments: { clientId: clientBId, lines: [{ label: "A", quantity: 1, unitPrice: 10 }] } });
+  assert.equal(foreignInvoice.isError, true);
+  const foreignQuote = await client.callTool({ name: "create_invoice", arguments: { quoteId: acceptedQuoteB } });
+  assert.equal(foreignQuote.isError, true);
+  assert.doesNotMatch(textOf(foreignQuote), /confidentielle/);
+  const zero = await client.callTool({ name: "create_quote", arguments: { clientId: newClient.id, title: "Gratuit", lines: [{ label: "Offert", quantity: 1, unitPrice: 0 }] } });
+  assert.equal(zero.isError, true);
+  assert.equal(await prisma.devis.count(), quotesBefore);
+  assert.equal(await prisma.facture.count({ where: { userId: { in: [userA, userB] } } }), invoicesBefore);
+  assert.equal(await prisma.facture.count({ where: { userId: userB } }), 1);
+
+  // L'aperçu d'un document existant passe par la même vue, sans contact.
+  const shown = await client.callTool({ name: "get_document", arguments: { type: "quote", number: storedQuote.number } });
+  assert.equal((shown.structuredContent as any).id, storedQuote.id);
+  assert.doesNotMatch(JSON.stringify(shown), /integration\.test/);
+  const { resources } = await client.listResources();
+  assert.deepEqual(resources.map((resource) => resource.uri), ["ui://otabill/document.html", "ui://otabill/bilan.html"]);
+  const page = await client.readResource({ uri: "ui://otabill/document.html" });
+  assert.match(String((page.contents[0] as { text?: string }).text), /^<!DOCTYPE html>/);
+  await client.close();
+});
+
+integration("the account review only reads the caller's tenant and flags what needs action", async () => {
+  const { client } = await connect(["otabill:read"]);
+  const result = await client.callTool({ name: "get_account_review", arguments: {} });
+  assert.notEqual(result.isError, true, textOf(result));
+  const review = JSON.parse(textOf(result));
+  assert.equal(review.currency, "CHF");
+  assert.equal(review.receivables.outstanding, 1200);
+  assert.equal(review.receivables.overdue, 1200);
+  assert.equal(review.receivables.aging[1].count, 1);
+  assert.equal(review.activity.invoicedLast12Months, 1200);
+  assert.equal(review.activity.monthly.length, 12);
+  assert.equal(review.clients.top[0].name, `Atelier Alpha ${runId}`);
+  assert.ok(review.signals.some((signal: any) => signal.code === "overdue"));
+  assert.doesNotMatch(textOf(result), /Bureau Secret|confidentielle|integration\.test|9900/);
+  assert.equal((result.structuredContent as any).view, "review");
   await client.close();
 });
 

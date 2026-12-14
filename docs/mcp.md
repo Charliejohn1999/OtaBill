@@ -2,9 +2,11 @@
 
 OtaBill expose un serveur [MCP](https://modelcontextprotocol.io) distant. Un
 assistant compatible (Claude, ChatGPT, Codex, Cursor, VS Code…) peut s'y
-connecter avec le compte OtaBill de l'utilisateur, lire ses chiffres et
-préparer des brouillons. Il ne peut rien créer, émettre, envoyer, modifier,
-supprimer ni encaisser : le périmètre est celui d'Otarie IA
+connecter avec le compte OtaBill de l'utilisateur, lire ses chiffres, faire
+le bilan du compte et préparer des brouillons. Si l'utilisateur l'autorise
+explicitement, il peut aussi créer des fiches clients et des brouillons de
+devis ou de facture, affichés en direct dans le client. Il ne peut jamais
+émettre, envoyer, modifier, supprimer ni encaisser
 ([ai-safety.md](ai-safety.md)).
 
 ## Se connecter (côté utilisateur)
@@ -25,15 +27,18 @@ distant » ou « connecteur personnalisé » dans leur documentation.
 
 Le client ouvre l'écran OtaBill « Connecter … à OtaBill ? ». L'utilisateur
 se connecte si besoin, peut décocher « Préparer des brouillons et des
-relances » (lecture seule), puis clique sur Autoriser. La connexion apparaît
+relances » (lecture seule), peut activer « Créer des clients et des
+brouillons » (désactivé par défaut), puis clique sur Autoriser. Une connexion
+existante ne gagne jamais la création : il faut la déconnecter et la
+refaire. La connexion apparaît
 ensuite dans Réglages, où « Déconnecter » la coupe immédiatement.
 
 ## Outils exposés
 
-Ce sont exactement les outils d'Otarie IA
-(`backend/src/services/otarie/tools.ts`), avec la même minimisation : jamais
-d'email, de téléphone, d'adresse postale, d'IBAN ni de numéro d'identification
-de client.
+Les outils d'Otarie IA (`backend/src/services/otarie/tools.ts`) et quatre
+outils propres à la connexion (`backend/src/services/mcp/accountTools.ts`),
+avec la même minimisation des résultats : jamais d'email, de téléphone,
+d'adresse postale, d'IBAN ni de numéro d'identification de client.
 
 | Outil | Autorisation | Rôle |
 |---|---|---|
@@ -46,15 +51,50 @@ de client.
 | `propose_quote` | `otabill:propose` | Brouillon de devis (`AiDraft`), lien vers l'éditeur |
 | `propose_invoice_reminder` | `otabill:propose` | Lien vers la relance pré-remplie |
 | `propose_invoice_from_quote` | `otabill:propose` | Lien vers la facture pré-remplie |
+| `get_account_review` | `otabill:read` | Bilan : douze mois facturés et encaissés, encours par ancienneté, délais de paiement, conversion des devis, poids des clients, points d'attention |
+| `create_client` | `otabill:write` | Crée une fiche client (doublon de nom refusé sauf confirmation) |
+| `create_quote` | `otabill:write` | Crée un devis en brouillon |
+| `create_invoice` | `otabill:write` | Crée une facture en brouillon, libre ou depuis un devis accepté |
 
 Une proposition renvoie un lien OtaBill (`/devis/nouveau?brouillon=…`,
 `/factures/<id>?relance=1`, `/factures/nouvelle?devis=…`). L'utilisateur
 l'ouvre, vérifie et valide lui-même ; le lien survit à l'écran de connexion.
 
+### Création de brouillons (`otabill:write`)
+
+Les outils `create_*` écrivent dans le compte, avec ces limites :
+
+- autorisation dédiée, **jamais accordée par défaut** : l'interrupteur de
+  l'écran de consentement est éteint, et le serveur n'accorde `otabill:write`
+  que si la décision le nomme explicitement ;
+- le statut `DRAFT` est imposé par le serveur
+  (`backend/src/domain/draftDocuments.ts`, mêmes règles que `POST /api/devis`
+  et `POST /api/factures` : TVA du Country Pack, numéro réservé en
+  transaction, montant strictement positif). Aucun outil n'émet, n'envoie,
+  n'accepte, ne modifie, ne supprime ni n'encaisse : l'émission reste
+  `POST /:id/issue`, déclenchée par l'utilisateur dans OtaBill ;
+- le client, et le devis source d'une facture, doivent appartenir au compte ;
+- plafond de 30 créations par 10 minutes et par connexion (en mémoire, par
+  processus), en plus de la limite de requêtes ;
+- le résultat donne le lien du brouillon dans OtaBill, où l'utilisateur relit,
+  corrige, émet, envoie ou supprime.
+
+### Aperçus dans le client (MCP Apps)
+
+`create_quote`, `create_invoice` et `get_document` affichent le document, et
+`get_account_review` un tableau de bord, dans les clients qui gèrent
+l'extension MCP Apps (`io.modelcontextprotocol/ui`, spécification
+2026-01-26) ; les autres reçoivent le même contenu en texte. Les vues
+(`backend/src/services/mcp/ui.ts`) sont des ressources `ui://otabill/…`
+servies par `resources/read` : HTML autonome, sans script, style, police ni
+appel réseau externe, donc sous la politique de sécurité par défaut de
+l'hôte. Une vue ne reçoit que le résultat de l'outil, n'appelle aucun outil
+et ne fait qu'une demande à l'hôte : ouvrir le document dans OtaBill.
+
 Un outil ajouté à Otarie n'est **pas** exposé en MCP tant qu'il n'est pas
 classé dans `TOOL_META` (`backend/src/services/mcp/server.ts`) ; un test échoue
-si ce classement manque. Tout outil d'écriture exige d'abord la revue décrite
-dans [ai-safety.md](ai-safety.md).
+si ce classement manque. Tout nouvel outil d'écriture exige d'abord la revue
+décrite dans [ai-safety.md](ai-safety.md).
 
 ## Frontière de données
 
@@ -67,7 +107,8 @@ confidentialité avant l'ouverture à des comptes clients.
 
 - **Transport** : Streamable HTTP sans état. `POST /mcp` reçoit un message
   JSON-RPC et répond en JSON ; pas de flux SSE, pas de session serveur, donc
-  aucune affinité entre instances. Versions de protocole acceptées :
+  aucune affinité entre instances. Méthodes : `initialize`, `ping`,
+  `tools/list`, `tools/call`, `resources/list`, `resources/read`. Versions de protocole acceptées :
   2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05.
 - **Autorisation** : serveur OAuth 2.1 intégré (`backend/src/services/oauth.ts`,
   `backend/src/routes/oauth.ts`), conforme à la spécification d'autorisation
@@ -104,7 +145,7 @@ confidentialité avant l'ouverture à des comptes clients.
 - L'écran de consentement affiche le compte, les droits et la destination du
   retour ; la décision est protégée par la garde d'origine (CSRF) et
   revalidée entièrement côté serveur. L'utilisateur peut accorder moins que
-  demandé, jamais plus.
+  demandé, jamais plus ; la création n'est accordée que sur choix explicite.
 - Une réinitialisation de mot de passe révoque toutes les applications
   connectées, en même temps que les sessions.
 - Chaque requête MCP revérifie le jeton, la révocation, le statut du compte et
