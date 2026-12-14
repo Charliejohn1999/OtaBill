@@ -6,6 +6,7 @@ import App from './App.jsx'
 import { PublicDocument } from './public/PublicDocument.jsx'
 import { sanitizeSentryEvent } from './utils/sentryPrivacy.js'
 import './index.css'
+import './styles/status.css'
 
 // Page publique d'un document (client sans compte) : montée avant toute
 // machinerie d'auth de l'app connectée, sur son propre chemin /p/:token.
