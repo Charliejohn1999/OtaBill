@@ -17,12 +17,16 @@ export type HttpGet = (url: URL, maxBytes: number, accept: string) => Promise<{ 
 
 export const LOGO_MAX_BYTES = 256 * 1024;
 const PAGE_MAX_BYTES = 512 * 1024;
-const FETCH_TIMEOUT_MS = 5000;
+// Délais courts : une proposition lente ne sert à rien pendant la saisie.
+const FETCH_TIMEOUT_MS = 3000;
+const REQUEST_DEADLINE_MS = 3500;
+const SEARCH_HEDGE_MS = 600;
+// Un site valide n'attend pas longtemps un candidat mieux classé mais muet.
+const PRIORITY_GRACE_MS = 400;
 const MAX_REDIRECTS = 3;
 const MAX_ICON_TRIES = 6;
 const MAX_GUESSED_DOMAINS = 12;
 const MAX_SEARCH_HOSTS = 4;
-const PARALLEL_LOOKUPS = 4;
 const GOOD_ICON_PX = 96;
 
 // Messageries grand public : le domaine ne dit rien de l'entreprise.
@@ -116,7 +120,11 @@ export function overrideLogoHttp(get: HttpGet | null) {
   httpGetOverride = get;
 }
 
-const httpGet: HttpGet = (url, maxBytes, accept) => (httpGetOverride ?? networkGet)(url, maxBytes, accept).catch(() => null);
+const sleep = (ms: number) => new Promise<null>((resolve) => { setTimeout(() => resolve(null), ms).unref(); });
+
+// Une requête entière (DNS, redirections, corps) ne dépasse jamais le délai.
+const httpGet: HttpGet = (url, maxBytes, accept) =>
+  Promise.race([(httpGetOverride ?? networkGet)(url, maxBytes, accept).catch(() => null), sleep(REQUEST_DEADLINE_MS)]);
 
 // Largeur en pixels d'une image, lue dans son en-tête (0 si inconnue).
 export function imageWidth(data: Buffer): number {
@@ -257,6 +265,8 @@ function hostFromWebsite(website: unknown): string | null {
   return url ? url.hostname.replace(/^www\./, "") : null;
 }
 
+// Les icônes candidates sont téléchargées en même temps ; on garde la
+// première assez grande dans l'ordre de préférence, sinon la plus large.
 async function bestIcon(page: { url: URL; body: Buffer }): Promise<LogoImage | null> {
   const html = page.body.toString("utf8");
   const candidates = [...new Set([
@@ -264,16 +274,15 @@ async function bestIcon(page: { url: URL; body: Buffer }): Promise<LogoImage | n
     new URL("/apple-touch-icon.png", page.url).href,
     new URL("/favicon.ico", page.url).href,
   ])].slice(0, MAX_ICON_TRIES);
-  let best: (LogoImage & { width: number }) | null = null;
-  for (const candidate of candidates) {
+  const images = await Promise.all(candidates.map(async (candidate) => {
     const url = safeUrl(candidate);
     const result = url ? await httpGet(url, LOGO_MAX_BYTES, "image/png,image/webp,image/jpeg,image/x-icon") : null;
     const mime = result ? sniffImage(result.body) : null;
-    if (!result || !mime || !imageIsSquarish(result.body)) continue;
-    const width = imageWidth(result.body);
-    if (!best || width > best.width) best = { mime, data: result.body, width };
-    if (width >= GOOD_ICON_PX) break;
-  }
+    if (!result || !mime || !imageIsSquarish(result.body)) return null;
+    return { mime, data: result.body, width: imageWidth(result.body) };
+  }));
+  const usable = images.filter((image): image is LogoImage & { width: number } => Boolean(image));
+  const best = usable.find((image) => image.width >= GOOD_ICON_PX) ?? usable.reduce<(LogoImage & { width: number }) | null>((widest, image) => (!widest || image.width > widest.width ? image : widest), null);
   return best ? { mime: best.mime, data: best.data } : null;
 }
 
@@ -288,9 +297,13 @@ function pageTitle(html: string): string {
 // qui n'a pas été donné par l'utilisateur, parler de l'entreprise. Le logo
 // peut manquer, le site reste trouvé.
 async function siteFromDomain(domain: string, accepts: ((html: string) => boolean) | null): Promise<FoundSite | null> {
-  for (const host of [domain, `www.${domain}`]) {
+  // Adresse nue et www sont interrogées ensemble, l'adresse nue a la priorité.
+  const pages = [domain, `www.${domain}`].map((host) => {
     const home = safeUrl(`https://${host}/`);
-    const page = home ? await httpGet(home, PAGE_MAX_BYTES, "text/html,application/xhtml+xml") : null;
+    return home ? httpGet(home, PAGE_MAX_BYTES, "text/html,application/xhtml+xml") : Promise.resolve(null);
+  });
+  for (const pending of pages) {
+    const page = await pending;
     if (!page) continue;
     const html = page.body.toString("utf8");
     if (accepts && !accepts(html)) return null;
@@ -349,18 +362,36 @@ function searchResultMatches(html: string, name: string, domain: string): boolea
   return brandWords(name).filter((word) => word.length >= 4).some((word) => label.includes(word));
 }
 
-// Essaie des domaines par petits lots, sans changer leur ordre de priorité.
-async function firstSite(domains: string[], accepts: (domain: string) => (html: string) => boolean, needLogo: boolean): Promise<{ found: FoundSite | null; withoutLogo: FoundSite | null }> {
-  let withoutLogo: FoundSite | null = null;
-  for (let index = 0; index < domains.length; index += PARALLEL_LOOKUPS) {
-    const batch = await Promise.all(domains.slice(index, index + PARALLEL_LOOKUPS).map((domain) => siteFromDomain(domain, accepts(domain)).catch(() => null)));
-    for (const site of batch) {
-      if (!site) continue;
-      if (site.logo || !needLogo) return { found: site, withoutLogo };
-      withoutLogo ??= site;
-    }
-  }
-  return { found: null, withoutLogo };
+type Candidate = { domain: string; accepts: ((html: string) => boolean) | null };
+
+type SiteResult = { found: FoundSite | null; withoutLogo: FoundSite | null };
+
+// Tous les candidats sont interrogés en même temps. Le mieux classé
+// l'emporte, mais dès qu'un site valide est connu, les candidats mieux
+// classés qui n'ont pas encore répondu n'ont plus qu'un court sursis.
+function firstSite(candidates: Candidate[], needLogo: boolean): Promise<SiteResult> {
+  if (!candidates.length) return Promise.resolve({ found: null, withoutLogo: null });
+  return new Promise((resolve) => {
+    const sites: (FoundSite | null | undefined)[] = candidates.map(() => undefined);
+    let done = false;
+    let grace: NodeJS.Timeout | null = null;
+    const good = (site: FoundSite | null | undefined) => Boolean(site && (site.logo || !needLogo));
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (grace) clearTimeout(grace);
+      resolve({ found: sites.find(good) ?? null, withoutLogo: sites.find((site) => Boolean(site)) ?? null });
+    };
+    const check = () => {
+      const best = sites.findIndex(good);
+      const pending = sites.findIndex((site) => site === undefined);
+      if (pending === -1 || (best !== -1 && pending > best)) finish();
+      else if (best !== -1 && !grace) grace = setTimeout(finish, PRIORITY_GRACE_MS);
+    };
+    candidates.forEach(({ domain, accepts }, index) => {
+      siteFromDomain(domain, accepts).catch(() => null).then((site) => { sites[index] = site; check(); });
+    });
+  });
 }
 
 // La chaîne complète : site renseigné, domaine de l'email, domaines déduits
@@ -369,23 +400,35 @@ async function firstSite(domains: string[], accepts: (domain: string) => (html: 
 export async function findClientSite(subject: LogoSubject, needLogo = false): Promise<FoundSite | null> {
   const name = subject.companyName || subject.name || "";
   const known = [...new Set([hostFromWebsite(subject.website), logoDomainFromEmail(subject.email)].filter((host): host is string => Boolean(host)))];
-  let fallback: FoundSite | null = null;
-  for (const domain of known) {
-    const site = await siteFromDomain(domain, null);
-    if (site && (site.logo || !needLogo)) return site;
-    fallback ??= site;
-  }
   const guessed = guessDomains(name, subject.country).filter((domain) => !known.includes(domain));
-  const fromName = await firstSite(guessed, (domain) => (html) => pageMatchesName(html, name, domain), needLogo);
-  if (fromName.found) return fromName.found;
-  fallback ??= fromName.withoutLogo;
-  if (!fallback && siteSearchEnabled()) {
-    const searched = (await searchedDomains(name, countryCode(subject.country))).filter((domain) => !known.includes(domain) && !guessed.includes(domain));
-    const fromSearch = await firstSite(searched, (domain) => (html) => searchResultMatches(html, name, domain), needLogo);
-    if (fromSearch.found) return fromSearch.found;
-    fallback ??= fromSearch.withoutLogo;
+  const direct = firstSite([
+    ...known.map((domain) => ({ domain, accepts: null })),
+    ...guessed.map((domain) => ({ domain, accepts: (html: string) => pageMatchesName(html, name, domain) })),
+  ], needLogo);
+
+  // Le moteur n'est interrogé que si rien n'est trouvé très vite : la plupart
+  // des noms n'en ont pas besoin, et il ne reçoit alors rien du tout.
+  const quick = await Promise.race([direct, sleep(SEARCH_HEDGE_MS)]);
+  if (quick?.found) return quick.found;
+  if (quick || !siteSearchEnabled()) {
+    const settled = quick ?? await direct;
+    if (settled.found || settled.withoutLogo || !siteSearchEnabled()) return settled.found ?? (needLogo ? null : settled.withoutLogo);
   }
-  return needLogo ? null : fallback;
+  const searched = searchedDomains(name, countryCode(subject.country)).then((domains) => firstSite(
+    domains.filter((domain) => !known.includes(domain) && !guessed.includes(domain))
+      .map((domain) => ({ domain, accepts: (html: string) => searchResultMatches(html, name, domain) })),
+    needLogo,
+  ));
+  // Un site trouvé par le moteur laisse le même court sursis à la devinette.
+  const viaSearch = searched.then(async (result) => {
+    if (!result.found) return null;
+    const late = await Promise.race([direct, sleep(PRIORITY_GRACE_MS)]);
+    return late?.found ?? result.found;
+  });
+  const early = await Promise.race([direct.then((result) => result.found), viaSearch]);
+  if (early) return early;
+  const [fromName, fromSearch] = await Promise.all([direct, searched]);
+  return fromName.found ?? fromSearch.found ?? (needLogo ? null : fromName.withoutLogo ?? fromSearch.withoutLogo);
 }
 
 export async function findClientLogo(subject: LogoSubject): Promise<FoundLogo | null> {

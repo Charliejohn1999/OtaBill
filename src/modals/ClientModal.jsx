@@ -90,18 +90,23 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
   const [siteHint, setSiteHint] = useState(null);
   const [siteSearching, setSiteSearching] = useState(false);
   const dismissedSites = useRef(new Set());
+  const siteResults = useRef(new Map());
   useEffect(() => {
     const query = name.trim();
     setSiteHint(null);
     if (website.trim() || query.length < 3) { setSiteSearching(false); return undefined; }
+    const show = (found) => { if (found?.domain && !dismissedSites.current.has(found.domain)) setSiteHint(found); };
+    // Déjà cherché pendant cette saisie : réponse immédiate.
+    const key = [query.toLowerCase(), email.trim().toLowerCase(), country.trim() || defaultCountry].join("|");
+    if (siteResults.current.has(key)) { setSiteSearching(false); show(siteResults.current.get(key)); return undefined; }
     const controller = new AbortController();
+    setSiteSearching(true);
     const timer = setTimeout(() => {
-      setSiteSearching(true);
       api.clients.suggestSite({ name: query, email: email.trim(), country: country.trim() || defaultCountry, signal: controller.signal })
-        .then((found) => { if (found?.domain && !dismissedSites.current.has(found.domain)) setSiteHint(found); })
+        .then((found) => { siteResults.current.set(key, found); show(found); })
         .catch(() => {})
         .finally(() => { if (!controller.signal.aborted) setSiteSearching(false); });
-    }, 800);
+    }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [name, email, country, website, defaultCountry]);
 
