@@ -290,8 +290,8 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
                 <strong>{siteHint.domain}</strong>
                 <span>{siteHint.title || "Site trouvé pour cette entreprise"}</span>
               </div>
-              <Btn variant="ghost" size="sm" onClick={() => setWebsite(siteHint.domain)}>Utiliser ce site</Btn>
-              <button type="button" className="otb-site-hint__close" aria-label="Ce n'est pas le bon site"
+              <Btn variant="ghost" size="sm" onClick={() => setWebsite(siteHint.domain)}>Oui, c'est le bon site</Btn>
+              <button type="button" className="otb-site-hint__close" aria-label="Non, ce n'est pas son site"
                 onClick={() => { dismissedSites.current.add(siteHint.domain); setSiteHint(null); }}><X size={15} /></button>
             </div>
           ) : siteSearching ? (

@@ -20,7 +20,9 @@ const PAGE_MAX_BYTES = 512 * 1024;
 const FETCH_TIMEOUT_MS = 5000;
 const MAX_REDIRECTS = 3;
 const MAX_ICON_TRIES = 6;
-const MAX_GUESSED_DOMAINS = 8;
+const MAX_GUESSED_DOMAINS = 12;
+const MAX_SEARCH_HOSTS = 4;
+const PARALLEL_LOOKUPS = 4;
 const GOOD_ICON_PX = 96;
 
 // Messageries grand public : le domaine ne dit rien de l'entreprise.
@@ -195,7 +197,9 @@ export function brandWords(name: string): string[] {
   return kept.length ? kept : words;
 }
 
-const TLDS_BY_COUNTRY: Record<string, string[]> = { ch: ["ch", "com", "swiss"], fr: ["fr", "com"], be: ["be", "com"], ca: ["ca", "com"] };
+const TLDS_BY_COUNTRY: Record<string, string[]> = {
+  ch: ["ch", "com", "swiss", "org"], fr: ["fr", "com", "org", "net"], be: ["be", "com", "org"], ca: ["ca", "com", "org"],
+};
 
 function countryCode(country: unknown): string {
   const value = fold(typeof country === "string" ? country : "");
@@ -212,27 +216,38 @@ function countryCode(country: unknown): string {
 export function guessDomains(name: string, country?: string | null): string[] {
   const words = brandWords(name);
   if (!words.length || words.join("").length < 3) return [];
-  const stems = [...new Set([words.join(""), words.join("-"), ...(words.length > 1 && words[0].length >= 4 ? [words[0]] : [])])]
-    .filter((stem) => stem.length >= 3 && stem.length <= 40);
-  const tlds = [...new Set([...(TLDS_BY_COUNTRY[countryCode(country)] ?? []), "ch", "com", "fr"])];
+  const stems = [...new Set([
+    words.join(""), words.join("-"),
+    // Noms longs : les deux premiers mots, puis le sigle (« Communauté
+    // professionnelle territoriale santé » donne cpts).
+    ...(words.length > 2 ? [words.slice(0, 2).join(""), words.slice(0, 2).join("-"), words.map((word) => word[0]).join("")] : []),
+    ...(words.length > 1 && words[0].length >= 4 ? [words[0]] : []),
+  ])].filter((stem) => stem.length >= 3 && stem.length <= 40);
+  const tlds = TLDS_BY_COUNTRY[countryCode(country)] ?? ["ch", "com", "fr", "org"];
   const domains: string[] = [];
   for (const tld of tlds) for (const stem of stems) domains.push(`${stem}.${tld}`);
   return domains.filter(isPublicHostname).slice(0, MAX_GUESSED_DOMAINS);
 }
 
 // Un domaine deviné n'est retenu que si la page parle bien de l'entreprise :
-// son titre ou son nom de site contient le mot principal du nom. Cela écarte
-// les homonymes évidents et les domaines à vendre.
-export function pageMatchesName(html: string, name: string): boolean {
+// son titre, son nom de site, sa description ou son premier titre contiennent
+// tous les mots du nom ; ou bien l'adresse elle-même est le nom complet
+// (cpts-montreuil.fr pour « CPTS Montreuil »). Cela écarte les homonymes
+// (atelier.ch pour « Atelier Lumen ») et les domaines à vendre.
+export function pageMatchesName(html: string, name: string, domain = ""): boolean {
   const words = brandWords(name);
   if (!words.length) return false;
   const title = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] ?? "";
   const site = (html.match(/<meta\b[^>]*>/gi) ?? [])
-    .filter((tag) => /og:site_name|application-name|og:title/i.test(tag)).map((tag) => attribute(tag, "content")).join(" ");
-  const text = fold(`${title} ${site}`).replace(/[^a-z0-9]+/g, " ");
-  if (/domain (is )?for sale|domaine (est )?a vendre|buy this domain|parked/.test(text)) return false;
-  const compact = text.replace(/ /g, "");
-  return compact.includes(words.join("")) || (words[0].length >= 4 && text.split(" ").includes(words[0]));
+    .filter((tag) => /og:site_name|application-name|og:title|name=["']?description|og:description/i.test(tag)).map((tag) => attribute(tag, "content")).join(" ");
+  const heading = (html.match(/<h1[^>]*>([\s\S]{0,300}?)<\/h1>/i)?.[1] ?? "").replace(/<[^>]+>/g, " ");
+  const head = fold(`${title} ${site}`).replace(/[^a-z0-9]+/g, " ");
+  if (/domain (is )?for sale|domaine (est )?a vendre|buy this domain|parked|domain parking/.test(head)) return false;
+  const text = `${head} ${fold(heading).replace(/[^a-z0-9]+/g, " ")}`;
+  const tokens = new Set(text.split(" "));
+  if (text.replace(/ /g, "").includes(words.join("")) || words.every((word) => tokens.has(word))) return true;
+  const label = domain.replace(/^www\./, "").split(".")[0].replace(/-/g, "");
+  return words.length > 1 && label === words.join("");
 }
 
 function hostFromWebsite(website: unknown): string | null {
@@ -270,37 +285,107 @@ function pageTitle(html: string): string {
 }
 
 // Le site d'un domaine : sa page d'accueil doit répondre et, pour un domaine
-// deviné, parler de l'entreprise. Le logo peut manquer, le site reste trouvé.
-async function siteFromDomain(domain: string, mustMatchName: string | null): Promise<FoundSite | null> {
+// qui n'a pas été donné par l'utilisateur, parler de l'entreprise. Le logo
+// peut manquer, le site reste trouvé.
+async function siteFromDomain(domain: string, accepts: ((html: string) => boolean) | null): Promise<FoundSite | null> {
   for (const host of [domain, `www.${domain}`]) {
     const home = safeUrl(`https://${host}/`);
     const page = home ? await httpGet(home, PAGE_MAX_BYTES, "text/html,application/xhtml+xml") : null;
     if (!page) continue;
     const html = page.body.toString("utf8");
-    if (mustMatchName && !pageMatchesName(html, mustMatchName)) return null;
+    if (accepts && !accepts(html)) return null;
     return { domain, title: pageTitle(html), logo: await bestIcon(page) };
   }
   return null;
 }
 
-// La chaîne complète : site renseigné, domaine de l'email, puis domaines
-// déduits du nom (vérifiés contre le titre de la page). `needLogo` passe au
-// domaine suivant quand le site trouvé n'a aucune icône exploitable.
+// Recherche web externe, facultative : éteinte tant que BRAVE_SEARCH_API_KEY
+// n'est pas définie. Seuls le nom de l'entreprise et son pays sont envoyés.
+export type SiteSearch = (name: string, country: string) => Promise<string[]>;
+
+// Annuaires, réseaux et registres : jamais le site de l'entreprise elle-même.
+const NOT_A_COMPANY_SITE = /(^|\.)(facebook|linkedin|instagram|twitter|x|youtube|tiktok|wikipedia|pagesjaunes|societe|pappers|infogreffe|verif|kompass|local|search|zefix|moneyhouse|google|bing|yelp|tripadvisor|doctolib|mappy|annuaire-entreprises\.data\.gouv|sante|ameli|gouv|admin)\.[a-z.]+$/;
+
+async function braveSearch(name: string, country: string): Promise<string[]> {
+  const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
+  if (!key) return [];
+  const url = new URL("https://api.search.brave.com/res/v1/web/search");
+  url.searchParams.set("q", name);
+  url.searchParams.set("count", "10");
+  if (country) url.searchParams.set("country", country.toUpperCase());
+  const response = await fetch(url, {
+    headers: { accept: "application/json", "x-subscription-token": key },
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  if (!response.ok) return [];
+  const data = await response.json() as { web?: { results?: { url?: unknown }[] } };
+  return (data.web?.results ?? []).map((result) => (typeof result.url === "string" ? result.url : "")).filter(Boolean);
+}
+
+let siteSearchOverride: SiteSearch | null = null;
+export function overrideSiteSearch(search: SiteSearch | null) {
+  siteSearchOverride = search;
+}
+
+export function siteSearchEnabled(): boolean {
+  return Boolean(siteSearchOverride || process.env.BRAVE_SEARCH_API_KEY?.trim());
+}
+
+// Les sites que le moteur propose pour ce nom, sans annuaires ni réseaux.
+async function searchedDomains(name: string, country: string): Promise<string[]> {
+  if (brandWords(name).join("").length < 3) return [];
+  const urls = await (siteSearchOverride ?? braveSearch)(name, country).catch(() => []);
+  const hosts = urls.map((value) => safeUrl(value)?.hostname.replace(/^www\./, "") ?? "")
+    .filter((host) => host && isPublicHostname(host) && !NOT_A_COMPANY_SITE.test(host));
+  return [...new Set(hosts)].slice(0, MAX_SEARCH_HOSTS);
+}
+
+// Un résultat de recherche est retenu si sa page parle de l'entreprise, ou si
+// son adresse porte un mot distinctif du nom.
+function searchResultMatches(html: string, name: string, domain: string): boolean {
+  if (pageMatchesName(html, name, domain)) return true;
+  if (!pageMatchesName(html, brandWords(name)[0] ?? "", domain)) return false;
+  const label = domain.split(".")[0].replace(/-/g, "");
+  return brandWords(name).filter((word) => word.length >= 4).some((word) => label.includes(word));
+}
+
+// Essaie des domaines par petits lots, sans changer leur ordre de priorité.
+async function firstSite(domains: string[], accepts: (domain: string) => (html: string) => boolean, needLogo: boolean): Promise<{ found: FoundSite | null; withoutLogo: FoundSite | null }> {
+  let withoutLogo: FoundSite | null = null;
+  for (let index = 0; index < domains.length; index += PARALLEL_LOOKUPS) {
+    const batch = await Promise.all(domains.slice(index, index + PARALLEL_LOOKUPS).map((domain) => siteFromDomain(domain, accepts(domain)).catch(() => null)));
+    for (const site of batch) {
+      if (!site) continue;
+      if (site.logo || !needLogo) return { found: site, withoutLogo };
+      withoutLogo ??= site;
+    }
+  }
+  return { found: null, withoutLogo };
+}
+
+// La chaîne complète : site renseigné, domaine de l'email, domaines déduits
+// du nom (vérifiés contre la page), puis recherche web si elle est activée.
+// `needLogo` passe au domaine suivant quand le site trouvé n'a aucune icône.
 export async function findClientSite(subject: LogoSubject, needLogo = false): Promise<FoundSite | null> {
   const name = subject.companyName || subject.name || "";
   const known = [...new Set([hostFromWebsite(subject.website), logoDomainFromEmail(subject.email)].filter((host): host is string => Boolean(host)))];
-  const candidates = [
-    ...known.map((domain) => ({ domain, check: null as string | null })),
-    ...guessDomains(name, subject.country).filter((domain) => !known.includes(domain)).map((domain) => ({ domain, check: name })),
-  ];
-  let withoutLogo: FoundSite | null = null;
-  for (const { domain, check } of candidates) {
-    const found = await siteFromDomain(domain, check);
-    if (!found) continue;
-    if (found.logo || !needLogo) return found;
-    withoutLogo ??= found;
+  let fallback: FoundSite | null = null;
+  for (const domain of known) {
+    const site = await siteFromDomain(domain, null);
+    if (site && (site.logo || !needLogo)) return site;
+    fallback ??= site;
   }
-  return needLogo ? null : withoutLogo;
+  const guessed = guessDomains(name, subject.country).filter((domain) => !known.includes(domain));
+  const fromName = await firstSite(guessed, (domain) => (html) => pageMatchesName(html, name, domain), needLogo);
+  if (fromName.found) return fromName.found;
+  fallback ??= fromName.withoutLogo;
+  if (!fallback && siteSearchEnabled()) {
+    const searched = (await searchedDomains(name, countryCode(subject.country))).filter((domain) => !known.includes(domain) && !guessed.includes(domain));
+    const fromSearch = await firstSite(searched, (domain) => (html) => searchResultMatches(html, name, domain), needLogo);
+    if (fromSearch.found) return fromSearch.found;
+    fallback ??= fromSearch.withoutLogo;
+  }
+  return needLogo ? null : fallback;
 }
 
 export async function findClientLogo(subject: LogoSubject): Promise<FoundLogo | null> {
