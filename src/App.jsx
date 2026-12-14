@@ -187,11 +187,19 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [user, initialLoading, allResourcesFailed]);
 
-  const login = (u) => { setUser(u); void loadInitialData(); navigate("/", { replace: true }); };
+  // Destination après connexion : la page demandée avant l'écran de connexion
+  // (demande d'une application, lien de proposition), sinon l'accueil. Elle
+  // est figée ici pour que la redirection des écrans d'auth vise la même.
+  const returnPathRef = useRef(null);
+  const login = (u) => {
+    returnPathRef.current = takeReturnPath();
+    setUser(u);
+    void loadInitialData();
+    navigate(returnPathRef.current || "/", { replace: true });
+  };
 
-  // Retour après connexion (mot de passe ou Google) : la demande mémorisée
-  // avant l'écran de connexion est reprise une fois le compte connu. Cet effet
-  // passe après la redirection vers l'accueil et la remplace.
+  // Retour après une connexion qui recharge la page (Google) : la demande
+  // mémorisée avant l'écran de connexion est reprise une fois le compte connu.
   useEffect(() => {
     if (!user) return;
     const back = takeReturnPath();
@@ -358,7 +366,7 @@ export default function App() {
 
   // Un utilisateur connecté n'a rien à faire sur les écrans d'auth.
   if (location.pathname === "/connexion" || location.pathname === "/inscription") {
-    return <Navigate to="/" replace />;
+    return <Navigate to={returnPathRef.current || "/"} replace />;
   }
 
   // Demande de connexion d'une application : écran plein, hors de la coque.
