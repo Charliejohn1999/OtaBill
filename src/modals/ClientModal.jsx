@@ -10,11 +10,13 @@ const COUNTRIES = [
   { value: "CH", label: "Suisse" },
 ];
 
-export function ClientModal({ onClose, onSave, initial, saving = false }) {
+// defaultCountry : pays de facturation du compte, pour ouvrir le bon registre.
+export function ClientModal({ onClose, onSave, initial, saving = false, defaultCountry = "CH" }) {
   const [name, setName] = useState(initial?.name || "");
   const [contact, setContact] = useState(initial?.contact || "");
   const [phone, setPhone] = useState(initial?.phone || "");
   const [email, setEmail] = useState(initial?.email || "");
+  const [website, setWebsite] = useState(initial?.website || "");
   const [address, setAddress] = useState(initial?.address || "");
   const [postalCode, setPostalCode] = useState(initial?.postalCode || "");
   const [city, setCity] = useState(initial?.city || "");
@@ -31,7 +33,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
   const [registrySource, setRegistrySource] = useState(initial?.registrySource || "");
   const [registryExternalId, setRegistryExternalId] = useState(initial?.registryExternalId || "");
   const [registryFetchedAt, setRegistryFetchedAt] = useState(initial?.registryFetchedAt || "");
-  const [registryCountry, setRegistryCountry] = useState(initial?.country === "CH" ? "CH" : "FR");
+  const [registryCountry, setRegistryCountry] = useState(initial?.country === "CH" ? "CH" : initial?.country === "FR" ? "FR" : defaultCountry === "FR" ? "FR" : "CH");
   const [registryQuery, setRegistryQuery] = useState("");
   const [registryResults, setRegistryResults] = useState([]);
   const [registryLoading, setRegistryLoading] = useState(false);
@@ -139,7 +141,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
       id: initial?.id || "c" + uid(),
       name: name.trim(), companyName: companyName.trim() || name.trim(),
       contact: contact.trim(), phone: phone.trim(),
-      email: email.trim(), address: address.trim() || addressLine1.trim(),
+      email: email.trim(), website: website.trim(), address: address.trim() || addressLine1.trim(),
       addressLine1: addressLine1.trim() || address.trim(), addressLine2: addressLine2.trim(),
       postalCode: postalCode.trim(), city: city.trim(), country: country.trim(),
       siret: siret.trim(), registryNumber: registryNumber.trim(),
@@ -258,6 +260,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false }) {
         <InputField label="Contact" value={contact} onChange={setContact} placeholder="Nom du contact" />
         <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="Téléphone du client" />
         <div className="sm:col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>
+        <div className="sm:col-span-2"><InputField label="Site web" value={website} onChange={setWebsite} placeholder="exemple.ch (sert à retrouver le logo)" /></div>
         <div className="sm:col-span-2"><InputField label="Adresse" value={addressLine1} onChange={(value) => { setAddressLine1(value); setAddress(value); }} placeholder="Adresse du client" /></div>
         <div className="sm:col-span-2"><InputField label="Complément d'adresse" value={addressLine2} onChange={setAddressLine2} placeholder="Complément d'adresse" /></div>
         <InputField label="Code postal" value={postalCode} onChange={setPostalCode} placeholder="Code postal" />

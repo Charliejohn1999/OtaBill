@@ -1,26 +1,18 @@
 import React from "react";
-import { Badge } from "../design-system";
 
-const STATUS_VARIANTS = {
-  brouillon: "neutral",
-  envoyé: "brand",
-  envoyée: "brand",
-  accepté: "success",
-  signé: "success",
-  refusé: "danger",
-  payé: "success",
-  payée: "success",
-  impayé: "warning",
-  retard: "danger",
-  "en retard": "danger",
+// Statut discret, comme dans les listes : repère carré et libellé en encre,
+// sans fond coloré (src/styles/status.css).
+const STATUS_TONES = {
+  brouillon: "neutral", envoyé: "info", envoyée: "info", accepté: "ok", refusé: "late",
+  payé: "ok", payée: "ok", impayé: "wait", retard: "late", "en retard": "late",
 };
 
 export function StatusBadge({ status }) {
   const label = status || "brouillon";
   return (
-    <Badge variant={STATUS_VARIANTS[label] || "neutral"} size="sm" dot>
+    <span className="otb-st" data-tone={STATUS_TONES[label] || "neutral"}>
       {label.charAt(0).toUpperCase() + label.slice(1)}
-    </Badge>
+    </span>
   );
 }
 

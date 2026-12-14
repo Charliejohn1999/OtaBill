@@ -67,7 +67,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 
 - Chiffres serveur (`/api/dashboard/summary`) sur tout le compte, jamais sur les seuls documents charges ; le suivi financier affiche les memes totaux que le tableau de bord
 - Accueil « À traiter » (`Dashboard.jsx`, `src/styles/home.css`) : salutation et orbe Otarie IA (dégradé vert qui tourne lentement, lueur continue en sombre, immobile si `prefers-reduced-motion`), trois chiffres (à encaisser avec la part en retard, chiffre d'affaires encaissé, devis en attente), puis la liste groupée par statut avec une pastille de groupe : En retard (factures, les plus anciennes d'abord), À facturer (devis acceptés sans facture), Sans réponse (devis envoyés qui expirent sous 7 jours ou ont expiré) ; 3 lignes par groupe, « Tout voir » ouvre la liste filtrée
-- Chaque ligne commence par le logo du client (`ClientLogo` : vrai logo si disponible, sinon tuile à son initiale d'une teinte stable tirée de son nom, `src/data/clientColors.js`) et porte son action en bouton neutre avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1240 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
+- Chaque ligne commence par le logo du client (`ClientLogo` : vrai logo si disponible, sinon tuile à son initiale d'une teinte stable tirée de son nom, `src/data/clientColors.js`) et porte son action en bouton neutre avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1440 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
 - « Activité récente » : cinq derniers mouvements, statut en petit carré de couleur et libellé
 - Plus de graphique ni de pipeline sur l'accueil : ils vivent dans le suivi financier
 - Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
@@ -119,6 +119,8 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ## State management
 
 - **Pas de librairie** (pas Redux, Zustand, Jotai)
+- Suivi financier : quand le compte a des documents dans plusieurs devises, un sélecteur segmenté « Devise » (`FinancialCurrencyView`, `src/styles/currency-switch.css`) choisit celle des indicateurs, jamais un `<select>` natif ; par défaut la devise du compte si elle a des documents, sinon la plus utilisée. Une seule devise : pas de sélecteur
+- Listes entre 1024 et 1439 px : le tableau reste un tableau, la colonne Date puis la colonne Statut se retirent (`src/styles/p1-lists.css`)
 - State global dans `App.jsx` via `useState` : user, route, clients, devis, factures, documentSettings, dark
 - Callbacks passes en props : `onAdd`, `onUpdate`, `onDelete`, `onSave`
 - `usePersistedState` pour la persistence localStorage non sensible

@@ -3,7 +3,7 @@ import { api } from "../utils/api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
-  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff,
+  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff, Globe,
 } from "lucide-react";
 import { Button, Card, Input, Select } from "../design-system";
 import { ClientLogo } from "../components/ClientLogo";
@@ -187,7 +187,7 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
         </div>
       )}
 
-      {modal && <ClientModal onClose={() => setModal(false)} onSave={handleAdd} />}
+      {modal && <ClientModal onClose={() => setModal(false)} onSave={handleAdd} defaultCountry={user.countryCode} />}
       {confirm && <ConfirmModal title="Supprimer le client" message="Ce client et ses documents associés seront conservés, mais le client ne sera plus accessible."
         onCancel={() => setConfirm(null)} onConfirm={handleDelete} />}
     </div>
@@ -244,6 +244,8 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(false);
+  // Avant tout retour anticipé : l'ordre des hooks doit rester le même.
+  const logoInput = useRef(null);
   useEffect(() => {
     let cancelled = false;
     setHistory(null); setHistoryError("");
@@ -285,7 +287,6 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   };
 
   // Logo : chercher sur le site du client, déposer le sien ou le retirer.
-  const logoInput = useRef(null);
   const changeLogo = async (run, done) => {
     try {
       const updated = await run();
@@ -294,7 +295,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
     } catch (err) { toast("Erreur : " + err.message); }
   };
   const searchLogo = () => changeLogo(() => api.clients.fetchLogo(c.id),
-    (updated) => (updated.logoUrl ? "Logo trouvé" : "Aucun logo trouvé sur le site de ce client"));
+    (updated) => (updated.logoUrl ? "Logo trouvé" : "Aucun logo trouvé. Ajoutez le site web du client ou importez son logo."));
   const uploadLogo = (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -327,6 +328,9 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
             <div className="otb-client-meta">
               {[c.type, c.city].filter(Boolean).join(" · ") || "Client"}
             </div>
+            {c.logoSource === "site" && c.logoDomain && (
+              <div className="otb-client-meta otb-client-meta--logo">Logo trouvé sur {c.logoDomain}</div>
+            )}
           </div>
           <div className="otb-profile-actions">
             <Button iconLeft={<FilePlus2 />} onClick={() => go("devis-new", null, { clientId: c.id })}>Nouveau devis</Button>
@@ -355,12 +359,13 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
         <Card title={<span className="otb-history-title"><User size={16} /> Coordonnées</span>} className="otb-contact-card">
           <ContactLine icon={User} label="Contact">{c.contact}</ContactLine>
           <ContactLine icon={Mail} label="Email">{c.email && <a href={`mailto:${c.email}`}>{c.email}</a>}</ContactLine>
+          <ContactLine icon={Globe} label="Site web">{c.website && <a href={/^https?:/i.test(c.website) ? c.website : `https://${c.website}`} target="_blank" rel="noreferrer noopener">{c.website.replace(/^https?:\/\//i, "").replace(/\/$/, "")}</a>}</ContactLine>
           <ContactLine icon={Phone} label="Téléphone">{c.phone && <a href={`tel:${c.phone.replace(/\s+/g, "")}`}>{c.phone}</a>}</ContactLine>
           <ContactLine icon={MapPin} label="Adresse">{address.length > 0 && address.map((l) => <div key={l}>{l}</div>)}</ContactLine>
           <ContactLine icon={Building2} label="Identification">
             {[c.legalForm, c.siret || c.registryNumber, c.vatNumber && `TVA ${c.vatNumber}`].filter(Boolean).join(" · ")}
           </ContactLine>
-          {!c.contact && !c.email && !c.phone && address.length === 0 && (
+          {!c.contact && !c.email && !c.phone && !c.website && address.length === 0 && (
             <p className="otb-contact-card__empty">Aucune coordonnée. <button type="button" onClick={() => setEditing(true)}>Compléter la fiche</button></p>
           )}
         </Card>
@@ -388,7 +393,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
         </div>
       </div>
 
-      {editing && <ClientModal initial={c} onClose={() => setEditing(false)} onSave={handleUpdate} />}
+      {editing && <ClientModal initial={c} onClose={() => setEditing(false)} onSave={handleUpdate} defaultCountry={user.countryCode} />}
       {confirm && <ConfirmModal title="Supprimer le client" message={`Supprimer "${c.name}" ? Cette action est irréversible.`}
         onCancel={() => setConfirm(false)} onConfirm={handleDelete} />}
     </div>

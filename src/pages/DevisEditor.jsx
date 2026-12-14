@@ -662,6 +662,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
           onClose={() => setShowClientModal(false)}
           onSave={handleCreateClient}
           saving={creatingClient}
+          defaultCountry={user?.countryCode}
         />
       )}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}

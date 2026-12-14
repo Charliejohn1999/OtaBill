@@ -116,7 +116,7 @@ function DashboardView({ go, clients, devis, factures, summary = null, summaryEr
 
   const [selectedKey, setSelectedKey] = useState(null);
   const selected = items.find((it) => it.key === selectedKey) || items[0] || null;
-  const hasPeek = useWide("(min-width: 1240px)");
+  const hasPeek = useWide("(min-width: 1440px)");
 
   useEffect(() => {
     const onKey = (e) => {
@@ -172,7 +172,7 @@ function DashboardView({ go, clients, devis, factures, summary = null, summaryEr
         )}
       </section>
 
-      <div className="home__cols">
+      <div className={"home__cols" + (selected ? "" : " home__cols--single")}>
         <div>
           <section className="home__card">
             <h2 className="home__cardh">{Icons.checkCircle({ size: 20 })}À traiter</h2>

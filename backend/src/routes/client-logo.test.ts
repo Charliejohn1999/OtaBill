@@ -2,9 +2,29 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Fastify from "fastify";
 import { clientRoutes } from "./clients.js";
-import { decodeUploadedLogo, iconLinksFromHtml, logoDomainFromEmail, overrideSiteLogoFetcher, sniffImage } from "../services/clientLogo.js";
+import { brandWords, decodeUploadedLogo, findClientLogo, guessDomains, iconLinksFromHtml, imageWidth, logoDomainFromEmail, overrideLogoHttp, pageMatchesName, sniffImage } from "../services/clientLogo.js";
 
-const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
+// PNG minimal avec un en-tête IHDR aux dimensions voulues.
+function png(width: number, height = width) {
+  const header = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(header);
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+}
+const PNG = png(180);
+
+// Faux web : une table URL -> page HTML ou image. Tout le reste est introuvable.
+function fakeWeb(pages: Record<string, string | Buffer>) {
+  const asked: string[] = [];
+  overrideLogoHttp(async (url) => {
+    asked.push(url.href);
+    const hit = pages[url.href];
+    return hit === undefined ? null : { url, body: typeof hit === "string" ? Buffer.from(hit) : hit };
+  });
+  return asked;
+}
+const page = (title: string, head = "") => `<!doctype html><html><head><title>${title}</title>${head}</head><body></body></html>`;
 
 function fakePrisma(clients: Record<string, any>) {
   const logos = new Map<string, { clientId: string; mime: string; data: Uint8Array }>();
@@ -71,13 +91,88 @@ test("icon links keep public https targets and drop svg and internal hosts", () 
   ]);
 });
 
+test("domains are guessed from the company name, legal forms and places aside", () => {
+  assert.deepEqual(brandWords("Fnac Suisse SA"), ["fnac"]);
+  assert.deepEqual(brandWords("Boulangerie Müller & Fils Sàrl"), ["boulangerie", "muller", "fils"]);
+  assert.deepEqual(guessDomains("Apple", "Suisse").slice(0, 3), ["apple.ch", "apple.com", "apple.swiss"]);
+  assert.deepEqual(guessDomains("Atelier Lumen", "CH").slice(0, 3), ["atelierlumen.ch", "atelier-lumen.ch", "atelier.ch"]);
+  assert.deepEqual(guessDomains("Fnac", "France").slice(0, 2), ["fnac.fr", "fnac.com"]);
+  assert.deepEqual(guessDomains("AB", "CH"), []);
+});
+
+test("a guessed site must talk about the company", () => {
+  assert.equal(pageMatchesName(page("Apple (Suisse)"), "Apple"), true);
+  assert.equal(pageMatchesName(page("FNAC.ch : livres, high-tech"), "Fnac Suisse SA"), true);
+  assert.equal(pageMatchesName(page("Accueil", '<meta property="og:site_name" content="Atelier Lumen">'), "Atelier Lumen"), true);
+  assert.equal(pageMatchesName(page("Plomberie Dupont"), "Atelier Lumen"), false);
+  assert.equal(pageMatchesName(page("atelierlumen.ch - This domain is for sale"), "Atelier Lumen"), false);
+});
+
+test("image width is read from the file header", () => {
+  assert.equal(imageWidth(png(180)), 180);
+  assert.equal(imageWidth(Buffer.from([0, 0, 1, 0, 2, 0, 16, 16, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 48, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0])), 48);
+});
+
+test("the chain tries the website, then the email domain, then the name", async (t) => {
+  t.after(() => overrideLogoHttp(null));
+
+  // 1. Site renseigné : pris tel quel, sans contrôle du titre.
+  let asked = fakeWeb({
+    "https://maison-b.ch/": page("Bienvenue", '<link rel="apple-touch-icon" href="/touch.png">'),
+    "https://maison-b.ch/touch.png": png(180),
+  });
+  let found = await findClientLogo({ name: "Boulangerie B", website: "www.maison-b.ch", email: "b@gmail.com" });
+  assert.equal(found?.domain, "maison-b.ch");
+  assert.equal(asked[0], "https://maison-b.ch/");
+
+  // 2. Aucun site ni email : le nom donne fnac.ch, dont le titre confirme.
+  asked = fakeWeb({
+    "https://fnac.ch/": page("Fnac Suisse : achat en ligne", '<link rel="icon" href="/f-32.png" sizes="32x32"><link rel="icon" href="/f-192.png" sizes="192x192">'),
+    "https://fnac.ch/f-32.png": png(32),
+    "https://fnac.ch/f-192.png": png(192),
+  });
+  found = await findClientLogo({ name: "Fnac Suisse SA", country: "Suisse" });
+  assert.equal(found?.domain, "fnac.ch");
+  assert.equal(imageWidth(found!.data), 192);
+
+  // 3. Homonyme : apple.ch appartient à quelqu'un d'autre, apple.com est le bon.
+  asked = fakeWeb({
+    "https://apple.ch/": page("Verger de la pomme, Valais"),
+    "https://apple.ch/favicon.ico": png(64),
+    "https://www.apple.com/": page("Apple", ""),
+    "https://www.apple.com/apple-touch-icon.png": png(180),
+  });
+  found = await findClientLogo({ name: "Apple", country: "CH" });
+  assert.equal(found?.domain, "apple.com");
+  assert.ok(!asked.includes("https://apple.ch/favicon.ico"));
+
+  // 4. Une bannière de partage n'est pas un logo : on garde le favicon.
+  asked = fakeWeb({
+    "https://studio-nord.ch/": page("Studio Nord", '<meta property="og:image" content="https://studio-nord.ch/share.png">'),
+    "https://studio-nord.ch/share.png": png(1200, 630),
+    "https://studio-nord.ch/favicon.ico": png(48),
+  });
+  found = await findClientLogo({ name: "Studio Nord", email: "contact@studio-nord.ch" });
+  assert.equal(imageWidth(found!.data), 48);
+
+  // 5. Rien de probant : pas de logo, et jamais de requête pour un nom trop court.
+  asked = fakeWeb({});
+  assert.equal(await findClientLogo({ name: "Atelier Lumen", country: "CH" }), null);
+  assert.ok(asked.length > 0 && asked.every((url) => url.startsWith("https://")));
+  asked = fakeWeb({});
+  assert.equal(await findClientLogo({ name: "AB" }), null);
+  assert.equal(asked.length, 0);
+});
+
 test("fetching a logo stores it, serves it to its owner only and never calls out for public mailboxes", async (t) => {
-  const domains: string[] = [];
-  overrideSiteLogoFetcher(async (domain) => { domains.push(domain); return { mime: "image/png", data: PNG }; });
-  t.after(() => overrideSiteLogoFetcher(null));
+  const asked = fakeWeb({
+    "https://studio-nord.ch/": page("Studio Nord"),
+    "https://studio-nord.ch/apple-touch-icon.png": PNG,
+  });
+  t.after(() => overrideLogoHttp(null));
   const clients: Record<string, any> = {
     c1: { id: "c1", userId: "user-a", email: "contact@studio-nord.ch", logoSource: null },
-    c2: { id: "c2", userId: "user-a", email: "someone@gmail.com", logoSource: null },
+    c2: { id: "c2", userId: "user-a", name: "XY", email: "someone@gmail.com", logoSource: null },
     c3: { id: "c3", userId: "user-b", email: "contact@autre.ch", logoSource: null },
   };
   const prisma = fakePrisma(clients);
@@ -87,6 +182,7 @@ test("fetching a logo stores it, serves it to its owner only and never calls out
   const found = await app.inject({ method: "POST", url: "/api/clients/c1/logo/fetch" });
   assert.equal(found.statusCode, 200);
   assert.equal(found.json().logoSource, "site");
+  assert.equal(found.json().logoDomain, "studio-nord.ch");
   const image = await app.inject({ method: "GET", url: "/api/clients/c1/logo" });
   assert.equal(image.statusCode, 200);
   assert.equal(image.headers["content-type"], "image/png");
@@ -95,7 +191,7 @@ test("fetching a logo stores it, serves it to its owner only and never calls out
 
   const none = await app.inject({ method: "POST", url: "/api/clients/c2/logo/fetch" });
   assert.equal(none.json().logoSource, "none");
-  assert.deepEqual(domains, ["studio-nord.ch"]);
+  assert.ok(asked.every((url) => url.includes("studio-nord.ch")));
 
   assert.equal((await app.inject({ method: "POST", url: "/api/clients/c3/logo/fetch" })).statusCode, 404);
   assert.equal((await app.inject({ method: "GET", url: "/api/clients/c3/logo" })).statusCode, 404);
@@ -106,9 +202,8 @@ test("fetching a logo stores it, serves it to its owner only and never calls out
 });
 
 test("an uploaded logo is validated, is not replaced by a search, and can be removed", async (t) => {
-  let calls = 0;
-  overrideSiteLogoFetcher(async () => { calls += 1; return { mime: "image/png", data: PNG }; });
-  t.after(() => overrideSiteLogoFetcher(null));
+  const asked = fakeWeb({ "https://studio-nord.ch/": page("Studio Nord"), "https://studio-nord.ch/favicon.ico": PNG });
+  t.after(() => overrideLogoHttp(null));
   const clients: Record<string, any> = { c1: { id: "c1", userId: "user-a", email: "contact@studio-nord.ch", logoSource: null } };
   const prisma = fakePrisma(clients);
   const app = await buildApp(prisma);
@@ -123,7 +218,7 @@ test("an uploaded logo is validated, is not replaced by a search, and can be rem
 
   const refetch = await app.inject({ method: "POST", url: "/api/clients/c1/logo/fetch" });
   assert.equal(refetch.json().logoSource, "upload");
-  assert.equal(calls, 0);
+  assert.equal(asked.length, 0);
 
   const removed = await app.inject({ method: "DELETE", url: "/api/clients/c1/logo" });
   assert.equal(removed.json().logoSource, "off");

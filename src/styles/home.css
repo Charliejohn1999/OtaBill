@@ -53,6 +53,7 @@
 .home__sq--soft-wait { background:var(--pill-yellow-bg) } .home__sq--soft-info { background:var(--pill-blue-bg) } .home__sq--soft-neutral { background:var(--pill-gray-bg) }
 
 .home__cols { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:16px; align-items:start }
+.home__cols--single { grid-template-columns:minmax(0,1fr) }
 .home__card { border:1px solid var(--hairline); border-radius:22px; background:var(--card-bg); padding:22px 26px 12px }
 .home__card + .home__card { margin-top:16px }
 .home__cardh { display:flex; align-items:center; gap:10px; margin:0 0 6px; font-size:17px; font-weight:600; letter-spacing:-.02em; color:var(--text-strong) }
@@ -81,8 +82,8 @@ button.pill .kbd { background:rgba(255,255,255,.6); color:inherit }
 .home__row:hover { background:var(--surface-hover) }
 .home__row[aria-selected="true"] { background:var(--selected); border-radius:10px; border-bottom-color:transparent }
 .home__t { min-width:0; display:flex; align-items:center; gap:12px; white-space:nowrap; overflow:hidden; border:none; background:none; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer }
-.home__t b { font-size:14.5px; font-weight:500; color:var(--text-strong) }
-.home__t em { overflow:hidden; text-overflow:ellipsis; font-style:normal; font-size:13px; color:var(--text-muted) }
+.home__t b { flex:0 1 auto; min-width:64px; overflow:hidden; text-overflow:ellipsis; font-size:14.5px; font-weight:500; color:var(--text-strong) }
+.home__t em { flex:0 10000 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; font-style:normal; font-size:13px; color:var(--text-muted) }
 .home__amt { text-align:right; font-weight:600; color:var(--text-strong); white-space:nowrap }
 .home__due { text-align:right; font-size:13.5px; color:var(--text-body); white-space:nowrap }
 .home__due--late { color:var(--danger-fg); font-weight:500 }
@@ -109,7 +110,7 @@ button.pill .kbd { background:rgba(255,255,255,.6); color:inherit }
 .home__next { margin-bottom:16px; padding:14px 16px; border-radius:14px; background:var(--chip-bg); font-size:13.5px; line-height:1.5 }
 .home__next small { display:block; margin-bottom:4px; font-size:12px; color:var(--text-muted) }
 
-@media (max-width:1239px) { .home__cols { grid-template-columns:minmax(0,1fr) } .home__peek { display:none } }
+@media (max-width:1439px) { .home__cols { grid-template-columns:minmax(0,1fr) } .home__peek { display:none } }
 @media (max-width:900px) { .home__head, .home__row { grid-template-columns:minmax(0,1fr) 110px 130px } .home__head span:nth-child(2), .home__row > .pill { display:none } }
 @media (max-width:767px) {
   .home { padding:0 14px 110px }
