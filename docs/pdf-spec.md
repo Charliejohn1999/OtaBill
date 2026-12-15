@@ -112,6 +112,22 @@ n'est jamais affichee sur les avoirs. Toute spec QR transmise mais rejetee par
 `qrbill` fait echouer le rendu et donc l'emission ; le PDF ne sort plus sans QR
 silencieusement.
 
+Adresses de la QR-facture (creancier et debiteur) : la spec porte une adresse
+structuree `name`, `street`, `postalCode`, `city`, `country`. Le code postal et
+la ville sont deux champs de bout en bout : ils ne sont jamais reunis en une
+ligne puis redecoupes (« SW1A 1AA » + « London »). Longueurs maximales de la
+norme SIX, controlees avant l'emission par `validateForIssue` avec un message
+qui nomme le champ et l'endroit ou le corriger : nom 70, rue 70, code postal
+16, ville 35 (`QR_BILL_LIMITS`, `backend/src/countries/ch.ts`). Hors emission
+(apercu, brouillon), une adresse hors norme ne produit pas de section QR et
+l'editeur l'explique (`src/utils/qrBill.js`). Un debiteur fourni mais incomplet
+est refuse par le service PDF, jamais retire en silence.
+
+Donnee refusee ou panne : quand la norme QR refuse une donnee, le service PDF
+repond 422 `payment_section_rejected` et l'API repond 422 `PDF_DATA_REJECTED`
+(« corrige la fiche du client ou tes reglages »). Les codes 502 et les messages
+« le service PDF ne repond pas » sont reserves aux pannes reelles.
+
 Les logos sont limites a 512 Kio, controles par signature binaire et acceptes
 uniquement en data URI PNG/JPEG/WebP. Le fetcher WeasyPrint refuse tout acces
 HTTP(S) ou fichier local hors polices versionnees du template.

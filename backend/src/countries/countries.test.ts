@@ -154,12 +154,11 @@ test("fixture — QR-facture avec QR-IBAN : référence QRR, créancier structur
   assert.equal(spec.type, "qr_bill");
   assert.equal(spec.account, "CH4431999123000889012");
   assert.equal(spec.creditor.name, "Studio Exemple");
-  assert.equal(spec.creditor.line2, "1000 Lausanne");
+  assert.deepEqual(spec.creditor, { name: "Studio Exemple", street: emitterCH.address, postalCode: "1000", city: "Lausanne", country: "CH" });
   assert.equal(spec.amount, "2324.25");
   assert.equal(spec.currency, "CHF");
   assert.match(spec.reference ?? "", /^\d{27}$/);
-  assert.equal(spec.debtor?.line2, "1201 Genève");
-  assert.equal(spec.debtor?.country, "CH");
+  assert.deepEqual(spec.debtor, { name: "Client SA", street: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "CH" });
   assert.equal(spec.additionalInformation, "Facture F-2026-0042");
 });
 
@@ -269,4 +268,65 @@ test("la mention TVA suit le pays et le régime de l'émetteur", () => {
   assert.equal(documentVatMention({ exempt: true, mention: ch.vatExemptionMention("ASSUJETTI") }, legacy), null);
   // Texte personnalisé conservé.
   assert.equal(documentVatMention({ exempt: true, mention: fr.vatExemptionMention("FRANCHISE") }, "Franchise en base de TVA."), "Franchise en base de TVA.");
+});
+
+// PDF-02 (audit 12/2026) : le code postal et la ville voyagent dans deux
+// champs. Réunis puis redécoupés au premier espace, « SW1A 1AA London »
+// devenait code postal « SW1A » et ville « 1AA London ».
+test("QR-facture : un code postal avec espace et une ville restent deux champs", () => {
+  const document = { number: "F-2026-0042", amountCts: 10000, currency: "CHF" };
+  const spec = chPack.paymentSection({
+    emitter: emitterCH,
+    client: { name: "Acme Ltd", addressLine1: "10 Downing Street", postalCode: " SW1A 1AA ", city: "London", country: "GB" },
+    document,
+  });
+  assert.deepEqual(spec?.debtor, { name: "Acme Ltd", street: "10 Downing Street", postalCode: "SW1A 1AA", city: "London", country: "GB" });
+
+  // La rue est facultative dans la norme ; sans code postal ou sans ville,
+  // le débiteur est incomplet et l'émission le dit.
+  const noStreet = chPack.paymentSection({ emitter: emitterCH, client: { name: "Client SA", postalCode: "1201", city: "Genève", country: "CH" }, document });
+  assert.deepEqual(noStreet?.debtor, { name: "Client SA", street: "", postalCode: "1201", city: "Genève", country: "CH" });
+  for (const client of [
+    { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "", city: "Genève", country: "CH" },
+    { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: " ", country: "CH" },
+  ]) {
+    assert.equal(chPack.paymentSection({ emitter: emitterCH, client, document })?.debtor, null);
+    assert.ok(chPack.validateForIssue({ emitter: emitterCH, client, lines: [{ label: "x" }], document }).length > 0);
+  }
+  // Créancier : code postal ET ville, pas l'un des deux.
+  assert.equal(chPack.paymentSection({ emitter: { ...emitterCH, city: "" }, client: null, document }), null);
+  assert.equal(chPack.paymentSection({ emitter: { ...emitterCH, postalCode: null }, client: null, document }), null);
+});
+
+// PDF-01 (audit 12/2026) : un nom de 71 caractères faisait échouer le rendu,
+// et l'utilisateur lisait « le service PDF ne répond pas ».
+test("QR-facture : une longueur refusée par la norme bloque l'émission en nommant le champ", () => {
+  const document = { number: "F-2026-0042", amountCts: 10000, currency: "CHF" };
+  const client = { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "CH" };
+  const issuesFor = (emitter: typeof emitterCH, c: typeof client) => chPack.validateForIssue({ emitter, client: c, lines: [{ label: "x" }], document });
+
+  assert.deepEqual(issuesFor(emitterCH, client), []);
+  assert.deepEqual(issuesFor(emitterCH, { ...client, name: "N".repeat(70), addressLine1: "R".repeat(70), postalCode: "1".repeat(16), city: "V".repeat(35) }), []);
+
+  const longName = { ...client, name: "N".repeat(71) };
+  assert.deepEqual(issuesFor(emitterCH, longName), [
+    "Le nom du client fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-le dans la fiche du client.",
+  ]);
+  // Hors émission (aperçu, brouillon), pas de section plutôt qu'un rendu en échec.
+  assert.equal(chPack.paymentSection({ emitter: emitterCH, client: longName, document }), null);
+
+  assert.deepEqual(issuesFor(emitterCH, { ...client, addressLine1: "R".repeat(71), postalCode: "1".repeat(17), city: "V".repeat(36) }), [
+    "La première ligne de l'adresse du client fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-la dans la fiche du client.",
+    "Le code postal du client fait 17 caractères : une QR-facture en accepte 16 au plus. Corrige-le dans la fiche du client.",
+    "La ville du client fait 36 caractères : une QR-facture en accepte 35 au plus. Raccourcis-la dans la fiche du client.",
+  ]);
+  assert.deepEqual(issuesFor({ ...emitterCH, company: "E".repeat(71) }, client), [
+    "Le nom de ton entreprise fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-le dans Réglages > Profil.",
+  ]);
+  assert.equal(chPack.paymentSection({ emitter: { ...emitterCH, company: "E".repeat(71) }, client, document }), null);
+
+  // Les caractères accentués comptent pour un, comme dans la norme.
+  assert.deepEqual(issuesFor(emitterCH, { ...client, name: "é".repeat(70) }), []);
+  // Un avoir n'a pas de partie paiement : rien à contrôler.
+  assert.deepEqual(chPack.validateForIssue({ emitter: emitterCH, client: longName, lines: [{ label: "x" }], document: { ...document, kind: "CREDIT_NOTE" } }), []);
 });

@@ -69,6 +69,61 @@ function firstAddressLine(address: string | null | undefined): string {
   return (address ?? "").split("\n")[0]?.trim() ?? "";
 }
 
+// Adresse structurée d'une QR-facture (spec SIX, type S) : longueurs
+// maximales en caractères. Au-delà, la partie paiement est refusée.
+export const QR_BILL_LIMITS = { name: 70, street: 70, postalCode: 16, city: 35 } as const;
+
+type QrAddress = { name: string; street: string; postalCode: string; city: string };
+
+// Le code postal et la ville restent deux champs distincts jusqu'au rendu :
+// « SW1A 1AA » + « London » ne se recolle pas puis ne se redécoupe pas.
+function creditorAddress(emitter: PaymentSectionInput["emitter"]): QrAddress {
+  return {
+    name: (emitter.company || emitter.name || "").trim(),
+    street: firstAddressLine(emitter.address),
+    postalCode: (emitter.postalCode ?? "").trim(),
+    city: (emitter.city ?? "").trim(),
+  };
+}
+
+function debtorAddress(client: PaymentSectionInput["client"]): QrAddress {
+  return {
+    name: (client?.name ?? "").trim(),
+    street: firstAddressLine(client?.addressLine1 || client?.address),
+    postalCode: (client?.postalCode ?? "").trim(),
+    city: (client?.city ?? "").trim(),
+  };
+}
+
+const QR_FIELD_LABELS: Record<"creditor" | "debtor", Record<keyof QrAddress, [label: string, fix: string]>> = {
+  creditor: {
+    name: ["Le nom de ton entreprise", "Raccourcis-le dans Réglages > Profil."],
+    street: ["La première ligne de ton adresse", "Raccourcis-la dans Réglages > Profil."],
+    postalCode: ["Ton code postal", "Corrige-le dans Réglages > Profil."],
+    city: ["Le nom de ta ville", "Raccourcis-le dans Réglages > Profil."],
+  },
+  debtor: {
+    name: ["Le nom du client", "Raccourcis-le dans la fiche du client."],
+    street: ["La première ligne de l'adresse du client", "Raccourcis-la dans la fiche du client."],
+    postalCode: ["Le code postal du client", "Corrige-le dans la fiche du client."],
+    city: ["La ville du client", "Raccourcis-la dans la fiche du client."],
+  },
+};
+
+// Un message par champ trop long, qui nomme le champ et dit où le corriger.
+function qrLengthIssues(role: "creditor" | "debtor", address: QrAddress): string[] {
+  const issues: string[] = [];
+  for (const field of Object.keys(QR_BILL_LIMITS) as Array<keyof QrAddress>) {
+    const length = [...address[field]].length;
+    const max = QR_BILL_LIMITS[field];
+    if (length > max) {
+      const [label, fix] = QR_FIELD_LABELS[role][field];
+      issues.push(`${label} fait ${length} caractères : une QR-facture en accepte ${max} au plus. ${fix}`);
+    }
+  }
+  return issues;
+}
+
 export const chPack: CountryPack = {
   code: "CH",
   currency: "CHF",
@@ -136,6 +191,10 @@ export const chPack: CountryPack = {
       if (!isoCountry(input.client?.country)) {
         issues.push("Le pays du client doit être renseigné avec un pays pris en charge pour la QR-facture.");
       }
+      issues.push(
+        ...qrLengthIssues("creditor", creditorAddress(input.emitter)),
+        ...qrLengthIssues("debtor", debtorAddress(input.client)),
+      );
       if (issues.length === qrIssuesStart && !this.paymentSection({
         emitter: input.emitter,
         client: input.client,
@@ -160,10 +219,11 @@ export const chPack: CountryPack = {
       : (isValidChLiIban(iban) && !isQrIban(iban) ? iban : "");
     // Une QR-facture exige un compte CH/LI valide et une adresse émettrice complète.
     if (!account) return null;
-    const creditorName = (emitter.company || emitter.name || "").trim();
-    const creditorLine1 = firstAddressLine(emitter.address);
-    const creditorLine2 = [emitter.postalCode, emitter.city].filter(Boolean).join(" ").trim();
-    if (!creditorName || !creditorLine2) return null;
+    const creditor = creditorAddress(emitter);
+    if (!creditor.name || !creditor.postalCode || !creditor.city) return null;
+    // Une adresse que la norme refuse ne produit pas de section : l'émission
+    // la signale champ par champ (validateForIssue), l'aperçu sort sans QR.
+    if (qrLengthIssues("creditor", creditor).length) return null;
 
     // Montant : la spec SIX plafonne à 999 999 999.99 ; les montants nuls ou
     // négatifs (avoirs) ne produisent pas de section paiement.
@@ -176,18 +236,20 @@ export const chPack: CountryPack = {
     // unique par utilisateur) ; IBAN classique → sans référence.
     const reference = isQrIban(account) ? qrrReference(document.number) : null;
 
-    const debtorName = (client?.name ?? "").trim();
-    const debtorLine1 = firstAddressLine(client?.addressLine1 || client?.address);
-    const debtorLine2 = [client?.postalCode, client?.city].filter(Boolean).join(" ").trim();
+    // Débiteur : nom, code postal, ville et pays sont requis par la norme,
+    // la rue est facultative. Incomplet, il est omis (facture en cours de
+    // saisie) ; l'émission exige une adresse complète.
+    const debtorFields = debtorAddress(client);
+    if (qrLengthIssues("debtor", debtorFields).length) return null;
     const debtorCountry = isoCountry(client?.country);
-    const debtor = debtorName && debtorLine1 && debtorLine2 && debtorCountry
-      ? { name: debtorName, line1: debtorLine1, line2: debtorLine2, country: debtorCountry }
+    const debtor = debtorFields.name && debtorFields.postalCode && debtorFields.city && debtorCountry
+      ? { ...debtorFields, country: debtorCountry }
       : null;
 
     return {
       type: "qr_bill",
       account,
-      creditor: { name: creditorName, line1: creditorLine1, line2: creditorLine2, country: "CH" },
+      creditor: { ...creditor, country: "CH" },
       amount: fromCents(document.amountCts).toFixed(2),
       currency,
       reference,

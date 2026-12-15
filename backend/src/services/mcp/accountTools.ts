@@ -8,11 +8,12 @@ import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded } from
 import { SendDocumentError } from "../../domain/sendDocument.js";
 import { deliverInvoiceEmail, deliverQuoteEmail, InvoiceArtifactMissingError } from "../documentDelivery.js";
 import { createMailer, type Mailer } from "../mailer.js";
-import { generateDocumentPdf, PdfServiceError } from "../pdfService.js";
+import { generateDocumentPdf, PDF_DATA_REJECTED_MESSAGE, PdfDataRejectedError, PdfServiceError } from "../pdfService.js";
 import { quoteExpiry } from "../../domain/followUp.js";
 import { fromCents, fromMilli, lineTotalCents } from "../../domain/money.js";
 import { statusLabel } from "../../domain/status.js";
 import { UNIT_CODES, unitLabel } from "../../domain/units.js";
+import { InputLimitError, MAX_LINE_QUANTITY, MAX_LINE_UNIT_PRICE } from "../../domain/limits.js";
 import { computeVatTotals } from "../../domain/vat.js";
 import { DocumentNumberCollisionError } from "../../utils/documentNumbers.js";
 import { computeAccountReview } from "../accountReview.js";
@@ -82,8 +83,8 @@ const lineSchema = {
 const lineInput = z.object({
   label: z.string().trim().min(1).max(200),
   description: z.string().trim().max(5000).optional(),
-  quantity: z.number().positive().max(1_000_000),
-  unitPrice: z.number().min(0).max(10_000_000),
+  quantity: z.number().positive().max(MAX_LINE_QUANTITY),
+  unitPrice: z.number().min(0).max(MAX_LINE_UNIT_PRICE),
   unit: z.enum(UNIT_CODES as [string, ...string[]]).optional(),
 }).strict();
 const text = (max: number) => z.string().trim().max(max).optional();
@@ -225,10 +226,11 @@ async function guarded(run: () => Promise<McpToolOutcome>): Promise<McpToolOutco
   try {
     return await run();
   } catch (error) {
-    if (error instanceof DraftDocumentError) return fail(error.message);
+    if (error instanceof DraftDocumentError || error instanceof InputLimitError) return fail(error.message);
     if (error instanceof DocumentNumberCollisionError) return fail("Le numéro du document n'a pas pu être réservé. Réessaie une fois.");
     if (error instanceof IssueValidationError) return fail(`Émission impossible : ${error.issues.join(" ; ")}`);
     if (error instanceof IssueInProgressError) return fail(error.message);
+    if (error instanceof PdfDataRejectedError) return fail(PDF_DATA_REJECTED_MESSAGE);
     if (error instanceof PdfServiceError) return fail("Le service PDF ne répond pas. Réessaie dans un instant.");
     if (error instanceof SendDocumentError || error instanceof InvoiceArtifactMissingError) return fail(error.message);
     throw error;

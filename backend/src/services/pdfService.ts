@@ -28,6 +28,26 @@ export class PdfServiceError extends Error {
   }
 }
 
+// Le service PDF fonctionne mais refuse une donnée du document (422,
+// `payment_section_rejected`) : réessayer ne sert à rien, il faut corriger
+// la fiche du client ou les réglages. À ne pas présenter comme une panne.
+export class PdfDataRejectedError extends PdfServiceError {
+  constructor(public readonly detail: string) {
+    super(`Service PDF : données refusées (${detail})`, 422);
+  }
+}
+
+export const PDF_DATA_REJECTED_MESSAGE =
+  "La QR-facture refuse une donnée de ce document (nom, adresse ou compte bancaire). Vérifie la fiche du client et tes réglages : réessayer sans corriger ne changera rien.";
+
+// Réponse HTTP d'un échec de rendu : donnée refusée (422, à corriger) ou
+// service indisponible (502, à réessayer), jamais l'un pour l'autre.
+export function pdfFailureResponse(error: PdfServiceError, outageMessage: string) {
+  return error instanceof PdfDataRejectedError
+    ? { statusCode: 422, body: { error: PDF_DATA_REJECTED_MESSAGE, code: "PDF_DATA_REJECTED" } }
+    : { statusCode: 502, body: { error: outageMessage } };
+}
+
 export type GeneratedPdf = {
   buffer: Buffer;
   filename: string;
@@ -221,6 +241,15 @@ export async function renderPayload(payload: Record<string, unknown>): Promise<B
         method: "POST", headers: { "content-type": "application/json" },
         body, signal: controller.signal, redirect: "error",
       });
+      if (response.status === 422) {
+        // 422 « payment_section_rejected » : la norme QR refuse une donnée.
+        // Tout autre 422 est une erreur de contrat entre les deux services.
+        const rejection = await response.json().catch(() => null) as { error?: unknown; detail?: unknown } | null;
+        if (rejection?.error === "payment_section_rejected") {
+          throw new PdfDataRejectedError(String(rejection.detail ?? "").slice(0, 300));
+        }
+        throw new PdfServiceError("Service PDF a renvoyé 422", 422);
+      }
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         throw new PdfServiceError(`Service PDF a renvoyé ${response.status}`, response.status);

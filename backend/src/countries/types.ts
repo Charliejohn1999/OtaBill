@@ -111,15 +111,19 @@ export type PaymentSectionInput = {
   };
 };
 
+// Adresse structurée d'une partie de la QR-facture : code postal et ville
+// dans deux champs, jamais réunis en une ligne.
+export type PaymentSectionParty = { name: string; street: string; postalCode: string; city: string; country: string };
+
 // Spec sérialisée telle quelle vers le pdf-service (champ paymentSection).
 export type PaymentSectionSpec = {
   type: "qr_bill";
   account: string;
-  creditor: { name: string; line1: string; line2: string; country: string };
+  creditor: PaymentSectionParty;
   amount: string | null;
   currency: string;
   reference: string | null;
   additionalInformation: string | null;
-  debtor: { name: string; line1: string; line2: string; country: string } | null;
+  debtor: PaymentSectionParty | null;
   language: string;
 };

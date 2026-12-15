@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { validDocumentLines } from "../utils/editorLines";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy, CheckCircle2
@@ -516,7 +517,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                 </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Objet de la facture</label>
-                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Développement du site vitrine"
+                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} maxLength={TEXT_LIMITS.subtitle} placeholder="Ex : Développement du site vitrine"
                     className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   {!showSubtitle && (
                     <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>Masqué sur le document — réactivable dans les options.</p>
@@ -583,11 +584,11 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                 )}
 
                 <FinancialSummary total={total} breakdown={breakdown} currency={docCurrency} />
-                {qrBillHint(user) && (
+                {qrBillHint(user, client) && (
                   <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
                     <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <span>{qrBillHint(user)}</span>
+                    <span>{qrBillHint(user, client)}</span>
                   </div>
                 )}
             </EditorSection>
@@ -600,12 +601,12 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : virement bancaire"
+                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} maxLength={TEXT_LIMITS.paymentTerms} placeholder="Exemple : virement bancaire"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
+                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Mention légale à afficher"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
                 </div>

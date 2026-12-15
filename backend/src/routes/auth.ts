@@ -8,6 +8,7 @@ import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type Goog
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { revokeAllUserGrantsOp } from "../services/oauth.js";
 import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
+import { TEXT_LIMITS } from "../domain/limits.js";
 import { clearLoginFailures, loginLockRemainingMs, recordLoginFailure } from "../services/loginThrottle.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
 
@@ -175,22 +176,22 @@ const profileSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    name: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.name },
     initials: { type: "string", minLength: 1, maxLength: 4 },
-    company: { type: ["string", "null"] },
-    address: { type: ["string", "null"] },
-    phone: { type: ["string", "null"] },
-    bankName: { type: ["string", "null"] },
-    iban: { type: ["string", "null"] },
-    qrIban: { type: ["string", "null"] },
-    bic: { type: ["string", "null"] },
-    postalCode: { type: ["string", "null"] },
-    city: { type: ["string", "null"] },
-    country: { type: ["string", "null"] },
-    vatNumber: { type: ["string", "null"] },
-    siret: { type: ["string", "null"] },
-    paymentTerms: { type: ["string", "null"] },
-    legalMentions: { type: ["string", "null"] },
+    company: { type: ["string", "null"], maxLength: TEXT_LIMITS.name },
+    address: { type: ["string", "null"], maxLength: TEXT_LIMITS.addressLine },
+    phone: { type: ["string", "null"], maxLength: TEXT_LIMITS.phone },
+    bankName: { type: ["string", "null"], maxLength: TEXT_LIMITS.bankName },
+    iban: { type: ["string", "null"], maxLength: TEXT_LIMITS.iban },
+    qrIban: { type: ["string", "null"], maxLength: TEXT_LIMITS.iban },
+    bic: { type: ["string", "null"], maxLength: TEXT_LIMITS.bic },
+    postalCode: { type: ["string", "null"], maxLength: TEXT_LIMITS.postalCode },
+    city: { type: ["string", "null"], maxLength: TEXT_LIMITS.city },
+    country: { type: ["string", "null"], maxLength: TEXT_LIMITS.country },
+    vatNumber: { type: ["string", "null"], maxLength: TEXT_LIMITS.identifier },
+    siret: { type: ["string", "null"], maxLength: TEXT_LIMITS.identifier },
+    paymentTerms: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentTerms },
+    legalMentions: { type: ["string", "null"], maxLength: TEXT_LIMITS.legalMentions },
     emailSenderName: { type: ["string", "null"], maxLength: 200 },
     emailReplyTo: { type: ["string", "null"], maxLength: 320 },
     remindersEnabled: { type: "boolean" },

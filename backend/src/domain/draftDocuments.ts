@@ -6,6 +6,7 @@ import { normalizeDocumentCurrency } from "./currency.js";
 import { formatDocumentDate } from "./documentDate.js";
 import { recordDocumentEvent } from "./documentEvents.js";
 import { parseDueMode, resolveDue, type DueMode } from "./dueTerms.js";
+import { assertDocumentTotalWithinLimit } from "./limits.js";
 import { fromCents, fromMilli } from "./money.js";
 import { normalizeLines, type ApiLineInput } from "./totals.js";
 import { assignVatRates, computeVatTotals } from "./vat.js";
@@ -30,6 +31,9 @@ export async function resolveDocumentLines(prisma: any, userId: string, rawLines
   const pack = packFor(user?.countryCode ?? "CH");
   const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
   const totals = computeVatTotals(lines);
+  // Avant toute écriture : un total hors capacité est une erreur de saisie
+  // (400), pas un dépassement d'entier en base (500).
+  assertDocumentTotalWithinLimit(totals.totalCts);
   return { lines, totals, currency: normalizeDocumentCurrency(user?.defaultCurrency, pack.currency) };
 }
 

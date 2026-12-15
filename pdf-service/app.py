@@ -12,15 +12,29 @@ import asyncio
 import os
 import time
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from starlette.concurrency import run_in_threadpool
 from typing import Any, Optional, Literal
 
 from context import build_context
+from qr_section import QRBillValidationError
 from render import THEMES, render_pdf_bytes, SAMPLE
 
 app = FastAPI(title="OtaBill PDF service", version="1.0.0")
+
+
+@app.exception_handler(QRBillValidationError)
+async def payment_section_rejected(_request: Request, exc: QRBillValidationError) -> JSONResponse:
+    """Données refusées par la norme QR : 422, pas une panne du service (500).
+
+    Le backend distingue ainsi « corrige la donnée » de « réessaie plus tard ».
+    """
+    return JSONResponse(
+        status_code=422,
+        content={"error": "payment_section_rejected", "detail": str(exc)[:500]},
+    )
 
 
 def _positive_int_env(name: str, fallback: int) -> int:

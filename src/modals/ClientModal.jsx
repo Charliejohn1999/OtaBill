@@ -4,6 +4,7 @@ import { Btn, InputField } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
 import { api } from "../utils/api";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
 import { ClientLogo } from "../components/ClientLogo";
 
 const COUNTRIES = [
@@ -282,12 +283,12 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="sm:col-span-2"><InputField label="Nom de l'entreprise" value={name} onChange={(value) => { setName(value); setCompanyName(value); }} placeholder="Nom du client" /></div>
-        <InputField label="Contact" value={contact} onChange={setContact} placeholder="Nom du contact" />
-        <InputField label="Téléphone" value={phone} onChange={setPhone} placeholder="Téléphone du client" />
-        <div className="sm:col-span-2"><InputField label="Email" value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>
+        <div className="sm:col-span-2"><InputField label="Nom de l'entreprise" maxLength={TEXT_LIMITS.name} value={name} onChange={(value) => { setName(value); setCompanyName(value); }} placeholder="Nom du client" /></div>
+        <InputField label="Contact" maxLength={TEXT_LIMITS.contact} value={contact} onChange={setContact} placeholder="Nom du contact" />
+        <InputField label="Téléphone" maxLength={TEXT_LIMITS.phone} value={phone} onChange={setPhone} placeholder="Téléphone du client" />
+        <div className="sm:col-span-2"><InputField label="Email" maxLength={TEXT_LIMITS.email} value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>
         <div className="sm:col-span-2">
-          <InputField label="Site web" value={website} onChange={setWebsite} placeholder="exemple.ch (sert à retrouver le logo)" />
+          <InputField label="Site web" maxLength={TEXT_LIMITS.website} value={website} onChange={setWebsite} placeholder="exemple.ch (sert à retrouver le logo)" />
           {siteHint ? (
             <div className="otb-site-hint" role="status">
               <ClientLogo name={name} src={siteHint.logo} size={36} />
@@ -303,16 +304,16 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
             <p className="otb-site-hint__wait" role="status"><Loader2 size={13} className="animate-spin" /> Recherche du site de l'entreprise…</p>
           ) : null}
         </div>
-        <div className="sm:col-span-2"><InputField label="Adresse" value={addressLine1} onChange={(value) => { setAddressLine1(value); setAddress(value); }} placeholder="Adresse du client" /></div>
-        <div className="sm:col-span-2"><InputField label="Complément d'adresse" value={addressLine2} onChange={setAddressLine2} placeholder="Complément d'adresse" /></div>
-        <InputField label="Code postal" value={postalCode} onChange={setPostalCode} placeholder="Code postal" />
-        <InputField label="Ville" value={city} onChange={setCity} placeholder="Ville du client" />
-        <InputField label="Pays" value={country} onChange={setCountry} placeholder="Pays" />
-        <InputField label="Type" value={type} onChange={setType} placeholder="Type de client" />
-        <InputField label="SIREN / IDE" value={registryNumber} onChange={setRegistryNumber} placeholder="Numéro officiel" />
-        <InputField label="SIRET" value={siret} onChange={(value) => { setSiret(value); setEstablishmentNumber(value); }} placeholder="Numéro d'établissement" />
-        <InputField label="N° TVA" value={vatNumber} onChange={setVatNumber} placeholder="Numéro de TVA si applicable" />
-        <InputField label="Forme juridique" value={legalForm} onChange={setLegalForm} placeholder="Forme juridique" />
+        <div className="sm:col-span-2"><InputField label="Adresse" maxLength={TEXT_LIMITS.addressLine} value={addressLine1} onChange={(value) => { setAddressLine1(value); setAddress(value); }} placeholder="Adresse du client" /></div>
+        <div className="sm:col-span-2"><InputField label="Complément d'adresse" maxLength={TEXT_LIMITS.addressLine} value={addressLine2} onChange={setAddressLine2} placeholder="Complément d'adresse" /></div>
+        <InputField label="Code postal" maxLength={TEXT_LIMITS.postalCode} value={postalCode} onChange={setPostalCode} placeholder="Code postal" />
+        <InputField label="Ville" maxLength={TEXT_LIMITS.city} value={city} onChange={setCity} placeholder="Ville du client" />
+        <InputField label="Pays" maxLength={TEXT_LIMITS.country} value={country} onChange={setCountry} placeholder="Pays" />
+        <InputField label="Type" maxLength={TEXT_LIMITS.shortCode} value={type} onChange={setType} placeholder="Type de client" />
+        <InputField label="SIREN / IDE" maxLength={TEXT_LIMITS.identifier} value={registryNumber} onChange={setRegistryNumber} placeholder="Numéro officiel" />
+        <InputField label="SIRET" maxLength={TEXT_LIMITS.identifier} value={siret} onChange={(value) => { setSiret(value); setEstablishmentNumber(value); }} placeholder="Numéro d'établissement" />
+        <InputField label="N° TVA" maxLength={TEXT_LIMITS.identifier} value={vatNumber} onChange={setVatNumber} placeholder="Numéro de TVA si applicable" />
+        <InputField label="Forme juridique" maxLength={TEXT_LIMITS.legalForm} value={legalForm} onChange={setLegalForm} placeholder="Forme juridique" />
       </div>
     </DialogShell>
   );

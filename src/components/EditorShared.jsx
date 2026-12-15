@@ -8,6 +8,7 @@ import { money } from "../utils";
 import { api } from "../utils/api";
 import { isAssujetti } from "../utils/vat";
 import { UNIT_OPTIONS } from "../utils/units";
+import { MAX_LINE_QUANTITY, MAX_LINE_UNIT_PRICE, TEXT_LIMITS } from "../utils/fieldLimits";
 import { renderPreviewBlob } from "../utils/pdfRender";
 import { PdfCanvasPreview } from "./PdfCanvasPreview";
 import { RowActionsMenu } from "./RowActionsMenu";
@@ -383,6 +384,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
           value={line.label}
           onChange={e => onUpdate("label", e.target.value)}
           placeholder="Titre de la prestation"
+          maxLength={TEXT_LIMITS.lineLabel}
           aria-label={`Titre de la ligne ${n}`}
           className="otb-line__input otb-line__title"
           onFocus={() => { setFocused(true); setActive(0); }}
@@ -422,7 +424,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
       <div className="otb-line__fields">
         <label className="otb-line__field otb-line__field--qty">
           <span className="otb-line__lbl">Qté</span>
-          <input type="number" min="0.01" step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
+          <input type="number" min="0.01" max={MAX_LINE_QUANTITY} step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.closest(".otb-line-card")?.querySelector(".otb-line__field--price input")?.focus(); } }}
             aria-label={`Quantité de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
         </label>
@@ -435,7 +437,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         </label>
         <label className="otb-line__field otb-line__field--price">
           <span className="otb-line__lbl">Prix unitaire</span>
-          <input type="number" min="0" step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
+          <input type="number" min="0" max={MAX_LINE_UNIT_PRICE} step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
             onKeyDown={onNext ? (e) => { if (e.key === "Enter") { e.preventDefault(); onNext(); } } : undefined}
             aria-label={`Prix unitaire de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
         </label>
@@ -453,6 +455,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         value={line.description || ""}
         onChange={e => onUpdate("description", e.target.value)}
         placeholder="Description (optionnel) — une ligne par point pour une liste à puces"
+        maxLength={TEXT_LIMITS.lineDescription}
         aria-label={`Description de la ligne ${n}`}
         className="otb-line__input otb-line__desc"
       />

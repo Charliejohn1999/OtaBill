@@ -14,7 +14,8 @@ import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
 import { deliverQuoteEmail } from "../services/documentDelivery.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
-import { UNIT_CODES } from "../domain/units.js";
+import { TEXT_LIMITS } from "../domain/limits.js";
+import { documentPdfSettingsSchema, lineInputSchema, previewClientSchema, previewLineSchema, previewSettingsSchema } from "../utils/inputSchemas.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
@@ -60,20 +61,6 @@ type DevisBody = {
 
 const VALID_DEVIS_STATUSES = acceptedStatusInputs("devis");
 
-const lineInputSchema = {
-  type: "object",
-  required: ["label", "quantity", "unitPrice"],
-  additionalProperties: false,
-  properties: {
-    label: { type: "string", minLength: 1, maxLength: 200 },
-    description: { type: ["string", "null"], maxLength: 5000 },
-    quantity: { type: "number", exclusiveMinimum: 0 },
-    unitPrice: { type: "number", minimum: 0 },
-    vatRateCode: { type: ["string", "null"], maxLength: 30 },
-    unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
-  },
-};
-
 function parseNullableDate(value: string | null | undefined) {
   if (!value) return null;
   const date = new Date(value);
@@ -116,17 +103,17 @@ const devisBodySchema = {
     status: { type: "string", enum: VALID_DEVIS_STATUSES },
     version: { type: "integer", minimum: 0 },
     amount: { type: "number", minimum: 0 },
-    date: { type: ["string", "null"] },
-    payment: { type: ["string", "null"] },
-    legal: { type: ["string", "null"] },
-    clientReference: { type: ["string", "null"], maxLength: 100 },
-    subtitle: { type: ["string", "null"] },
+    date: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    payment: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentTerms },
+    legal: { type: ["string", "null"], maxLength: TEXT_LIMITS.legalMentions },
+    clientReference: { type: ["string", "null"], maxLength: TEXT_LIMITS.clientReference },
+    subtitle: { type: ["string", "null"], maxLength: TEXT_LIMITS.subtitle },
     showSubtitle: { type: "boolean" },
     validityMode: { type: ["string", "null"], enum: [...VALIDITY_MODES, null] },
-    validityDate: { type: ["string", "null"] },
-    clientId: { type: "string", minLength: 1 },
+    validityDate: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    clientId: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.id },
     lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
-    pdfSettings: { type: ["object", "null"] },
+    pdfSettings: documentPdfSettingsSchema,
   },
 };
 
@@ -134,36 +121,21 @@ const pdfPreviewBodySchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    number: { type: ["string", "null"] },
+    number: { type: ["string", "null"], maxLength: TEXT_LIMITS.documentNumber },
     currency: { type: ["string", "null"], enum: ["CHF", "EUR", "USD", "GBP", null] },
-    date: { type: ["string", "null"] },
-    payment: { type: ["string", "null"] },
-    legal: { type: ["string", "null"] },
-    clientReference: { type: ["string", "null"], maxLength: 100 },
-    subtitle: { type: ["string", "null"] },
+    date: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    payment: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentTerms },
+    legal: { type: ["string", "null"], maxLength: TEXT_LIMITS.legalMentions },
+    clientReference: { type: ["string", "null"], maxLength: TEXT_LIMITS.clientReference },
+    subtitle: { type: ["string", "null"], maxLength: TEXT_LIMITS.subtitle },
     showSubtitle: { type: "boolean" },
-    validityMode: { type: ["string", "null"] },
-    validityDate: { type: ["string", "null"] },
+    validityMode: { type: ["string", "null"], maxLength: TEXT_LIMITS.shortCode },
+    validityDate: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
     amount: { type: "number" },
-    theme: { type: "string" },
-    client: { type: "object", additionalProperties: true },
-    lines: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["label", "quantity", "unitPrice"],
-        additionalProperties: false,
-        properties: {
-          label: { type: "string" },
-          description: { type: ["string", "null"] },
-          quantity: { type: "number" },
-          unitPrice: { type: "number" },
-          vatRateCode: { type: ["string", "null"] },
-          unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
-        },
-      },
-    },
-    settings: { type: "object", additionalProperties: true },
+    theme: { type: "string", maxLength: TEXT_LIMITS.shortCode },
+    client: previewClientSchema,
+    lines: { type: "array", items: previewLineSchema, maxItems: 100 },
+    settings: previewSettingsSchema,
   },
 };
 

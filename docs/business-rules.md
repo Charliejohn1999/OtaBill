@@ -236,6 +236,28 @@ jamais envoyees au service PDF.
 - Une QR-facture suisse accepte uniquement CHF ou EUR.
 - Tous les montants d'un PDF, y compris le QR, utilisent la meme devise.
 
+## Bornes de saisie
+
+Source unique : `backend/src/domain/limits.ts` (miroir pour les formulaires :
+`src/utils/fieldLimits.js`, tenu a jour par un test). Elles s'appliquent a
+l'API, aux outils MCP et aux apercus PDF ; une valeur hors borne est refusee
+en 400 avec un message qui nomme le champ (« Ligne 2, quantite : 1 000 000 au
+maximum. »), jamais par une erreur interne.
+
+- Ligne : quantite 1 000 000 au plus, prix unitaire 10 000 000 au plus, 100
+  lignes par document.
+- Total TTC d'un document : 20 000 000,00 au plus (la colonne `amountCts` est
+  un entier 32 bits). Le controle a lieu avant toute ecriture.
+- Textes : nom 200, adresse 200 par ligne, code postal 20, ville 120, objet
+  200, libelle de ligne 200, description de ligne 5 000, conditions de paiement
+  2 000, mentions legales 5 000, conditions generales 20 000, pied de page 500.
+  La liste complete est dans `TEXT_LIMITS`.
+- Reglages propres a un document (`pdfSettings`) : memes champs et memes bornes
+  que les reglages du compte ; une cle inconnue est retiree, pas enregistree.
+- La QR-facture suisse a ses propres longueurs, plus courtes (nom 70, rue 70,
+  code postal 16, ville 35) : elles sont controlees a l'emission, voir
+  `docs/pdf-spec.md`.
+
 ## Memoire des prestations (LineSuggestion)
 
 - Chaque ligne sauvegardee est memorisee dans `LineSuggestion`

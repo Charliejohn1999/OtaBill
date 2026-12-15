@@ -2,10 +2,33 @@ import React, { useState, useEffect } from "react";
 import { Save, Loader2, Palette, ArrowRight, LogOut, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
 import { ConnectedApps } from "../components/ConnectedApps";
 import { profileFormatErrors, missingProfileFields, PROFILE_FIELD_LABELS } from "../utils/profileSettings";
 
 const fieldId = (key) => `settings-${key}`;
+
+// Longueur maximale de chaque champ du profil (mêmes bornes que le serveur).
+const FIELD_MAX_LENGTH = {
+  name: TEXT_LIMITS.name,
+  initials: 4,
+  company: TEXT_LIMITS.name,
+  phone: TEXT_LIMITS.phone,
+  address: TEXT_LIMITS.addressLine,
+  postalCode: TEXT_LIMITS.postalCode,
+  city: TEXT_LIMITS.city,
+  country: TEXT_LIMITS.country,
+  siret: TEXT_LIMITS.identifier,
+  vatNumber: TEXT_LIMITS.identifier,
+  bankName: TEXT_LIMITS.bankName,
+  iban: TEXT_LIMITS.iban,
+  qrIban: TEXT_LIMITS.iban,
+  bic: TEXT_LIMITS.bic,
+  paymentTerms: TEXT_LIMITS.paymentTerms,
+  legalMentions: TEXT_LIMITS.legalMentions,
+  emailSenderName: 200,
+  emailReplyTo: 320,
+};
 
 function focusField(key) {
   const el = typeof document !== "undefined" && document.getElementById(fieldId(key));
@@ -47,6 +70,7 @@ function Field({ name, label, value, onChange, placeholder, type = "text", half,
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
+        maxLength={FIELD_MAX_LENGTH[name]}
         className="px-3 py-2 rounded-xl text-sm outline-none"
         aria-invalid={Boolean(error)}
         style={controlStyle(error, hint, disabled)}
@@ -80,6 +104,7 @@ function TextArea({ name, label, value, onChange, placeholder, rows = 3, help })
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
+        maxLength={FIELD_MAX_LENGTH[name]}
         className="px-3 py-2 rounded-xl text-sm outline-none resize-none"
         style={controlStyle()}
       />

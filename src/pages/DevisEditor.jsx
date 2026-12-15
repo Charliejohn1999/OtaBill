@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { validDocumentLines } from "../utils/editorLines";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, Send, Copy, CheckCircle2, XCircle, ArrowRight
@@ -514,7 +515,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                     type="text"
                     value={clientReference}
                     onChange={e => setClientReference(e.target.value)}
-                    maxLength={100}
+                    maxLength={TEXT_LIMITS.clientReference}
                     placeholder="Exemple : numéro de commande du client"
                     className="w-full px-3 py-2 rounded-xl text-sm outline-none"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
@@ -593,12 +594,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                   </div>
                   <div>
                     <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                    <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
+                    <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} maxLength={TEXT_LIMITS.paymentTerms} placeholder="Exemple : 30 jours"
                       className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   </div>
                   <div>
                     <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
+                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Mention légale à afficher"
                       className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   </div>
                 </div>

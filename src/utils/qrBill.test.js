@@ -48,4 +48,31 @@ describe("qrBillHint", () => {
       city: "Lausanne",
     })).toBeNull();
   });
+
+  // PDF-01 (audit 12/2026) : une longueur refusée par la norme QR se voit dès
+  // la saisie, pas seulement à l'émission.
+  it("prévient quand le nom ou l'adresse du client dépasse la norme QR", () => {
+    const user = { countryCode: "CH", iban: "CH93 0076 2011 6238 5295 7", company: "Studio Exemple", address: "Rue de l'Exemple 1", postalCode: "1007", city: "Lausanne" };
+    const client = { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève" };
+    expect(qrBillHint(user, client)).toBeNull();
+    expect(qrBillHint(user, { ...client, name: "N".repeat(70), city: "é".repeat(35) })).toBeNull();
+
+    const longName = qrBillHint(user, { ...client, name: "N".repeat(71) });
+    expect(longName).toBe("La QR-facture suisse ne pourra pas être générée : le nom du client (70 caractères au plus). Raccourcissez dans la fiche du client avant d'émettre.");
+
+    const several = qrBillHint(user, { ...client, addressLine1: "R".repeat(71), postalCode: "1".repeat(17), city: "V".repeat(36) });
+    expect(several).toContain("la première ligne de son adresse (70 caractères au plus)");
+    expect(several).toContain("son code postal (16 caractères au plus)");
+    expect(several).toContain("sa ville (35 caractères au plus)");
+
+    // Seule la première ligne de l'adresse part dans la QR-facture.
+    expect(qrBillHint(user, { ...client, addressLine1: `Grand-Rue 10\n${"x".repeat(200)}` })).toBeNull();
+  });
+
+  it("prévient quand le nom de l'entreprise dépasse la norme QR", () => {
+    const hint = qrBillHint({ countryCode: "CH", iban: "CH93 0076 2011 6238 5295 7", company: "E".repeat(71), postalCode: "1007", city: "Lausanne" });
+    expect(hint).toBe("La QR-facture suisse ne pourra pas être générée : le nom de votre entreprise (70 caractères au plus). Raccourcissez dans Réglages avant d'émettre.");
+    // Hors de Suisse, pas de QR-facture : aucune remarque.
+    expect(qrBillHint({ countryCode: "FR", company: "E".repeat(71) }, { name: "N".repeat(71) })).toBeNull();
+  });
 });

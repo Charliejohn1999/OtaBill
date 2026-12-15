@@ -2,7 +2,9 @@ import { clientActivity } from "../services/clientActivity.js";
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
 import { decodeUploadedLogo, findClientLogo, findClientSite } from "../services/clientLogo.js";
+import { TEXT_LIMITS } from "../domain/limits.js";
 import { created, notFound, prismaError } from "../utils/http.js";
+import { clientFieldProperties } from "../utils/inputSchemas.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 
 type IdParams = { id: string };
@@ -37,28 +39,8 @@ const clientBodySchema = {
   required: ["name"],
   additionalProperties: false,
   properties: {
-    name: { type: "string", minLength: 1 },
-    companyName: { type: ["string", "null"] },
-    type: { type: ["string", "null"] },
-    contact: { type: ["string", "null"] },
-    email: { type: ["string", "null"] },
-    phone: { type: ["string", "null"] },
-    address: { type: ["string", "null"] },
-    addressLine1: { type: ["string", "null"] },
-    addressLine2: { type: ["string", "null"] },
-    postalCode: { type: ["string", "null"] },
-    city: { type: ["string", "null"] },
-    country: { type: ["string", "null"] },
-    siret: { type: ["string", "null"] },
-    registryNumber: { type: ["string", "null"] },
-    establishmentNumber: { type: ["string", "null"] },
-    vatNumber: { type: ["string", "null"] },
-    legalForm: { type: ["string", "null"] },
-    registrySource: { type: ["string", "null"] },
-    registryExternalId: { type: ["string", "null"] },
-    registryFetchedAt: { type: ["string", "null"] },
-    color: { type: ["string", "null"] },
-    website: { type: ["string", "null"], maxLength: 200 },
+    name: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.name },
+    ...clientFieldProperties,
   },
 };
 

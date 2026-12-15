@@ -22,7 +22,13 @@ class QRBillValidationError(ValueError):
     pass
 
 
-def _split_postal_city(line2: str | None) -> tuple[str | None, str | None]:
+def _legacy_postal_city(line2: str | None) -> tuple[str | None, str | None]:
+    """Ancien format `line2` (« 1000 Lausanne ») : coupe au premier espace.
+
+    Conservé pour les specs d'un backend antérieur à la séparation des champs
+    (fenêtre de déploiement). Un code postal avec espace y est mal découpé :
+    le backend courant envoie `postalCode` et `city`, jamais `line2`.
+    """
     text = (line2 or "").strip()
     if not text:
         return None, None
@@ -33,22 +39,21 @@ def _split_postal_city(line2: str | None) -> tuple[str | None, str | None]:
 
 
 def _qrbill_party(party: dict | None) -> dict | None:
-    """Convertit l'adresse OtaBill line1/line2 vers le format attendu par qrbill.
+    """Convertit une adresse OtaBill vers le format attendu par qrbill.
 
-    `qrbill.QRBill` attend des clés structurées comme `pcode` et `city`.
-    Le Country Pack garde volontairement une spec simple `line1` + `line2`
-    pour le domaine ; l'adaptation à la librairie reste ici, au bord PDF.
+    Le Country Pack envoie une adresse structurée : `name`, `street`,
+    `postalCode`, `city`, `country`. Le code postal et la ville ne sont jamais
+    déduits l'un de l'autre. Retourne None si l'adresse est absente ou
+    incomplète ; l'appelant décide si c'est acceptable.
     """
     if not party:
         return None
 
     name = (party.get("name") or "").strip()
-    pcode = (party.get("pcode") or party.get("postalCode") or "").strip() or None
+    pcode = (party.get("postalCode") or party.get("pcode") or "").strip() or None
     city = (party.get("city") or "").strip() or None
-    if not pcode or not city:
-        parsed_pcode, parsed_city = _split_postal_city(party.get("line2"))
-        pcode = pcode or parsed_pcode
-        city = city or parsed_city
+    if not pcode and not city and party.get("line2"):
+        pcode, city = _legacy_postal_city(party.get("line2"))
 
     if not name or not pcode or not city:
         return None
@@ -76,7 +81,11 @@ def qr_bill_svg(spec: dict) -> str | None:
     if not creditor:
         raise QRBillValidationError("Créancier QR incomplet.")
 
+    # Un débiteur fourni mais inutilisable n'est jamais retiré en silence : la
+    # facture partirait sans le nom du payeur dans la partie paiement.
     debtor = _qrbill_party(spec.get("debtor"))
+    if spec.get("debtor") and not debtor:
+        raise QRBillValidationError("Débiteur QR incomplet.")
     try:
         bill = QRBill(
             account=spec["account"],

@@ -129,3 +129,165 @@ test("SEC-10 health and readiness details are only given to the internal network
   assert.equal(localReady.checks.database, "ok");
   assert.equal(localReady.checks.migrations, "ok");
 });
+
+// Les nombres des messages suivent le format des montants de l'application.
+const n = (value: number) => new Intl.NumberFormat("fr-FR").format(value);
+const quoteBody = (lines: unknown[], extra: Record<string, unknown> = {}) => ({
+  status: "brouillon", amount: 0, clientId, date: "2026-12-15", lines, ...extra,
+});
+
+// INT-01 : un montant hors capacité est une erreur de saisie (400), jamais
+// une erreur interne (500), sur les devis comme sur les factures.
+test("INT-01 an amount beyond the storage capacity is refused with a clear 400", { skip: !enabled }, async () => {
+  // Le cas de l'audit : un milliard d'unités à dix millions pièce.
+  for (const url of ["/api/devis", "/api/factures"]) {
+    const huge = await inject({ method: "POST", url, payload: quoteBody([{ label: "Prestation", quantity: 1_000_000_000, unitPrice: 10_000_000 }]) });
+    assert.equal(huge.statusCode, 400, huge.body);
+    assert.equal(huge.json().error, `Ligne 1, quantité : ${n(1_000_000)} au maximum.`);
+
+    // Chaque ligne respecte ses bornes mais le total dépasse la colonne.
+    const sum = await inject({ method: "POST", url, payload: quoteBody([
+      { label: "A", quantity: 1, unitPrice: 10_000_000 },
+      { label: "B", quantity: 1, unitPrice: 10_000_000 },
+      { label: "C", quantity: 1, unitPrice: 10_000_000 },
+    ]) });
+    assert.equal(sum.statusCode, 400, sum.body);
+    assert.match(sum.json().error, /^Le total du document dépasse le maximum accepté/);
+  }
+  assert.equal(await prisma.devis.count({ where: { userId } }), 0);
+  assert.equal(await prisma.facture.count({ where: { userId } }), 0);
+
+  // À la borne, le document s'enregistre : 20 000 000,00 exactement.
+  const atLimit = await inject({ method: "POST", url: "/api/devis", payload: quoteBody([
+    { label: "A", quantity: 1, unitPrice: 10_000_000 },
+    { label: "B", quantity: 2, unitPrice: 5_000_000 },
+  ]) });
+  assert.equal(atLimit.statusCode, 201, atLimit.body);
+  assert.equal(atLimit.json().amount, 20_000_000);
+
+  // Une modification ne contourne pas la borne.
+  const created = atLimit.json();
+  const update = await inject({ method: "PUT", url: `/api/devis/${created.id}`, payload: quoteBody(
+    [{ label: "A", quantity: 3, unitPrice: 10_000_000 }], { version: created.version },
+  ) });
+  assert.equal(update.statusCode, 400, update.body);
+  assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: created.id } })).amountCts, 2_000_000_000);
+  await prisma.devis.delete({ where: { id: created.id } });
+});
+
+// INT-02 : tous les champs texte ont une longueur maximale ; le refus nomme
+// le champ en français.
+test("INT-02 oversized client, profile and document texts are refused by name", { skip: !enabled }, async () => {
+  const long = (size: number) => "x".repeat(size);
+  const refused = async (options: any, message: string) => {
+    const response = await inject(options);
+    assert.equal(response.statusCode, 400, `${options.url} ${response.body}`);
+    assert.equal(response.json().error, message);
+  };
+
+  // Le cas de l'audit : un nom de client de 500 000 caractères.
+  await refused({ method: "POST", url: "/api/clients", payload: { name: long(500_000) } }, "Nom : 200 caractères au maximum.");
+  await refused({ method: "POST", url: "/api/clients", payload: { name: "Client", city: long(121) } }, "Ville : 120 caractères au maximum.");
+  await refused({ method: "PUT", url: `/api/clients/${clientId}`, payload: { name: "Client audit", legalForm: long(161) } }, "Forme juridique : 160 caractères au maximum.");
+  assert.equal(await prisma.client.count({ where: { userId } }), 1);
+
+  await refused({ method: "PUT", url: "/api/auth/me", payload: { legalMentions: long(5001) } }, `Mentions légales : ${n(5000)} caractères au maximum.`);
+  await refused({ method: "PUT", url: "/api/settings/documents", payload: { footerText: long(501) } }, "Pied de page : 500 caractères au maximum.");
+  await refused({ method: "PUT", url: "/api/settings/documents", payload: { termsAndConditions: long(20_001) } }, `Conditions générales : ${n(20_000)} caractères au maximum.`);
+
+  const line = { label: "Prestation", quantity: 1, unitPrice: 100 };
+  for (const url of ["/api/devis", "/api/factures"]) {
+    await refused({ method: "POST", url, payload: quoteBody([line], { payment: long(2001) }) }, `Conditions de paiement : ${n(2000)} caractères au maximum.`);
+    await refused({ method: "POST", url, payload: quoteBody([line], { subtitle: long(201) }) }, "Objet : 200 caractères au maximum.");
+    await refused({ method: "POST", url, payload: quoteBody([{ ...line, label: long(201) }]) }, "Ligne 1, désignation : 200 caractères au maximum.");
+    await refused({ method: "POST", url, payload: quoteBody([line], { pdfSettings: { footerText: long(501) } }) }, "Pied de page : 500 caractères au maximum.");
+    // L'aperçu PDF n'accepte pas davantage que l'enregistrement.
+    await refused({ method: "POST", url: `${url}/preview-pdf`, payload: { lines: [], legal: long(5001) } }, `Mentions légales : ${n(5000)} caractères au maximum.`);
+    await refused({ method: "POST", url: `${url}/preview-pdf`, payload: { lines: [], client: { name: long(201) } } }, "Nom : 200 caractères au maximum.");
+  }
+  assert.equal(await prisma.devis.count({ where: { userId } }), 0);
+  assert.equal(await prisma.facture.count({ where: { userId } }), 0);
+
+  // Aux bornes, tout s'enregistre ; une clé inconnue des réglages du
+  // document est retirée, pas enregistrée.
+  const ok = await inject({ method: "POST", url: "/api/devis", payload: quoteBody([{ ...line, label: long(200) }], {
+    subtitle: long(200), payment: long(2000), legal: long(5000), pdfSettings: { footerText: long(500), inconnu: long(50_000) },
+  }) });
+  assert.equal(ok.statusCode, 201, ok.body);
+  const stored = await prisma.devis.findUniqueOrThrow({ where: { id: ok.json().id } });
+  assert.deepEqual(stored.pdfSettings, { footerText: long(500) });
+  await prisma.devis.delete({ where: { id: stored.id } });
+});
+
+const invoiceFor = async (client: string) => {
+  const created = await inject({ method: "POST", url: "/api/factures", payload: {
+    status: "brouillon", amount: 0, clientId: client, date: "15/12/2026", dueMode: "NET_30",
+    lines: [{ label: "Prestation", quantity: 1, unitPrice: 500 }],
+  } });
+  assert.equal(created.statusCode, 201, created.body);
+  return created.json();
+};
+
+// PDF-01 : un nom de client de 71 caractères bloquait l'émission avec « le
+// service PDF ne répond pas ». L'émission dit maintenant quel champ corriger,
+// avant tout rendu, et la facture reste un brouillon.
+test("PDF-01 a client name over 70 characters blocks issuance with a message naming the field", { skip: !enabled }, async (t) => {
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => { throw new Error("le service PDF ne doit pas être appelé"); });
+  const longClient = await prisma.client.create({ data: {
+    userId, name: "N".repeat(71), addressLine1: "Rue du Test 3", postalCode: "1200", city: "Genève", country: "CH",
+  } });
+  const draft = await invoiceFor(longClient.id);
+  try {
+    const issued = await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+    assert.equal(issued.statusCode, 422, issued.body);
+    assert.deepEqual(issued.json().issues, [
+      "Le nom du client fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-le dans la fiche du client.",
+    ]);
+    assert.doesNotMatch(issued.json().error, /service PDF/);
+    assert.equal(fetchMock.mock.callCount(), 0);
+    const stored = await prisma.facture.findUniqueOrThrow({ where: { id: draft.id } });
+    assert.equal(stored.status, "DRAFT");
+    assert.equal(stored.issuedAt, null);
+    assert.equal(stored.issuanceToken, null);
+
+    // Si la bibliothèque QR refuse malgré tout une donnée, la réponse dit de
+    // corriger (422), pas de réessayer (502).
+    await prisma.client.update({ where: { id: longClient.id }, data: { name: "Client corrigé" } });
+    fetchMock.mock.mockImplementation(async () => Response.json({ error: "payment_section_rejected", detail: "QR-facture invalide" }, { status: 422 }));
+    const rejected = await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+    assert.equal(rejected.statusCode, 422, rejected.body);
+    assert.equal(rejected.json().code, "PDF_DATA_REJECTED");
+    assert.match(rejected.json().error, /^La QR-facture refuse une donnée/);
+    assert.equal((await prisma.facture.findUniqueOrThrow({ where: { id: draft.id } })).issuedAt, null);
+  } finally {
+    await prisma.facture.deleteMany({ where: { id: draft.id } });
+    await prisma.client.delete({ where: { id: longClient.id } });
+  }
+});
+
+// PDF-02 : le code postal et la ville partent vers le rendu dans deux champs.
+test("PDF-02 a postal code with a space reaches the PDF renderer unsplit", { skip: !enabled }, async (t) => {
+  const payloads: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    payloads.push(JSON.parse(String(options.body)));
+    return new Response("%PDF-1.7 test");
+  });
+  const ukClient = await prisma.client.create({ data: {
+    userId, name: "Acme Ltd", addressLine1: "10 Downing Street", postalCode: "SW1A 1AA", city: "London", country: "GB",
+  } });
+  const draft = await invoiceFor(ukClient.id);
+  try {
+    const issued = await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+    assert.equal(issued.statusCode, 200, issued.body);
+    assert.equal(payloads.length, 1);
+    assert.deepEqual(payloads[0].paymentSection.debtor, {
+      name: "Acme Ltd", street: "10 Downing Street", postalCode: "SW1A 1AA", city: "London", country: "GB",
+    });
+    assert.deepEqual(payloads[0].paymentSection.creditor, {
+      name: "Audit SA", street: "Rue du Test 1", postalCode: "1000", city: "Lausanne", country: "CH",
+    });
+  } finally {
+    await prisma.facture.deleteMany({ where: { id: draft.id } });
+    await prisma.client.delete({ where: { id: ukClient.id } });
+  }
+});

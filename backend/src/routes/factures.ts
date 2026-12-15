@@ -11,7 +11,8 @@ import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionMany
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
 import { deliverInvoiceEmail, InvoiceArtifactMissingError } from "../services/documentDelivery.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
-import { UNIT_CODES } from "../domain/units.js";
+import { TEXT_LIMITS } from "../domain/limits.js";
+import { documentPdfSettingsSchema, lineInputSchema, previewClientSchema, previewLineSchema, previewSettingsSchema } from "../utils/inputSchemas.js";
 import { packFor } from "../countries/index.js";
 import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded, type IssuanceSource } from "../domain/issuance.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
@@ -19,7 +20,7 @@ import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents
 import { evaluateReminder } from "../domain/reminderPolicy.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
-import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
+import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, pdfFailureResponse, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import { FinancialCommandError, parseFinancialCommandKey, recordFullPayment } from "../domain/payments.js";
@@ -64,20 +65,6 @@ type FactureStatusBody = {
 
 const VALID_FACTURE_STATUSES = acceptedStatusInputs("facture");
 
-const lineInputSchema = {
-  type: "object",
-  required: ["label", "quantity", "unitPrice"],
-  additionalProperties: false,
-  properties: {
-    label: { type: "string", minLength: 1, maxLength: 200 },
-    description: { type: ["string", "null"], maxLength: 5000 },
-    quantity: { type: "number", exclusiveMinimum: 0 },
-    unitPrice: { type: "number", minimum: 0 },
-    vatRateCode: { type: ["string", "null"], maxLength: 30 },
-    unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
-  },
-};
-
 const factureBodySchema = {
   type: "object",
   required: ["status", "amount", "clientId", "lines"],
@@ -86,21 +73,21 @@ const factureBodySchema = {
     status: { type: "string", enum: VALID_FACTURE_STATUSES },
     version: { type: "integer", minimum: 0 },
     amount: { type: "number", minimum: 0 },
-    date: { type: ["string", "null"] },
-    due: { type: ["string", "null"] },
-    dueDate: { type: ["string", "null"] },
+    date: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    due: { type: ["string", "null"], maxLength: TEXT_LIMITS.dueText },
+    dueDate: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
     dueMode: { type: ["string", "null"], enum: [...DUE_MODES, null] },
-    dueDays: { type: ["integer", "null"] },
-    paidAt: { type: ["string", "null"] },
-    paymentMethod: { type: ["string", "null"] },
-    payment: { type: ["string", "null"] },
-    legal: { type: ["string", "null"] },
-    subtitle: { type: ["string", "null"] },
+    dueDays: { type: ["integer", "null"], minimum: 0, maximum: 3650 },
+    paidAt: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    paymentMethod: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentMethod },
+    payment: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentTerms },
+    legal: { type: ["string", "null"], maxLength: TEXT_LIMITS.legalMentions },
+    subtitle: { type: ["string", "null"], maxLength: TEXT_LIMITS.subtitle },
     showSubtitle: { type: "boolean" },
-    clientId: { type: "string", minLength: 1 },
-    devisId: { type: ["string", "null"] },
+    clientId: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.id },
+    devisId: { type: ["string", "null"], maxLength: TEXT_LIMITS.id },
     lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
-    pdfSettings: { type: ["object", "null"] },
+    pdfSettings: documentPdfSettingsSchema,
   },
 };
 
@@ -159,36 +146,21 @@ const pdfPreviewBodySchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    number: { type: ["string", "null"] },
+    number: { type: ["string", "null"], maxLength: TEXT_LIMITS.documentNumber },
     currency: { type: ["string", "null"], enum: ["CHF", "EUR", "USD", "GBP", null] },
-    date: { type: ["string", "null"] },
-    payment: { type: ["string", "null"] },
-    legal: { type: ["string", "null"] },
-    subtitle: { type: ["string", "null"] },
+    date: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    payment: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentTerms },
+    legal: { type: ["string", "null"], maxLength: TEXT_LIMITS.legalMentions },
+    subtitle: { type: ["string", "null"], maxLength: TEXT_LIMITS.subtitle },
     showSubtitle: { type: "boolean" },
     amount: { type: "number" },
-    due: { type: ["string", "null"] },
-    dueDate: { type: ["string", "null"] },
-    sourceQuote: { type: ["string", "null"] },
-    theme: { type: "string" },
-    client: { type: "object", additionalProperties: true },
-    lines: {
-      type: "array",
-      items: {
-        type: "object",
-        required: ["label", "quantity", "unitPrice"],
-        additionalProperties: false,
-        properties: {
-          label: { type: "string" },
-          description: { type: ["string", "null"] },
-          quantity: { type: "number" },
-          unitPrice: { type: "number" },
-          vatRateCode: { type: ["string", "null"] },
-          unit: { type: ["string", "null"], enum: [...UNIT_CODES, null] },
-        },
-      },
-    },
-    settings: { type: "object", additionalProperties: true },
+    due: { type: ["string", "null"], maxLength: TEXT_LIMITS.dueText },
+    dueDate: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
+    sourceQuote: { type: ["string", "null"], maxLength: TEXT_LIMITS.documentNumber },
+    theme: { type: "string", maxLength: TEXT_LIMITS.shortCode },
+    client: previewClientSchema,
+    lines: { type: "array", items: previewLineSchema, maxItems: 100 },
+    settings: previewSettingsSchema,
   },
 };
 
@@ -392,7 +364,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       }
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Émission impossible : rendu PDF en échec");
-        return reply.code(502).send({ error: "Émission impossible : le service PDF ne répond pas. Réessaie." });
+        const failure = pdfFailureResponse(error, "Émission impossible : le service PDF ne répond pas. Réessaie.");
+        return reply.code(failure.statusCode).send(failure.body);
       }
       return prismaError(reply, error);
     }
@@ -427,7 +400,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (error instanceof PdfDocumentNotFoundError) return notFound(reply, "Facture");
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Échec de génération du PDF (facture)");
-        return reply.code(502).send({ error: "Génération du PDF indisponible. Réessaie plus tard." });
+        const failure = pdfFailureResponse(error, "Génération du PDF indisponible. Réessaie plus tard.");
+        return reply.code(failure.statusCode).send(failure.body);
       }
       return prismaError(reply, error);
     }
@@ -448,7 +422,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     } catch (error) {
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Échec de l'aperçu PDF (facture)");
-        return reply.code(502).send({ error: "Aperçu PDF indisponible. Réessaie plus tard." });
+        const failure = pdfFailureResponse(error, "Aperçu PDF indisponible. Réessaie plus tard.");
+        return reply.code(failure.statusCode).send(failure.body);
       }
       return prismaError(reply, error);
     }
@@ -771,7 +746,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       }
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Avoir : rendu PDF en échec");
-        return reply.code(502).send({ error: "Création de l'avoir impossible : le service PDF ne répond pas. Réessaie." });
+        const failure = pdfFailureResponse(error, "Création de l'avoir impossible : le service PDF ne répond pas. Réessaie.");
+        return reply.code(failure.statusCode).send(failure.body);
       }
       if (error instanceof FinancialCommandError) return reply.code(error.statusCode).send({ error: error.message });
       if (error instanceof InvalidStatusTransitionError || error instanceof ConcurrentDocumentUpdateError) {
