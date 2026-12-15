@@ -8,6 +8,9 @@ import { hashPublicToken } from "../domain/publicToken.js";
 import { generateDocumentPdf, PdfServiceError } from "../services/pdfService.js";
 import { assertStatusTransition, type DocStatusValue } from "../domain/status.js";
 import { ConcurrentDocumentUpdateError } from "../domain/statusCommands.js";
+import { notifyQuoteAccepted } from "../domain/acceptanceEmails.js";
+import { createMailer, type Mailer } from "../services/mailer.js";
+import { config } from "../config.js";
 
 // Routes publiques d'un document (page client sans compte). Autorisation :
 // UNIQUEMENT le token public (aléatoire, non énumérable). Jamais l'auth de
@@ -69,7 +72,10 @@ function clientIp(request: any): string | null {
   return typeof request.ip === "string" ? request.ip : null;
 }
 
-export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer): FastifyPluginAsync {
+export function makePublicRoutes(
+  renderPdf: PublicPdfRenderer = defaultRenderer,
+  mailer: Mailer = createMailer(),
+): FastifyPluginAsync {
   return async (app) => {
   await app.register(rateLimit, {
     max: 60,
@@ -309,6 +315,23 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
         }
         throw error;
       }
+
+      // Le prestataire est prévenu et le client reçoit sa confirmation avec le
+      // PDF accepté. L'acceptation est acquise : ces envois partent sans faire
+      // attendre le client, et leur échec ne lui est jamais renvoyé.
+      void notifyQuoteAccepted(
+        { prisma: app.prisma, mailer, frontendUrl: config.frontendUrl },
+        {
+          devisId: devis.id,
+          userId: devis.userId,
+          signerName,
+          acceptedAt,
+          pdf: artifact.pdf ? Buffer.from(artifact.pdf) : null,
+          publicAccessId: devis._publicAccess?.id ?? null,
+        },
+      ).catch((error) => {
+        request.log.warn({ err: (error as Error)?.name }, "Notification d'acceptation non envoyée");
+      });
 
       return reply.code(200).send({ accepted: true, at: acceptedAt.toISOString(), signerName });
     },

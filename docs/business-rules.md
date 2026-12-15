@@ -89,6 +89,13 @@ brouillon → envoyé → accepté
 - **Suppression** : un devis envoyé ou accepté ne se supprime pas (409), seul
   ou en lot. Un brouillon, un devis refusé ou annulé se supprime. La preuve
   d'acceptation ne part jamais en cascade (clé étrangère `RESTRICT`).
+- **Acceptation en ligne** : quand le client accepte sur la page publique, le
+  prestataire reçoit un e-mail (identité système, adresse du compte) et le
+  client une confirmation avec le PDF accepté, à l'adresse qui a reçu le lien
+  (sinon celle du dernier envoi réussi, sinon celle de sa fiche). Ces envois
+  partent après l'enregistrement de l'acceptation et ne la conditionnent
+  jamais ; l'historique du devis dit si la confirmation est partie
+  (`backend/src/domain/acceptanceEmails.ts`).
 - **Garde-fou en base** : des déclencheurs refusent toute modification du
   contenu et des lignes d'un devis qui n'est plus un brouillon
   (migration `20261215120000_quote_lock_public_snapshot`).

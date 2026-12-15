@@ -16,6 +16,9 @@ import { formatDocumentDate } from "../domain/documentDate.js";
 import { overdueInvoiceWhere } from "../domain/followUp.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
 import { reserveDocumentNumber } from "../utils/documentNumbers.js";
+import Fastify from "fastify";
+import { makePublicRoutes } from "../routes/public.js";
+import { MailerError, type Mail } from "../services/mailer.js";
 
 // Un test par constat reproduit de l'audit de décembre 2026. Chaque test
 // rejoue le parcours de l'audit sur l'application réelle et PostgreSQL.
@@ -851,4 +854,93 @@ test("MET-04 a Swiss account invoices in CHF, confirms its currency once and can
   assert.equal(frenchMe.defaultCurrency, "EUR");
   assert.equal(frenchMe.countryCurrency, "EUR");
   assert.equal((await french.draft()).currency, "EUR");
+});
+
+// MET-08 : l'acceptation d'un devis en ligne ne prévenait personne. Le
+// prestataire reçoit maintenant un e-mail, le client une confirmation avec le
+// PDF accepté, et l'historique du devis en garde la trace. Un fournisseur
+// d'e-mails en panne ne fait jamais échouer l'acceptation.
+test("MET-08 accepting a quote online notifies the owner and confirms to the client with the accepted PDF", { skip: !enabled }, async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("%PDF-1.7 devis accepté"));
+  const sentMails: Mail[] = [];
+  let providerDown = false;
+  const mailer = {
+    provider: "test",
+    send: async (mail: Mail) => {
+      if (providerDown) throw new MailerError("Resend a répondu 503");
+      sentMails.push(mail);
+      return { id: `met08-${sentMails.length}-${runId}` };
+    },
+  };
+  const publicApp = Fastify({ logger: false });
+  publicApp.decorate("prisma", prisma);
+  await publicApp.register(makePublicRoutes(undefined, mailer), { prefix: "/api/public" });
+  await publicApp.ready();
+  t.after(() => publicApp.close());
+  const accept = (linkToken: string, signerName = "Claire Dubois") =>
+    publicApp.inject({ method: "POST", url: `/api/public/documents/${linkToken}/accept`, payload: { signerName, accept: true } });
+  // Les envois partent sans faire attendre le client : on attend leur trace.
+  const until = async (ready: () => Promise<boolean> | boolean) => {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (await ready()) return;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    assert.fail("les e-mails d'acceptation ne sont pas partis");
+  };
+  const timeline = async (id: string) => (await inject({ method: "GET", url: `/api/devis/${id}/timeline` })).json() as Array<{ type: string; label: string }>;
+
+  const quote = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([{ label: "Atelier", quantity: 1, unitPrice: 500 }]) })).json();
+  const key = `met08-send-${runId}`;
+  await sendQuote(quote.id, key);
+  const linkToken = publicTokenFor(quote.id, key);
+  const pdf = await publicGet(linkToken, "/pdf");
+
+  const accepted = await accept(linkToken);
+  assert.equal(accepted.statusCode, 200, accepted.body);
+  await until(() => sentMails.length >= 2);
+
+  const account = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const owner = sentMails.find((mail) => mail.to === account.email);
+  assert.ok(owner, "le prestataire est prévenu à l'adresse de son compte");
+  assert.equal(owner.subject, `Devis ${quote.number} accepté par Claire Dubois`);
+  assert.match(owner.text, /Client : Client audit/);
+  assert.match(owner.text, new RegExp(`/devis/${quote.id}$`));
+
+  // Le client reçoit la confirmation là où il a reçu le lien, avec le PDF
+  // exact qu'il a accepté (celui de la preuve d'acceptation).
+  const confirmation = sentMails.find((mail) => mail.to === "client@example.test");
+  assert.ok(confirmation, "le client reçoit sa confirmation");
+  assert.match(confirmation.subject, new RegExp(`^Confirmation de votre accord : devis ${quote.number}`));
+  assert.match(String(confirmation.from), /Audit SA/);
+  assert.equal(confirmation.attachments?.length, 1);
+  assert.equal(confirmation.attachments?.[0].filename, `${quote.number}.pdf`);
+  const proof = await prisma.devisAcceptance.findUniqueOrThrow({ where: { devisId: quote.id } });
+  assert.equal(sha256(confirmation.attachments![0].content), proof.sha256);
+  assert.equal(sha256(confirmation.attachments![0].content), sha256(pdf.rawPayload));
+
+  await until(async () => (await timeline(quote.id)).some((event) => event.type === "CONFIRMATION_SENT"));
+  const labels = (await timeline(quote.id)).map((event) => event.label);
+  assert.ok(labels.includes("Devis accepté par Claire Dubois"), labels.join(" | "));
+  assert.ok(labels.includes("Confirmation de l'accord envoyée à client@example.test"), labels.join(" | "));
+
+  // Un second clic (ou un rechargement) ne renvoie rien.
+  const replay = await accept(linkToken);
+  assert.equal(replay.statusCode, 200);
+  assert.equal(replay.json().alreadyAccepted, true);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(sentMails.length, 2);
+
+  // Fournisseur d'e-mails en panne : l'acceptation aboutit quand même, et
+  // l'historique dit que la confirmation n'est pas partie.
+  const second = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([{ label: "Suivi", quantity: 1, unitPrice: 300 }]) })).json();
+  const secondKey = `met08-down-${runId}`;
+  await sendQuote(second.id, secondKey);
+  providerDown = true;
+  const acceptedDown = await accept(publicTokenFor(second.id, secondKey), "Paul Martin");
+  assert.equal(acceptedDown.statusCode, 200, acceptedDown.body);
+  assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: second.id } })).status, "ACCEPTED");
+  await until(async () => (await timeline(second.id)).some((event) => event.type === "FAILED"));
+  const downLabels = (await timeline(second.id)).map((event) => event.label);
+  assert.ok(downLabels.includes("La confirmation de l'accord n'a pas pu être envoyée au client"), downLabels.join(" | "));
+  assert.equal(sentMails.length, 2);
 });
