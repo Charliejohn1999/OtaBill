@@ -9,6 +9,18 @@ export function hashSessionToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+// Deux échéances (audit de décembre 2026, SEC-05) : l'inactivité, que chaque
+// usage repousse, et l'âge de la session, que rien ne repousse. Un cookie
+// volé ne vaut donc jamais plus longtemps que la durée maximale, même si le
+// voleur s'en sert tous les jours.
+export function sessionDeadline(createdAt: Date, now: number = Date.now()) {
+  return new Date(Math.min(now + config.sessionTtlSeconds * 1000, sessionMaxAgeEnd(createdAt)));
+}
+
+export function sessionMaxAgeEnd(createdAt: Date) {
+  return createdAt.getTime() + config.sessionMaxAgeSeconds * 1000;
+}
+
 type RequestMeta = { ip?: string; headers?: Record<string, unknown> };
 
 export async function createSession(prisma: any, userId: string, request?: RequestMeta) {
@@ -30,7 +42,7 @@ export async function createSession(prisma: any, userId: string, request?: Reque
     data: {
       tokenHash: hashSessionToken(token),
       userId,
-      expiresAt: new Date(Date.now() + config.sessionTtlSeconds * 1000),
+      expiresAt: sessionDeadline(new Date()),
       ip: request?.ip ?? null,
       userAgent,
     },

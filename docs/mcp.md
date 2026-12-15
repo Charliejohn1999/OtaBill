@@ -189,9 +189,26 @@ confidentialité avant l'ouverture à des comptes clients.
 
 - Clients publics uniquement, PKCE S256 obligatoire, aucun secret client.
 - Jetons opaques, stockés hachés (SHA-256) comme les sessions : accès 1 heure,
-  rafraîchissement 30 jours à usage unique. Rejouer un rafraîchissement déjà
-  utilisé (hors 60 secondes de tolérance) ou un code d'autorisation révoque
-  toute l'autorisation.
+  rafraîchissement 30 jours à usage unique. Rejouer un code d'autorisation, ou
+  un rafraîchissement déjà utilisé depuis plus de 60 secondes, révoque toute
+  l'autorisation.
+- Réponse de rotation perdue (audit de décembre 2026, IA-04) : dans les
+  60 secondes, rejouer le même rafraîchissement rend la paire déjà émise au
+  lieu d'une erreur, et deux rotations simultanées reçoivent la même paire. La
+  paire suivante est gardée chiffrée sur la ligne du jeton tourné
+  (`OAuthToken.replayCipher`, AES-256-GCM, clé dérivée du jeton présenté, que
+  la base ne contient pas), puis effacée par le ménage périodique.
+- Durée maximale d'une application connectée : `OAUTH_GRANT_MAX_AGE_DAYS`
+  (90 jours) depuis l'accord de l'utilisateur, que l'usage ne prolonge pas.
+  Aucun jeton n'est émis au-delà, un jeton d'accès est refusé dès que
+  l'autorisation a atteint cet âge, et la rotation suivante la révoque.
+  L'utilisateur relie alors l'application de nouveau ; la date figure dans
+  Réglages, « Applications connectées » (« à relier le … »).
+- Ménage périodique (`backend/src/services/maintenance.ts`, un passage par
+  heure) : autorisations arrivées à leur âge maximal, jetons tournés ou
+  périmés, codes périmés, autorisations révoquées depuis 30 jours, clients
+  jamais autorisés. L'ancien ménage ne tournait qu'au hasard d'une inscription
+  de client.
 - Redirections : `https`, `http` en boucle locale (port libre, RFC 8252) ou
   schéma d'application ; `javascript:`, `data:`, `file:` et consorts refusés.
   Une demande dont l'adresse de retour ne correspond pas au client enregistré
@@ -200,7 +217,16 @@ confidentialité avant l'ouverture à des comptes clients.
   Elle exige une session OtaBill, une URL `https` sur un nom de domaine public
   (ni adresse IP, ni nom interne), des adresses résolues toutes publiques,
   aucune redirection, 5 secondes et 64 Ko au plus ; le document doit porter
-  son propre `client_id`.
+  son propre `client_id`. Volume borné (audit de décembre 2026, IA-05) :
+  60 lectures de l'écran par minute et par adresse IP, 10 documents lus par
+  compte et par tranche de 10 minutes (compteur en base), et une adresse qui
+  n'a rien donné n'est pas relue pendant 10 minutes.
+- Identité de l'application : le nom qu'un client se donne est libre (n'importe
+  qui peut s'inscrire sous le nom « Claude »). L'écran de consentement met
+  donc en titre la destination de l'accès (le domaine de l'adresse de retour,
+  ou « une application de cet appareil » pour une boucle locale) et présente
+  le nom comme « déclaré, non vérifié » (`src/utils/oauthIdentity.js`). La
+  liste des applications connectées affiche la même destination à côté du nom.
 - L'écran de consentement affiche le compte, les droits et la destination du
   retour ; la décision est protégée par la garde d'origine (CSRF) et
   revalidée entièrement côté serveur. L'utilisateur peut accorder moins que

@@ -23,7 +23,7 @@ function prismaWithToken(overrides: Record<string, unknown> = {}) {
   const record = {
     grantId: "grant-1",
     accessExpiresAt: new Date(Date.now() + 60_000),
-    grant: { userId: "user-a", scope: "otabill:read", revokedAt: null, lastUsedAt: new Date(), client: { name: "Client" }, user: { status: "ACTIVE", emailVerified: true } },
+    grant: { userId: "user-a", scope: "otabill:read", createdAt: new Date(), revokedAt: null, lastUsedAt: new Date(), client: { name: "Client" }, user: { status: "ACTIVE", emailVerified: true } },
     ...overrides,
   };
   return {
@@ -90,9 +90,11 @@ test("the MCP endpoint demands a valid, unexpired, unrevoked bearer token", asyn
 
   for (const overrides of [
     { accessExpiresAt: new Date(Date.now() - 1) },
-    { grant: { userId: "user-a", scope: "otabill:read", revokedAt: new Date(), lastUsedAt: null, client: { name: "c" }, user: { status: "ACTIVE", emailVerified: true } } },
-    { grant: { userId: "user-a", scope: "otabill:read", revokedAt: null, lastUsedAt: null, client: { name: "c" }, user: { status: "SUSPENDED", emailVerified: true } } },
-    { grant: { userId: "user-a", scope: "otabill:read", revokedAt: null, lastUsedAt: null, client: { name: "c" }, user: { status: "ACTIVE", emailVerified: false } } },
+    { grant: { userId: "user-a", scope: "otabill:read", createdAt: new Date(), revokedAt: new Date(), lastUsedAt: null, client: { name: "c" }, user: { status: "ACTIVE", emailVerified: true } } },
+    { grant: { userId: "user-a", scope: "otabill:read", createdAt: new Date(), revokedAt: null, lastUsedAt: null, client: { name: "c" }, user: { status: "SUSPENDED", emailVerified: true } } },
+    { grant: { userId: "user-a", scope: "otabill:read", createdAt: new Date(), revokedAt: null, lastUsedAt: null, client: { name: "c" }, user: { status: "ACTIVE", emailVerified: false } } },
+    // IA-04 : une autorisation plus vieille que sa durée maximale ne vaut plus rien, même avec un jeton encore daté valide.
+    { grant: { userId: "user-a", scope: "otabill:read", createdAt: new Date(Date.now() - 91 * 24 * 60 * 60 * 1000), revokedAt: null, lastUsedAt: null, client: { name: "c" }, user: { status: "ACTIVE", emailVerified: true } } },
   ]) {
     const closed = await build(prismaWithToken(overrides));
     assert.equal((await post(closed, "good-token")).statusCode, 401);

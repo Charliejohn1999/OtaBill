@@ -901,6 +901,11 @@ model OAuthToken {
   accessExpiresAt  DateTime
   refreshExpiresAt DateTime
   rotatedAt        DateTime?
+  // Paire suivante, chiffrée avec une clé tirée du jeton de rafraîchissement
+  // de cette ligne (que la base ne contient pas) : le client qui a perdu la
+  // réponse de la rotation la retrouve en rejouant aussitôt le même jeton.
+  // Effacée par le ménage une fois le délai de grâce passé.
+  replayCipher     String?
   createdAt        DateTime   @default(now())
 
   @@index([grantId])

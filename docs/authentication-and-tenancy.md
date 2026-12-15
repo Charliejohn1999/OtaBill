@@ -37,6 +37,41 @@ révocation, le statut du compte et la vérification d'email. Une session d'un
 compte suspendu ou non vérifié est révoquée. La déconnexion révoque le jeton et
 efface le cookie. Il n'existe plus de secret JWT ni de bearer token applicatif.
 
+Une session a deux échéances, et la plus courte s'applique (audit de décembre
+2026, SEC-05) :
+
+- l'inactivité, `SESSION_TTL_DAYS` (30 jours) : chaque usage la repousse, par
+  une écriture au plus quand la moitié du délai est passée ;
+- l'âge, `SESSION_MAX_AGE_DAYS` (30 jours) : compté depuis la connexion, rien
+  ne le repousse. Passé ce terme la session est refusée, même si une ancienne
+  version avait déjà repoussé son échéance plus loin, et l'utilisateur se
+  reconnecte. Un cookie volé ne sert donc jamais plus longtemps.
+
+Le cookie ne vit pas plus longtemps que la session. Les sessions mortes depuis
+plus de sept jours sont retirées par le ménage périodique
+(`backend/src/services/maintenance.ts`), comme les liens de vérification et de
+réinitialisation périmés.
+
+## Connexion par Google et compte existant
+
+Google peut être rattaché à un compte qui porte la même adresse, si Google
+déclare cette adresse vérifiée. Deux cas (`linkGoogleIdentity`,
+`backend/src/routes/auth.ts`) :
+
+- compte déjà vérifié : l'identité Google s'ajoute, rien d'autre ne change ;
+- compte jamais vérifié (audit de décembre 2026, SEC-06) : rien ne prouve que
+  son créateur possède l'adresse. Il a pu l'ouvrir avec l'adresse d'un tiers
+  et attendre que ce tiers arrive par Google. Dans la même transaction que la
+  liaison, le mot de passe devient inutilisable, les sessions et les
+  applications connectées sont révoquées, les liens de vérification et de
+  réinitialisation sont supprimés. Si le compte n'a encore ni client, ni
+  devis, ni facture, les coordonnées saisies à l'inscription (nom, société,
+  adresse, téléphone, banque, IBAN, BIC) sont effacées et le nom vient de
+  Google : un IBAN laissé là finirait sur les factures du vrai titulaire. Un
+  ancien compte qui contient déjà des documents garde ses coordonnées.
+
+Le titulaire qui voudra un mot de passe passe par « Mot de passe oublié ».
+
 ## Jetons d'accès des applications connectées (MCP)
 
 Seule exception au « cookie de session uniquement » : `POST /mcp` accepte un

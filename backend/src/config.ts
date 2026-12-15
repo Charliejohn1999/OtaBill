@@ -115,6 +115,14 @@ const sessionTtlDays = (() => {
   return Number.isFinite(value) && value > 0 ? value : 30;
 })();
 
+// Durée de vie maximale d'une session, comptée depuis la connexion et que
+// l'activité ne prolonge pas (audit de décembre 2026, SEC-05). SESSION_TTL_DAYS
+// reste le délai d'inactivité : la plus courte des deux échéances s'applique.
+const sessionMaxAgeDays = (() => {
+  const value = Number(process.env.SESSION_MAX_AGE_DAYS);
+  return Number.isFinite(value) && value > 0 ? value : 30;
+})();
+
 function positiveEnvNumber(name: string, fallback: number) {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -241,6 +249,12 @@ export const config = {
   registrationMode: resolveRegistrationMode(),
   sessionTtlDays,
   sessionTtlSeconds: sessionTtlDays * 24 * 60 * 60,
+  sessionMaxAgeDays,
+  sessionMaxAgeSeconds: sessionMaxAgeDays * 24 * 60 * 60,
+  // Durée maximale d'une application connectée (audit de décembre 2026,
+  // IA-04) : passé ce délai depuis l'autorisation, l'utilisateur la relie de
+  // nouveau, même si elle a servi tous les jours.
+  oauthGrantMaxAgeDays: positiveEnvNumber("OAUTH_GRANT_MAX_AGE_DAYS", 90),
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   ...resolveAiLimits(),

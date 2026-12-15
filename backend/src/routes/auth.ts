@@ -344,6 +344,58 @@ class RegistrationClosedError extends Error {
   }
 }
 
+// Rattache une identité Google à un compte qui porte la même adresse.
+//
+// Compte jamais vérifié (audit de décembre 2026, SEC-06) : rien ne prouve que
+// la personne qui l'a créé possède cette adresse. Elle a pu l'ouvrir avec
+// l'adresse d'un tiers et attendre que ce tiers se connecte par Google : sans
+// précaution, elle garderait un mot de passe valable sur le compte désormais
+// vérifié. La liaison lui retire donc tout : mot de passe, sessions,
+// applications connectées, liens de vérification et de réinitialisation. Et
+// tant que le compte n'a servi à rien (aucun client, devis ni facture), les
+// coordonnées saisies à l'inscription sont effacées elles aussi : un IBAN
+// laissé là finirait sur les factures du vrai titulaire.
+async function linkGoogleIdentity(app: any, existing: User, profile: GoogleProfile) {
+  const createIdentity = () => app.prisma.userIdentity.create({
+    data: { provider: "google", providerUserId: profile.providerUserId, email: profile.email, userId: existing.id },
+  });
+  const signedIn = {
+    lastLoginAt: new Date(),
+    emailVerified: true,
+    ...(profile.picture && { avatarUrl: profile.picture }),
+  };
+  if (existing.emailVerified) {
+    await createIdentity();
+    return app.prisma.user.update({ where: { id: existing.id }, data: signedIn });
+  }
+
+  const where = { userId: existing.id };
+  const [clients, quotes, invoices] = await Promise.all([
+    app.prisma.client.count({ where }), app.prisma.devis.count({ where }), app.prisma.facture.count({ where }),
+  ]);
+  const neverUsed = clients + quotes + invoices === 0;
+  const passwordHash = await unusablePasswordHash();
+  const [, user] = await app.prisma.$transaction([
+    createIdentity(),
+    app.prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        ...signedIn,
+        passwordHash,
+        ...(neverUsed ? {
+          name: profile.name, initials: initialsFromProfile(profile),
+          company: null, address: null, phone: null, bankName: null, iban: null, bic: null,
+        } : {}),
+      },
+    }),
+    revokeAllUserSessionsOp(app.prisma, existing.id),
+    revokeAllUserGrantsOp(app.prisma, existing.id),
+    app.prisma.emailVerificationToken.deleteMany({ where }),
+    app.prisma.passwordResetToken.deleteMany({ where }),
+  ]);
+  return user;
+}
+
 async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registrationMode: RegistrationMode) {
   const linked = await app.prisma.userIdentity.findUnique({
     where: { provider_providerUserId: { provider: "google", providerUserId: profile.providerUserId } },
@@ -364,22 +416,7 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registra
   const existing = await app.prisma.user.findUnique({ where: { email: profile.email } });
   if (existing) {
     if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");
-    await app.prisma.userIdentity.create({
-      data: {
-        provider: "google",
-        providerUserId: profile.providerUserId,
-        email: profile.email,
-        userId: existing.id,
-      },
-    });
-    return app.prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        lastLoginAt: new Date(),
-        emailVerified: true,
-        ...(profile.picture && { avatarUrl: profile.picture }),
-      },
-    });
+    return linkGoogleIdentity(app, existing, profile);
   }
 
   if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");

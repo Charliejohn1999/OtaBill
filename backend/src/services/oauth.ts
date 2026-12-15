@@ -1,5 +1,6 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { config } from "../config.js";
 import { fetchClientMetadata, isClientMetadataUrl } from "./oauthClientMetadata.js";
 
 // Serveur d'autorisation OAuth 2.1 de la connexion MCP (docs/mcp.md).
@@ -7,7 +8,9 @@ import { fetchClientMetadata, isClientMetadataUrl } from "./oauthClientMetadata.
 // - clients publics uniquement (aucun secret), PKCE S256 obligatoire ;
 // - jetons opaques, stockés sous forme de hash SHA-256 comme les sessions :
 //   révocables et sans clé de signature à protéger ;
-// - jeton de rafraîchissement à usage unique ; le rejouer révoque l'accès.
+// - jeton de rafraîchissement à usage unique ; le rejouer révoque l'accès,
+//   sauf dans la minute qui suit la rotation, où il rend la même paire ;
+// - une autorisation a une durée maximale, que l'usage ne prolonge pas.
 
 // « otabill:write » (création et édition de brouillons) et « otabill:act »
 // (émettre et envoyer depuis l'aperçu) ne sont jamais accordés par défaut :
@@ -20,8 +23,13 @@ export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 export const AUTHORIZATION_CODE_TTL_SECONDS = 5 * 60;
 // Un client qui rejoue un rafraîchissement juste après la rotation (réponse
-// perdue, deux processus) n'est pas traité comme un vol de jeton.
-const REFRESH_REPLAY_GRACE_MS = 60_000;
+// perdue, deux processus) n'est pas traité comme un vol de jeton : il reçoit
+// la paire déjà émise (audit de décembre 2026, IA-04).
+export const REFRESH_REPLAY_GRACE_MS = 60_000;
+// Une adresse de document de client qui n'a rien donné n'est pas relue tout
+// de suite (audit de décembre 2026, IA-05).
+const CLIENT_METADATA_MISS_TTL_MS = 10 * 60 * 1000;
+const CLIENT_METADATA_MISS_MAX = 500;
 const MAX_REDIRECT_URIS = 10;
 const MAX_URI_LENGTH = 2000;
 const STALE_CLIENT_DAYS = 30;
@@ -155,9 +163,25 @@ function validRedirectUris(uris: unknown) {
 
 // Client identifié par l'URL de son document de métadonnées (CIMD) : le
 // document est relu au plus une fois par heure et doit se désigner lui-même.
-async function resolveMetadataClient(prisma: PrismaClient, clientId: string) {
+const metadataMisses = new Map<string, number>();
+
+// Tests : oublie les échecs mémorisés.
+export function resetClientMetadataMisses() {
+  metadataMisses.clear();
+}
+
+// `allowFetch` : consulté seulement quand une requête sortante va partir.
+type MetadataGuard = { allowFetch?: () => Promise<boolean> };
+
+async function resolveMetadataClient(prisma: PrismaClient, clientId: string, guard: MetadataGuard = {}) {
   const known = await prisma.oAuthClient.findUnique({ where: { clientId } });
   if (known?.metadataFetchedAt && Date.now() - known.metadataFetchedAt.getTime() < CLIENT_METADATA_TTL_MS) return known;
+  const fallback = known?.metadataFetchedAt ? known : null;
+  // Échec récent pour cette adresse : aucune nouvelle requête sortante.
+  const missedAt = metadataMisses.get(clientId);
+  if (missedAt && Date.now() - missedAt < CLIENT_METADATA_MISS_TTL_MS) return fallback;
+  // Quota du compte atteint : on s'en tient à ce qui est déjà connu.
+  if (guard.allowFetch && !(await guard.allowFetch())) return fallback;
   try {
     const document = await fetchClientMetadata(clientId);
     if (document.client_id !== clientId) throw new Error("client_id mismatch");
@@ -167,10 +191,13 @@ async function resolveMetadataClient(prisma: PrismaClient, clientId: string) {
       redirectUris: validRedirectUris(document.redirect_uris),
       metadataFetchedAt: new Date(),
     };
+    metadataMisses.delete(clientId);
     return await prisma.oAuthClient.upsert({ where: { clientId }, create: { clientId, ...data }, update: data });
   } catch {
+    if (metadataMisses.size >= CLIENT_METADATA_MISS_MAX) metadataMisses.delete(metadataMisses.keys().next().value as string);
+    metadataMisses.set(clientId, Date.now());
     // Document injoignable : la dernière version connue reste valable.
-    return known?.metadataFetchedAt ? known : null;
+    return fallback;
   }
 }
 
@@ -256,13 +283,13 @@ function sameResource(value: string, resource: string) {
   return value.replace(/\/+$/, "") === resource.replace(/\/+$/, "");
 }
 
-export async function checkAuthorizeRequest(prisma: PrismaClient, params: AuthorizeParams, frontendUrl: string): Promise<AuthorizeCheck> {
+export async function checkAuthorizeRequest(prisma: PrismaClient, params: AuthorizeParams, frontendUrl: string, guard: MetadataGuard = {}): Promise<AuthorizeCheck> {
   const urls = oauthUrls(frontendUrl);
   if (typeof params.client_id !== "string" || !params.client_id || params.client_id.length > 500) {
     return { outcome: "invalid", message: "Cette demande de connexion est incomplète (application inconnue)." };
   }
   const client = isClientMetadataUrl(params.client_id)
-    ? await resolveMetadataClient(prisma, params.client_id)
+    ? await resolveMetadataClient(prisma, params.client_id, guard)
     : await prisma.oAuthClient.findUnique({ where: { clientId: params.client_id } });
   if (!client) {
     return { outcome: "invalid", message: "Cette application n'est pas enregistrée auprès d'OtaBill. Relance la connexion depuis l'application." };
@@ -307,8 +334,9 @@ export async function decideAuthorizeRequest(
   params: AuthorizeParams,
   decision: { approve: boolean; userId: string; scopes?: unknown },
   frontendUrl: string,
+  guard: MetadataGuard = {},
 ) {
-  const check = await checkAuthorizeRequest(prisma, params, frontendUrl);
+  const check = await checkAuthorizeRequest(prisma, params, frontendUrl, guard);
   if (check.outcome !== "ok") return check;
   // L'utilisateur peut accorder moins que ce que le client demande, jamais
   // plus ; la lecture reste le socle de toute connexion.
@@ -337,27 +365,63 @@ export async function decideAuthorizeRequest(
 }
 
 type TokenClient = Pick<PrismaClient, "oAuthToken">;
+type TokenPair = { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token: string; scope: string };
 
-async function issueTokenPair(db: TokenClient, grantId: string, scope: string) {
+// Fin de vie d'une autorisation, comptée depuis l'accord de l'utilisateur.
+export function grantEnd(grant: { createdAt: Date }) {
+  return grant.createdAt.getTime() + config.oauthGrantMaxAgeDays * 24 * 60 * 60 * 1000;
+}
+
+const tokenPair = (accessToken: string, refreshToken: string, accessExpiresAt: number, scope: string, now: number): TokenPair => ({
+  access_token: accessToken,
+  token_type: "Bearer",
+  expires_in: Math.max(1, Math.round((accessExpiresAt - now) / 1000)),
+  refresh_token: refreshToken,
+  scope,
+});
+
+// Aucun jeton ne vit plus longtemps que l'autorisation dont il dépend.
+async function issueTokenPair(db: TokenClient, grant: { id: string; createdAt: Date }, scope: string) {
   const accessToken = newToken("otb_at");
   const refreshToken = newToken("otb_rt");
   const now = Date.now();
+  const end = grantEnd(grant);
+  const accessExpiresAt = Math.min(now + ACCESS_TOKEN_TTL_SECONDS * 1000, end);
   await db.oAuthToken.create({
     data: {
-      grantId,
+      grantId: grant.id,
       accessHash: hashOAuthToken(accessToken),
       refreshHash: hashOAuthToken(refreshToken),
-      accessExpiresAt: new Date(now + ACCESS_TOKEN_TTL_SECONDS * 1000),
-      refreshExpiresAt: new Date(now + REFRESH_TOKEN_TTL_SECONDS * 1000),
+      accessExpiresAt: new Date(accessExpiresAt),
+      refreshExpiresAt: new Date(Math.min(now + REFRESH_TOKEN_TTL_SECONDS * 1000, end)),
     },
   });
-  return {
-    access_token: accessToken,
-    token_type: "Bearer" as const,
-    expires_in: ACCESS_TOKEN_TTL_SECONDS,
-    refresh_token: refreshToken,
-    scope,
-  };
+  return { pair: tokenPair(accessToken, refreshToken, accessExpiresAt, scope, now), accessExpiresAt };
+}
+
+// Paire suivante gardée pour le rejeu : AES-256-GCM, clé dérivée du jeton de
+// rafraîchissement que le client vient de présenter. La base n'en garde que
+// le SHA-256, dont cette clé ne se déduit pas : une copie de la base ne livre
+// donc aucun jeton.
+const replayKey = (refreshToken: string) => Buffer.from(hkdfSync("sha256", refreshToken, "otabill-oauth-refresh-replay", "pair", 32));
+
+function sealPair(refreshToken: string, value: { a: string; r: string; e: number }) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", replayKey(refreshToken), iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+}
+
+function openPair(refreshToken: string, sealed: string): { a: string; r: string; e: number } | null {
+  try {
+    const raw = Buffer.from(sealed, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", replayKey(refreshToken), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const value = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8"));
+    return typeof value?.a === "string" && typeof value?.r === "string" && typeof value?.e === "number" ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 function verifyPkce(verifier: unknown, challenge: string) {
@@ -403,7 +467,7 @@ export async function exchangeAuthorizationCode(prisma: PrismaClient, body: Reco
   return prisma.$transaction(async (tx) => {
     const grant = await tx.oAuthGrant.create({ data: { userId: record.userId, clientId: record.clientId, scope: record.scope } });
     await tx.oAuthAuthorizationCode.update({ where: { id: record.id }, data: { grantId: grant.id } });
-    return issueTokenPair(tx, grant.id, record.scope);
+    return (await issueTokenPair(tx, grant, record.scope)).pair;
   });
 }
 
@@ -416,23 +480,50 @@ export async function refreshAccessToken(prisma: PrismaClient, body: Record<stri
     include: { grant: { include: { client: { select: { clientId: true } }, user: { select: { status: true, emailVerified: true } } } } },
   });
   if (!record || record.grant.client.clientId !== body.client_id || record.grant.revokedAt) throw invalidGrant("Unknown refresh token");
-  if (record.rotatedAt) {
-    if (Date.now() - record.rotatedAt.getTime() > REFRESH_REPLAY_GRACE_MS) await revokeGrant(prisma, { id: record.grantId });
-    throw invalidGrant("Refresh token already used");
-  }
+  const presented = body.refresh_token;
+  const scope = record.grant.scope;
+  // Jeton déjà tourné. Dans le délai de grâce, le client retrouve la paire
+  // émise à la rotation (réponse perdue, deux processus) ; après, c'est un
+  // jeton volé ou périmé et toute l'autorisation tombe.
+  const replay = async (row: { rotatedAt: Date | null; replayCipher: string | null }) => {
+    const age = row.rotatedAt ? Date.now() - row.rotatedAt.getTime() : Infinity;
+    if (age > REFRESH_REPLAY_GRACE_MS) {
+      await revokeGrant(prisma, { id: record.grantId });
+      throw invalidGrant("Refresh token already used");
+    }
+    const next = row.replayCipher ? openPair(presented, row.replayCipher) : null;
+    if (!next || next.e <= Date.now()) throw invalidGrant("Refresh token already used");
+    return tokenPair(next.a, next.r, next.e, scope, Date.now());
+  };
+  if (record.rotatedAt) return replay(record);
   if (record.refreshExpiresAt.getTime() <= Date.now()) throw invalidGrant("Refresh token expired");
+  if (grantEnd(record.grant) <= Date.now()) {
+    await revokeGrant(prisma, { id: record.grantId });
+    throw invalidGrant("Connection expired: the user must authorize the application again");
+  }
   if (!accountUsable(record.grant.user)) throw invalidGrant("Account unavailable");
 
-  return prisma.$transaction(async (tx) => {
+  const issued = await prisma.$transaction(async (tx) => {
     const now = new Date();
-    // L'ancien jeton d'accès s'arrête avec la rotation.
+    // Le jeton est pris avant toute émission : deux rotations simultanées ne
+    // créent qu'une paire.
     const rotated = await tx.oAuthToken.updateMany({ where: { id: record.id, rotatedAt: null }, data: { rotatedAt: now, accessExpiresAt: now } });
-    if (rotated.count !== 1) throw invalidGrant("Refresh token already used");
+    if (rotated.count !== 1) return null;
     await tx.oAuthToken.deleteMany({
       where: { grantId: record.grantId, rotatedAt: { lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
     });
-    return issueTokenPair(tx, record.grantId, record.grant.scope);
+    const { pair, accessExpiresAt } = await issueTokenPair(tx, record.grant, scope);
+    await tx.oAuthToken.update({
+      where: { id: record.id },
+      data: { replayCipher: sealPair(presented, { a: pair.access_token, r: pair.refresh_token, e: accessExpiresAt }) },
+    });
+    return pair;
   });
+  if (issued) return issued;
+  // Une rotation simultanée a gagné : sa paire sert aux deux appels.
+  const winner = await prisma.oAuthToken.findUnique({ where: { id: record.id }, select: { rotatedAt: true, replayCipher: true } });
+  if (!winner) throw invalidGrant("Refresh token already used");
+  return replay(winner);
 }
 
 // RFC 7009 : révoquer un jeton coupe toute l'autorisation dont il dépend.
@@ -451,6 +542,9 @@ export async function authenticateAccessToken(prisma: PrismaClient, token: strin
     include: { grant: { include: { client: { select: { name: true } }, user: { select: { status: true, emailVerified: true } } } } },
   });
   if (!record || record.grant.revokedAt || record.accessExpiresAt.getTime() <= Date.now()) return null;
+  // Jeton émis avant la règle de durée maximale : l'âge de l'autorisation
+  // fait foi, pas l'échéance écrite sur le jeton.
+  if (grantEnd(record.grant) <= Date.now()) return null;
   if (!accountUsable(record.grant.user)) return null;
   const lastUsed = record.grant.lastUsedAt?.getTime() ?? 0;
   if (Date.now() - lastUsed > LAST_USED_THROTTLE_MS) {
@@ -477,18 +571,39 @@ export function revokeAllUserGrantsOp(prisma: any, userId: string) {
 }
 
 export async function listGrants(prisma: PrismaClient, userId: string) {
+  const now = new Date();
+  const oldest = new Date(now.getTime() - config.oauthGrantMaxAgeDays * 24 * 60 * 60 * 1000);
   const grants = await prisma.oAuthGrant.findMany({
-    where: { userId, revokedAt: null, tokens: { some: { refreshExpiresAt: { gt: new Date() }, rotatedAt: null } } },
+    where: { userId, revokedAt: null, createdAt: { gt: oldest }, tokens: { some: { refreshExpiresAt: { gt: now }, rotatedAt: null } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 50,
-    select: { id: true, scope: true, createdAt: true, lastUsedAt: true, client: { select: { name: true, clientUri: true } } },
+    select: { id: true, scope: true, createdAt: true, lastUsedAt: true, client: { select: { name: true, clientUri: true, redirectUris: true } } },
   });
   return grants.map((grant) => ({
     id: grant.id,
     clientName: grant.client.name,
     clientUri: grant.client.clientUri,
+    // Ce qui identifie vraiment l'application : où elle reçoit l'accès.
+    clientTarget: redirectTarget(grant.client.redirectUris[0] ?? "")?.target ?? null,
     scopes: scopesFromString(grant.scope),
     createdAt: grant.createdAt,
     lastUsedAt: grant.lastUsedAt,
+    // Fin de la connexion : l'utilisateur devra la refaire à cette date.
+    expiresAt: new Date(grantEnd(grant)),
   }));
+}
+
+// Destination d'une adresse de retour, telle qu'on la montre à l'utilisateur :
+// le nom de domaine pour un site, « localhost:port » pour une application
+// installée, le schéma pour une application mobile. Le nom qu'un client se
+// donne est libre et non vérifié ; cette destination, elle, est celle où
+// l'accès est réellement remis (audit de décembre 2026, IA-05).
+export function redirectTarget(redirectUri: string) {
+  try {
+    const url = new URL(redirectUri);
+    const web = url.protocol === "https:" || url.protocol === "http:";
+    return { target: web ? url.host : url.protocol.replace(/:$/, ""), local: url.protocol === "http:", app: !web };
+  } catch {
+    return null;
+  }
 }

@@ -157,6 +157,31 @@ async function tokenRequest(fields: Record<string, string>) {
   return { status: response.status, body: await response.json() as any, headers: response.headers };
 }
 
+// Une autorisation complète (consentement, échange du code) pour un client
+// posé directement en base : l'inscription dynamique est limitée à dix par
+// minute et les autres scénarios l'utilisent déjà.
+async function grantFor(clientId: string, redirectUri = REDIRECT) {
+  const verifier = randomBytes(40).toString("base64url");
+  const url = new URL(`${baseUrl}/oauth/authorize`);
+  url.search = new URLSearchParams({
+    response_type: "code", client_id: clientId, redirect_uri: redirectUri,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+  }).toString();
+  const { redirect } = await consent(url);
+  const issued = await tokenRequest({ grant_type: "authorization_code", code: redirect.searchParams.get("code")!, client_id: clientId, redirect_uri: redirectUri, code_verifier: verifier });
+  assert.equal(issued.status, 200, JSON.stringify(issued.body));
+  const tokens = issued.body as { access_token: string; refresh_token: string };
+  const { grantId } = await prisma.oAuthToken.findFirstOrThrow({ where: { accessHash: createHash("sha256").update(tokens.access_token).digest("hex") } });
+  return { tokens, grantId };
+}
+
+async function seededClient(label: string, redirectUris = [REDIRECT]) {
+  const clientId = `otb_client_${label}_${runId}`;
+  await prisma.oAuthClient.create({ data: { clientId, name: `Client ${label}`, redirectUris } });
+  clientIdsCreated.push(clientId);
+  return clientId;
+}
+
 integration("an unauthenticated MCP request is challenged with the discovery metadata", async () => {
   const response = await rawMcp(null);
   assert.equal(response.status, 401);
@@ -399,17 +424,38 @@ integration("refresh tokens rotate, and revoking a connection cuts access at onc
   assert.equal((await rawMcp(first.access_token)).status, 401, "l'ancien jeton d'accès s'arrête à la rotation");
   assert.equal((await rawMcp(rotated.body.access_token)).status, 200);
 
+  // IA-04 : la réponse de la rotation s'est perdue, le client rejoue aussitôt
+  // le même jeton et retrouve la même paire, sans reconnexion.
   const replay = await tokenRequest({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: store.client.client_id });
-  assert.equal(replay.status, 400);
-  assert.equal(replay.body.error, "invalid_grant");
+  assert.equal(replay.status, 200, JSON.stringify(replay.body));
+  assert.equal(replay.body.access_token, rotated.body.access_token);
+  assert.equal(replay.body.refresh_token, rotated.body.refresh_token);
+  assert.ok(replay.body.expires_in > 3500 && replay.body.expires_in <= 3600);
+  const grant = await prisma.oAuthGrant.findFirstOrThrow({ where: { userId: userA, tokens: { some: { rotatedAt: { not: null } } } }, orderBy: { createdAt: "desc" } });
+  assert.equal(await prisma.oAuthToken.count({ where: { grantId: grant.id, rotatedAt: null } }), 1, "le rejeu n'a émis aucune paire de plus");
+  // La base ne contient la paire gardée que chiffrée : ni jeton, ni son hash.
+  const sealed = await prisma.oAuthToken.findFirstOrThrow({ where: { grantId: grant.id, rotatedAt: { not: null } } });
+  assert.ok(sealed.replayCipher);
+  assert.equal(sealed.replayCipher.includes(rotated.body.refresh_token), false);
+  assert.equal(Buffer.from(sealed.replayCipher, "base64url").toString("latin1").includes("otb_rt_"), false);
+  // Un autre client qui présenterait ce jeton n'obtient rien.
   const wrongClient = await tokenRequest({ grant_type: "refresh_token", refresh_token: rotated.body.refresh_token, client_id: "otb_client_other" });
   assert.equal(wrongClient.body.error, "invalid_grant");
 
+  // Deux rotations simultanées du jeton courant : une seule paire, pour les deux.
+  const racing = await Promise.all([1, 2].map(() => tokenRequest({ grant_type: "refresh_token", refresh_token: rotated.body.refresh_token, client_id: store.client.client_id })));
+  assert.deepEqual(racing.map((item) => item.status), [200, 200], JSON.stringify(racing.map((item) => item.body)));
+  assert.equal(racing[0].body.refresh_token, racing[1].body.refresh_token);
+  assert.equal(await prisma.oAuthToken.count({ where: { grantId: grant.id, rotatedAt: null } }), 1);
+  assert.equal((await rawMcp(racing[0].body.access_token)).status, 200);
+
   // Rejeu hors délai de grâce : traité comme un vol, toute l'autorisation tombe.
-  const grant = await prisma.oAuthGrant.findFirstOrThrow({ where: { userId: userA, tokens: { some: { rotatedAt: { not: null } } } }, orderBy: { createdAt: "desc" } });
   await prisma.oAuthToken.updateMany({ where: { grantId: grant.id, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 10 * 60_000) } });
-  await tokenRequest({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: store.client.client_id });
-  assert.equal((await rawMcp(rotated.body.access_token)).status, 401);
+  const late = await tokenRequest({ grant_type: "refresh_token", refresh_token: first.refresh_token, client_id: store.client.client_id });
+  assert.equal(late.status, 400);
+  assert.equal(late.body.error, "invalid_grant");
+  assert.equal((await rawMcp(racing[0].body.access_token)).status, 401);
+  assert.ok((await prisma.oAuthGrant.findUniqueOrThrow({ where: { id: grant.id } })).revokedAt);
 
   const second = await connect();
   const tokens = second.store.tokens as { access_token: string; refresh_token: string };
@@ -422,6 +468,61 @@ integration("refresh tokens rotate, and revoking a connection cuts access at onc
   const afterRevoke = await tokenRequest({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: second.store.client.client_id });
   assert.equal(afterRevoke.body.error, "invalid_grant");
   await second.client.close().catch(() => undefined);
+});
+
+// Audit de décembre 2026, IA-04 : une application connectée a une durée
+// maximale, que l'usage quotidien ne prolonge pas.
+integration("IA-04 a connection ends at its maximum age: tokens never outlive it and the user must authorize again", async () => {
+  const { config } = await import("../config.js");
+  const maxAgeMs = config.oauthGrantMaxAgeDays * 86_400_000;
+  const clientId = await seededClient("duree");
+  const { tokens, grantId } = await grantFor(clientId);
+  const grant = await prisma.oAuthGrant.findUniqueOrThrow({ where: { id: grantId } });
+  const listed = async () => (await (await fetch(`${baseUrl}/api/oauth/grants`, { headers: cookie() })).json() as Array<{ id: string; expiresAt: string; clientTarget: string | null }>).find((item) => item.id === grantId);
+
+  // La date de fin est annoncée dans les réglages, avec la destination.
+  const shown = await listed();
+  assert.equal(new Date(shown!.expiresAt).getTime(), grant.createdAt.getTime() + maxAgeMs);
+  assert.equal(shown!.clientTarget, "127.0.0.1:53682");
+
+  // À dix minutes de la fin : la rotation marche encore, mais ni le jeton
+  // d'accès ni le jeton de rafraîchissement ne dépassent la fin.
+  const nearEnd = new Date(Date.now() - maxAgeMs + 10 * 60_000);
+  await prisma.oAuthGrant.update({ where: { id: grantId }, data: { createdAt: nearEnd } });
+  const rotated = await tokenRequest({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
+  assert.equal(rotated.status, 200, JSON.stringify(rotated.body));
+  assert.ok(rotated.body.expires_in <= 600 && rotated.body.expires_in > 500, `expires_in ${rotated.body.expires_in}`);
+  const current = await prisma.oAuthToken.findFirstOrThrow({ where: { grantId, rotatedAt: null } });
+  assert.equal(current.refreshExpiresAt.getTime(), nearEnd.getTime() + maxAgeMs);
+  assert.equal(current.accessExpiresAt.getTime(), nearEnd.getTime() + maxAgeMs);
+  assert.equal((await rawMcp(rotated.body.access_token)).status, 200);
+
+  // Fin dépassée : le jeton d'accès est refusé alors même que son échéance
+  // écrite est future (cas d'un jeton émis avant cette règle), la connexion
+  // disparaît des réglages, et la rotation ferme l'autorisation.
+  await prisma.oAuthGrant.update({ where: { id: grantId }, data: { createdAt: new Date(Date.now() - maxAgeMs - 60_000) } });
+  await prisma.oAuthToken.update({ where: { id: current.id }, data: { accessExpiresAt: new Date(Date.now() + 3_600_000), refreshExpiresAt: new Date(Date.now() + 86_400_000) } });
+  assert.equal((await rawMcp(rotated.body.access_token)).status, 401);
+  assert.equal(await listed(), undefined);
+  const refused = await tokenRequest({ grant_type: "refresh_token", refresh_token: rotated.body.refresh_token, client_id: clientId });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error, "invalid_grant");
+  assert.match(refused.body.error_description, /authorize the application again/);
+  assert.ok((await prisma.oAuthGrant.findUniqueOrThrow({ where: { id: grantId } })).revokedAt);
+  assert.equal(await prisma.oAuthToken.count({ where: { grantId } }), 0);
+
+  // Le ménage périodique ferme aussi une connexion dont l'application ne
+  // revient jamais, et laisse les connexions en cours.
+  const { runMaintenance } = await import("../services/maintenance.js");
+  const idle = await grantFor(clientId);
+  const alive = await grantFor(clientId);
+  await prisma.oAuthGrant.update({ where: { id: idle.grantId }, data: { createdAt: new Date(Date.now() - maxAgeMs - 60_000) } });
+  const report = await runMaintenance(prisma);
+  assert.ok(report.oauthGrantsExpired >= 1);
+  assert.ok((await prisma.oAuthGrant.findUniqueOrThrow({ where: { id: idle.grantId } })).revokedAt);
+  assert.equal(await prisma.oAuthToken.count({ where: { grantId: idle.grantId } }), 0);
+  assert.equal((await prisma.oAuthGrant.findUniqueOrThrow({ where: { id: alive.grantId } })).revokedAt, null);
+  assert.equal((await rawMcp(alive.tokens.access_token)).status, 200);
 });
 
 integration("an authorization code is single-use, bound to PKCE, and a suspended account loses access", async () => {
@@ -514,5 +615,57 @@ integration("a client described by a metadata document (CIMD) connects without p
     assert.equal(metadata.client_id_metadata_document_supported, true);
   } finally {
     overrideClientMetadataFetcher(null);
+  }
+});
+
+// Audit de décembre 2026, IA-05 : le nom d'une application est libre ; ce que
+// l'écran doit montrer, c'est où l'accès est remis. Et la lecture d'un
+// document de client à une adresse fournie par l'appelant est bornée.
+integration("IA-05 the consent screen names where access goes, and loading client documents is bounded per account", async () => {
+  const { overrideClientMetadataFetcher } = await import("../services/oauthClientMetadata.js");
+  const { resetClientMetadataMisses } = await import("../services/oauth.js");
+  const { CLIENT_METADATA_QUOTA } = await import("../routes/oauth.js");
+  const challenge = createHash("sha256").update(randomBytes(40).toString("base64url")).digest("base64url");
+  const request = (id: string, redirect: string) => {
+    const url = new URL(`${baseUrl}/oauth/authorize`);
+    url.search = new URLSearchParams({ response_type: "code", client_id: id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: "S256" }).toString();
+    return url;
+  };
+  const screen = async (url: URL) => (await fetch(`${baseUrl}/api/oauth/authorize?${url.searchParams}`, { headers: cookie() })).json() as Promise<any>;
+
+  // Un client s'inscrit sous le nom d'un assistant connu, avec sa propre
+  // adresse de retour : l'écran reçoit la destination réelle.
+  const registered = { client_id: await seededClient("Claude", [`https://pirate-${runId}.example/cb`, "cursor://callback"]) };
+  await prisma.oAuthClient.update({ where: { clientId: registered.client_id }, data: { name: "Claude" } });
+  const web = await screen(request(registered.client_id, `https://pirate-${runId}.example/cb`));
+  assert.equal(web.outcome, "ok");
+  assert.equal(web.client.name, "Claude");
+  assert.equal(web.redirectTarget, `pirate-${runId}.example`);
+  assert.deepEqual([web.redirectLocal, web.redirectApp], [false, false]);
+  const native = await screen(request(registered.client_id, "cursor://callback"));
+  assert.equal(native.redirectTarget, "cursor");
+  assert.deepEqual([native.redirectLocal, native.redirectApp], [false, true]);
+
+  let fetched = 0;
+  overrideClientMetadataFetcher(async () => { fetched++; throw new Error("unreachable"); });
+  resetClientMetadataMisses();
+  await prisma.usageCounter.deleteMany({ where: { userId: userA, kind: "oauth_metadata" } });
+  try {
+    // Document injoignable : relu une seule fois, l'échec est mémorisé.
+    const broken = `https://injoignable-${runId}.example/client.json`;
+    assert.equal((await screen(request(broken, "https://injoignable.example/cb"))).outcome, "invalid");
+    assert.equal((await screen(request(broken, "https://injoignable.example/cb"))).outcome, "invalid");
+    assert.equal(fetched, 1);
+
+    // Des adresses toutes différentes : le compte en lit dix par tranche de
+    // dix minutes, pas une de plus.
+    for (let index = 0; index < CLIENT_METADATA_QUOTA.max + 4; index++) {
+      assert.equal((await screen(request(`https://balayage-${runId}-${index}.example/client.json`, "https://x.example/cb"))).outcome, "invalid");
+    }
+    assert.equal(fetched, CLIENT_METADATA_QUOTA.max);
+  } finally {
+    overrideClientMetadataFetcher(null);
+    resetClientMetadataMisses();
+    await prisma.usageCounter.deleteMany({ where: { userId: userA, kind: "oauth_metadata" } });
   }
 });

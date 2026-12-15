@@ -305,7 +305,7 @@ test("auth/me accepts the httpOnly session cookie", async () => {
         id: "session-a",
         userId: user.id,
         tokenHash: hashSessionToken(token),
-        expiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
         revokedAt: null,
         user: { status: "ACTIVE", emailVerified: true },
       })),
@@ -357,7 +357,7 @@ test("profile update saves a partial company profile and rejects only malformed 
         id: "session-a",
         userId: user.id,
         tokenHash: hashSessionToken(token),
-        expiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
         revokedAt: null,
         user: { status: "ACTIVE", emailVerified: true },
       })),
@@ -398,7 +398,7 @@ test("auth rate limit spares session routes but still guards login", async () =>
     session: {
       findUnique: mockFn(async () => ({
         id: "session-a", userId: user.id, tokenHash: hashSessionToken(token),
-        expiresAt: new Date(Date.now() + 60_000), revokedAt: null, user: { status: "ACTIVE", emailVerified: true },
+        expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(), revokedAt: null, user: { status: "ACTIVE", emailVerified: true },
       })),
       update: mockFn(async () => ({})),
     },
