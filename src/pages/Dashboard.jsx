@@ -7,6 +7,7 @@ import { money } from "../utils";
 import { formatListDate } from "../utils/documentDeadline";
 import { Icons } from "../components/Icons";
 import { ClientLogo } from "../components/ClientLogo";
+import { accountCurrency } from "../utils/currency";
 import "../styles/home.css";
 
 const TODO_ROWS = 3;
@@ -103,7 +104,7 @@ function useWide(query) {
 }
 
 function DashboardView({ go, clients, devis, factures, summary = null, summaryError = null, summaryLoading = false, onRetrySummary, user = {} }) {
-  const displayCurrency = user?.defaultCurrency || "EUR";
+  const displayCurrency = accountCurrency(user);
   const dashboard = useMemo(
     () => (summary ? null : getDashboardStats({ clients, devis, factures, user, go })),
     [summary, clients, devis, factures, user, go],

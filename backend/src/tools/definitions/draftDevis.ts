@@ -3,7 +3,7 @@ import type { Tool } from "../types.js";
 import { chatWithOllama } from "../../services/ollama.js";
 import { DOCUMENT_CURRENCIES, normalizeDocumentCurrency, type DocumentCurrency } from "../../domain/currency.js";
 import { minimizeAiPrompt } from "../../services/aiPrivacy.js";
-import { packFor } from "../../countries/index.js";
+import { accountCurrency, packFor } from "../../countries/index.js";
 
 const EXPECTED_FORMAT = `{
   "intent": "draft_devis",
@@ -660,7 +660,7 @@ export const draftDevis: Tool = {
       select: { paymentTerms: true, legalMentions: true, defaultCurrency: true, countryCode: true },
     });
     const countryPack = packFor(user?.countryCode ?? "CH");
-    const currency = normalizeDocumentCurrency(user?.defaultCurrency, countryPack.currency);
+    const currency = accountCurrency(user);
     const foreignCurrencies = mentionedCurrencies(description).filter((mentioned) => mentioned !== currency);
     if (foreignCurrencies.length) {
       return {

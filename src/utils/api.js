@@ -211,6 +211,8 @@ function toApiDevis(d) {
     ...(d.id ? { version: d.version } : {}),
     status: d.status,
     amount: d.amount,
+    // Devise : seulement si l'écran la donne (le serveur garde sinon celle du brouillon ou du compte).
+    ...(d.currency ? { currency: d.currency } : {}),
     date: d.date || null,
     payment: d.payment || null,
     legal: d.legal || null,
@@ -272,6 +274,7 @@ function toApiFacture(f) {
     ...(f.id ? { version: f.version } : {}),
     status: f.status,
     amount: f.amount,
+    ...(f.currency ? { currency: f.currency } : {}),
     date: f.date || null,
     due: f.due || null,
     dueDate: f.dueDate || null,

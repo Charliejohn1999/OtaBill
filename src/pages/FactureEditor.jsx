@@ -6,7 +6,7 @@ import {
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy, CheckCircle2
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, DraftCurrencyNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { DialogShell } from "../components/DialogShell";
 import { PaymentModal } from "../modals/PaymentModal";
 import { formatListDate } from "../utils/documentDeadline";
@@ -25,6 +25,7 @@ import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
 import { businessDay } from "../utils/businessCalendar";
 import { createLatestSaveQueue } from "../utils/saveQueue";
+import { accountCurrency } from "../utils/currency";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 
@@ -94,6 +95,16 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const srcDevis = devis.find(d => d.id === src);
+  // Devise du document : celle du devis d'origine, sinon celle du brouillon,
+  // sinon celle du compte. Seul un brouillon sans devis d'origine peut en
+  // changer (le serveur impose celle du devis à sa facture).
+  const accountCur = accountCurrency(user);
+  const fromQuote = Boolean(srcDevis || existing?.fromDevis);
+  const [originalCurrency] = useState(existing?.currency || null);
+  const [currencyChoice, setCurrencyChoice] = useState(null);
+  const docCurrency = fromQuote
+    ? (existing?.currency || srcDevis?.currency || accountCur)
+    : (currencyChoice || existing?.currency || accountCur);
   const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
   const srcAlreadyConverted = mode === "convert" && src && alreadyConverted(src);
 
@@ -170,7 +181,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
     const f = {
       clientId: effectiveClient,
-      fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon",
+      fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon", currency: docCurrency,
       // La date est posée par le serveur (jour d'émission) ; ce champ n'est
       // plus lu, il reste pour les anciennes versions de l'API.
       date: today(),
@@ -284,7 +295,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   };
 
   const autoSaveFirstRun = useRef(true);
-  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines });
+  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines, currencyChoice });
   const formSignatureRef = useRef(formSignature);
   formSignatureRef.current = formSignature;
   useEffect(() => {
@@ -336,7 +347,6 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const duePreview = resolveDuePreview(dueMode, new Date(), dueCustomDate);
   const dueInPast = !isIssued && dueMode === "CUSTOM" && Boolean(duePreview.dueDate) && duePreview.dueDate < businessDay();
 
-  const docCurrency = existing?.currency || srcDevis?.currency || user.defaultCurrency || null;
   const previewParams = {
     docId: existing?.number || "APERÇU", date: documentDate,
     currency: docCurrency,
@@ -420,6 +430,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   </button>
                 )}
               </div>
+            )}
+            {!isIssued && !fromQuote && existing?.kind !== "CREDIT_NOTE" && (
+              <DraftCurrencyNotice original={originalCurrency} current={docCurrency} account={accountCur} onChange={setCurrencyChoice} />
             )}
             <EditorFieldset locked={isIssued}>
             <EditorSection icon={Pen} title="Informations générales">

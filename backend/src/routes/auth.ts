@@ -9,6 +9,8 @@ import { createMailer, type Mailer } from "../services/mailer.js";
 import { revokeAllUserGrantsOp } from "../services/oauth.js";
 import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
 import { TEXT_LIMITS } from "../domain/limits.js";
+import { accountCurrency, countryCurrency } from "../countries/index.js";
+import { DOCUMENT_CURRENCIES } from "../domain/currency.js";
 import { clearLoginFailures, loginLockRemainingMs, recordLoginFailure } from "../services/loginThrottle.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
 
@@ -46,6 +48,9 @@ type ProfileBody = {
   emailReplyTo?: string | null;
   remindersEnabled?: boolean;
   defaultCurrency?: string;
+  // Posé par la question « Ta devise de facturation » : l'utilisateur a vu
+  // et validé sa devise, même s'il garde celle qu'il avait.
+  confirmCurrency?: boolean;
   countryCode?: string;
   vatRegime?: string;
 };
@@ -195,7 +200,8 @@ const profileSchema = {
     emailSenderName: { type: ["string", "null"], maxLength: 200 },
     emailReplyTo: { type: ["string", "null"], maxLength: 320 },
     remindersEnabled: { type: "boolean" },
-    defaultCurrency: { type: ["string", "null"], enum: ["EUR", "CHF", "USD", "GBP", null] },
+    defaultCurrency: { type: ["string", "null"], enum: [...DOCUMENT_CURRENCIES, null] },
+    confirmCurrency: { type: "boolean" },
     countryCode: { type: "string", enum: ["CH", "FR"] },
     vatRegime: { type: "string", enum: ["FRANCHISE", "ASSUJETTI"] },
   },
@@ -259,7 +265,11 @@ function userPayload(user: User) {
     remindersEnabled: user.remindersEnabled ?? false,
     // Adresse technique d'envoi (lecture seule) : sert à la preview côté client.
     commercialEmailAddress: config.commercialEmailAddress,
-    defaultCurrency: user.defaultCurrency || "EUR",
+    // Devise du compte, sinon celle de son pays : jamais l'euro par défaut
+    // pour un compte suisse (MET-04). `countryCurrency` sert à la proposer.
+    defaultCurrency: accountCurrency(user),
+    countryCurrency: countryCurrency(user.countryCode),
+    currencyConfirmed: Boolean(user.currencyConfirmedAt),
     countryCode: user.countryCode || "CH",
     vatRegime: user.vatRegime || "FRANCHISE",
     role: user.role || "USER",
@@ -383,6 +393,9 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registra
       avatarUrl: profile.picture || null,
       emailVerified: true,
       lastLoginAt: new Date(),
+      // Devise du pays du compte (la Suisse à l'inscription), à confirmer à
+      // la première connexion.
+      defaultCurrency: countryCurrency(),
       identities: {
         create: {
           provider: "google",
@@ -546,7 +559,9 @@ export function makeAuthRoutes(
     }
 
     const user = await app.prisma.user.create({
-      data: { email, passwordHash, name, initials, company, address, phone, bankName, iban, bic },
+      // Devise du pays du compte (la Suisse à l'inscription), à confirmer à
+      // la première connexion.
+      data: { email, passwordHash, name, initials, company, address, phone, bankName, iban, bic, defaultCurrency: countryCurrency() },
     });
 
     await sendEmailVerification(app, mailer, user, request.log);
@@ -704,6 +719,8 @@ export function makeAuthRoutes(
       });
     }
 
+    const currencyChosen = body.confirmCurrency === true
+      || (typeof body.defaultCurrency === "string" && body.defaultCurrency !== existing.defaultCurrency);
     const user = await app.prisma.user.update({
       where: { id: request.user.userId },
       data: {
@@ -728,6 +745,9 @@ export function makeAuthRoutes(
         ...(body.emailReplyTo !== undefined && { emailReplyTo: body.emailReplyTo?.trim() || null }),
         ...(body.remindersEnabled !== undefined && { remindersEnabled: body.remindersEnabled }),
         ...(body.defaultCurrency !== undefined && { defaultCurrency: body.defaultCurrency }),
+        // La devise est confirmée quand l'utilisateur répond à la question,
+        // ou quand il en choisit lui-même une autre dans les réglages.
+        ...(currencyChosen && { currencyConfirmedAt: new Date() }),
         ...(body.countryCode !== undefined && { countryCode: body.countryCode as any }),
         ...(body.vatRegime !== undefined && { vatRegime: body.vatRegime }),
       },

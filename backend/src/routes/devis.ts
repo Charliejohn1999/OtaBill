@@ -19,7 +19,7 @@ import { TEXT_LIMITS } from "../domain/limits.js";
 import { documentPdfSettingsSchema, lineInputSchema, previewClientSchema, previewLineSchema, previewSettingsSchema } from "../utils/inputSchemas.js";
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
-import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { DOCUMENT_CURRENCIES, normalizeDocumentCurrency } from "../domain/currency.js";
 import { businessDay, middayOf, parseDateOnly, type DateOnly } from "../domain/calendar.js";
 import { formatDocumentDate } from "../domain/documentDate.js";
 import { DEFAULT_DUE_MODE, resolveDue } from "../domain/dueTerms.js";
@@ -58,6 +58,9 @@ type DevisBody = {
   validityMode?: string | null;
   validityDate?: string | null;
   clientId: string;
+  // Devise du brouillon. Absente : celle du compte à la création, inchangée
+  // à l'enregistrement.
+  currency?: string | null;
   lines: LineInput[];
   pdfSettings?: any;
 };
@@ -110,6 +113,7 @@ const devisBodySchema = {
     validityMode: { type: ["string", "null"], enum: [...VALIDITY_MODES, null] },
     validityDate: { type: ["string", "null"], maxLength: TEXT_LIMITS.dateText },
     clientId: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.id },
+    currency: { type: ["string", "null"], enum: [...DOCUMENT_CURRENCIES, null] },
     lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
     pdfSettings: documentPdfSettingsSchema,
   },
@@ -260,7 +264,7 @@ export function makeDevisRoutes(
             // machine d'état ni son journal.
             status: "DRAFT",
             amountCts,
-            currency,
+            currency: body.currency ? normalizeDocumentCurrency(body.currency) : currency,
             // Jour du devis : base unique de la validité (validity.ts), pour
             // le PDF, la page publique et les listes. Il est remplacé par le
             // jour de l'envoi s'il est passé (documentDelivery.ts).
@@ -408,6 +412,9 @@ export function makeDevisRoutes(
             validityMode: parseValidityMode(body.validityMode),
             validityDate: normalizedCustomValidityDate(body),
             clientId: body.clientId,
+            // Un brouillon peut changer de devise (compte passé de l'euro au
+            // franc, par exemple) ; les montants ne sont pas convertis.
+            ...(body.currency ? { currency: normalizeDocumentCurrency(body.currency) } : {}),
             pdfSettings: body.pdfSettings,
             publicTokenHash: null,
           },

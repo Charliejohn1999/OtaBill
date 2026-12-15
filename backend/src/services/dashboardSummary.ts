@@ -1,6 +1,7 @@
 import { invoiceBalance, issuedCreditSelection } from "../domain/invoiceBalance.js";
 import { type PrismaClient } from "@prisma/client";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { accountCurrency } from "../countries/index.js";
 import { fromCents } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
 import { daysLate, expiringQuotes, overdueInvoiceWhere, startOfToday } from "../domain/followUp.js";
@@ -13,8 +14,8 @@ function grouped(rows: Array<{ status: string; _count: { _all: number }; _sum: {
 // Résumé du compte (tableau de bord, suivi financier, Otarie IA) : agrégats sur
 // tout le tenant, indépendants des pages chargées par l'interface.
 export async function computeDashboardSummary(prisma: PrismaClient, userId: string, requestedCurrency?: string) {
-  const profile = requestedCurrency ? null : await prisma.user.findUnique({ where: { id: userId }, select: { defaultCurrency: true } });
-  const currency = normalizeDocumentCurrency(requestedCurrency ?? profile?.defaultCurrency);
+  const profile = requestedCurrency ? null : await prisma.user.findUnique({ where: { id: userId }, select: { defaultCurrency: true, countryCode: true } });
+  const currency = requestedCurrency ? normalizeDocumentCurrency(requestedCurrency) : accountCurrency(profile);
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
   const unpaidStatuses = ["ISSUED", "SENT", "OVERDUE"] as const;

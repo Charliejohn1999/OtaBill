@@ -8,7 +8,7 @@ import {
   Eye, EyeOff, RotateCcw, Trash2, Send, Copy, CheckCircle2, XCircle, ArrowRight
 } from "lucide-react";
 import { Btn, Badge, Switch } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, DraftCurrencyNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
@@ -22,6 +22,7 @@ import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { createLatestSaveQueue } from "../utils/saveQueue";
+import { accountCurrency } from "../utils/currency";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
@@ -70,6 +71,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
+  // Devise du document : celle du brouillon, sinon celle du compte. Un
+  // brouillon né dans une autre devise que celle du compte peut en changer.
+  const accountCur = accountCurrency(user);
+  const [originalCurrency] = useState(existing?.currency || null);
+  const [currencyChoice, setCurrencyChoice] = useState(null);
+  const docCurrency = currencyChoice || existing?.currency || accountCur;
   const savedIdRef = useRef(existing?.id || null);
   const versionRef = useRef(existing?.version ?? 0);
   const [saveState, setSaveState] = useState("saved");
@@ -253,7 +260,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
     if (!validateValidity({ silent })) return;
     const d = {
-      clientId, amount: total, status,
+      clientId, amount: total, status, currency: docCurrency,
       date: issueDateInput, payment, legal, pdfSettings,
       clientReference: clientReference.trim() || null,
       subtitle: subtitle || null, showSubtitle,
@@ -358,7 +365,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
 
   const autoSaveFirstRun = useRef(true);
   const aiDraftMarkedRef = useRef(false);
-  const formSignature = JSON.stringify({ clientId, issueDateInput, clientReference, payment, legal, validityMode, validityDate, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, issueDateInput, clientReference, payment, legal, validityMode, validityDate, pdfSettings, lines, currencyChoice });
   const formSignatureRef = useRef(formSignature);
   formSignatureRef.current = formSignature;
   useEffect(() => {
@@ -387,7 +394,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
-  const docCurrency = existing?.currency || user.defaultCurrency || null;
   const previewParams = {
     docId: existing?.number || "APERÇU", date: quoteDay,
     currency: docCurrency,
@@ -489,6 +495,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
               >
                 son contenu est figé, comme le PDF reçu par le client. Pour le corriger, rouvre-le : le lien déjà envoyé sera désactivé.
               </EditorNotice>
+            )}
+            {!locked && status === "brouillon" && (
+              <DraftCurrencyNotice original={originalCurrency} current={docCurrency} account={accountCur} onChange={setCurrencyChoice} />
             )}
             {(status === "refusé" || status === "annulé") && (
               <EditorNotice title={`Devis ${status}`}>

@@ -1,8 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { FastifyBaseLogger } from "fastify";
-import { packFor } from "../countries/index.js";
+import { accountCurrency, packFor } from "../countries/index.js";
 import { createWithDocumentNumber } from "../utils/documentNumbers.js";
-import { normalizeDocumentCurrency } from "./currency.js";
 import { businessDay, middayOf } from "./calendar.js";
 import { formatDocumentDate } from "./documentDate.js";
 import { recordDocumentEvent } from "./documentEvents.js";
@@ -36,7 +35,7 @@ export async function resolveDocumentLines(prisma: any, userId: string, rawLines
   // Avant toute écriture : un total hors capacité est une erreur de saisie
   // (400), pas un dépassement d'entier en base (500).
   assertDocumentTotalWithinLimit(totals.totalCts);
-  return { lines, totals, currency: normalizeDocumentCurrency(user?.defaultCurrency, pack.currency) };
+  return { lines, totals, currency: accountCurrency(user) };
 }
 
 async function draftDefaults(prisma: PrismaClient, userId: string, clientId: string) {

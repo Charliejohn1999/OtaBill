@@ -315,9 +315,25 @@ jamais envoyees au service PDF.
 
 ## Devise
 
-- `User.defaultCurrency` sert uniquement de valeur initiale.
+- La devise d'un compte se deduit de son pays : CHF en Suisse, EUR en France
+  (`accountCurrency` dans `backend/src/countries/index.ts`). Un compte neuf est
+  cree dans la devise de son pays, et `User.defaultCurrency` ne sert que de
+  valeur initiale des nouveaux documents.
+- Elle est confirmee une fois : a la premiere connexion, une fenetre demande la
+  devise de facturation et `User.currencyConfirmedAt` est pose (aussi quand la
+  devise est changee dans les reglages). Rien n'est change sans cette
+  confirmation. A la migration, les comptes dont la devise correspondait deja
+  a leur pays sont consideres comme confirmes ; les autres (compte suisse reste
+  en EUR par l'ancien defaut) sont interroges une fois.
 - Chaque `Devis` et `Facture` stocke sa propre `currency` (`CHF`, `EUR`, `USD`, `GBP`).
+  Changer la devise du compte ne touche aucun document existant.
+- Un brouillon peut changer de devise (champ `currency` facultatif de
+  l'enregistrement) : l'editeur le propose quand le brouillon n'est pas dans la
+  devise du compte. Aucun montant n'est converti. Une facture issue d'un devis
+  garde toujours la devise du devis.
 - Une conversion ou un avoir recopie la devise du document source.
+- Cote ecrans, un seul repli (`src/utils/currency.js`) : devise du document,
+  sinon celle du compte, sinon celle de son pays.
 - La devise est incluse dans le snapshot et devient inalterable a l'emission.
 - Une QR-facture suisse accepte uniquement CHF ou EUR.
 - Tous les montants d'un PDF, y compris le QR, utilisent la meme devise.

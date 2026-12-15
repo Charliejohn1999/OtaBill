@@ -73,7 +73,11 @@ model User {
   // le fallback (company -> name, puis email du compte) s'applique si non défini.
   emailSenderName        String?
   emailReplyTo           String?
-  defaultCurrency        String?                  @default("EUR")
+  // Devise des nouveaux documents. Elle vient du pays du compte (CHF en
+  // Suisse, voir accountCurrency) et l'utilisateur la confirme une fois, à sa
+  // première connexion : `currencyConfirmedAt` garde la date de ce choix.
+  defaultCurrency        String?                  @default("CHF")
+  currencyConfirmedAt    DateTime?
   countryCode            Country                  @default(CH)
   vatRegime              String                   @default("FRANCHISE")
   // Relances automatiques : opt-in par tenant (par défaut désactivé, on ne

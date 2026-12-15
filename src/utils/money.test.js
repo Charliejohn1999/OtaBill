@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { documentNumber, money } from "./index";
+import { accountCurrency, normalizeCurrency } from "./currency";
 
 // Le séparateur de milliers fr-FR dépend de la version ICU (espace fine
 // insécable ou insécable) : on compare au même formateur que le helper.
@@ -16,9 +17,11 @@ describe("money", () => {
     expect(money(10, "GBP")).toBe(`${fr(10)} £`);
   });
 
-  it("retombe sur l'euro uniquement sans devise (documents historiques)", () => {
-    expect(money(1250)).toBe(`${fr(1250)} €`);
-    expect(money(1250, null)).toBe(`${fr(1250)} €`);
+  // Tout document porte une devise en base. Sans devise (appel sans
+  // document), le repli est le même sur tous les écrans : celui du serveur.
+  it("retombe sur la devise de repli commune quand aucune devise n'est donnée", () => {
+    expect(money(1250)).toBe(`${fr(1250)} CHF`);
+    expect(money(1250, null)).toBe(`${fr(1250)} CHF`);
   });
 
   it("normalise le code et affiche tel quel une devise inconnue", () => {
@@ -39,5 +42,21 @@ describe("documentNumber", () => {
     expect(documentNumber({ number: "" })).toBe("Brouillon");
     expect(documentNumber({ number: null })).toBe("Brouillon");
     expect(documentNumber(undefined)).toBe("Brouillon");
+  });
+});
+
+// FE-02 : une seule devise de compte et un seul repli pour toute l'interface.
+describe("accountCurrency", () => {
+  it("prend la devise choisie, sinon celle du pays du compte, sinon le repli", () => {
+    expect(accountCurrency({ defaultCurrency: "EUR", countryCurrency: "CHF" })).toBe("EUR");
+    expect(accountCurrency({ defaultCurrency: null, countryCurrency: "EUR" })).toBe("EUR");
+    expect(accountCurrency({ defaultCurrency: "", countryCurrency: "" })).toBe("CHF");
+    expect(accountCurrency(undefined)).toBe("CHF");
+  });
+
+  it("écarte un code inconnu", () => {
+    expect(normalizeCurrency(" chf ")).toBe("CHF");
+    expect(normalizeCurrency("SEK")).toBe("CHF");
+    expect(normalizeCurrency("SEK", "EUR")).toBe("EUR");
   });
 });

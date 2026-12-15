@@ -1,3 +1,4 @@
+import { accountCurrency } from "./currency";
 // Sujet/message par défaut de l'email d'envoi d'un devis/facture. Miroir léger
 // de backend/src/domain/documentEmail.ts : le serveur reste la source de vérité
 // (il recalcule les valeurs par défaut si le champ est vide), mais on pré-remplit
@@ -19,7 +20,7 @@ export function defaultEmailSubject(docType, doc, emitter) {
 }
 
 export function defaultEmailBody(docType, doc, emitter, client) {
-  const currency = doc?.currency || emitter?.defaultCurrency || "CHF";
+  const currency = doc?.currency || accountCurrency(emitter);
   const amountValue = Number(docType === "facture" && doc?.reminder ? doc.outstandingAmount ?? doc.amount : doc?.amount) || 0;
   const amount = new Intl.NumberFormat("fr-CH", { style: "currency", currency }).format(amountValue);
   const greeting = (client?.contact || client?.name || "Madame, Monsieur").toString().trim() || "Madame, Monsieur";

@@ -57,6 +57,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
 - Le preview est affiche des la creation, sans client ni ligne : le gabarit PDF invite a ajouter des elements
 - Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
+- Brouillon dans une autre devise que celle du compte : bandeau « Brouillon en EUR » avec « Passer en CHF », puis « Revenir a EUR » (`DraftCurrencyNotice`) ; jamais sur une facture issue d'un devis ni sur un document fige
 - Bouton telecharger PDF + plein ecran
 - Barre de l'editeur : statut en badge (lu, jamais choisi : il decoule des actions), une seule action principale, « Enregistrer » secondaire (l'enregistrement est automatique), le reste dans le menu « … » (Dupliquer, Marquer accepte / refuse, Supprimer en dernier et en rouge) ; boutons a icone seule sur mobile avec un nom accessible (`Btn label`)
 - Devis : action principale Envoyer, puis Relancer une fois envoye. « Marquer accepte » (accord hors ligne) et « Marquer refuse » passent par une confirmation. Accepte, refuse ou annule : formulaire en lecture seule (`EditorFieldset`), bandeau d'etat, action principale « Creer la facture » ou « Voir la facture » ; les pieces jointes restent modifiables (preuve de signature)
@@ -80,6 +81,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ### Settings (Apparence, Settings)
 
 - Reglages : trois colonnes sur grand ecran (Entreprise, Facturation, Communication), une seule sur mobile ; en-tete et bouton Enregistrer collants
+- Devise de facturation : confirmee une fois a la premiere connexion (`CurrencyConfirmModal`, choix segmente, devise du pays proposee d'abord sauf si le compte facture deja dans une autre) ; « Plus tard » la repousse a la prochaine ouverture ; ensuite modifiable dans les reglages
 - Un champ vide n'empeche jamais d'enregistrer : un bandeau liste les informations requises pour emettre (pastilles cliquables vers le champ) ; seules les valeurs mal formees bloquent, avec un message qui nomme le champ
 - Apparence : sections visibles d'un coup (Couleur, Logo, Elements visuels, Sections visibles), apercu PDF reel a cote, sans onglets
 - Toggles switch pour chaque option visible et supportee

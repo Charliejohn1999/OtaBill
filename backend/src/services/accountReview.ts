@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { accountCurrency } from "../countries/index.js";
 import { businessDay, daysBetween } from "../domain/calendar.js";
 import { daysLate, startOfToday } from "../domain/followUp.js";
 import { isQuoteExpired } from "../domain/validity.js";
@@ -36,7 +36,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
       documentSettings: { select: { logoImage: true } },
     },
   });
-  const currency = normalizeDocumentCurrency(user?.defaultCurrency);
+  const currency = accountCurrency(user);
   const today = startOfToday(now);
   const yearStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
   const previousStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 23, 1));

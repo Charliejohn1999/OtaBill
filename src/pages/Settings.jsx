@@ -3,6 +3,7 @@ import { Save, Loader2, Palette, ArrowRight, LogOut, AlertTriangle, CheckCircle2
 import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
 import { TEXT_LIMITS } from "../utils/fieldLimits";
+import { accountCurrency } from "../utils/currency";
 import { ConnectedApps } from "../components/ConnectedApps";
 import { profileFormatErrors, missingProfileFields, PROFILE_FIELD_LABELS } from "../utils/profileSettings";
 
@@ -206,7 +207,7 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         emailSenderName: user.emailSenderName || "",
         emailReplyTo: user.emailReplyTo || "",
         remindersEnabled: user.remindersEnabled ?? false,
-        defaultCurrency: user.defaultCurrency || "EUR",
+        defaultCurrency: accountCurrency(user),
         countryCode: user.countryCode || "CH",
         vatRegime: user.vatRegime || "FRANCHISE",
       });
@@ -316,8 +317,9 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
               help={form.vatRegime === "ASSUJETTI"
                 ? "Un taux de TVA est demandé sur chaque ligne. Renseignez votre numéro de TVA."
                 : "Vos documents ne portent pas de TVA. Nous vous préviendrons si vous approchez du seuil."} />
-            <SelectField name="defaultCurrency" label="Devise par défaut" value={form.defaultCurrency || "EUR"} onChange={set("defaultCurrency")} required
-              options={[["EUR", "EUR (€)"], ["CHF", "CHF (Fr.)"], ["USD", "USD ($)"], ["GBP", "GBP (£)"]]} />
+            <SelectField name="defaultCurrency" label="Devise par défaut" value={form.defaultCurrency || accountCurrency(user)} onChange={set("defaultCurrency")} required
+              options={[["CHF", "CHF (Fr.)"], ["EUR", "EUR (€)"], ["USD", "USD ($)"], ["GBP", "GBP (£)"]]}
+              help="Devise des nouveaux devis et factures. Les documents existants gardent la leur." />
           </Section>
 
           <Section title="Paiement" description="Coordonnées bancaires et conditions par défaut.">

@@ -3,7 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { FastifyInstance } from "fastify";
 import type { Prisma } from "@prisma/client";
 import { config } from "../config.js";
-import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { accountCurrency } from "../countries/index.js";
 import { anthropicTurn, OtarieTruncatedError, runOtarieTurn, type ChatEvent, type ModelTurn } from "../services/otarie/chat.js";
 import type { OtarieProposal } from "../services/otarie/tools.js";
 import { minimizeChatMessage } from "../services/aiPrivacy.js";
@@ -211,7 +211,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
 
       send({ type: "conversation", id: conversation.id, title: conversation.title });
       try {
-        const currency = normalizeDocumentCurrency(user.defaultCurrency, "CHF");
+        const currency = accountCurrency(user);
         const result = await runOtarieTurn({
           history,
           userText,

@@ -741,3 +741,114 @@ test("MET-03 invoice numbers are given at issuance, in issue order, with no gap"
   }
   assert.equal(await prisma.facture.count({ where: { userId: tenant.id, issuedAt: null, number: { not: null } } }), 0);
 });
+
+// MET-04 : un compte neuf (pays : Suisse) naissait avec l'euro pour devise.
+// Son premier document partait en EUR, QR-facture comprise. La devise vient
+// maintenant du pays du compte, l'utilisateur la confirme une fois, et un
+// brouillon parti dans la mauvaise devise peut en changer.
+test("MET-04 a Swiss account invoices in CHF, confirms its currency once and can fix a draft", { skip: !enabled }, async (t) => {
+  const created: string[] = [];
+  t.after(() => deleteIntegrationTenants(prisma, created));
+  const account = async (data: Record<string, unknown> = {}) => {
+    const session = randomBytes(32).toString("base64url");
+    const user = await prisma.user.create({ data: {
+      email: `met04-${randomUUID()}@example.test`, passwordHash: "unused", emailVerified: true, name: "Devise", initials: "DE", ...data,
+    } });
+    created.push(user.id);
+    await prisma.session.create({ data: { userId: user.id, tokenHash: hashSessionToken(session), expiresAt: new Date(Date.now() + 3_600_000) } });
+    const customer = await prisma.client.create({ data: { userId: user.id, name: "Client devise" } });
+    const call = (options: any) => app.inject({ ...options, headers: { cookie: `otabill_session=${session}`, ...options.headers } });
+    const draft = async (extra: Record<string, unknown> = {}) => {
+      const response = await call({ method: "POST", url: "/api/factures", payload: {
+        status: "brouillon", amount: 0, clientId: customer.id, lines: [{ label: "Prestation", quantity: 1, unitPrice: 500 }], ...extra,
+      } });
+      assert.equal(response.statusCode, 201, response.body);
+      return response.json();
+    };
+    return { user, customer, call, draft };
+  };
+
+  // Compte neuf, créé sans rien préciser : la Suisse, donc le franc.
+  const fresh = await account();
+  const me = (await fresh.call({ method: "GET", url: "/api/auth/me" })).json();
+  assert.equal(me.countryCode, "CH");
+  assert.equal(me.defaultCurrency, "CHF");
+  assert.equal(me.countryCurrency, "CHF");
+  assert.equal(me.currencyConfirmed, false, "la devise reste à confirmer à la première connexion");
+  assert.equal((await fresh.draft()).currency, "CHF");
+  const quote = await fresh.call({ method: "POST", url: "/api/devis", payload: {
+    status: "brouillon", amount: 0, clientId: fresh.customer.id, lines: [{ label: "Prestation", quantity: 1, unitPrice: 500 }],
+  } });
+  assert.equal(quote.json().currency, "CHF");
+
+  // L'utilisateur confirme, même sans rien changer : la question ne revient pas.
+  const confirmed = await fresh.call({ method: "PUT", url: "/api/auth/me", payload: { defaultCurrency: "CHF", confirmCurrency: true } });
+  assert.equal(confirmed.statusCode, 200, confirmed.body);
+  assert.equal(confirmed.json().currencyConfirmed, true);
+  assert.equal(confirmed.json().defaultCurrency, "CHF");
+
+  // Le compte de l'audit : suisse, resté en euros sans l'avoir choisi. Rien
+  // n'est changé d'office, la question lui est posée.
+  const legacy = await account({ defaultCurrency: "EUR" });
+  const legacyMe = (await legacy.call({ method: "GET", url: "/api/auth/me" })).json();
+  assert.equal(legacyMe.defaultCurrency, "EUR");
+  assert.equal(legacyMe.countryCurrency, "CHF");
+  assert.equal(legacyMe.currencyConfirmed, false);
+  const euroDraft = await legacy.draft();
+  assert.equal(euroDraft.currency, "EUR");
+
+  // Enregistrer ses réglages sans toucher à la devise ne vaut pas confirmation.
+  const untouched = await legacy.call({ method: "PUT", url: "/api/auth/me", payload: { company: "Atelier", defaultCurrency: "EUR" } });
+  assert.equal(untouched.json().currencyConfirmed, false);
+  // Choisir une autre devise, si.
+  const switched = await legacy.call({ method: "PUT", url: "/api/auth/me", payload: { defaultCurrency: "CHF" } });
+  assert.equal(switched.json().defaultCurrency, "CHF");
+  assert.equal(switched.json().currencyConfirmed, true);
+  assert.equal((await legacy.draft()).currency, "CHF");
+
+  // Le brouillon créé avant reste en euros tant qu'on ne le change pas…
+  const body = { status: "brouillon", amount: 0, clientId: legacy.customer.id, lines: [{ label: "Prestation", quantity: 1, unitPrice: 500 }] };
+  const saved = await legacy.call({ method: "PUT", url: `/api/factures/${euroDraft.id}`, payload: { ...body, version: euroDraft.version } });
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().currency, "EUR");
+  // … et passe en francs quand l'utilisateur le demande, montant inchangé.
+  const fixed = await legacy.call({ method: "PUT", url: `/api/factures/${euroDraft.id}`, payload: { ...body, version: saved.json().version, currency: "CHF" } });
+  assert.equal(fixed.statusCode, 200, fixed.body);
+  assert.equal(fixed.json().currency, "CHF");
+  assert.equal(fixed.json().amount, 500);
+  // Idem pour un devis en brouillon.
+  const euroQuote = await legacy.call({ method: "POST", url: "/api/devis", payload: { ...body, currency: "EUR" } });
+  assert.equal(euroQuote.json().currency, "EUR");
+  const fixedQuote = await legacy.call({ method: "PUT", url: `/api/devis/${euroQuote.json().id}`, payload: { ...body, version: euroQuote.json().version, currency: "CHF" } });
+  assert.equal(fixedQuote.statusCode, 200, fixedQuote.body);
+  assert.equal(fixedQuote.json().currency, "CHF");
+
+  // Une facture créée depuis un devis garde la devise du devis (celle du
+  // contrat), quoi qu'envoie le navigateur.
+  const contract = await prisma.devis.create({ data: {
+    userId: legacy.user.id, clientId: legacy.customer.id, number: `D-MET04-${runId.slice(0, 8)}`, status: "DRAFT", amountCts: 50000, currency: "EUR",
+    lines: { create: [{ label: "Prestation", quantityMilli: 1000, unitPriceCts: 50000 }] },
+  } });
+  await prisma.devis.update({ where: { id: contract.id }, data: { status: "ACCEPTED" } });
+  const fromQuote = await legacy.draft({ devisId: contract.id, currency: "CHF" });
+  assert.equal(fromQuote.currency, "EUR");
+  const kept = await legacy.call({ method: "PUT", url: `/api/factures/${fromQuote.id}`, payload: { ...body, devisId: contract.id, version: fromQuote.version, currency: "CHF" } });
+  assert.equal(kept.statusCode, 200, kept.body);
+  assert.equal(kept.json().currency, "EUR");
+
+  // Une facture émise ne change plus de devise : son contenu est figé.
+  t.mock.method(globalThis, "fetch", async () => new Response("%PDF-1.7 test"));
+  await prisma.user.update({ where: { id: legacy.user.id }, data: { company: "Atelier SA", address: "Rue du Test 1", postalCode: "1000", city: "Lausanne", country: "CH", iban: "CH9300762011623852957" } });
+  await prisma.client.update({ where: { id: legacy.customer.id }, data: { addressLine1: "Rue du Test 2", postalCode: "1200", city: "Genève", country: "CH" } });
+  const issued = await legacy.call({ method: "POST", url: `/api/factures/${euroDraft.id}/issue` });
+  assert.equal(issued.statusCode, 200, issued.body);
+  const refused = await legacy.call({ method: "PUT", url: `/api/factures/${euroDraft.id}`, payload: { ...body, version: issued.json().version, currency: "EUR" } });
+  assert.equal(refused.statusCode, 409);
+
+  // Un compte sans devise enregistrée suit son pays : l'euro en France.
+  const french = await account({ countryCode: "FR", defaultCurrency: null });
+  const frenchMe = (await french.call({ method: "GET", url: "/api/auth/me" })).json();
+  assert.equal(frenchMe.defaultCurrency, "EUR");
+  assert.equal(frenchMe.countryCurrency, "EUR");
+  assert.equal((await french.draft()).currency, "EUR");
+});

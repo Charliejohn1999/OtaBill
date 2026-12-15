@@ -22,7 +22,7 @@ import { evaluateReminder } from "../domain/reminderPolicy.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { config } from "../config.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, pdfFailureResponse, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
-import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { DOCUMENT_CURRENCIES, normalizeDocumentCurrency } from "../domain/currency.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import { FinancialCommandError, parseFinancialCommandKey, recordFullPayment } from "../domain/payments.js";
 import { finalizeCreditedInvoice, reserveCreditNote } from "../domain/credits.js";
@@ -55,6 +55,10 @@ type FactureBody = {
   showSubtitle?: boolean;
   clientId: string;
   devisId?: string | null;
+  // Devise du brouillon. Absente : celle du compte à la création, inchangée
+  // à l'enregistrement. Une facture créée depuis un devis garde la devise du
+  // devis, quoi qu'envoie le navigateur.
+  currency?: string | null;
   lines: LineInput[];
   pdfSettings?: any;
 };
@@ -87,6 +91,7 @@ const factureBodySchema = {
     showSubtitle: { type: "boolean" },
     clientId: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.id },
     devisId: { type: ["string", "null"], maxLength: TEXT_LIMITS.id },
+    currency: { type: ["string", "null"], enum: [...DOCUMENT_CURRENCIES, null] },
     lines: { type: "array", items: lineInputSchema, minItems: 1, maxItems: 100 },
     pdfSettings: documentPdfSettingsSchema,
   },
@@ -297,7 +302,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
           // L'émission passe exclusivement par POST /:id/issue.
           status: "DRAFT",
           amountCts,
-          currency: sourceDevis?.currency ?? profileCurrency,
+          currency: sourceDevis?.currency ?? (body.currency ? normalizeDocumentCurrency(body.currency) : profileCurrency),
           // La date d'une facture est posée par le serveur, jamais par le
           // navigateur : le jour de travail pour un brouillon, puis le
           // jour d'émission (issuance.ts). `date` en est l'écriture affichée.
@@ -552,6 +557,12 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       const client = await app.prisma.client.findFirst({ where: { id: body.clientId, userId }, select: { id: true } });
       if (!client) return reply.code(400).send({ error: "Client not found" });
 
+      // Devise du brouillon : celle du devis source s'il y en a un (devise
+      // du contrat), sinon celle que l'éditeur envoie, sinon inchangée. Un
+      // avoir garde toujours la devise de sa facture.
+      let currency: string | undefined = existing.kind === "INVOICE" && body.currency
+        ? normalizeDocumentCurrency(body.currency)
+        : undefined;
       if (body.devisId) {
         const sourceDevis = await app.prisma.devis.findFirst({
           where: { id: body.devisId, userId },
@@ -561,6 +572,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         if (sourceDevis.clientId !== body.clientId) {
           return reply.code(400).send({ error: "Le client de la facture doit correspondre au devis source." });
         }
+        currency = sourceDevis.currency;
         // Un brouillon déjà lié garde son lien ; seul un nouveau lien exige
         // un devis accepté.
         if (body.devisId !== existing.devisId && sourceDevis.status !== "ACCEPTED") {
@@ -594,6 +606,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             showSubtitle: body.showSubtitle,
             clientId: body.clientId,
             devisId: body.devisId,
+            ...(currency ? { currency } : {}),
             pdfSettings: body.pdfSettings,
           },
         });

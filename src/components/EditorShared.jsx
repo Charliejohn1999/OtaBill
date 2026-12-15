@@ -577,3 +577,25 @@ export function EditorNotice({ title, children, action }) {
   );
 }
 
+// Brouillon créé dans une autre devise que celle du compte : proposer d'en
+// changer, puis d'y revenir (audit de décembre 2026, MET-04). Changer de
+// devise ne convertit aucun montant.
+export function DraftCurrencyNotice({ original, current, account, onChange }) {
+  if (!original || original === account) return null;
+  const switched = current === account;
+  return (
+    <EditorNotice
+      title={switched ? `Brouillon passé en ${account}` : `Brouillon en ${current}`}
+      action={(
+        <Btn size="sm" variant="soft" onClick={() => onChange(switched ? original : account)}>
+          {switched ? `Revenir à ${original}` : `Passer en ${account}`}
+        </Btn>
+      )}
+    >
+      {switched
+        ? "les montants n'ont pas été convertis."
+        : `le compte facture en ${account}. Changer de devise ne convertit pas les montants.`}
+    </EditorNotice>
+  );
+}
+

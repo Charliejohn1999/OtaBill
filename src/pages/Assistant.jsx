@@ -4,6 +4,7 @@ import { OtarieOrb } from "../components/Icons";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { api } from "../utils/api";
 import { money } from "../utils";
+import { FALLBACK_CURRENCY } from "../utils/currency";
 import { AssistantBrief } from "./AssistantBrief";
 import { RichText } from "../components/RichText";
 
@@ -37,7 +38,7 @@ const TOOL_LABELS = {
 };
 
 function suggestions(currency) {
-  const unit = currency === "EUR" ? "€" : currency || "CHF";
+  const unit = currency === "EUR" ? "€" : currency || FALLBACK_CURRENCY;
   return [
     "Qui me doit de l'argent ?",
     "Quels devis expirent bientôt ?",

@@ -33,6 +33,8 @@ try {
     countryCode: "CH" as const,
     vatRegime: "FRANCHISE",
     defaultCurrency: "CHF",
+    // Devise déjà confirmée : la fenêtre de première connexion ne s'ouvre pas.
+    currencyConfirmedAt: new Date(),
     emailReplyTo: `reply-${runId}@example.test`,
   };
   const owner = await prisma.user.create({

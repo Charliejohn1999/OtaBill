@@ -1,6 +1,7 @@
 import { chPack } from "./ch.js";
 import { frPack } from "./fr.js";
 import type { CountryCode, CountryPack } from "./types.js";
+import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
 
 const PACKS: Record<CountryCode, CountryPack> = {
   CH: chPack,
@@ -13,6 +14,19 @@ export function packFor(country: CountryCode | string): CountryPack {
   const pack = PACKS[country as CountryCode];
   if (!pack) throw new Error(`Country pack inconnu : ${country}`);
   return pack;
+}
+
+// Devise d'un compte : celle qu'il a choisie, sinon celle de son pays (CHF
+// en Suisse, EUR en France). Seule devise de repli du backend : un compte
+// suisse ne retombe jamais sur l'euro (audit de décembre 2026, MET-04).
+export function accountCurrency(user: { defaultCurrency?: string | null; countryCode?: string | null } | null | undefined): DocumentCurrency {
+  return normalizeDocumentCurrency(user?.defaultCurrency, countryCurrency(user?.countryCode));
+}
+
+// Devise proposée à un compte de ce pays (à sa création, puis à confirmer).
+export function countryCurrency(country: string | null | undefined = "CH"): DocumentCurrency {
+  const pack = PACKS[(country ?? "CH") as CountryCode] ?? chPack;
+  return normalizeDocumentCurrency(pack.currency);
 }
 
 // Pack correspondant à un pays saisi librement (adresse client : « CH »,

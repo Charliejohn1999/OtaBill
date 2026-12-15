@@ -12,6 +12,7 @@ import { MobileTabBar } from "./components/MobileTabBar";
 import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { ResourceErrorState } from "./components/ResourceErrorState";
+import { CurrencyConfirmModal } from "./modals/CurrencyConfirmModal";
 import { Dashboard } from "./pages/Dashboard";
 import {
   formatResourceErrorTitle,
@@ -94,6 +95,8 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
   const [authChecking, setAuthChecking] = useState(true);
+  // Confirmation de la devise remise à plus tard : seulement pour cette ouverture.
+  const [currencyPromptSnoozed, setCurrencyPromptSnoozed] = useState(false);
   const [routeResourceLoading, setRouteResourceLoading] = useState(false);
 
   // La route est dérivée de l'URL ; le prefill (données non sérialisables
@@ -144,6 +147,7 @@ export default function App() {
     setToken(null);
     setUser(null);
     localStorage.removeItem("otabill_user");
+    setCurrencyPromptSnoozed(false);
     resetData();
   }, [resetData]);
 
@@ -694,6 +698,15 @@ export default function App() {
 
       {!isEditorView && (
         <MobileTabBar view={route.view} go={go} />
+      )}
+
+      {user.currencyConfirmed === false && !currencyPromptSnoozed && (
+        <CurrencyConfirmModal
+          user={user}
+          documents={[...devis, ...factures]}
+          onConfirmed={(next) => { if (isCurrentSession()) setUser(next); }}
+          onLater={() => setCurrencyPromptSnoozed(true)}
+        />
       )}
 
       <AppToast

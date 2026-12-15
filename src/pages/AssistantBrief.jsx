@@ -2,13 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, ArrowRight } from "lucide-react";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { api } from "../utils/api";
+import { normalizeCurrency } from "../utils/currency";
 
-const SUPPORTED_CURRENCIES = new Set(["CHF", "EUR", "USD", "GBP"]);
-
-function normalizedCurrency(value) {
-  const currency = String(value || "").toUpperCase();
-  return SUPPORTED_CURRENCIES.has(currency) ? currency : "CHF";
-}
+const normalizedCurrency = (value) => normalizeCurrency(value);
 
 function formatMoney(value, currency) {
   return new Intl.NumberFormat("fr-CH", { style: "currency", currency: normalizedCurrency(currency) }).format(Number(value) || 0);

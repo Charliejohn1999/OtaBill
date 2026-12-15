@@ -8,6 +8,7 @@ import { PaymentModal } from "../modals/PaymentModal";
 import { DocPreview } from "../modals/DocPreview";
 import { documentTitle } from "../utils/documentTitle";
 import { documentNumber } from "../utils";
+import { accountCurrency } from "../utils/currency";
 import {
   formatMoney,
   toMoneyNumber,
@@ -232,7 +233,7 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
     ? (preview.kind === "devis" ? devis : factures).find((x) => x.id === preview.id)
     : null;
 
-  const displayCurrency = user?.defaultCurrency || "EUR";
+  const displayCurrency = accountCurrency(user);
   const invoiced = useMemo(() => new Set(factures.map((f) => f.fromDevis).filter(Boolean)), [factures]);
   const buckets = useMemo(() => {
     const invoices = factures.filter((f) => f.kind !== "CREDIT_NOTE");

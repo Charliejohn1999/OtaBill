@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@prisma/client";
-import { normalizeDocumentCurrency } from "../../domain/currency.js";
+import { accountCurrency } from "../../countries/index.js";
 import type { OAuthScope } from "../oauth.js";
 import type { FastifyBaseLogger } from "fastify";
 import { OTARIE_TOOLS, runOtarieTool, type OtarieProposal } from "../otarie/tools.js";
@@ -194,12 +194,12 @@ async function callTool(params: unknown, ctx: McpContext): Promise<ToolResult | 
     const outcome = await runOwnTool(tool.own, input.arguments ?? {}, toolCtx);
     return text(outcome.content, Boolean(outcome.isError), outcome.structured, outcome.meta);
   }
-  const user = await ctx.prisma.user.findUnique({ where: { id: ctx.userId }, select: { defaultCurrency: true, paymentTerms: true } });
+  const user = await ctx.prisma.user.findUnique({ where: { id: ctx.userId }, select: { defaultCurrency: true, countryCode: true, paymentTerms: true } });
   if (!user) return text("Compte introuvable.", true);
   const outcome = await runOtarieTool(tool.definition.name, input.arguments ?? {}, {
     prisma: ctx.prisma,
     userId: ctx.userId,
-    currency: normalizeDocumentCurrency(user.defaultCurrency, "CHF"),
+    currency: accountCurrency(user),
     paymentTerms: user.paymentTerms,
     prompt: `Demande reçue de ${ctx.clientName} (connexion MCP)`,
     now,

@@ -1,4 +1,5 @@
 import { businessDay } from "./businessCalendar";
+import { FALLBACK_CURRENCY } from "./currency";
 
 export const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.price) || 0);
 
@@ -6,12 +7,12 @@ export const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.price) || 0);
 // affichée par son code ISO plutôt que masquée derrière un mauvais symbole.
 const CURRENCY_SYMBOLS = { EUR: "€", CHF: "CHF", USD: "$", GBP: "£" };
 
-// Formate un montant avec la devise du document. Le défaut EUR ne sert que
-// pour les données historiques sans devise : tout appel avec un document doit
-// transmettre `doc.currency`.
+// Formate un montant avec la devise du document. Tout appel avec un document
+// doit transmettre `doc.currency` ; sans devise, le repli est celui de toute
+// l'application (utils/currency.js), jamais une devise propre à cet écran.
 export const money = (n, currency) => {
   const value = (typeof n === "number" && !isNaN(n) ? n : 0).toLocaleString("fr-FR");
-  const code = String(currency || "EUR").trim().toUpperCase();
+  const code = String(currency || FALLBACK_CURRENCY).trim().toUpperCase();
   return `${value} ${CURRENCY_SYMBOLS[code] || code}`;
 };
 

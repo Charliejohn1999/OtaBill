@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { accountCurrency } from "../utils/currency";
 import "../styles/currency-switch.css";
 
 // Indicateurs par devise. Sans choix de l'utilisateur, on montre la devise
@@ -8,7 +9,7 @@ export function FinancialCurrencyView({ View, ...props }) {
   const { summary, user = {}, devis = [], factures = [] } = props;
   const [selected, setSelected] = useState(null);
   const currencies = Object.keys(summary?.byCurrency || {});
-  const fallback = summary?.currency || user.defaultCurrency || "CHF";
+  const fallback = summary?.currency || accountCurrency(user);
   const busiest = useMemo(() => {
     const counts = {};
     for (const doc of [...devis, ...factures]) {

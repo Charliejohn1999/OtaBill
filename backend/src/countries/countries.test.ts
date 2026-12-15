@@ -330,3 +330,28 @@ test("QR-facture : une longueur refusée par la norme bloque l'émission en nomm
   // Un avoir n'a pas de partie paiement : rien à contrôler.
   assert.deepEqual(chPack.validateForIssue({ emitter: emitterCH, client: longName, lines: [{ label: "x" }], document: { ...document, kind: "CREDIT_NOTE" } }), []);
 });
+
+// Audit de décembre 2026, MET-04 : la devise d'un compte se déduit de son
+// pays, et l'euro n'est plus le repli d'un compte suisse.
+test("MET-04 an account's currency comes from its country when it has chosen none", async () => {
+  const { accountCurrency, countryCurrency } = await import("./index.js");
+
+  assert.equal(countryCurrency("CH"), "CHF");
+  assert.equal(countryCurrency("FR"), "EUR");
+  assert.equal(countryCurrency(), "CHF");
+  assert.equal(countryCurrency(null), "CHF");
+  assert.equal(countryCurrency("ZZ"), "CHF");
+
+  // Pas de devise choisie : celle du pays, jamais l'euro pour la Suisse.
+  assert.equal(accountCurrency({ defaultCurrency: null, countryCode: "CH" }), "CHF");
+  assert.equal(accountCurrency({ defaultCurrency: null, countryCode: "FR" }), "EUR");
+  assert.equal(accountCurrency({ defaultCurrency: "", countryCode: "CH" }), "CHF");
+  assert.equal(accountCurrency({ defaultCurrency: "XXX", countryCode: "FR" }), "EUR");
+  assert.equal(accountCurrency(null), "CHF");
+  assert.equal(accountCurrency(undefined), "CHF");
+
+  // Une devise choisie est respectée, quel que soit le pays.
+  assert.equal(accountCurrency({ defaultCurrency: "EUR", countryCode: "CH" }), "EUR");
+  assert.equal(accountCurrency({ defaultCurrency: "chf", countryCode: "FR" }), "CHF");
+  assert.equal(accountCurrency({ defaultCurrency: "USD", countryCode: "CH" }), "USD");
+});
