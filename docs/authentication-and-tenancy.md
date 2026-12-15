@@ -72,6 +72,56 @@ déclare cette adresse vérifiée. Deux cas (`linkGoogleIdentity`,
 
 Le titulaire qui voudra un mot de passe passe par « Mot de passe oublié ».
 
+## Administration : second facteur et journal
+
+Audit de décembre 2026, SEC-09. Le rôle `ADMIN` voit tous les comptes et peut
+en suspendre un : un mot de passe ou une session ne suffisent pas à l'exercer.
+
+- **Ce qui est protégé.** Toutes les routes `/api/admin/*` qui lisent ou
+  modifient des comptes (`requireAdminSecondFactor`, posé après
+  `requireAdmin`). Le reste du compte de l'administrateur (ses devis, ses
+  factures) s'ouvre comme pour tout le monde.
+- **Le second facteur.** Un code à six chiffres d'une application
+  d'authentification (TOTP, RFC 6238, `backend/src/domain/totp.ts`). Validé, il
+  ouvre l'administration pour **cette session** et pour **douze heures**
+  (`Session.adminVerifiedAt`). Une autre session du même compte doit donner
+  son propre code.
+- **Configuration.** À la première ouverture de l'administration : mot de
+  passe du compte, puis code QR (ou clé à saisir), puis un premier code. Dix
+  codes de secours à usage unique sont alors affichés une seule fois. Un
+  compte créé avec Google définit d'abord un mot de passe par « Mot de passe
+  oublié ».
+- **En base** (`AdminSecondFactor`) : le secret est chiffré (AES-256-GCM, clé
+  dérivée de `PUBLIC_LINK_SECRET`) et les codes de secours ne sont gardés que
+  sous forme d'empreinte. Changer `PUBLIC_LINK_SECRET` rend le secret
+  illisible : le second facteur est alors à réinitialiser (ci-dessous).
+- **Codes faux.** Un code ne sert qu'une fois (dernier pas de temps mémorisé).
+  Cinq codes faux ferment la saisie pendant une heure et préviennent
+  l'administrateur par e-mail ; une session déjà validée continue de
+  travailler.
+- **Changer de téléphone.** Bouton « Changer de téléphone » de
+  l'administration : mot de passe, retrait, nouvelle configuration.
+- **Téléphone et codes de secours perdus.** Sur le serveur uniquement, comme la
+  nomination d'un administrateur :
+
+  ```bash
+  docker compose exec backend node dist/scripts/resetAdminSecondFactor.js admin@exemple.ch
+  ```
+
+  (en développement : `npx tsx src/scripts/resetAdminSecondFactor.ts <email>`).
+- **Avis par e-mail** à l'administrateur : activation, retrait, saisie fermée.
+- **Réglage.** `ADMIN_SECOND_FACTOR` vaut `required` partout par défaut et
+  Compose le fixe à cette valeur. `off` n'est accepté qu'hors production, pour
+  le développement local ; en production le serveur refuse de démarrer.
+
+Le **journal de l'administration** (`AdminAuditLog`, lisible dans
+l'administration) garde une ligne par geste : compte consulté, suspendu,
+réactivé, administrateur nommé, et tout ce qui touche au second facteur
+(configuration, ouverture, code de secours utilisé, code faux, saisie fermée,
+retrait, réinitialisation depuis le serveur), avec l'adresse IP et le
+navigateur. Une action qui modifie des données écrit sa ligne dans la même
+transaction : pas d'action sans trace, pas de trace d'une action annulée.
+
 ## Jetons d'accès des applications connectées (MCP)
 
 Seule exception au « cookie de session uniquement » : `POST /mcp` accepte un

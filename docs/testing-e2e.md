@@ -27,7 +27,14 @@ lui en attribue un, et la facture émise n'affiche pas « Modifications non
 enregistrées ». Il couvre aussi une régression : sur un écran de 1280 px, la
 liste des factures était vide.
 
-Ces deux scénarios se connectent une seule fois, par l'écran, et font leurs
+`e2e/admin-second-factor.spec.js` rejoue la première ouverture de
+l'administration (SEC-09) avec un quatrième compte de la fixture, de rôle
+`ADMIN` : mot de passe seul, ni l'écran ni l'API ne montrent de compte ; puis
+mot de passe, code QR, code calculé comme le ferait une application
+d'authentification, codes de secours, et l'administration s'ouvre avec son
+journal.
+
+Ces scénarios se connectent une seule fois, par l'écran, et font leurs
 appels d'API avec la session du navigateur (`page.request`) : la limite de dix
 connexions par minute et par adresse IP s'applique aussi à la suite.
 

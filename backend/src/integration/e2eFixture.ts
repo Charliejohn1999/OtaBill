@@ -72,10 +72,23 @@ try {
     },
   });
 
+  // Administrateur sans second facteur : il le configure à l'écran.
+  const admin = await prisma.user.create({
+    data: {
+      ...common,
+      email: `admin-${runId}@e2e.test`,
+      name: "Administrateur E2E",
+      initials: "AD",
+      company: "OtaBill E2E Administration",
+      role: "ADMIN",
+    },
+  });
+
   console.log(JSON.stringify({
     owner: { id: owner.id, email: owner.email },
     outsider: { id: outsider.id, email: outsider.email },
     newcomer: { id: newcomer.id, email: newcomer.email },
+    admin: { id: admin.id, email: admin.email },
   }));
 } finally {
   await prisma.$disconnect();

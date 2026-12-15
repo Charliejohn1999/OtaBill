@@ -228,6 +228,17 @@ export function resolveMcpEnabled(env: NodeJS.ProcessEnv = process.env, environm
   return value === "1" || value === "true";
 }
 
+// Second facteur de l'administration (audit de décembre 2026, SEC-09) :
+// toujours exigé en production. Hors production, `ADMIN_SECOND_FACTOR=off`
+// l'écarte pour le développement local.
+export function resolveAdminSecondFactor(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const value = env.ADMIN_SECOND_FACTOR?.trim().toLowerCase();
+  if (!value || value === "required") return true;
+  if (value !== "off") throw new Error("ADMIN_SECOND_FACTOR must be 'required' or 'off'");
+  if (environment === "production") throw new Error("ADMIN_SECOND_FACTOR cannot be turned off in production");
+  return false;
+}
+
 function firstCorsOrigin(origin: string) {
   if (origin === "*") return "http://localhost:5173";
   return origin.split(",")[0]?.trim() || "http://localhost:5173";
@@ -305,6 +316,7 @@ export const config = {
   remindersWorkerEnabled: process.env.REMINDERS_WORKER_ENABLED === "1",
   remindersCron: process.env.REMINDERS_CRON ?? "0 * * * *",
   mcpEnabled: resolveMcpEnabled(),
+  adminSecondFactorRequired: resolveAdminSecondFactor(),
   mcpRateLimitMax: positiveIntegerEnvNumber("MCP_RATE_LIMIT_MAX", 120),
   googleClientId: process.env.GOOGLE_CLIENT_ID ?? "",
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",

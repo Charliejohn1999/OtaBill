@@ -6,7 +6,9 @@ import {
 import { StatCard, Card, Button, Input, Select, Badge } from "../design-system";
 import { EmptyState } from "../components/ListFoundations";
 import { DialogShell } from "../components/DialogShell";
+import { AdminSecondFactorGate, AdminSecurityBar } from "../components/AdminSecondFactor";
 import { api } from "../utils/api";
+import { auditActionIsAlert, auditActionLabel } from "../utils/adminAudit";
 
 const ADMIN_CSS_ID = "otb-admin-css";
 const ADMIN_CSS = `
@@ -79,8 +81,101 @@ function UsageCell({ usage }) {
   );
 }
 
+const AUDIT_LIMIT = 20;
+const auditMoment = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+// Journal de l'administration : qui a fait quoi, sur quel compte, et d'où.
+// `reloadKey` change après une action de cette page, pour la faire apparaître.
+function AuditLog({ reloadKey }) {
+  const [data, setData] = useState(null);
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    api.admin.auditLog({ page, limit: AUDIT_LIMIT })
+      .then((result) => { if (!cancelled) setData(result); })
+      .catch((err) => { if (!cancelled) setError(err.message || "Impossible de charger le journal."); });
+    return () => { cancelled = true; };
+  }, [page, reloadKey]);
+
+  const items = data?.items || [];
+  const totalPages = data?.totalPages || 0;
+
+  return (
+    <Card className="otb-alog">
+      <div className="otb-alog__head">
+        <h3 className="otb-alog__title">Journal de l'administration</h3>
+        {data && <span className="otb-alog__count">{data.total} ligne{data.total > 1 ? "s" : ""}</span>}
+      </div>
+      {error ? (
+        <div className="otb-admin__state">{error}</div>
+      ) : !data ? (
+        <div className="otb-admin__state">Chargement…</div>
+      ) : (
+        <div className="otb-admin__table-wrap">
+          <table className="otb-admin__table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Action</th>
+                <th>Compte visé</th>
+                <th className="otb-alog__optional">Administrateur</th>
+                <th className="otb-alog__optional">Adresse IP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => {
+                const alert = auditActionIsAlert(row.action);
+                return (
+                  <tr key={row.id}>
+                    <td className="otb-alog__date">{auditMoment.format(new Date(row.createdAt))}</td>
+                    <td>
+                      <span className={"otb-alog__action" + (alert ? " otb-alog__action--alert" : "")}>
+                        {alert && <span className="otb-alog__dot" aria-hidden="true" />}
+                        {auditActionLabel(row.action)}
+                      </span>
+                    </td>
+                    <td>{row.targetEmail || <span className="otb-admin__muted">—</span>}</td>
+                    <td className="otb-alog__optional">{row.adminEmail}</td>
+                    <td className="otb-alog__optional"><span className="otb-alog__mono">{row.metadata?.ip || "—"}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {totalPages > 1 && (
+        <div className="otb-admin__pager">
+          <span className="otb-admin__pager-info">Page {page} sur {totalPages}</span>
+          <div className="otb-admin__pager-controls">
+            <Button variant="ghost" size="sm" iconLeft={<ChevronLeft />} disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              Précédent
+            </Button>
+            <Button variant="ghost" size="sm" iconRight={<ChevronRight />} disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+              Suivant
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// L'administration ne s'affiche qu'une fois la double authentification
+// validée sur cette session (voir AdminSecondFactor.jsx).
 export function Admin({ user, toast }) {
   useAdminCss();
+  return (
+    <AdminSecondFactorGate user={user} toast={toast}>
+      {(security) => <AdminContent user={user} toast={toast} security={security} />}
+    </AdminSecondFactorGate>
+  );
+}
+
+function AdminContent({ user, toast, security }) {
 
   const [stats, setStats] = useState(null);
   const [data, setData] = useState(null);
@@ -92,6 +187,8 @@ export function Admin({ user, toast }) {
   const [error, setError] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [acting, setActing] = useState(false);
+  const [auditKey, setAuditKey] = useState(0);
+  const refreshSecurity = security.refresh;
 
   const debounceRef = useRef(null);
 
@@ -106,11 +203,17 @@ export function Admin({ user, toast }) {
       setStats(s);
       setData(u);
     } catch (err) {
+      // Validation échue (douze heures) pendant que la page était ouverte :
+      // on revient à la saisie du code.
+      if (String(err.code || "").startsWith("ADMIN_SECOND_FACTOR")) {
+        refreshSecurity();
+        return;
+      }
       setError(err.message || "Impossible de charger les données d'administration.");
     } finally {
       setLoading(false);
     }
-  }, [page, search, status]);
+  }, [page, search, status, refreshSecurity]);
 
   // La page ne charge ses données que lorsqu'elle est affichée (montée).
   useEffect(() => { load(); }, [load]);
@@ -146,8 +249,14 @@ export function Admin({ user, toast }) {
           : `Compte de ${confirm.name} réactivé`,
       );
       setConfirm(null);
+      setAuditKey((key) => key + 1);
       await load();
     } catch (err) {
+      if (String(err.code || "").startsWith("ADMIN_SECOND_FACTOR")) {
+        setConfirm(null);
+        refreshSecurity();
+        return;
+      }
       toast("Erreur : " + (err.message || "Action impossible"));
     } finally {
       setActing(false);
@@ -315,6 +424,9 @@ export function Admin({ user, toast }) {
           </div>
         )}
       </Card>
+
+      <AuditLog reloadKey={auditKey} />
+      <AdminSecurityBar security={security} toast={toast} />
 
       {confirm && (
         <DialogShell

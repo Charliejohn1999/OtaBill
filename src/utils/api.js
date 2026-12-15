@@ -490,6 +490,21 @@ export const api = {
     user: (id) => request(`/admin/users/${id}`),
     updateUserStatus: (id, status) =>
       request(`/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+    auditLog: (params = {}) => {
+      const query = new URLSearchParams();
+      if (params.page) query.set("page", String(params.page));
+      if (params.limit) query.set("limit", String(params.limit));
+      const qs = query.toString();
+      return request("/admin/audit-log" + (qs ? "?" + qs : ""));
+    },
+    // Second facteur de l'administration (code d'une application d'authentification).
+    secondFactor: {
+      status: () => request("/admin/second-factor"),
+      setup: (password) => request("/admin/second-factor/setup", { method: "POST", body: JSON.stringify({ password }) }),
+      enable: (code) => request("/admin/second-factor/enable", { method: "POST", body: JSON.stringify({ code }) }),
+      verify: (code) => request("/admin/second-factor/verify", { method: "POST", body: JSON.stringify({ code }) }),
+      remove: (password) => request("/admin/second-factor", { method: "DELETE", body: JSON.stringify({ password }) }),
+    },
   },
 
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),

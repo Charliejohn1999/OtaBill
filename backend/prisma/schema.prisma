@@ -97,6 +97,7 @@ model User {
   aiDrafts               AiDraft[]
   aiConversations        AiConversation[]
   adminAuditLogs         AdminAuditLog[]          @relation("AdminAuditLogAdmin")
+  adminSecondFactor      AdminSecondFactor?
   identities             UserIdentity[]
   passwordResets         PasswordResetToken[]
   sessions               Session[]
@@ -142,9 +143,30 @@ model Session {
   ip        String?
   userAgent String?
   createdAt DateTime  @default(now())
+  // Second facteur de l'administration validé sur cette session (audit de
+  // décembre 2026, SEC-09). Vaut douze heures, pour cette session seulement.
+  adminVerifiedAt DateTime?
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// Second facteur du rôle administrateur (audit de décembre 2026, SEC-09) :
+// code à usage unique d'une application d'authentification (TOTP). Le secret
+// est chiffré avec une clé dérivée du secret du serveur ; les codes de
+// secours ne sont gardés que sous forme d'empreinte. `enabledAt` reste vide
+// tant que le premier code n'a pas été validé.
+model AdminSecondFactor {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secretCipher   String
+  enabledAt      DateTime?
+  lastStep       Int?
+  recoveryHashes String[]  @default([])
+  failedCount    Int       @default(0)
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
 
 // Échecs de connexion par adresse e-mail (audit de décembre 2026, SEC-02).

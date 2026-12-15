@@ -108,6 +108,12 @@ Le frontend reçoit `VITE_SENTRY_DSN` et la version immuable au **build**. Le DS
 n'est pas un secret, mais le projet Sentry doit restreindre les membres et sa
 rétention. Aucun replay de session ni enregistrement de corps n'est activé.
 
+Le journal de l'administration (qui a consulté ou suspendu quel compte, codes
+faux sur le second facteur) se lit dans l'administration elle-même ; il est
+décrit dans [authentication-and-tenancy.md](authentication-and-tenancy.md).
+Une ligne « Saisie fermée après cinq codes erronés » que l'administrateur ne
+reconnaît pas signifie qu'un tiers connaît son mot de passe : le changer.
+
 ## Triage
 
 1. relever version, heure, route-template, status class et `X-Request-Id` ;

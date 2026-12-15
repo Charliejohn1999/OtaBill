@@ -51,6 +51,8 @@ proportionnalité : [Code des obligations, art. 958f](https://www.fedlex.admin.c
 | Session, reset et vérification expirés | retirés sept jours après leur fin par le ménage périodique |
 | Application connectée (jetons, codes, autorisation révoquée) | jetons et codes périmés : un jour ; autorisation révoquée ou arrivée à son âge maximal : 30 jours |
 | Conversation Otarie supprimée par l'utilisateur | masquée tout de suite, effacée avec ses messages 30 jours plus tard (ménage périodique) |
+| Journal de l'administration (`AdminAuditLog` : action, compte visé, adresse IP, navigateur) | conservé tant que le compte de l'administrateur existe : c'est la trace des accès aux comptes des clients |
+| Second facteur de l'administration | secret chiffré et empreintes des codes de secours, retirés avec le second facteur ou le compte |
 | Compteurs d'usage par compte | 2 jours pour les fenêtres courtes, 400 jours pour les jours et les mois (ménage périodique) |
 | Logs/Sentry/SBOM | durée minimale définie chez chaque fournisseur ; aucun corps, token ou PII par défaut |
 | Backup | la suppression logique n'est définitive qu'après expiration des sauvegardes documentée dans la notice |

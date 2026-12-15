@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveAiLimits, resolveAttachmentStorageBackend, resolveCommercialEmailAddress, resolveCorsOrigin, resolveEmailFrom, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
+import { resolveAdminSecondFactor, resolveAiLimits, resolveAttachmentStorageBackend, resolveCommercialEmailAddress, resolveCorsOrigin, resolveEmailFrom, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -145,4 +145,13 @@ test("the commercial sender follows the system sender's domain and is never a te
   assert.equal(resolveCommercialEmailAddress("OtaBill <no-reply@mail.otabill.com>", { COMMERCIAL_EMAIL_ADDRESS: "" }, "production"), "documents@mail.otabill.com");
   assert.equal(resolveCommercialEmailAddress("x@a.ch", { COMMERCIAL_EMAIL_ADDRESS: "devis@b.ch" }, "production"), "devis@b.ch");
   assert.throws(() => resolveCommercialEmailAddress("x@a.ch", { COMMERCIAL_EMAIL_ADDRESS: "onboarding@resend.dev" }, "production"), /COMMERCIAL_EMAIL_ADDRESS/);
+});
+
+test("SEC-09 the admin second factor is always required in production", () => {
+  assert.equal(resolveAdminSecondFactor({}, "production"), true);
+  assert.equal(resolveAdminSecondFactor({}, "development"), true);
+  assert.equal(resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: "required" }, "production"), true);
+  assert.equal(resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: " OFF " }, "development"), false);
+  assert.throws(() => resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: "off" }, "production"), /cannot be turned off in production/);
+  assert.throws(() => resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: "maybe" }, "development"));
 });
