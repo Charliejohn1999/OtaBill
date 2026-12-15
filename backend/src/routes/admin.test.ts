@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { usageCounterFake } from "../testing/usageCounterFake.js";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
@@ -28,7 +29,7 @@ async function withApp(app: FastifyInstance, run: (app: FastifyInstance) => Prom
 
 async function buildAdminApp(prisma: any, userId = "admin-1") {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", { usageCounter: usageCounterFake(), ...prisma });
   app.addHook("onRequest", async (request) => {
     (request as any).user = { userId };
   });

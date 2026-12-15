@@ -185,6 +185,14 @@ modèle.
 - Limites : 4 000 caractères par message, 40 messages utilisateur par
   conversation, 8 allers-retours d'outils par réponse, 16 000 jetons de sortie,
   `AI_RATE_LIMIT_MAX` envois par minute et par tenant.
+- Budget par compte (audit de décembre 2026, IA-02) : `AI_CHAT_DAILY_LIMIT`
+  messages par jour (150), `AI_CHAT_MONTHLY_LIMIT` par mois (2 000) et un
+  budget mensuel estimé `AI_CHAT_MONTHLY_BUDGET_USD` (50 dollars). Au-delà,
+  Otarie répond par une phrase qui dit quand la limite repart ; le reste
+  d'OtaBill n'est pas touché. Les jetons et le coût estimé de chaque message
+  sont comptés à partir de l'usage renvoyé par le fournisseur, que le tour
+  réussisse ou non. Détail, alerte et suivi : `docs/observability.md`,
+  « Plafonds d'usage par compte ».
 
 ## Générateur de brief (Ollama)
 

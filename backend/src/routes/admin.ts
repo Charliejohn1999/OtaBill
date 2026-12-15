@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { notFound } from "../utils/http.js";
 import { requireAdmin } from "../utils/requireAdmin.js";
+import { usageSummaries, type UsageSummary } from "../services/usage.js";
 
 type IdParams = { id: string };
 type UsersQuery = { page?: number; limit?: number; search?: string; status?: "ACTIVE" | "SUSPENDED" };
@@ -46,8 +47,11 @@ const userListSelect = {
   },
 } as const;
 
-function mapUserRow(row: any) {
+// `usage` : consommation du jour et du mois (e-mails, Otarie, recherches
+// web), pour repérer un compte qui s'emballe et suivre le coût de l'IA.
+function mapUserRow(row: any, usage?: UsageSummary) {
   return {
+    ...(usage ? { usage } : {}),
     id: row.id,
     email: row.email,
     name: row.name,
@@ -123,8 +127,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }),
     ]);
 
+    const usage = await usageSummaries(app.prisma, rows.map((row) => row.id), new Date());
     return {
-      items: rows.map(mapUserRow),
+      items: rows.map((row) => mapUserRow(row, usage.get(row.id))),
       page,
       limit,
       total,
@@ -153,8 +158,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       }),
     ]);
 
+    const usage = await usageSummaries(app.prisma, [user.id], new Date());
     return {
-      ...mapUserRow(user),
+      ...mapUserRow(user, usage.get(user.id)),
       updatedAt: user.updatedAt,
       activity: {
         lastDevisAt: lastDevis?.createdAt || null,

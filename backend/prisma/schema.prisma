@@ -107,6 +107,7 @@ model User {
   documentCounters       DocumentCounter[]
   oauthGrants            OAuthGrant[]
   oauthCodes             OAuthAuthorizationCode[]
+  usageCounters          UsageCounter[]
 
   @@index([role])
   @@index([status])
@@ -184,6 +185,34 @@ model PasswordResetToken {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+}
+
+// Compteurs d'usage par compte (audit de décembre 2026, SEC-03, IA-02,
+// IA-03) : e-mails envoyés, messages d'Otarie, recherches web, écritures par
+// connexion MCP. Une ligne par compte, type, portée et période. `period` est
+// un jour (« 2026-12-15 », heure suisse), un mois (« 2026-12 ») ou une
+// fenêtre de dix minutes (« w:2984217 »). Les jetons et le coût estimé ne
+// servent qu'aux messages d'Otarie.
+model UsageCounter {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind         String
+  // Vide pour le compte entier, sinon l'identifiant de la connexion MCP.
+  scope        String    @default("")
+  period       String
+  count        Int       @default(0)
+  inputTokens  BigInt    @default(0)
+  outputTokens BigInt    @default(0)
+  // Coût estimé, en millionièmes de dollar.
+  costMicros   BigInt    @default(0)
+  // Premier refus de la période : l'alerte ne part qu'une fois.
+  alertedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, kind, scope, period])
+  @@index([updatedAt])
 }
 
 model AdminAuditLog {

@@ -52,6 +52,24 @@ Les statuts sont :
 | `failed` | provider a explicitement refusé | corriger la cause puis rejouer la même clé |
 | `unknown` | résultat ambigu après timeout/réseau | réconcilier, ne pas renvoyer aveuglément |
 
+## Destinataire et plafond quotidien
+
+Audit de décembre 2026 (SEC-03).
+
+- **Destinataire.** Un document part à l'adresse de la fiche du client. Une
+  autre adresse (champ « Destinataire » de la fenêtre d'envoi) est refusée
+  tant que la requête ne porte pas `confirmRecipient: true` (HTTP 409,
+  `RECIPIENT_NOT_CONFIRMED`). La fenêtre d'envoi affiche alors l'adresse de
+  la fiche sous le champ et son bouton devient « Envoyer à cette adresse » :
+  l'utilisateur ne peut pas écrire à une autre adresse sans l'avoir vu. Les
+  relances automatiques et l'envoi depuis l'aperçu MCP n'utilisent que
+  l'adresse de la fiche.
+- **Plafond.** `EMAIL_DAILY_LIMIT` e-mails de documents par compte et par
+  jour (100 par défaut, relances comprises). Le contrôle se fait avant de
+  dater un devis ou de rendre son PDF : un envoi refusé ne laisse aucune
+  trace sur le document. Voir `docs/observability.md`, « Plafonds d'usage par
+  compte ».
+
 ## Liens publics versionnés
 
 Chaque intention d'envoi crée un lien HMAC déterministe et stocke uniquement

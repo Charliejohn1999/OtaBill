@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { usageCounterFake } from "../testing/usageCounterFake.js";
 import Fastify from "fastify";
 import { clientRoutes } from "./clients.js";
 import { brandWords, decodeUploadedLogo, findClientLogo, guessDomains, iconLinksFromHtml, imageWidth, logoDomainFromEmail, overrideLogoHttp, overrideSiteSearch, pageMatchesName, sniffImage } from "../services/clientLogo.js";
@@ -30,6 +31,7 @@ function fakePrisma(clients: Record<string, any>) {
   const logos = new Map<string, { clientId: string; mime: string; data: Uint8Array }>();
   const prisma: any = {
     logos,
+    usageCounter: usageCounterFake(),
     client: {
       findFirst: async ({ where }: any) => {
         const client = clients[where.id];

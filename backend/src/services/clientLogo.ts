@@ -397,7 +397,12 @@ function firstSite(candidates: Candidate[], needLogo: boolean): Promise<SiteResu
 // La chaîne complète : site renseigné, domaine de l'email, domaines déduits
 // du nom (vérifiés contre la page), puis recherche web si elle est activée.
 // `needLogo` passe au domaine suivant quand le site trouvé n'a aucune icône.
-export async function findClientSite(subject: LogoSubject, needLogo = false): Promise<FoundSite | null> {
+// `allowSearch` : appelé juste avant d'interroger le moteur de recherche,
+// seule étape payante. Un refus (plafond du compte atteint) laisse la
+// recherche se finir avec les seuls domaines déduits du nom.
+export type SiteLookupOptions = { allowSearch?: () => Promise<boolean> };
+
+export async function findClientSite(subject: LogoSubject, needLogo = false, options: SiteLookupOptions = {}): Promise<FoundSite | null> {
   const name = subject.companyName || subject.name || "";
   const known = [...new Set([hostFromWebsite(subject.website), logoDomainFromEmail(subject.email)].filter((host): host is string => Boolean(host)))];
   const guessed = guessDomains(name, subject.country).filter((domain) => !known.includes(domain));
@@ -414,7 +419,8 @@ export async function findClientSite(subject: LogoSubject, needLogo = false): Pr
     const settled = quick ?? await direct;
     if (settled.found || settled.withoutLogo || !siteSearchEnabled()) return settled.found ?? (needLogo ? null : settled.withoutLogo);
   }
-  const searched = searchedDomains(name, countryCode(subject.country)).then((domains) => firstSite(
+  const allowed = options.allowSearch ? await options.allowSearch().catch(() => false) : true;
+  const searched = (allowed ? searchedDomains(name, countryCode(subject.country)) : Promise.resolve([])).then((domains) => firstSite(
     domains.filter((domain) => !known.includes(domain) && !guessed.includes(domain))
       .map((domain) => ({ domain, accepts: (html: string) => searchResultMatches(html, name, domain) })),
     needLogo,
@@ -431,8 +437,8 @@ export async function findClientSite(subject: LogoSubject, needLogo = false): Pr
   return fromName.found ?? fromSearch.found ?? (needLogo ? null : fromName.withoutLogo ?? fromSearch.withoutLogo);
 }
 
-export async function findClientLogo(subject: LogoSubject): Promise<FoundLogo | null> {
-  const site = await findClientSite(subject, true);
+export async function findClientLogo(subject: LogoSubject, options: SiteLookupOptions = {}): Promise<FoundLogo | null> {
+  const site = await findClientSite(subject, true, options);
   return site?.logo ? { ...site.logo, domain: site.domain } : null;
 }
 

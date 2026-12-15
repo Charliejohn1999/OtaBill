@@ -77,12 +77,15 @@ type StreamState = {
   calls: Map<number, { id: string; name: string; arguments: string }>;
   finishReason: string | null;
   model: string;
+  // Dernier fragment du flux (stream_options.include_usage).
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_cache_hit_tokens?: number };
 };
 
 // Applique un fragment de flux OpenAI (choices[0].delta) à l'état courant.
 export function applyChunk(state: StreamState, chunk: unknown, onText: (delta: string) => void) {
-  const data = chunk as { model?: string; choices?: Array<{ delta?: { content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }> };
+  const data = chunk as { model?: string; usage?: StreamState["usage"] | null; choices?: Array<{ delta?: { content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }> };
   if (data.model) state.model = data.model;
+  if (data.usage) state.usage = data.usage;
   const choice = data.choices?.[0];
   if (!choice) return;
   const delta = choice.delta ?? {};
@@ -127,7 +130,13 @@ export function toMessage(state: StreamState): Anthropic.Beta.BetaMessage {
     // Un appel d'outil complet n'est exécuté que si le flux s'est bien terminé.
     stop_reason: hasTools && stop === "end_turn" ? "tool_use" : stop,
     stop_sequence: null,
-    usage: {},
+    // Même forme que l'API Messages : les jetons lus en cache sont comptés à
+    // part des jetons d'entrée facturés plein tarif.
+    usage: state.usage ? {
+      input_tokens: Math.max(0, (state.usage.prompt_tokens ?? 0) - (state.usage.prompt_cache_hit_tokens ?? 0)),
+      cache_read_input_tokens: state.usage.prompt_cache_hit_tokens ?? 0,
+      output_tokens: state.usage.completion_tokens ?? 0,
+    } : {},
   } as unknown as Anthropic.Beta.BetaMessage;
 }
 
@@ -154,6 +163,7 @@ export function deepseekTurn(options: { apiKey: string; baseUrl: string; timeout
           tools: toOpenAiTools(request.tools),
           tool_choice: "auto",
           stream: true,
+          stream_options: { include_usage: true },
           max_tokens: 8000,
           temperature: 0.3,
         }),

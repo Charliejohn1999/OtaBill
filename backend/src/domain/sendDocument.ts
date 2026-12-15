@@ -4,6 +4,8 @@ import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEma
 import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
 import { recordDocumentEvent } from "./documentEvents.js";
 import { documentPdfFilename } from "./documentFile.js";
+import { config } from "../config.js";
+import { dayPeriod, noteQuotaReached, takeUsage, usageCount, type UsageKey } from "../services/usage.js";
 import { createHash } from "node:crypto";
 
 // Envoi d'un document par email : réservation outbox avant réseau, PDF/lien
@@ -11,9 +13,65 @@ import { createHash } from "node:crypto";
 // reste clair en cas d'échec (délivrabilité, domaine non vérifié…).
 
 export class SendDocumentError extends Error {
-  constructor(message: string, public readonly statusCode = 400) {
+  // `code` : motif stable, lu par l'écran d'envoi (RECIPIENT_NOT_CONFIRMED,
+  // EMAIL_DAILY_LIMIT).
+  constructor(message: string, public readonly statusCode = 400, public readonly code?: string) {
     super(message);
     this.name = "SendDocumentError";
+  }
+}
+
+// Réponse HTTP d'un refus d'envoi, partagée par les routes.
+export function sendErrorBody(error: SendDocumentError) {
+  return error.code ? { error: error.message, code: error.code } : { error: error.message };
+}
+
+// Plafond quotidien d'e-mails de documents par compte (audit de décembre
+// 2026, SEC-03). Ces e-mails partent du domaine de la plateforme vers des
+// adresses choisies par le compte : sans plafond, un compte compromis pouvait
+// en envoyer autant qu'il voulait et abîmer la réputation du domaine pour
+// tous. Relances automatiques comprises.
+class EmailQuotaReached extends Error {}
+
+export function emailQuotaMessage(limit: number) {
+  return `La limite de ${limit} e-mail${limit > 1 ? "s" : ""} par jour est atteinte pour ce compte. Les envois reprennent demain.`;
+}
+
+const sameAddress = (a: string | null | undefined, b: string | null | undefined) =>
+  (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+
+// Un document part à l'adresse de la fiche du client. Une autre adresse
+// demande une confirmation explicite : une faute de frappe, ou un appel
+// d'API détourné, n'envoie pas la facture d'un client à un inconnu
+// (audit de décembre 2026, SEC-03).
+function assertRecipientConfirmed(to: string, client: { email?: string | null }, body?: { confirmRecipient?: boolean } | null) {
+  if (sameAddress(to, client.email) || body?.confirmRecipient === true) return;
+  const known = (client.email || "").trim();
+  throw new SendDocumentError(
+    known
+      ? `L'adresse ${to} n'est pas celle de la fiche du client (${known}). Confirme l'envoi à cette adresse.`
+      : `Ce client n'a pas d'adresse sur sa fiche. Confirme l'envoi à ${to}.`,
+    409,
+    "RECIPIENT_NOT_CONFIRMED",
+  );
+}
+
+// Contrôles sans effet, à faire avant de dater un devis ou de rendre un PDF :
+// destinataire confirmé, plafond du jour non atteint. `sendDocumentEmail`
+// les refait au moment de réserver l'e-mail, c'est lui qui fait foi.
+export async function assertSendAllowed(
+  prisma: any,
+  userId: string,
+  client: { email?: string | null },
+  body?: { to?: string | null; confirmRecipient?: boolean } | null,
+  now = new Date(),
+) {
+  const to = (body?.to || client.email || "").trim();
+  if (to && EMAIL_RE.test(to)) assertRecipientConfirmed(to, client, body);
+  const key: UsageKey = { userId, kind: "email", period: dayPeriod(now) };
+  if (config.emailDailyLimit > 0 && (await usageCount(prisma, key)) >= config.emailDailyLimit) {
+    await noteQuotaReached(prisma, key, config.emailDailyLimit);
+    throw new SendDocumentError(emailQuotaMessage(config.emailDailyLimit), 429, "EMAIL_DAILY_LIMIT");
   }
 }
 
@@ -24,8 +82,11 @@ type SendInput = {
   emitter: EmailIdentitySource & { defaultCurrency?: string | null };
   client: { name?: string | null; contact?: string | null; email?: string | null };
   pdf?: Buffer;
-  body?: { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+  // `confirmRecipient` : l'utilisateur a vu que l'adresse saisie n'est pas
+  // celle de la fiche du client et confirme l'envoi.
+  body?: { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean; confirmRecipient?: boolean };
   idempotencyKey: string;
+  now?: Date;
   // Lien vers la page publique du document, ajouté au corps de l'email.
   publicUrl?: string | null;
   reminderLease?: { id: string; status: string; updatedAt: Date };
@@ -58,6 +119,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
   if (!EMAIL_RE.test(to)) {
     throw new SendDocumentError("Adresse email du destinataire invalide.");
   }
+  assertRecipientConfirmed(to, client, input.body);
 
   const subject = (input.body?.subject || "").trim() || defaultEmailSubject(docType, doc, emitter);
   const baseText = (input.body?.message || "").trim() || defaultEmailBody(docType, doc, emitter, client);
@@ -96,9 +158,13 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     bodyText: text,
   };
 
+  const quotaKey: UsageKey = { userId, kind: "email", period: dayPeriod(input.now ?? new Date()) };
   let record: any;
   try {
     record = await prisma.$transaction(async (tx: any) => {
+      // L'unité est prise dans la transaction qui réserve l'e-mail : un
+      // rejeu de la même intention (clé déjà connue) l'annule et ne compte pas.
+      if (!(await takeUsage(tx, quotaKey, config.emailDailyLimit))) throw new EmailQuotaReached();
       let publicAccessId: string | null = null;
       if (input.publicAccess) {
         const access = await tx.publicDocumentAccess.upsert({
@@ -123,6 +189,10 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
       });
     });
   } catch (error) {
+    if (error instanceof EmailQuotaReached) {
+      await noteQuotaReached(prisma, quotaKey, config.emailDailyLimit);
+      throw new SendDocumentError(emailQuotaMessage(config.emailDailyLimit), 429, "EMAIL_DAILY_LIMIT");
+    }
     if (!isUniqueViolation(error)) throw error;
     record = await prisma.emailMessage.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },

@@ -8,6 +8,7 @@ import { anthropicTurn, OtarieTruncatedError, runOtarieTurn, type ChatEvent, typ
 import type { OtarieProposal } from "../services/otarie/tools.js";
 import { minimizeChatMessage } from "../services/aiPrivacy.js";
 import { deepseekTurn, OtarieProviderError } from "../services/otarie/deepseek.js";
+import { addModelUsage, aiBudgetSpent, emptyModelUsage, estimateCostMicros, modelPrice, modelUsageOf, recordAiUsage, takeQuota } from "../services/usage.js";
 
 // Conversations avec Otarie IA. L'historique envoyé au modèle est celui des
 // lignes AiMessage (rôles user / assistant), rejoué dans l'ordre exact ; les
@@ -18,6 +19,14 @@ type ChatBody = { conversationId?: string; message: string };
 type StoredMessage = { role: string; content: Prisma.JsonValue };
 
 const MAX_USER_TURNS = 40;
+
+// Plafonds d'Otarie par compte (audit de décembre 2026, IA-02). Blocage
+// doux : le message dit quand la limite repart, rien d'autre n'est bloqué.
+export const AI_QUOTA_MESSAGES = {
+  day: (limit: number) => `Tu as atteint la limite de ${limit} message${limit > 1 ? "s" : ""} par jour avec Otarie. Elle repart demain.`,
+  month: (limit: number) => `Tu as atteint la limite de ${limit} message${limit > 1 ? "s" : ""} par mois avec Otarie. Elle repart le 1er du mois prochain.`,
+  budget: "Le budget mensuel d'Otarie est atteint pour ce compte. Il repart le 1er du mois prochain.",
+};
 
 let turnOverride: ModelTurn | null = null;
 let defaultTurn: ModelTurn | null = null;
@@ -151,6 +160,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       })
       : null;
     if (request.body.conversationId && !conversation) return reply.code(404).send({ error: "Conversation introuvable" });
+    const createdHere = !conversation;
     if (!conversation) {
       const created = await app.prisma.aiConversation.create({
         data: { userId, title: userText.replace(/\s+/g, " ").slice(0, 60) },
@@ -184,6 +194,27 @@ export function registerAiChatRoutes(app: FastifyInstance) {
         .map((row) => ({ role: row.role as "user" | "assistant", content: row.content as unknown as Anthropic.Beta.BetaContentBlockParam[] }));
       const nextSeq = (conversation.messages.at(-1)?.seq ?? -1) + 1;
 
+      // Budget du mois (coût estimé), puis nombre de messages du jour et du
+      // mois. L'unité est prise ici, une fois le tour certain de démarrer.
+      const quotaNow = new Date();
+      // Un message refusé ne laisse pas de conversation vide dans la liste.
+      const dropIfNew = async () => {
+        if (createdHere) await app.prisma.aiConversation.deleteMany({ where: { id: conversationId, userId, turnToken } });
+      };
+      if (await aiBudgetSpent(app.prisma, userId, quotaNow, config.aiChatMonthlyBudgetUsd)) {
+        request.log.warn({ userId, budgetUsd: config.aiChatMonthlyBudgetUsd }, "Otarie monthly budget spent");
+        await dropIfNew();
+        return reply.code(429).send({ error: AI_QUOTA_MESSAGES.budget, code: "AI_MONTHLY_BUDGET" });
+      }
+      const quota = await takeQuota(app.prisma, { userId, kind: "ai_chat" }, { day: config.aiChatDailyLimit, month: config.aiChatMonthlyLimit }, quotaNow, request.log);
+      if (!quota.allowed) {
+        await dropIfNew();
+        return reply.code(429).send({
+          error: AI_QUOTA_MESSAGES[quota.window](quota.limit),
+          code: quota.window === "day" ? "AI_DAILY_LIMIT" : "AI_MONTHLY_LIMIT",
+        });
+      }
+
       // Le flux SSE est écrit directement : on reprend les en-têtes déjà posés
       // (CORS, sécurité) et on désactive la mise en tampon de Nginx.
       reply.hijack();
@@ -210,6 +241,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       const heartbeat = setInterval(() => { if (!reply.raw.writableEnded) reply.raw.write(": ping\n\n"); }, 15_000);
 
       send({ type: "conversation", id: conversation.id, title: conversation.title });
+      const spent = emptyModelUsage();
       try {
         const currency = accountCurrency(user);
         const result = await runOtarieTurn({
@@ -222,6 +254,7 @@ export function registerAiChatRoutes(app: FastifyInstance) {
           turn,
           emit: send,
           signal: abort.signal,
+          onUsage: (usage) => addModelUsage(spent, modelUsageOf(usage)),
         });
         const rows: Array<{ conversationId: string; seq: number; role: string; content: Prisma.InputJsonValue }> = result.appended.map((message, index) => ({
           conversationId,
@@ -252,6 +285,12 @@ export function registerAiChatRoutes(app: FastifyInstance) {
       } finally {
         clearTimeout(deadline);
         clearInterval(heartbeat);
+        // Jetons et coût estimé du tour, réussi ou non : ce qui a été
+        // consommé chez le fournisseur est débité du mois du compte.
+        const price = modelPrice(config.aiChatModel, { input: config.aiChatPriceInputUsdPerMTok, output: config.aiChatPriceOutputUsdPerMTok });
+        await recordAiUsage(app.prisma, userId, quotaNow, spent, estimateCostMicros(spent, price)).catch((error) => {
+          request.log.error({ err: error instanceof Error ? error.message : "unknown" }, "Otarie usage not recorded");
+        });
       }
     } finally {
       try {

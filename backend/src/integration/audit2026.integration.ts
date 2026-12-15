@@ -42,7 +42,7 @@ before(async () => {
     iban: "CH9300762011623852957",
   } });
   userId = user.id;
-  clientId = (await prisma.client.create({ data: { userId, name: "Client audit", addressLine1: "Rue du Test 2", postalCode: "1200", city: "Genève", country: "CH" } })).id;
+  clientId = (await prisma.client.create({ data: { userId, name: "Client audit", email: "client@example.test", addressLine1: "Rue du Test 2", postalCode: "1200", city: "Genève", country: "CH" } })).id;
   await prisma.session.create({ data: { userId, tokenHash: hashSessionToken(token), expiresAt: new Date(Date.now() + 3_600_000) } });
   app = buildApp(); await app.ready();
 });
@@ -1008,7 +1008,7 @@ test("MAIL-01 a bounced e-mail marks the document as not delivered in lists and 
   // rejoue plus tard le rejet du premier e-mail.
   const resent = await inject({
     method: "POST", url: `/api/devis/${quote.id}/send`, headers: { "idempotency-key": `mail01-second-${runId}` },
-    payload: { to: "bonne.adresse@example.test" },
+    payload: { to: "bonne.adresse@example.test", confirmRecipient: true },
   });
   assert.equal(resent.statusCode, 200, resent.body);
   assert.equal(resent.json().email.status, "sent");
@@ -1027,7 +1027,7 @@ test("MAIL-01 a bounced e-mail marks the document as not delivered in lists and 
   assert.equal((await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` })).statusCode, 200);
   const invoiceSent = await inject({
     method: "POST", url: `/api/factures/${draft.id}/send`, headers: { "idempotency-key": `mail01-invoice-${runId}` },
-    payload: { to: "compta@example.test" },
+    payload: { to: "compta@example.test", confirmRecipient: true },
   });
   assert.equal(invoiceSent.statusCode, 200, invoiceSent.body);
   assert.equal(invoiceSent.json().facture.deliveryIssue, null);

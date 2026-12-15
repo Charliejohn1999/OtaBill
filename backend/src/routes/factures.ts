@@ -3,7 +3,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { invoiceDisplayStatusWhere } from "../domain/followUp.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
-import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
+import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError, sendErrorBody } from "../domain/sendDocument.js";
 import { deliverySelection } from "../domain/deliveryIssue.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { uniqueConstraintFields } from "../utils/documentNumbers.js";
@@ -194,7 +194,7 @@ const avoirBodySchema = {
   },
 };
 
-type SendBody = { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+type SendBody = { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean; confirmRecipient?: boolean };
 
 const sendBodySchema = {
   type: "object",
@@ -204,6 +204,7 @@ const sendBodySchema = {
     subject: { type: ["string", "null"], maxLength: 300 },
     message: { type: ["string", "null"], maxLength: 10000 },
     ccSelf: { type: "boolean" },
+    confirmRecipient: { type: "boolean" },
   },
 };
 
@@ -802,7 +803,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     try {
       idempotencyKey = parseEmailIdempotencyKey(request.headers["idempotency-key"]);
     } catch (error) {
-      if (error instanceof SendDocumentError) return reply.code(error.statusCode).send({ error: error.message });
+      if (error instanceof SendDocumentError) return reply.code(error.statusCode).send(sendErrorBody(error));
       throw error;
     }
 
@@ -818,7 +819,7 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         return reply.code(500).send({ error: error.message });
       }
       if (error instanceof SendDocumentError) {
-        return reply.code(error.statusCode).send({ error: error.message });
+        return reply.code(error.statusCode).send(sendErrorBody(error));
       }
       return prismaError(reply, error);
     }

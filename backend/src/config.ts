@@ -158,6 +158,37 @@ export function resolveAiChat(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
+// Plafonds d'usage par compte (audit de décembre 2026, SEC-03, IA-02). Zéro
+// retire un plafond ; le compteur continue de compter.
+export function resolveUsageLimits(env: NodeJS.ProcessEnv = process.env) {
+  const whole = (name: string, fallback: number) => {
+    const raw = env[name]?.trim();
+    const value = Number(raw);
+    return raw && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+  };
+  const amount = (name: string) => {
+    const raw = env[name]?.trim();
+    const value = Number(raw);
+    return raw && Number.isFinite(value) && value >= 0 ? value : undefined;
+  };
+  return {
+    // E-mails de documents (envois, relances) par compte et par jour.
+    emailDailyLimit: whole("EMAIL_DAILY_LIMIT", 100),
+    // Messages envoyés à Otarie IA (fournisseur hébergé, facturé au jeton).
+    aiChatDailyLimit: whole("AI_CHAT_DAILY_LIMIT", 150),
+    aiChatMonthlyLimit: whole("AI_CHAT_MONTHLY_LIMIT", 2000),
+    // Budget mensuel estimé par compte, en dollars.
+    aiChatMonthlyBudgetUsd: amount("AI_CHAT_MONTHLY_BUDGET_USD") ?? 50,
+    aiChatPriceInputUsdPerMTok: amount("AI_CHAT_PRICE_INPUT_USD_PER_MTOK"),
+    aiChatPriceOutputUsdPerMTok: amount("AI_CHAT_PRICE_OUTPUT_USD_PER_MTOK"),
+    // Recherches web payantes (Brave Search) pour retrouver le site d'un client.
+    webSearchDailyLimit: whole("WEB_SEARCH_DAILY_LIMIT", 60),
+    webSearchMonthlyLimit: whole("WEB_SEARCH_MONTHLY_LIMIT", 600),
+    // Recherches de site ou de logo (pages chargées par le serveur).
+    siteLookupDailyLimit: whole("SITE_LOOKUP_DAILY_LIMIT", 300),
+  };
+}
+
 export function resolveAttachmentStorageBackend(env: NodeJS.ProcessEnv = process.env) {
   const backend = env.ATTACHMENT_STORAGE_BACKEND?.trim().toLowerCase() || "postgres";
   if (backend !== "postgres") {
@@ -204,6 +235,7 @@ export const config = {
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   ...resolveAiLimits(),
   ...resolveAiChat(),
+  ...resolveUsageLimits(),
   pdfBackupUrl: pdfBackupUrl(process.env.PDF_BACKUP_URL),
   pdfServiceUrl: process.env.PDF_SERVICE_URL ?? "http://localhost:8000",
   pdfServiceTimeoutMs: positiveEnvNumber("PDF_SERVICE_TIMEOUT_MS", 15000),

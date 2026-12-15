@@ -5,6 +5,7 @@ import { DialogShell } from "../components/DialogShell";
 import { DocumentTimeline } from "../components/DocumentTimeline";
 import { defaultEmailSubject, defaultEmailBody } from "../utils/documentEmail";
 import { shouldOfferClientEmailUpdate, undeliveredSummary } from "../utils/deliveryIssue";
+import { otherRecipientNotice } from "../utils/sendRecipient";
 
 // Envoi d'un devis/facture par email. Le destinataire est pré-rempli depuis la
 // fiche client mais reste modifiable ; sujet et message sont pré-remplis avec
@@ -22,6 +23,9 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
     toRef.current?.select();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const offerClientUpdate = shouldOfferClientEmailUpdate(deliveryIssue, to, client);
+  // Adresse différente de celle de la fiche : l'écran le dit, et l'envoi part
+  // avec la confirmation que le serveur exige dans ce cas (SEC-03).
+  const otherRecipient = otherRecipientNotice(to, client);
   const [subject, setSubject] = useState(() => defaultEmailSubject(docType, doc, emitter));
   const [message, setMessage] = useState(() => defaultEmailBody(docType, doc, emitter, client || {}));
   const [ccSelf, setCcSelf] = useState(false);
@@ -47,7 +51,10 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
     setSending(true);
     try {
       await onSend(
-        { to: to.trim(), subject: subject.trim() || null, message: message.trim() || null, ccSelf, idempotencyKey: idempotencyKey.current },
+        {
+          to: to.trim(), subject: subject.trim() || null, message: message.trim() || null, ccSelf, idempotencyKey: idempotencyKey.current,
+          ...(otherRecipient ? { confirmRecipient: true } : {}),
+        },
         { saveClientEmail: offerClientUpdate && saveToClient },
       );
       // En cas de succès, le parent ferme le modal et navigue.
@@ -69,7 +76,7 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
         <>
           <Btn variant="ghost" onClick={onClose} disabled={sending}>Annuler</Btn>
           <Btn icon={sending ? undefined : Send} onClick={submit} disabled={sending}>
-            {sending ? <><Loader2 size={14} className="animate-spin" /> Envoi…</> : doc?.reminder ? "Envoyer la relance" : "Envoyer"}
+            {sending ? <><Loader2 size={14} className="animate-spin" /> Envoi…</> : otherRecipient ? "Envoyer à cette adresse" : doc?.reminder ? "Envoyer la relance" : "Envoyer"}
           </Btn>
         </>
       }
@@ -87,6 +94,13 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
           <input ref={toRef} type="email" value={to} onChange={e => setTo(e.target.value)} placeholder="client@exemple.com"
             className="px-3 py-2.5 rounded-xl text-sm outline-none" style={inputStyle} />
         </label>
+
+        {otherRecipient && (
+          <div className="rounded-xl px-3 py-2.5 text-[12px] flex items-start gap-2" role="status" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+            <AlertTriangle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>{otherRecipient}</span>
+          </div>
+        )}
 
         {offerClientUpdate && (
           <div className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)" }}>

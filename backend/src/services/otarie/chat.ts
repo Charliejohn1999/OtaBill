@@ -137,6 +137,9 @@ export async function runOtarieTurn(options: {
   turn: ModelTurn;
   emit: (event: ChatEvent) => void;
   signal?: AbortSignal;
+  // Usage renvoyé par le fournisseur, après chaque appel au modèle : le
+  // compte est débité même si le tour échoue plus loin (services/usage.ts).
+  onUsage?: (usage: unknown) => void;
 }): Promise<TurnResult> {
   const { history, userText, turn, emit, signal } = options;
   const appended: MessageParam[] = [{ role: "user", content: [{ type: "text", text: userText }] }];
@@ -150,6 +153,7 @@ export async function runOtarieTurn(options: {
       (delta) => emit({ type: "text", delta }),
       signal,
     );
+    options.onUsage?.(message.usage);
     const content = replayableContent(message.content);
 
     if (message.stop_reason === "refusal") {

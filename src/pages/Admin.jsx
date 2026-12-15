@@ -22,8 +22,9 @@ const ADMIN_CSS = `
 .otb-admin__table{ width:100%; border-collapse:collapse; font-size:var(--fs-body-sm); }
 .otb-admin__table th{ text-align:left; font-weight:var(--fw-medium); color:var(--text-muted);
   font-size:var(--fs-caption); text-transform:uppercase; letter-spacing:.04em;
-  padding:10px 12px; border-bottom:1px solid var(--border); white-space:nowrap; }
-.otb-admin__table td{ padding:12px; border-bottom:1px solid var(--border); color:var(--text-body); vertical-align:middle; }
+  padding:10px 8px; border-bottom:1px solid var(--border); white-space:nowrap; vertical-align:bottom; }
+.otb-admin__table th.otb-admin__wrap{ white-space:normal; }
+.otb-admin__table td{ padding:12px 8px; border-bottom:1px solid var(--border); color:var(--text-body); vertical-align:middle; }
 .otb-admin__table tr:last-child td{ border-bottom:none; }
 .otb-admin__table tbody tr:hover{ background:var(--surface-sunken); }
 .otb-admin__user{ display:flex; flex-direction:column; gap:2px; min-width:0; }
@@ -60,6 +61,22 @@ function formatDate(value) {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+// Usage du compte : e-mails de documents du jour, puis messages d'Otarie du
+// mois et coût estimé en dollars. Une seule colonne, pour que le tableau
+// tienne sur un écran de 1280 px.
+function UsageCell({ usage }) {
+  const emails = usage?.emailsToday || 0;
+  const messages = usage?.aiMessagesMonth || 0;
+  if (!emails && !messages) return <span className="otb-admin__muted">—</span>;
+  const cost = usage.aiEstimatedCostUsdMonth > 0 ? ` · ${usage.aiEstimatedCostUsdMonth.toFixed(2).replace(".", ",")} $` : "";
+  return (
+    <div className="otb-admin__user">
+      <span>{emails ? `${emails} e-mail${emails > 1 ? "s" : ""} ce jour` : "Aucun e-mail ce jour"}</span>
+      {messages > 0 && <span className="otb-admin__user-email">Otarie : {messages} msg{cost}</span>}
+    </div>
+  );
 }
 
 export function Admin({ user, toast }) {
@@ -208,10 +225,11 @@ export function Admin({ user, toast }) {
                   <th>Entreprise</th>
                   <th>Statut</th>
                   <th>Inscription</th>
-                  <th>Dernière connexion</th>
+                  <th className="otb-admin__wrap">Dernière connexion</th>
                   <th className="otb-admin__num">Clients</th>
                   <th className="otb-admin__num">Devis</th>
                   <th className="otb-admin__num">Factures</th>
+                  <th title="E-mails de documents envoyés aujourd'hui, messages envoyés à Otarie ce mois-ci et coût estimé">Usage</th>
                   <th style={{ textAlign: "right" }}>Action</th>
                 </tr>
               </thead>
@@ -243,6 +261,13 @@ export function Admin({ user, toast }) {
                       <td className="otb-admin__num">{row.counts.clients}</td>
                       <td className="otb-admin__num">{row.counts.devis}</td>
                       <td className="otb-admin__num">{row.counts.factures}</td>
+                      <td
+                        title={row.usage?.aiMessagesMonth
+                          ? `Otarie : ${row.usage.aiMessagesToday} message(s) aujourd'hui · ${row.usage.webSearchesMonth} recherche(s) web ce mois`
+                          : undefined}
+                      >
+                        <UsageCell usage={row.usage} />
+                      </td>
                       <td style={{ textAlign: "right" }}>
                         <Button
                           variant={suspended ? "secondary" : "danger"}

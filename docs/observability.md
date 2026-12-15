@@ -44,6 +44,44 @@ Alertes initiales recommandées, à calibrer avec une semaine de trafic pilote :
 - backup local > 25 h, offsite > 25 h ou restore > 8 jours : page/dead-man switch ;
 - disque > 80 %, mémoire proche de la limite ou redémarrages répétés : alerte VPS.
 
+## Plafonds d'usage par compte
+
+Audit de décembre 2026 (SEC-03, IA-02). Avant, seule une limite par
+minute bornait ce qu'un compte pouvait consommer : un compte compromis, ou un
+assistant qui s'emballe, pouvait envoyer des milliers d'e-mails au nom du
+domaine ou dépenser sans fin chez le fournisseur d'IA. Chaque consommation
+passe désormais par un compteur en base (`UsageCounter`,
+`backend/src/services/usage.ts`), par compte et par période, en heure suisse.
+La base refuse elle-même l'incrément au-delà du plafond : des requêtes
+simultanées ne le dépassent pas, un redémarrage ne le remet pas à zéro.
+
+| Usage | Plafond par défaut | Variable | Ce que voit l'utilisateur |
+|---|---|---|---|
+| E-mails de documents (envois, relances automatiques) | 100 par jour | `EMAIL_DAILY_LIMIT` | « La limite de 100 e-mails par jour est atteinte pour ce compte. Les envois reprennent demain. » (HTTP 429, `EMAIL_DAILY_LIMIT`) |
+| Messages à Otarie IA | 150 par jour, 2 000 par mois | `AI_CHAT_DAILY_LIMIT`, `AI_CHAT_MONTHLY_LIMIT` | Une phrase qui dit quand la limite repart (429, `AI_DAILY_LIMIT` ou `AI_MONTHLY_LIMIT`) |
+| Coût estimé d'Otarie IA | 50 dollars par mois | `AI_CHAT_MONTHLY_BUDGET_USD` | « Le budget mensuel d'Otarie est atteint pour ce compte. » (429, `AI_MONTHLY_BUDGET`) |
+| Recherches web payantes (Brave Search) | 60 par jour, 600 par mois | `WEB_SEARCH_DAILY_LIMIT`, `WEB_SEARCH_MONTHLY_LIMIT` | Rien : la recherche du site continue sans le moteur |
+| Recherches de site ou de logo | 300 par jour | `SITE_LOOKUP_DAILY_LIMIT` | Rien : aucune proposition de site, le logo sera cherché le lendemain |
+
+Zéro retire un plafond ; le compteur continue de compter.
+
+- **Un rejeu ne compte pas.** L'unité d'un e-mail est prise dans la
+  transaction qui réserve l'envoi : la même intention rejouée (même clé
+  d'idempotence) l'annule.
+- **Coût d'Otarie.** Estimé à partir des jetons renvoyés par le fournisseur
+  et du tarif public du modèle (`KNOWN_PRICES`). Pour un autre modèle ou un
+  autre fournisseur, renseigner `AI_CHAT_PRICE_INPUT_USD_PER_MTOK` et
+  `AI_CHAT_PRICE_OUTPUT_USD_PER_MTOK` (dollars par million de jetons) ; sans
+  prix, le coût vaut zéro et seuls les nombres de messages bornent le compte.
+  C'est une estimation pour borner un compte, pas une facture : le plafond de
+  dépense posé chez le fournisseur reste la dernière barrière.
+- **Alerte.** Le premier refus d'une période écrit `Usage quota reached` dans
+  les journaux (compte, type, période, plafond) et part dans Sentry, une seule
+  fois. Les refus suivants ne font qu'avancer
+  `otabill_usage_quota_denied_total{kind="…"}` dans `/metrics`.
+- **Suivi.** L'administration affiche, par compte, les e-mails du jour et les
+  messages d'Otarie du mois avec leur coût estimé.
+
 ## Logs et erreurs
 
 Chaque réponse porte `X-Request-Id`; les erreurs 5xx retournent ce même ID sans

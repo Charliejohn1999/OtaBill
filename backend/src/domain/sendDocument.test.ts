@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MAIL_FAILURE_MESSAGES, MailerError, type Mailer } from "../services/mailer.js";
 import { SendDocumentError, sendDocumentEmail } from "./sendDocument.js";
+import { usageCounterFake } from "../testing/usageCounterFake.js";
 
 function makePrisma(options: { failSentUpdateOnce?: boolean; failSentEventOnce?: boolean } = {}) {
   const state = {
@@ -13,6 +14,7 @@ function makePrisma(options: { failSentUpdateOnce?: boolean; failSentEventOnce?:
   };
   let seq = 0;
   const prisma: any = {
+    usageCounter: usageCounterFake(),
     publicDocumentAccess: {
       upsert: async ({ where, create }: any) => {
         const existing = state.accesses.find((row) => row.tokenHash === where.tokenHash);

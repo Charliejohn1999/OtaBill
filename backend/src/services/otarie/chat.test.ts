@@ -110,3 +110,18 @@ test("the server-side refusal fallback is requested for every model that offers 
   assert.equal("fallbacks" in requests.at(-1)!, false);
   assert.equal("betas" in requests.at(-1)!, false);
 });
+
+// Audit de décembre 2026, IA-02.
+test("IA-02 the provider's usage is reported after every model call, even when the turn then fails", async () => {
+  const withUsage = (content: unknown[], stop: string, usage: Record<string, number>) => ({ ...message(content, stop), usage }) as unknown as Anthropic.Beta.BetaMessage;
+  const { turn } = scripted([
+    withUsage([{ type: "tool_use", id: "t1", name: "unknown_tool", input: {} }], "tool_use", { input_tokens: 900, output_tokens: 40 }),
+    withUsage([{ type: "tool_use", id: "t2", name: "unknown_tool", input: {} }], "max_tokens", { input_tokens: 1200, output_tokens: 16000 }),
+  ]);
+  const seen: unknown[] = [];
+  await assert.rejects(
+    runOtarieTurn({ history: [], userText: "x", model: "m", effort: "low", account, toolContext, turn, emit: () => {}, onUsage: (usage) => seen.push(usage) }),
+    OtarieTruncatedError,
+  );
+  assert.deepEqual(seen, [{ input_tokens: 900, output_tokens: 40 }, { input_tokens: 1200, output_tokens: 16000 }]);
+});

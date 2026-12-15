@@ -2,6 +2,8 @@ import { clientActivity } from "../services/clientActivity.js";
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
 import { decodeUploadedLogo, findClientLogo, findClientSite } from "../services/clientLogo.js";
+import { config } from "../config.js";
+import { takeQuota } from "../services/usage.js";
 import { TEXT_LIMITS } from "../domain/limits.js";
 import { storedCountry } from "../countries/index.js";
 import { created, notFound, prismaError } from "../utils/http.js";
@@ -69,6 +71,16 @@ const SUGGESTION_MISS_TTL_MS = 10 * 60 * 1000;
 export const clientRoutes: FastifyPluginAsync = async (app) => {
   const suggestionCache = new Map<string, { value: SiteSuggestion; expires: number }>();
   await app.register(rateLimit, { global: false, keyGenerator: (request) => request.user?.userId ?? request.ip });
+
+  // Plafonds par compte (audit de décembre 2026, IA-02). Une recherche de
+  // site charge jusqu'à 24 pages depuis le serveur, et le moteur de recherche
+  // est payant : la limite par minute seule laissait un compte en lancer des
+  // dizaines de milliers par jour.
+  type Log = Parameters<typeof takeQuota>[4];
+  const lookupAllowed = async (userId: string, log: Log) =>
+    (await takeQuota(app.prisma, { userId, kind: "site_lookup" }, { day: config.siteLookupDailyLimit }, new Date(), log)).allowed;
+  const searchAllowed = async (userId: string, log: Log) =>
+    (await takeQuota(app.prisma, { userId, kind: "web_search" }, { day: config.webSearchDailyLimit, month: config.webSearchMonthlyLimit }, new Date(), log)).allowed;
 
   app.post<{ Body: { clientIds: string[] } }>("/activity", { schema: { body: {
     type: "object", required: ["clientIds"], additionalProperties: false,
@@ -196,7 +208,10 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
     if (!existing) return notFound(reply, "Client");
     // Un logo déposé à la main n'est jamais remplacé par une recherche.
     if (existing.logoSource === "upload") return existing;
-    const found = await findClientLogo(existing).catch(() => null);
+    // Plafond du jour atteint : rien n'est cherché ni noté, la fiche reste
+    // telle quelle et la recherche reprendra demain.
+    if (!(await lookupAllowed(userId, request.log))) return existing;
+    const found = await findClientLogo(existing, { allowSearch: () => searchAllowed(userId, request.log) }).catch(() => null);
     const saved = await saveLogo(existing.id, found ? "site" : "none", found, found?.domain ?? null);
     // Le site deviné à partir du nom complète la fiche quand elle n'en a pas.
     if (found && !existing.website) return app.prisma.client.update({ where: { id: existing.id }, data: { website: found.domain } });
@@ -221,8 +236,10 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
     const key = [request.user.userId, name.trim().toLowerCase(), (country ?? "").trim().toLowerCase(), (email ?? "").trim().toLowerCase().split("@")[1] ?? ""].join("|");
     const cached = suggestionCache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
+    const { userId } = request.user;
+    if (!(await lookupAllowed(userId, request.log))) return { domain: null };
     const site = await Promise.race([
-      findClientSite(request.body).catch(() => null),
+      findClientSite(request.body, false, { allowSearch: () => searchAllowed(userId, request.log) }).catch(() => null),
       new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SUGGESTION_DEADLINE_MS).unref(); }),
     ]);
     // Délai dépassé : on répond « rien » sans le retenir, le prochain essai repartira.

@@ -3,7 +3,7 @@ import { config } from "../config.js";
 import { businessDay, formatDay, middayOf } from "../domain/calendar.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { buildPublicDocument } from "../domain/publicDocument.js";
-import { SendDocumentError, sendDocumentEmail } from "../domain/sendDocument.js";
+import { assertSendAllowed, SendDocumentError, sendDocumentEmail } from "../domain/sendDocument.js";
 import { transitionDocumentStatus } from "../domain/statusCommands.js";
 import { parseValidityMode, quoteIssueDay, quoteValidityDay } from "../domain/validity.js";
 import type { Mailer } from "./mailer.js";
@@ -13,7 +13,7 @@ import type { Mailer } from "./mailer.js";
 // (docs/mcp.md). L'appelant a déjà chargé le document du tenant, avec son
 // client. Une livraison échouée ne fait jamais avancer le statut.
 
-export type SendBody = { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean };
+export type SendBody = { to?: string | null; subject?: string | null; message?: string | null; ccSelf?: boolean; confirmRecipient?: boolean };
 
 export class InvoiceArtifactMissingError extends Error {
   constructor() { super("L'artefact PDF émis est introuvable. Contactez le support."); }
@@ -72,6 +72,9 @@ export async function deliverQuoteEmail(
   const current = await prisma.devis.findFirst({ where: { id: devis.id, userId }, select: { status: true } });
   const closed = CLOSED_QUOTE_MESSAGES[current?.status ?? devis.status];
   if (closed) throw new SendDocumentError(closed, 409);
+  // Avant de dater le devis et de rendre son PDF : un envoi refusé ne laisse
+  // aucune trace sur le document.
+  await assertSendAllowed(prisma, userId, devis.client ?? {}, body);
   const user = await prisma.user.findUnique({ where: { id: userId } });
   await dateQuoteForSending(prisma, userId, devis.id, new Date());
   // Peut lever PdfServiceError : à l'appelant de la traduire.
@@ -136,6 +139,7 @@ export async function deliverInvoiceEmail(
   if (!facture.issuedAt) {
     throw new SendDocumentError("Cette facture doit être émise explicitement avant l'envoi de l'email.", 409);
   }
+  await assertSendAllowed(prisma, userId, facture.client ?? {}, body);
   const artifact = await prisma.factureArtifact.findFirst({ where: { factureId: facture.id }, select: { pdf: true } });
   if (!artifact) throw new InvoiceArtifactMissingError();
   const pdf = Buffer.from(artifact.pdf);
