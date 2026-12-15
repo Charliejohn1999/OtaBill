@@ -5,7 +5,7 @@ import type { FastifyInstance } from "fastify";
 import { makeDevisRoutes } from "./devis.js";
 import { makeFactureRoutes } from "./factures.js";
 import type { Mail, Mailer, MailResult } from "../services/mailer.js";
-import { MailerError } from "../services/mailer.js";
+import { MAIL_FAILURE_MESSAGES, MailerError } from "../services/mailer.js";
 import { config } from "../config.js";
 
 const COMMERCIAL_ADDR = config.commercialEmailAddress;
@@ -299,8 +299,10 @@ test("a devis without a client email and no recipient is rejected before sending
 });
 
 test("a provider failure is recorded as failed, returned as 200 with a failed email, and the status is not changed", async () => {
+  // Réponse réelle de Resend quand le domaine d'expédition n'est pas vérifié.
+  const raw = 'Resend a répondu 403 : {"statusCode":403,"name":"validation_error","message":"You can only send testing emails to your own email address (owner@example.test)."}';
   const mailer = fakeMailer(() => {
-    throw new MailerError("Resend a répondu 403 : domaine non vérifié");
+    throw new MailerError(raw, "failed", "configuration");
   });
   const emailCreate = emailRecordMock();
   const artifactUpsert = mockFn(async () => ({}));
@@ -322,7 +324,10 @@ test("a provider failure is recorded as failed, returned as 200 with a failed em
     assert.equal(response.statusCode, 200);
     const body = JSON.parse(response.body);
     assert.equal(body.email.status, "failed");
-    assert.match(body.email.error, /domaine non vérifié/);
+    // MAIL-04 : une phrase stable, en français ; jamais la réponse brute du
+    // fournisseur, qui reste en base pour le support.
+    assert.equal(body.email.error, MAIL_FAILURE_MESSAGES.configuration);
+    assert.doesNotMatch(response.body, /Resend|403|testing emails|owner@example\.test|errorDetail/);
     // L'intention a été mise en file avant de devenir « failed » ; le statut
     // métier du devis reste inchangé.
     assert.equal(emailCreate.calls[0][0].data.status, "queued");

@@ -7,6 +7,8 @@ export OTABILL_IMAGE_TAG="${OTABILL_IMAGE_TAG:-$(git rev-parse --short=12 HEAD)}
 
 : "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est requis}"
 : "${PUBLIC_LINK_SECRET:?PUBLIC_LINK_SECRET est requis}"
+# Avant toute construction : sans expéditeur valide, le backend ne démarrerait pas.
+sh "$(dirname "$0")/check-email-sender.sh"
 
 docker compose -f "$COMPOSE_FILE" config --quiet
 set -- postgres-backup ollama pdf-service backend frontend

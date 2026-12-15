@@ -26,7 +26,11 @@ proposées par Dependabot et doivent passer CI ; aucun tag `latest` n'est admis.
 Avant toute production, définir au minimum :
 
 - `POSTGRES_PASSWORD`, `PUBLIC_LINK_SECRET` aléatoire (32 caractères minimum) ;
-- `CORS_ORIGIN`, `FRONTEND_URL`, `EMAIL_FROM`, `COMMERCIAL_EMAIL_ADDRESS` ;
+- `CORS_ORIGIN`, `FRONTEND_URL`, `COMMERCIAL_EMAIL_ADDRESS` ;
+- `EMAIL_FROM`, sur le domaine vérifié chez le fournisseur d'e-mail (jamais
+  vide, jamais `onboarding@resend.dev`) : le déploiement s'arrête avant toute
+  construction s'il manque, et le backend refuse de démarrer sans lui
+  ([email-provider-setup.md](email-provider-setup.md)) ;
 - `RESEND_API_KEY` ou `POSTMARK_SERVER_TOKEN` ;
 - `REGISTRATION_MODE=closed`, sauf lancement produit explicitement validé ;
 - `MCP_ENABLED=false` par défaut ; `true` seulement après la procédure

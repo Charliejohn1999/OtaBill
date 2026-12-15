@@ -222,7 +222,9 @@ services:
       PDF_BACKUP_URL: ${PDF_BACKUP_URL:-}
       PDF_SERVICE_URL: ${PDF_SERVICE_URL:-http://pdf-service:8000}
       FRONTEND_URL: ${FRONTEND_URL:-https://otabill.com}
-      EMAIL_FROM: ${EMAIL_FROM:-OtaBill <onboarding@resend.dev>}
+      # Requis : le backend refuse de démarrer sans expéditeur, ou avec
+      # l'adresse d'essai du fournisseur (scripts/check-email-sender.sh).
+      EMAIL_FROM: ${EMAIL_FROM:-}
       COMMERCIAL_EMAIL_ADDRESS: ${COMMERCIAL_EMAIL_ADDRESS:-documents@mail.otabill.com}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}

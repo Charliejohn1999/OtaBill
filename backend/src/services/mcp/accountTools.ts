@@ -487,7 +487,8 @@ function undelivered(record: { status?: string; error?: string | null } | null |
   if (record?.status === "unknown" || record?.status === "sending") {
     return `L'envoi n'a pas pu être confirmé. ${kept} Vérifie dans OtaBill avant de réessayer.`;
   }
-  return `L'email n'est pas parti${record?.error ? ` : ${record.error}` : "."} ${kept}`;
+  // `record.error` est déjà une phrase complète, écrite pour l'utilisateur.
+  return `${record?.error || "L'e-mail n'est pas parti."} ${kept}`;
 }
 
 export const MCP_OWN_TOOLS: McpOwnTool[] = [accountReview, createClient, createQuote, createInvoice, updateDraft, confirmDocument];

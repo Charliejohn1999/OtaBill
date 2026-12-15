@@ -68,6 +68,48 @@ export function validateEmailConfiguration(env: NodeJS.ProcessEnv = process.env,
 
 const emailConfiguration = validateEmailConfiguration();
 
+const DEFAULT_EMAIL_FROM = "OtaBill <no-reply@otabill.com>";
+
+function senderAddress(from: string) {
+  const match = from.match(/<([^>]+)>/);
+  return (match ? match[1] : from).trim();
+}
+
+// Adresses d'essai des fournisseurs : acceptées seulement vers l'adresse du
+// compte, donc inutilisables pour de vrais destinataires.
+const PROVIDER_TEST_SENDER = /@resend\.dev$/i;
+
+// Expéditeur des e-mails système (audit de décembre 2026, MAIL-04). En
+// production il doit être configuré, sur un domaine vérifié : avec l'adresse
+// d'essai du fournisseur, une réinitialisation de mot de passe ne part vers
+// personne d'autre que le titulaire du compte d'envoi. Le backend refuse donc
+// de démarrer plutôt que de perdre ces e-mails en silence.
+export function resolveEmailFrom(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const value = env.EMAIL_FROM?.trim();
+  if (environment !== "production") return value || DEFAULT_EMAIL_FROM;
+  if (!value) {
+    throw new Error("EMAIL_FROM environment variable is required in production (sender of system e-mails, on your verified domain)");
+  }
+  const address = senderAddress(value);
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)) {
+    throw new Error("EMAIL_FROM must contain a valid sender address in production, for example \"OtaBill <no-reply@your-domain>\"");
+  }
+  if (PROVIDER_TEST_SENDER.test(address)) {
+    throw new Error("EMAIL_FROM must not be the e-mail provider's test address in production: use an address on your verified domain");
+  }
+  return value;
+}
+
+export function resolveCommercialEmailAddress(emailFrom: string, env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
+  const value = env.COMMERCIAL_EMAIL_ADDRESS?.trim() || `documents@${emailDomain(emailFrom)}`;
+  if (environment === "production" && PROVIDER_TEST_SENDER.test(value)) {
+    throw new Error("COMMERCIAL_EMAIL_ADDRESS must not be the e-mail provider's test address in production: use an address on your verified domain");
+  }
+  return value;
+}
+
+const emailFrom = resolveEmailFrom();
+
 const sessionTtlDays = (() => {
   const value = Number(process.env.SESSION_TTL_DAYS);
   return Number.isFinite(value) && value > 0 ? value : 30;
@@ -185,13 +227,11 @@ export const config = {
   swissUidTimeoutMs: positiveEnvNumber("SWISS_UID_TIMEOUT_MS", 5000),
   frontendUrl: process.env.FRONTEND_URL ?? firstCorsOrigin(resolveCorsOrigin()),
   // Expéditeur des emails système (auth, réinitialisation…) : identité OtaBill.
-  emailFrom: process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>",
+  emailFrom,
   // Adresse technique d'envoi des emails commerciaux (devis/factures). Le nom
   // d'affichage vient de l'entreprise cliente ; seule l'adresse reste sur le
   // domaine vérifié. Par défaut : documents@<domaine de EMAIL_FROM>.
-  commercialEmailAddress:
-    process.env.COMMERCIAL_EMAIL_ADDRESS ??
-    `documents@${emailDomain(process.env.EMAIL_FROM ?? "OtaBill <no-reply@otabill.com>")}`,
+  commercialEmailAddress: resolveCommercialEmailAddress(emailFrom),
   resendApiKey: process.env.RESEND_API_KEY ?? "",
   postmarkServerToken: process.env.POSTMARK_SERVER_TOKEN ?? "",
   emailProviderConfigured: emailConfiguration.providerConfigured,

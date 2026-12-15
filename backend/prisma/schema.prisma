@@ -487,7 +487,11 @@ model EmailMessage {
   bodyText       String                @db.Text
   status         String                @default("queued") // queued | sending | sent | failed | unknown
   providerId     String?
+  // `error` : phrase montrée à l'utilisateur (stable, en français).
+  // `errorDetail` : réponse brute du fournisseur, pour le support ; jamais
+  // renvoyée par l'API.
   error          String?
+  errorDetail    String?
   attempts       Int                   @default(0)
   lastAttemptAt  DateTime?
   publicAccessId String?               @unique

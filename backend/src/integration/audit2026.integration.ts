@@ -19,7 +19,8 @@ import { reserveDocumentNumber } from "../utils/documentNumbers.js";
 import Fastify from "fastify";
 import { makePublicRoutes } from "../routes/public.js";
 import { makeWebhookRoutes } from "../routes/webhooks.js";
-import { MailerError, type Mail } from "../services/mailer.js";
+import { MAIL_FAILURE_MESSAGES, MailerError, type Mail } from "../services/mailer.js";
+import { deliverQuoteEmail } from "../services/documentDelivery.js";
 
 // Un test par constat reproduit de l'audit de décembre 2026. Chaque test
 // rejoue le parcours de l'audit sur l'application réelle et PostgreSQL.
@@ -1242,4 +1243,42 @@ test("MAIL-03 a credit note is sent with its own text, and a refused or cancelle
     payload: { to: "client@example.test" },
   });
   assert.equal(copy.statusCode, 200, copy.body);
+});
+
+// MAIL-04 : en cas d'échec, l'écran affichait la réponse brute du fournisseur
+// (« Resend a répondu 403 : {"statusCode":403,…} »). L'utilisateur lit
+// maintenant une phrase stable ; la réponse brute reste en base, pour le support.
+test("MAIL-04 a failed send shows a stable sentence and keeps the provider's raw answer out of the API", { skip: !enabled }, async () => {
+  const line = { label: "Prestation", quantity: 1, unitPrice: 500 };
+  const quote = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line]) })).json();
+  const loaded = await prisma.devis.findUniqueOrThrow({ where: { id: quote.id }, include: { client: true } });
+  const raw = 'Resend a répondu 403 : {"statusCode":403,"name":"validation_error","message":"You can only send testing emails to your own email address (owner@example.test)."}';
+  const failing = { provider: "resend", send: async () => { throw new MailerError(raw, "failed", "configuration"); } };
+  const renderPdf = async () => Buffer.from("%PDF-1.7 test");
+
+  const outcome = await deliverQuoteEmail({ prisma, mailer: failing, renderPdf }, userId, loaded, `mail04-failed-${runId}`, { to: "client@example.test" });
+  assert.equal(outcome.sent, false);
+  assert.equal(outcome.transitioned, false);
+  const stored = await prisma.emailMessage.findFirstOrThrow({ where: { devisId: quote.id } });
+  assert.equal(stored.status, "failed");
+  assert.equal(stored.error, MAIL_FAILURE_MESSAGES.configuration);
+  assert.equal(stored.errorDetail, raw);
+  assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: quote.id } })).status, "DRAFT");
+
+  // Ce que l'écran reçoit : la phrase, jamais le détail du fournisseur.
+  const listed = await inject({ method: "GET", url: `/api/devis/${quote.id}/emails` });
+  assert.equal(listed.statusCode, 200, listed.body);
+  assert.equal(listed.json()[0].error, MAIL_FAILURE_MESSAGES.configuration);
+  assert.doesNotMatch(listed.body, /Resend a répondu|statusCode|testing emails|owner@example\.test|errorDetail/);
+  const timeline = await inject({ method: "GET", url: `/api/devis/${quote.id}/timeline` });
+  assert.doesNotMatch(timeline.body, /Resend a répondu|statusCode|testing emails|owner@example\.test/);
+
+  // Résultat inconnu (délai dépassé) : la phrase prévient qu'il est peut-être parti.
+  const other = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line]) })).json();
+  const timedOut = { provider: "resend", send: async () => { throw new MailerError("Délai provider dépassé (10000 ms).", "unknown"); } };
+  await deliverQuoteEmail({ prisma, mailer: timedOut, renderPdf }, userId, await prisma.devis.findUniqueOrThrow({ where: { id: other.id }, include: { client: true } }), `mail04-unknown-${runId}`, { to: "client@example.test" });
+  const unknown = await prisma.emailMessage.findFirstOrThrow({ where: { devisId: other.id } });
+  assert.equal(unknown.status, "unknown");
+  assert.equal(unknown.error, MAIL_FAILURE_MESSAGES.unconfirmed);
+  assert.equal(unknown.errorDetail, "Délai provider dépassé (10000 ms).");
 });

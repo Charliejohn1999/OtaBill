@@ -1,5 +1,5 @@
 import type { Mailer } from "../services/mailer.js";
-import { MailerError } from "../services/mailer.js";
+import { MailerError, mailFailureMessage } from "../services/mailer.js";
 import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEmail.js";
 import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
 import { recordDocumentEvent } from "./documentEvents.js";
@@ -146,7 +146,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
 
   const claimEmail = (db: any) => db.emailMessage.updateMany({
     where: { id: record.id, status: { in: ["queued", "failed"] } },
-    data: { status: "sending", attempts: { increment: 1 }, lastAttemptAt: new Date(), error: null },
+    data: { status: "sending", attempts: { increment: 1 }, lastAttemptAt: new Date(), error: null, errorDetail: null },
   });
   // Verrouiller la réservation dans la même transaction que le passage à
   // sending. Un ancien worker ne peut plus reprendre un essai après expiration.
@@ -181,10 +181,13 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     // corps d'une réponse 5xx par une page d'erreur générique et masque le vrai
     // motif (domaine non vérifié, délivrabilité…). L'appelant lit record.status.
     const outcome = error instanceof MailerError ? error.outcome : "unknown";
-    const message = error instanceof MailerError ? error.message : "Résultat du provider email inconnu.";
+    // `error` est montré à l'utilisateur : une phrase stable, en français.
+    // La réponse brute du fournisseur va dans `errorDetail`, pour le support
+    // (audit de décembre 2026, MAIL-04).
+    const detail = error instanceof Error ? error.message : String(error);
     record = await prisma.emailMessage.update({
       where: { id: record.id },
-      data: { status: outcome, error: `L'email n'a pas pu être confirmé : ${message}` },
+      data: { status: outcome, error: mailFailureMessage(error), errorDetail: detail.slice(0, 2000) },
     });
     await recordDocumentEvent(prisma, {
       userId,
@@ -193,7 +196,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
       type: "FAILED",
       source: "system",
       dedupeKey: `FAILED:${record.id}:${record.attempts}`,
-      metadata: { emailMessageId: record.id, outcome },
+      metadata: { emailMessageId: record.id, outcome, code: error instanceof MailerError ? error.code : "unconfirmed" },
     });
     return { record, sent: false, replayed: false };
   }
@@ -203,7 +206,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
   // avec la même clé ne rappellera pas le provider.
   record = await prisma.emailMessage.update({
     where: { id: record.id },
-    data: { status: "sent", providerId: result.id, error: null },
+    data: { status: "sent", providerId: result.id, error: null, errorDetail: null },
   });
   await recordDocumentEvent(prisma, {
     userId,

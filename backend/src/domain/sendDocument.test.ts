@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MailerError, type Mailer } from "../services/mailer.js";
+import { MAIL_FAILURE_MESSAGES, MailerError, type Mailer } from "../services/mailer.js";
 import { SendDocumentError, sendDocumentEmail } from "./sendDocument.js";
 
 function makePrisma(options: { failSentUpdateOnce?: boolean; failSentEventOnce?: boolean } = {}) {
@@ -140,6 +140,32 @@ test("an UNKNOWN provider outcome is not sent again on replay", async () => {
   assert.equal(replay.record.status, "unknown");
   assert.equal(mailer.calls, 1);
   assert.equal(state.emails[0].attempts, 1);
+});
+
+// MAIL-04 : `error` est la phrase montrée à l'utilisateur, `errorDetail` la
+// réponse brute du fournisseur. Un nouvel essai réussi efface les deux.
+test("a failed send stores a stable sentence for the user and the raw provider answer apart", async () => {
+  const { prisma, state } = makePrisma();
+  const raw = 'Resend a répondu 403 : {"statusCode":403,"message":"The mail.example.ch domain is not verified."}';
+  let attempt = 0;
+  const mailer = countingMailer(() => {
+    attempt += 1;
+    if (attempt === 1) throw new MailerError(raw, "failed", "configuration");
+    return { id: "provider-2" };
+  });
+  const failed = await sendDocumentEmail(prisma, "u1", mailer, input());
+  assert.equal(failed.sent, false);
+  assert.equal(failed.record.status, "failed");
+  assert.equal(failed.record.error, MAIL_FAILURE_MESSAGES.configuration);
+  assert.equal(failed.record.errorDetail, raw);
+  const event = state.events.find((item) => item.type === "FAILED");
+  assert.deepEqual({ outcome: event.metadata.outcome, code: event.metadata.code }, { outcome: "failed", code: "configuration" });
+  assert.doesNotMatch(JSON.stringify(event.metadata), /Resend|403|not verified/);
+
+  const retried = await sendDocumentEmail(prisma, "u1", mailer, input());
+  assert.equal(retried.sent, true);
+  assert.equal(retried.record.error, null);
+  assert.equal(retried.record.errorDetail, null);
 });
 
 test("provider acceptance followed by event-log failure is repaired without a second send", async () => {

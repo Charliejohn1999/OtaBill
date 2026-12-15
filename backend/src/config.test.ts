@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveAiLimits, resolveAttachmentStorageBackend, resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
+import { resolveAiLimits, resolveAttachmentStorageBackend, resolveCommercialEmailAddress, resolveCorsOrigin, resolveEmailFrom, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -112,4 +112,29 @@ test("the chat provider follows the configured key unless set explicitly", async
   assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a" }).aiChatProvider, "anthropic");
   assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a", AI_CHAT_PROVIDER: "deepseek" }).aiChatProvider, "deepseek");
   assert.equal(resolveAiChat({ DEEPSEEK_BASE_URL: "https://proxy.test/" }).deepseekBaseUrl, "https://proxy.test");
+});
+
+// MAIL-04 (audit de décembre 2026) : l'expéditeur par défaut de Docker Compose
+// était l'adresse d'essai du fournisseur.
+test("production refuses to start without a real sender address", () => {
+  assert.throws(() => resolveEmailFrom({}, "production"), /EMAIL_FROM environment variable is required in production/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "   " }, "production"), /EMAIL_FROM environment variable is required in production/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "OtaBill <onboarding@resend.dev>" }, "production"), /test address/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "onboarding@RESEND.dev" }, "production"), /test address/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "OtaBill" }, "production"), /valid sender address/);
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: " OtaBill <no-reply@mail.otabill.com> " }, "production"), "OtaBill <no-reply@mail.otabill.com>");
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: "no-reply@mail.otabill.com" }, "production"), "no-reply@mail.otabill.com");
+});
+
+test("development keeps a default sender, even when Compose passes an empty value", () => {
+  assert.equal(resolveEmailFrom({}, "development"), "OtaBill <no-reply@otabill.com>");
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: "" }, "test"), "OtaBill <no-reply@otabill.com>");
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: "OtaBill <onboarding@resend.dev>" }, "development"), "OtaBill <onboarding@resend.dev>");
+});
+
+test("the commercial sender follows the system sender's domain and is never a test address in production", () => {
+  assert.equal(resolveCommercialEmailAddress("OtaBill <no-reply@mail.otabill.com>", {}, "production"), "documents@mail.otabill.com");
+  assert.equal(resolveCommercialEmailAddress("OtaBill <no-reply@mail.otabill.com>", { COMMERCIAL_EMAIL_ADDRESS: "" }, "production"), "documents@mail.otabill.com");
+  assert.equal(resolveCommercialEmailAddress("x@a.ch", { COMMERCIAL_EMAIL_ADDRESS: "devis@b.ch" }, "production"), "devis@b.ch");
+  assert.throws(() => resolveCommercialEmailAddress("x@a.ch", { COMMERCIAL_EMAIL_ADDRESS: "onboarding@resend.dev" }, "production"), /COMMERCIAL_EMAIL_ADDRESS/);
 });

@@ -22,7 +22,7 @@ update: env-check ## Récupère la branche courante (fast-forward) puis déploie
 	@$(MAKE) --no-print-directory deploy
 
 rebuild: env-check service-check ## Rebuild rapide d'un service sans migration (make rebuild S=frontend)
-	@$(LOAD_ENV) $(DC) up -d --build --no-deps $(S)
+	@$(LOAD_ENV) sh scripts/check-email-sender.sh && $(DC) up -d --build --no-deps $(S)
 
 logs: env-check ## Suit les logs (make logs S=backend, tous si S absent)
 	@$(LOAD_ENV) $(DC) logs -f --tail=200 $(S)

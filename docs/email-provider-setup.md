@@ -180,14 +180,40 @@ l'envoi au client échoue.
 docker compose exec backend printenv | grep -E "RESEND|POSTMARK|EMAIL_FROM"
 ```
 
-- `EMAIL_FROM` sur `onboarding@resend.dev` + `RESEND_API_KEY` défini → domaine
-  probablement non vérifié : les envois externes échoueront.
+- `EMAIL_FROM` vide ou sur `onboarding@resend.dev` : démarrage refusé en
+  production (`resolveEmailFrom`, `backend/src/config.ts`). Le déploiement le
+  contrôle avant toute construction d'image
+  (`scripts/check-email-sender.sh`, appelé par `make update`, `make deploy` et
+  `make rebuild`) : la version en service continue de tourner et le message
+  dit quoi mettre dans `.env`.
 - Ni `RESEND_API_KEY` ni `POSTMARK_SERVER_TOKEN` : démarrage refusé en
   production ; hors production, `ConsoleMailer` intercepte sans exposer le
   contenu dans les logs.
 
-Le motif exact du dernier échec est stocké sur la table `EmailMessage`
-(colonne `error`) et affiché dans l'historique d'envoi du devis/facture.
+### Ce que l'utilisateur lit quand un envoi échoue
+
+L'écran n'affiche jamais la réponse brute du fournisseur (audit de décembre
+2026, MAIL-04). `backend/src/services/mailer.ts` classe chaque refus
+(`classifyProviderFailure`) et lui associe une phrase stable, en français
+(`MAIL_FAILURE_MESSAGES`) :
+
+| Motif | Quand | Phrase |
+|---|---|---|
+| `recipient_rejected` | adresse du destinataire refusée (Resend 422 sur `to`, Postmark 300/406) | « l'adresse du destinataire a été refusée. Vérifie-la, puis renvoie. » |
+| `configuration` | clé, domaine ou expéditeur refusé (401, 403, Postmark 10/400/412) | « le service d'envoi a refusé l'expéditeur d'OtaBill […] contacte le support. » |
+| `rate_limited` | 429, quota atteint | « la limite d'envoi est atteinte pour le moment. » |
+| `provider_unavailable` | 5xx | « le service d'envoi est momentanément indisponible. » |
+| `provider_rejected` | autre refus explicite | « le service d'envoi a refusé le message. » |
+| `unconfirmed` | délai dépassé, coupure réseau (`unknown`) | « L'envoi n'a pas pu être confirmé […] L'e-mail est peut-être parti : vérifie l'historique du document avant de renvoyer. » |
+
+La table `EmailMessage` garde les deux : `error` (la phrase, renvoyée par
+l'API) et `errorDetail` (la réponse brute du fournisseur, jamais renvoyée par
+l'API). Pour diagnostiquer un échec :
+
+```bash
+docker compose exec postgres psql -U otabill -d otabill -c \
+  'select "createdAt", status, error, "errorDetail" from "EmailMessage" where status in ($$failed$$, $$unknown$$) order by "createdAt" desc limit 10'
+```
 
 La readiness `GET /ready` contrôle la base, le service PDF et la présence du
 provider en production. Une réponse 503 interdit de remettre le backend dans le
