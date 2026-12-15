@@ -45,6 +45,25 @@ const defaultRenderer: PublicPdfRenderer = (prisma, args) => generateDocumentPdf
 const devisInclude = { client: true, lines: { orderBy: { id: "asc" as const } }, acceptance: true, artifact: true };
 const factureInclude = { client: true, lines: { orderBy: { id: "asc" as const } } };
 
+const REVOKED_LINK_MESSAGE = "Ce lien n'est plus valable : le document a été modifié. L'entreprise vous en enverra un nouveau.";
+
+// Contenu figé d'un lien, s'il existe et correspond bien au type attendu.
+function publicSnapshot(value: unknown, docType: "devis" | "facture"): Record<string, any> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const snapshot = value as Record<string, any>;
+  return snapshot.docType === docType && Array.isArray(snapshot.lines) ? snapshot : null;
+}
+
+// Un lien figé porte sa propre date de fin de validité ; sinon elle se calcule
+// depuis le devis.
+function quoteExpired(devis: DevisRecord, frozen: Record<string, any> | null, now: Date = new Date()): boolean {
+  if (frozen) {
+    const expiry = frozen.validityDate ? new Date(frozen.validityDate) : null;
+    return Boolean(expiry && Number.isFinite(expiry.getTime()) && now.getTime() > expiry.getTime());
+  }
+  return isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, anchorDate: devis.issueDate ?? devis.createdAt }, now);
+}
+
 function clientIp(request: any): string | null {
   return typeof request.ip === "string" ? request.ip : null;
 }
@@ -62,21 +81,22 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
   async function resolveDocument(token: string, includePdf = false): Promise<{
     devis: DevisRecord | null;
     facture: FactureRecord | null;
+    // Lien désactivé parce que le devis a été rouvert ou modifié.
+    revoked?: boolean;
   }> {
     const tokenHash = hashPublicToken(token);
     const access = await app.prisma.publicDocumentAccess.findUnique({
       where: { tokenHash },
       select: {
         id: true, userId: true, docType: true, devisId: true, factureId: true,
-        expiresAt: true, revokedAt: true,
+        expiresAt: true, revokedAt: true, snapshot: true,
         ...(includePdf ? { pdf: true, pdfSha256: true, pdfSizeBytes: true } : {}),
       },
     });
     const now = new Date();
     if (access) {
-      if (access.revokedAt || (access.expiresAt && access.expiresAt <= now)) {
-        return { devis: null, facture: null };
-      }
+      if (access.revokedAt) return { devis: null, facture: null, revoked: true };
+      if (access.expiresAt && access.expiresAt <= now) return { devis: null, facture: null };
       await app.prisma.publicDocumentAccess.update({ where: { id: access.id }, data: { lastUsedAt: now } });
       if (access.docType === "devis" && access.devisId && !access.factureId) {
         const doc = await app.prisma.devis.findFirst({ where: { id: access.devisId, userId: access.userId }, include: devisInclude });
@@ -100,7 +120,8 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
   // --- Consultation ---
   app.get<{ Params: { token: string } }>("/documents/:token", async (request, reply) => {
     const { token } = request.params;
-    const { devis, facture } = await resolveDocument(token);
+    const { devis, facture, revoked } = await resolveDocument(token);
+    if (revoked) return reply.code(410).send({ error: REVOKED_LINK_MESSAGE, code: "LINK_REVOKED" });
     if (!devis && !facture) return reply.code(404).send({ error: "Document introuvable." });
 
     const docType = devis ? "devis" : "facture";
@@ -133,15 +154,21 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     }
 
     const acceptance = devis?.acceptance ?? null;
-    const payload = buildPublicDocument({
-      docType,
-      doc,
-      user,
-      acceptedAt: acceptance?.acceptedAt ?? null,
-      signerName: acceptance?.signerName ?? null,
-    });
+    // Contenu figé à l'envoi quand le lien en porte un : la page ne lit alors
+    // jamais les lignes en direct. Les liens créés avant ce mécanisme gardent
+    // l'ancien comportement.
+    const frozen = publicSnapshot(doc._publicAccess?.snapshot, docType);
+    const payload = frozen
+      ? { ...frozen, accepted: acceptance ? { at: acceptance.acceptedAt.toISOString(), signerName: acceptance.signerName ?? null } : null }
+      : buildPublicDocument({
+          docType,
+          doc,
+          user,
+          acceptedAt: acceptance?.acceptedAt ?? null,
+          signerName: acceptance?.signerName ?? null,
+        });
 
-    const expired = devis ? isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, anchorDate: devis.issueDate ?? devis.createdAt }) : false;
+    const expired = devis ? quoteExpired(devis, frozen) : false;
     const acceptable =
       docType === "devis" &&
       !acceptance &&
@@ -154,7 +181,8 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
   // --- PDF officiel (une seule source de vérité : artefact figé si disponible) ---
   app.get<{ Params: { token: string } }>("/documents/:token/pdf", async (request, reply) => {
     const { token } = request.params;
-    const { devis, facture } = await resolveDocument(token, true);
+    const { devis, facture, revoked } = await resolveDocument(token, true);
+    if (revoked) return reply.code(410).send({ error: REVOKED_LINK_MESSAGE, code: "LINK_REVOKED" });
     if (!devis && !facture) return reply.code(404).send({ error: "Document introuvable." });
 
     const doc = devis ?? facture;
@@ -194,7 +222,8 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
     { schema: { body: ACCEPT_BODY_SCHEMA }, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (request, reply) => {
       const { token } = request.params;
-      const { devis } = await resolveDocument(token, true);
+      const { devis, revoked } = await resolveDocument(token, true);
+      if (revoked) return reply.code(410).send({ error: REVOKED_LINK_MESSAGE, code: "LINK_REVOKED" });
       if (!devis) return reply.code(404).send({ error: "Devis introuvable." });
 
       // Idempotence : déjà accepté -> on renvoie l'acceptation existante.
@@ -205,7 +234,7 @@ export function makePublicRoutes(renderPdf: PublicPdfRenderer = defaultRenderer)
       if (devis.status === "CANCELLED" || devis.status === "REFUSED") {
         return reply.code(409).send({ error: "Ce devis n'est plus disponible." });
       }
-      if (isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, anchorDate: devis.issueDate ?? devis.createdAt })) {
+      if (quoteExpired(devis, publicSnapshot(devis._publicAccess?.snapshot, "devis"))) {
         return reply.code(410).send({ error: "Ce devis a expiré. Contactez l'entreprise pour un nouveau devis." });
       }
 

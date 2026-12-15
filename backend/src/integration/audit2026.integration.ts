@@ -7,6 +7,9 @@ import { hashSessionToken } from "../services/sessions.js";
 import { deleteIntegrationTenants } from "./testCleanup.js";
 import bcrypt from "bcryptjs";
 import { loginThrottleKey } from "../services/loginThrottle.js";
+import { createHash } from "node:crypto";
+import { config } from "../config.js";
+import { derivePublicToken } from "../domain/publicToken.js";
 
 // Un test par constat reproduit de l'audit de décembre 2026. Chaque test
 // rejoue le parcours de l'audit sur l'application réelle et PostgreSQL.
@@ -290,4 +293,142 @@ test("PDF-02 a postal code with a space reaches the PDF renderer unsplit", { ski
     await prisma.facture.deleteMany({ where: { id: draft.id } });
     await prisma.client.delete({ where: { id: ukClient.id } });
   }
+});
+
+// --- Lot 2 : règles métier ---
+
+const sha256 = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+const publicTokenFor = (docId: string, idempotencyKey: string) =>
+  derivePublicToken(config.publicLinkSecret, { userId, docType: "devis", docId, idempotencyKey });
+const publicGet = (token: string, suffix = "") => app.inject({ method: "GET", url: `/api/public/documents/${token}${suffix}` });
+const sendQuote = async (id: string, key: string) => {
+  const sent = await inject({
+    method: "POST", url: `/api/devis/${id}/send`, headers: { "idempotency-key": key },
+    payload: { to: "client@example.test" },
+  });
+  assert.equal(sent.statusCode, 200, sent.body);
+  assert.equal(sent.json().email.status, "sent");
+  return sent.json().devis;
+};
+
+// MET-01 : après l'envoi, le client pouvait accepter un PDF à 500 pendant
+// qu'OtaBill enregistrait un devis accepté à 5 000. Le devis envoyé est figé ;
+// le corriger passe par une réouverture qui désactive le lien du client.
+test("MET-01 a sent quote is frozen and reopening it revokes the client link", { skip: !enabled }, async (t) => {
+  let renders = 0;
+  t.mock.method(globalThis, "fetch", async () => new Response(`%PDF-1.7 rendu ${++renders}`));
+  const line = { label: "Prestation", quantity: 1, unitPrice: 500 };
+  const created = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line]) })).json();
+
+  const firstKey = `met01-first-${runId}`;
+  const sent = await sendQuote(created.id, firstKey);
+  assert.equal(sent.status, "envoyé");
+  const firstToken = publicTokenFor(created.id, firstKey);
+  const page = await publicGet(firstToken);
+  assert.equal(page.statusCode, 200, page.body);
+  assert.equal(page.json().totals.total, 500);
+  assert.equal(page.json().acceptable, true);
+
+  // Modifier le devis envoyé : refusé par la route, et par la base si un
+  // autre chemin de code essayait.
+  const edit = await inject({ method: "PUT", url: `/api/devis/${created.id}`, payload: quoteBody([{ ...line, unitPrice: 5000 }], { version: sent.version }) });
+  assert.equal(edit.statusCode, 409, edit.body);
+  assert.equal(edit.json().code, "QUOTE_SENT_LOCKED");
+  await assert.rejects(prisma.devis.update({ where: { id: created.id }, data: { amountCts: 500_000 } }), /contenu inaltérable/);
+  await assert.rejects(prisma.devisLine.updateMany({ where: { devisId: created.id }, data: { unitPriceCts: 500_000 } }), /lignes inaltérables/);
+  await assert.rejects(prisma.devisLine.deleteMany({ where: { devisId: created.id } }), /lignes inaltérables/);
+
+  // La page publique affiche le contenu figé à l'envoi, pas la base en
+  // direct : renommer le client ne change pas ce que le destinataire voit.
+  await prisma.client.update({ where: { id: clientId }, data: { name: "Client renommé" } });
+  try {
+    const frozen = (await publicGet(firstToken)).json();
+    assert.equal(frozen.clientName, "Client audit");
+    assert.equal(frozen.totals.total, 500);
+  } finally {
+    await prisma.client.update({ where: { id: clientId }, data: { name: "Client audit" } });
+  }
+
+  // Réouverture : même numéro, brouillon, lien du client désactivé partout.
+  const reopened = await inject({ method: "POST", url: `/api/devis/${created.id}/reopen`, payload: { expectedVersion: sent.version } });
+  assert.equal(reopened.statusCode, 200, reopened.body);
+  assert.equal(reopened.json().status, "brouillon");
+  assert.equal(reopened.json().number, created.number);
+  for (const suffix of ["", "/pdf"]) {
+    const gone = await publicGet(firstToken, suffix);
+    assert.equal(gone.statusCode, 410, gone.body);
+    assert.equal(gone.json().code, "LINK_REVOKED");
+  }
+  const lateAccept = await app.inject({ method: "POST", url: `/api/public/documents/${firstToken}/accept`, payload: { signerName: "Camille Client", accept: true } });
+  assert.equal(lateAccept.statusCode, 410, lateAccept.body);
+
+  // Correction puis nouvel envoi : nouveau lien, nouveau PDF, même montant
+  // sur la page, dans le PDF, dans la preuve et dans OtaBill.
+  const fixed = await inject({ method: "PUT", url: `/api/devis/${created.id}`, payload: quoteBody([{ ...line, unitPrice: 5000 }], { version: reopened.json().version }) });
+  assert.equal(fixed.statusCode, 200, fixed.body);
+  const secondKey = `met01-second-${runId}`;
+  await sendQuote(created.id, secondKey);
+  const secondToken = publicTokenFor(created.id, secondKey);
+  assert.equal((await publicGet(firstToken)).statusCode, 410);
+  assert.equal((await publicGet(secondToken)).json().totals.total, 5000);
+  const pdf = await publicGet(secondToken, "/pdf");
+  assert.equal(pdf.statusCode, 200);
+  const accepted = await app.inject({ method: "POST", url: `/api/public/documents/${secondToken}/accept`, payload: { signerName: "Camille Client", accept: true } });
+  assert.equal(accepted.statusCode, 200, accepted.body);
+  const stored = await prisma.devis.findUniqueOrThrow({ where: { id: created.id }, include: { acceptance: true } });
+  assert.equal(stored.status, "ACCEPTED");
+  assert.equal(stored.amountCts, 500_000);
+  assert.equal(stored.acceptance?.sha256, sha256(pdf.rawPayload));
+  assert.equal((await publicGet(secondToken)).json().totals.total, 5000);
+
+  // Un devis accepté ne se rouvre pas.
+  const reopenAccepted = await inject({ method: "POST", url: `/api/devis/${created.id}/reopen`, payload: {} });
+  assert.equal(reopenAccepted.statusCode, 409, reopenAccepted.body);
+});
+
+// MET-05 et INT-03 : supprimer un devis accepté effaçait la preuve
+// d'acceptation et cassait le lien du client.
+test("MET-05 a sent or accepted quote cannot be deleted, by the API or in the database", { skip: !enabled }, async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("%PDF-1.7 test"));
+  const line = { label: "Prestation", quantity: 1, unitPrice: 500 };
+  const create = async () => (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line]) })).json();
+
+  // Envoyé : suppression refusée, seule et en lot. Rouvert, il redevient un
+  // brouillon que l'on peut supprimer.
+  const sentQuote = await create();
+  const sentKey = `met05-sent-${runId}`;
+  await sendQuote(sentQuote.id, sentKey);
+  const refusedSent = await inject({ method: "DELETE", url: `/api/devis/${sentQuote.id}` });
+  assert.equal(refusedSent.statusCode, 409, refusedSent.body);
+  assert.equal(refusedSent.json().code, "QUOTE_SENT_LOCKED");
+  const bulkSent = await inject({ method: "POST", url: "/api/devis/bulk/delete", payload: { ids: [sentQuote.id] } });
+  assert.deepEqual(bulkSent.json(), { deleted: 0, skipped: [sentQuote.number] });
+  assert.equal((await publicGet(publicTokenFor(sentQuote.id, sentKey))).statusCode, 200);
+
+  // Accepté par le client : la preuve reste, quoi qu'on tente.
+  const acceptedQuote = await create();
+  const acceptedKey = `met05-accepted-${runId}`;
+  await sendQuote(acceptedQuote.id, acceptedKey);
+  const token = publicTokenFor(acceptedQuote.id, acceptedKey);
+  const accepted = await app.inject({ method: "POST", url: `/api/public/documents/${token}/accept`, payload: { signerName: "Camille Client", accept: true } });
+  assert.equal(accepted.statusCode, 200, accepted.body);
+  const refusedAccepted = await inject({ method: "DELETE", url: `/api/devis/${acceptedQuote.id}` });
+  assert.equal(refusedAccepted.statusCode, 409, refusedAccepted.body);
+  assert.equal(refusedAccepted.json().code, "QUOTE_ACCEPTED");
+  const bulkAccepted = await inject({ method: "POST", url: "/api/devis/bulk/delete", payload: { ids: [acceptedQuote.id] } });
+  assert.deepEqual(bulkAccepted.json(), { deleted: 0, skipped: [acceptedQuote.number] });
+  await assert.rejects(prisma.devis.delete({ where: { id: acceptedQuote.id } }));
+  assert.ok(await prisma.devisAcceptance.findUnique({ where: { devisId: acceptedQuote.id } }));
+  assert.equal((await publicGet(token)).statusCode, 200);
+
+  const reopened = await inject({ method: "POST", url: `/api/devis/${sentQuote.id}/reopen`, payload: {} });
+  assert.equal(reopened.statusCode, 200, reopened.body);
+  assert.equal((await inject({ method: "DELETE", url: `/api/devis/${sentQuote.id}` })).statusCode, 204);
+
+  // Un devis annulé se supprime encore, ses lignes partent avec lui.
+  const cancelled = await create();
+  const cancel = await inject({ method: "PATCH", url: "/api/devis/bulk/status", payload: { ids: [cancelled.id], status: "annulé" } });
+  assert.equal(cancel.statusCode, 200, cancel.body);
+  assert.equal((await inject({ method: "DELETE", url: `/api/devis/${cancelled.id}` })).statusCode, 204);
+  assert.equal(await prisma.devisLine.count({ where: { devisId: cancelled.id } }), 0);
 });

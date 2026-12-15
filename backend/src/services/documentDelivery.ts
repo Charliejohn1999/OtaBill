@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
+import { buildPublicDocument } from "../domain/publicDocument.js";
 import { SendDocumentError, sendDocumentEmail } from "../domain/sendDocument.js";
 import { transitionDocumentStatus } from "../domain/statusCommands.js";
 import type { Mailer } from "./mailer.js";
@@ -35,6 +36,15 @@ export async function deliverQuoteEmail(
   const publicToken = derivePublicToken(config.publicLinkSecret, { userId, docType: "devis", docId: devis.id, idempotencyKey });
   const accepted = await prisma.devisAcceptance.findUnique({ where: { devisId: devis.id }, select: { devisId: true } });
 
+  // Contenu de la page publique, figé au même instant que le PDF : le client
+  // voit en ligne exactement ce qu'il a reçu, même si le devis est rouvert
+  // plus tard (son lien est alors désactivé).
+  const frozen = await prisma.devis.findFirst({
+    where: { id: devis.id, userId },
+    include: { client: true, lines: { orderBy: { id: "asc" } } },
+  });
+  const snapshot = frozen ? buildPublicDocument({ docType: "devis", doc: frozen, user }) : undefined;
+
   const { record, sent } = await sendDocumentEmail(prisma, userId, deps.mailer, {
     docType: "devis",
     doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, currency: devis.currency, payment: devis.payment },
@@ -42,7 +52,7 @@ export async function deliverQuoteEmail(
     client: devis.client ?? {},
     pdf,
     publicUrl: publicDocumentUrl(config.frontendUrl, publicToken),
-    publicAccess: { tokenHash: hashPublicToken(publicToken) },
+    publicAccess: { tokenHash: hashPublicToken(publicToken), snapshot },
     idempotencyKey,
     body,
   });

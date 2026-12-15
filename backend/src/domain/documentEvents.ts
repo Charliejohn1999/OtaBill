@@ -118,6 +118,7 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
       return stage ? `${stage} envoyée` : "Relance envoyée";
     }
     case "STATUS_CHANGED":
+      if (readString(metadata, "reason") === "reopened") return "Devis rouvert pour modification, lien du client désactivé";
       return `${noun} : statut mis à jour`;
     default:
       return "Événement";

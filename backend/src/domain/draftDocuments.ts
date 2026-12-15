@@ -11,6 +11,7 @@ import { fromCents, fromMilli } from "./money.js";
 import { normalizeLines, type ApiLineInput } from "./totals.js";
 import { assignVatRates, computeVatTotals } from "./vat.js";
 import { parseValidityMode } from "./validity.js";
+import { revokeQuoteLinks } from "./quoteLifecycle.js";
 
 // Création d'un brouillon de devis ou de facture hors de l'éditeur (connexion
 // MCP, docs/mcp.md). Mêmes règles que POST /api/devis et POST /api/factures :
@@ -194,9 +195,11 @@ export async function updateDraftDocument({ prisma, userId }: DraftDeps, input: 
     await prisma.$transaction(async (tx) => {
       const changed = await tx.devis.updateMany({
         where: { id: existing.id, userId, version: input.version, status: "DRAFT" },
-        data: { version: { increment: 1 }, amountCts: totals.totalCts, ...(title === undefined ? {} : { subtitle: title }) },
+        data: { version: { increment: 1 }, amountCts: totals.totalCts, publicTokenHash: null, ...(title === undefined ? {} : { subtitle: title }) },
       });
       if (changed.count !== 1) throw new DraftDocumentError(conflict);
+      // Même règle que l'éditeur : modifier un devis désactive ses liens.
+      await revokeQuoteLinks(tx, userId, existing.id);
       await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
       await tx.devisLine.createMany({ data: lines.map((line) => ({ ...line, devisId: existing.id })) });
     });

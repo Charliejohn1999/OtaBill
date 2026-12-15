@@ -151,7 +151,11 @@ test("a revoked versioned link cannot fall back to a legacy token", async () => 
   };
   const { app } = buildApp(baseDevis({ publicTokenHash: hashPublicToken(token) }), [access]);
   await app.ready();
-  assert.equal((await app.inject({ method: "GET", url: `/api/public/documents/${token}` })).statusCode, 404);
+  // Lien désactivé (devis rouvert) : réponse dédiée, jamais le document.
+  const response = await app.inject({ method: "GET", url: `/api/public/documents/${token}` });
+  assert.equal(response.statusCode, 410);
+  assert.equal(response.json().code, "LINK_REVOKED");
+  assert.equal(response.json().number, undefined);
   await app.close();
 });
 

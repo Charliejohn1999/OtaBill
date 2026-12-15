@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
 import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
+import { quoteDeleteRefusal, quoteEditRefusal, QuoteLifecycleError, reopenSentQuote, revokeQuoteLinks } from "../domain/quoteLifecycle.js";
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
 import { deliverQuoteEmail } from "../services/documentDelivery.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
@@ -379,11 +380,12 @@ export function makeDevisRoutes(
         include: { acceptance: { select: { devisId: true } } },
       });
       if (!existing) return notFound(reply, "Devis");
-      // Verrou d'immutabilité : un devis accepté ne peut plus être modifié
-      // (le contenu accepté, figé via l'artefact, reste probant).
-      if (existing.acceptance || ["ACCEPTED", "REFUSED", "CANCELLED"].includes(existing.status)) {
-        return reply.code(409).send({ error: "Ce devis est dans un état définitif et ne peut plus être modifié." });
-      }
+      // Seul un brouillon se modifie. Un devis envoyé est figé comme le PDF
+      // que le client a reçu : il se rouvre d'abord (POST /:id/reopen), ce
+      // qui désactive son lien. Un devis accepté, refusé ou annulé est
+      // définitif.
+      const refusal = quoteEditRefusal(existing);
+      if (refusal) return reply.code(refusal.statusCode).send({ error: refusal.message, code: refusal.code });
       if (!Number.isInteger(body.version)) {
         return reply.code(428).send({ error: "Version du devis requise pour enregistrer les modifications.", code: "VERSION_REQUIRED" });
       }
@@ -393,7 +395,7 @@ export function makeDevisRoutes(
 
       const devis = await app.prisma.$transaction(async (tx) => {
         const changed = await tx.devis.updateMany({
-          where: { id: existing.id, userId, version: body.version },
+          where: { id: existing.id, userId, version: body.version, status: "DRAFT" },
           data: {
             // Le statut passe uniquement par les commandes de transition.
             version: { increment: 1 },
@@ -408,9 +410,13 @@ export function makeDevisRoutes(
             validityDate: normalizedCustomValidityDate(body),
             clientId: body.clientId,
             pdfSettings: body.pdfSettings,
+            publicTokenHash: null,
           },
         });
         if (changed.count !== 1) throw new ConcurrentDocumentUpdateError();
+        // Un lien qui existerait encore (envoi au résultat resté inconnu)
+        // montrerait l'ancien contenu : il est désactivé avec la modification.
+        await revokeQuoteLinks(tx, userId, existing.id);
         await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
         await tx.devisLine.createMany({ data: lines.map((line) => ({ ...line, devisId: existing.id })) });
         return tx.devis.findUniqueOrThrow({ where: { id: existing.id }, include: includeRelations });
@@ -421,6 +427,31 @@ export function makeDevisRoutes(
       if (error instanceof ConcurrentDocumentUpdateError) {
         return reply.code(409).send({ error: error.message, code: "VERSION_CONFLICT" });
       }
+      return prismaError(reply, error);
+    }
+  });
+
+  // Rouvrir un devis envoyé pour le corriger : il redevient un brouillon et
+  // les liens déjà envoyés au client cessent de fonctionner.
+  app.post<{ Params: IdParams }>("/:id/reopen", {
+    schema: {
+      body: {
+        type: ["object", "null"],
+        additionalProperties: false,
+        properties: { expectedVersion: { type: "integer", minimum: 0 } },
+      },
+    },
+  }, async (request, reply) => {
+    const { userId } = request.user;
+    const body = (request.body ?? {}) as { expectedVersion?: number };
+    try {
+      const reopened = await reopenSentQuote(app.prisma, { userId, id: request.params.id, expectedVersion: body.expectedVersion });
+      if (!reopened) return notFound(reply, "Devis");
+      const devis = await app.prisma.devis.findFirst({ where: { id: reopened.id, userId }, include: includeRelations });
+      return devis ? serializeDevis(devis) : notFound(reply, "Devis");
+    } catch (error) {
+      if (error instanceof QuoteLifecycleError) return reply.code(error.statusCode).send({ error: error.message, code: error.code });
+      if (error instanceof ConcurrentDocumentUpdateError) return reply.code(409).send({ error: error.message, code: "VERSION_CONFLICT" });
       return prismaError(reply, error);
     }
   });
@@ -591,14 +622,15 @@ export function makeDevisRoutes(
 
     const devisList = await app.prisma.devis.findMany({
       where: { id: { in: ids }, userId },
-      include: { facture: { select: { id: true, number: true } } },
+      include: { facture: { select: { id: true, number: true } }, acceptance: { select: { devisId: true } } },
     });
 
     const skipped: string[] = [];
     const toDelete: string[] = [];
 
     for (const d of devisList) {
-      if (d.facture) {
+      // Un devis facturé, envoyé ou accepté reste : il engage le client.
+      if (d.facture || quoteDeleteRefusal(d)) {
         skipped.push(d.number);
       } else {
         toDelete.push(d.id);
@@ -611,8 +643,8 @@ export function makeDevisRoutes(
           where: { devisId: { in: toDelete }, userId },
           data: { devisId: null },
         });
-        await tx.devisLine.deleteMany({ where: { devisId: { in: toDelete } } });
-        await tx.devis.deleteMany({ where: { id: { in: toDelete } } });
+        // Les lignes partent en cascade avec le devis.
+        await tx.devis.deleteMany({ where: { id: { in: toDelete }, userId, status: { in: ["DRAFT", "REFUSED", "CANCELLED"] } } });
       });
     }
 
@@ -707,7 +739,7 @@ export function makeDevisRoutes(
     try {
       const existing = await app.prisma.devis.findFirst({
         where: { id: request.params.id, userId },
-        include: { facture: { select: { id: true, number: true } } },
+        include: { facture: { select: { id: true, number: true } }, acceptance: { select: { devisId: true } } },
       });
       if (!existing) return notFound(reply, "Devis");
 
@@ -716,6 +748,8 @@ export function makeDevisRoutes(
           error: "Impossible de supprimer ce devis car une facture lui est associée.",
         });
       }
+      const refusal = quoteDeleteRefusal(existing);
+      if (refusal) return reply.code(refusal.statusCode).send({ error: refusal.message, code: refusal.code });
 
       await app.prisma.$transaction(async (tx) => {
         await tx.aiDraft.updateMany({

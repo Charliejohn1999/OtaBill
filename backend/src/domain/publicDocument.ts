@@ -93,7 +93,7 @@ export function buildPublicDocument(input: BuildInput) {
 
   const isDevis = docType === "devis";
   const expiry = isDevis
-    ? resolveDevisExpiry({ validityMode: doc.validityMode, validityDate: doc.validityDate, anchorDate: doc.issueDate ?? doc.createdAt })
+    ? resolveDevisExpiry({ validityMode: doc.validityMode, validityDate: doc.validityDate, anchorDate: doc.issueDate ?? doc.createdAt ?? new Date() })
     : null;
 
   return {

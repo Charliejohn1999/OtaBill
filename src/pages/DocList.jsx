@@ -261,7 +261,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         if (isDevis) {
           const result = await onBulkDeleteDevis(ids);
           const msg = result.deleted > 0 ? `${result.deleted} devis supprimé${result.deleted > 1 ? "s" : ""}` : "Aucun devis supprimé";
-          if (result.skipped?.length) toast(`${msg}. ${result.skipped.length} ignoré(s) car liés à une facture.`);
+          if (result.skipped?.length) toast(`${msg}. ${result.skipped.length} conservé${result.skipped.length > 1 ? "s" : ""} : un devis envoyé, accepté ou facturé ne se supprime pas.`);
           else toast(msg);
         } else {
           const result = await onBulkDeleteFactures(ids);
@@ -400,7 +400,8 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
   const rowActions = (d) => [
     ...(canDuplicate(kind, d) ? [{ label: "Dupliquer", icon: Copy, onSelect: () => duplicate(d) }] : []),
     { label: "Télécharger le PDF", icon: Download, onSelect: () => download(d) },
-    { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(d.id) },
+    // Un devis envoyé ou accepté engage le client : il ne se supprime pas.
+    ...(isDevis && ["envoyé", "accepté"].includes(d.status) ? [] : [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(d.id) }]),
   ];
 
   const statusOf = (d) => (isDevis ? d.status : getInvoiceDisplayStatus(d));

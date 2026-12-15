@@ -23,10 +23,28 @@
 
 ```
 brouillon → envoyé → accepté
-                     → refusé
-                     → annulé
+     ↑         |     → refusé
+     └─────────┘     → annulé
+      rouvrir
 ```
 
+- **Seul un brouillon se modifie.** Un devis envoyé est figé comme le PDF reçu
+  par le client : `PUT /api/devis/:id` répond 409 (`QUOTE_SENT_LOCKED`). Pour
+  le corriger, `POST /api/devis/:id/reopen` (« Modifier le devis » dans
+  l'éditeur) le repasse en brouillon, garde son numéro et désactive les liens
+  déjà envoyés ; le prochain envoi crée un nouveau lien. Toute modification
+  d'un brouillon désactive aussi les liens qui existeraient encore.
+- **Page publique figée** : chaque lien porte le contenu affiché au client,
+  enregistré à l'envoi avec le PDF (`PublicDocumentAccess.snapshot`). La page
+  ne lit jamais les lignes en direct. Un lien désactivé répond 410
+  (`LINK_REVOKED`).
+- **Suppression** : un devis envoyé ou accepté ne se supprime pas (409), seul
+  ou en lot. Un brouillon, un devis refusé ou annulé se supprime. La preuve
+  d'acceptation ne part jamais en cascade (clé étrangère `RESTRICT`).
+- **Garde-fou en base** : des déclencheurs refusent toute modification du
+  contenu et des lignes d'un devis qui n'est plus un brouillon
+  (migration `20261215120000_quote_lock_public_snapshot`).
+- Code : `backend/src/domain/quoteLifecycle.ts`.
 - Seul un devis en statut **`ACCEPTED`** peut être converti en facture.
 - `ACCEPTED`, `REFUSED` et `CANCELLED` sont terminaux : aucune route normale ne
   peut les ramener à un état antérieur.

@@ -27,7 +27,8 @@ type SendInput = {
   // Lien vers la page publique du document, ajouté au corps de l'email.
   publicUrl?: string | null;
   reminderLease?: { id: string; status: string; updatedAt: Date };
-  publicAccess?: { tokenHash: string } | null;
+  // `snapshot` : contenu affiché sur la page publique, figé avec le PDF.
+  publicAccess?: { tokenHash: string; snapshot?: unknown } | null;
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -109,6 +110,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
             pdf: pdf ? new Uint8Array(pdf) : null,
             pdfSha256: pdf ? createHash("sha256").update(pdf).digest("hex") : null,
             pdfSizeBytes: pdf?.length ?? null,
+            snapshot: (input.publicAccess.snapshot ?? undefined) as any,
           },
           update: {},
         });

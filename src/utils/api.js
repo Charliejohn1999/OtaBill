@@ -339,6 +339,8 @@ export const api = {
     create: (d) => request("/devis", { method: "POST", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     update: (d) => request(`/devis/${d.id}`, { method: "PUT", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     remove: (id) => request(`/devis/${id}`, { method: "DELETE" }),
+    // Rouvre un devis envoyé : brouillon à nouveau, lien du client désactivé.
+    reopen: (id, expectedVersion) => request(`/devis/${id}/reopen`, { method: "POST", body: JSON.stringify({ expectedVersion }) }).then(mapDevis),
     bulkStatus: (ids, status) => request("/devis/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, status }) })
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     // Chaque facture créée passe par mapFacture, comme partout ailleurs : sans

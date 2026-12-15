@@ -516,6 +516,9 @@ model PublicDocumentAccess {
   pdf          Bytes?
   pdfSha256    String?
   pdfSizeBytes Int?
+  // Contenu affiché sur la page publique, figé à l'envoi comme le PDF
+  // (audit décembre 2026, MET-01). Null pour les liens créés avant.
+  snapshot     Json?
   expiresAt    DateTime?
   revokedAt    DateTime?
   lastUsedAt   DateTime?
@@ -736,7 +739,9 @@ model DevisArtifact {
 // DevisArtifact pour un lien legacy). Après acceptation, le devis est verrouillé.
 model DevisAcceptance {
   devisId    String   @id
-  devis      Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  // Restrict : la preuve d'acceptation ne part jamais avec une suppression en
+  // cascade du devis (audit décembre 2026, INT-03).
+  devis      Devis    @relation(fields: [devisId], references: [id], onDelete: Restrict)
   signerName String
   acceptedAt DateTime @default(now())
   ip         String?

@@ -32,6 +32,8 @@ export function PublicDocument() {
     fetchPublicDocument(token)
       .then((data) => { setDoc(data); if (data.accepted) setAccepted(data.accepted); })
       .catch((err) => setError(err.code === 404 ? "Ce document n'existe pas ou n'est plus disponible." : err.message));
+  // Un lien désactivé (410) affiche le message du serveur : le document a été
+  // modifié et un nouveau lien arrive.
   }, [token]);
 
   const submitAccept = async () => {

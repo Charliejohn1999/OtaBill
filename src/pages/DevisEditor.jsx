@@ -79,10 +79,11 @@ function validitySummary(mode, customDate, issueDateInput) {
   return "Choisissez une date de validité personnalisée.";
 }
 
-// Statuts définitifs : le serveur refuse toute modification du contenu.
-const LOCKED_STATUSES = new Set(["accepté", "refusé", "annulé"]);
+// Statuts définitifs : rien ne les ramène en arrière. Un devis envoyé est
+// figé lui aussi, mais se rouvre (« Modifier le devis ») pour être corrigé.
+const FINAL_STATUSES = new Set(["accepté", "refusé", "annulé"]);
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onReopen, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -106,6 +107,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   // Changement de statut manuel (accord signé hors ligne, refus) : confirmé.
   const [statusConfirm, setStatusConfirm] = useState(null);
   const [changingStatus, setChangingStatus] = useState(false);
+  const [reopenConfirm, setReopenConfirm] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
@@ -141,7 +144,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   // Le statut se lit sur le devis enregistré : il découle des actions (envoi,
   // acceptation en ligne ou marquée), jamais d'un champ du formulaire.
   const status = savedDevis?.status || "brouillon";
-  const locked = LOCKED_STATUSES.has(status);
+  const isSent = status === "envoyé";
+  const isFinal = FINAL_STATUSES.has(status);
+  // Seul un brouillon se modifie : le serveur refuse tout le reste.
+  const locked = isSent || isFinal;
   const invoice = savedDevis ? factures.find(f => f.fromDevis === savedDevis.id) : null;
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
@@ -251,7 +257,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   }
 
   const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
-    if (locked) { if (!silent) toast(`Ce devis est ${status} : son contenu ne peut plus être modifié.`); return; }
+    if (locked) {
+      if (!silent) toast(isSent ? "Ce devis est envoyé : rouvre-le pour le modifier." : `Ce devis est ${status} : son contenu ne peut plus être modifié.`);
+      return;
+    }
     if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
     if (!validateValidity({ silent })) return;
@@ -320,6 +329,24 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
       toast("Erreur : " + (err.message || "changement de statut impossible"));
     } finally {
       setChangingStatus(false);
+    }
+  };
+
+  // Devis envoyé à corriger : il repasse en brouillon et le lien déjà envoyé
+  // au client est désactivé. Le prochain envoi crée un nouveau lien.
+  const handleReopen = async () => {
+    if (!savedDevis?.id || !onReopen || reopening) return;
+    setReopening(true);
+    try {
+      const reopened = await onReopen(savedDevis.id, savedDevis.version);
+      versionRef.current = reopened?.version ?? versionRef.current;
+      setReopenConfirm(false);
+      setSaveState("saved");
+      toast("Devis rouvert : le lien envoyé au client est désactivé.");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "réouverture impossible"));
+    } finally {
+      setReopening(false);
     }
   };
 
@@ -434,7 +461,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 <span className="hidden sm:inline">Créer la facture</span>
               </Btn>
             )
-          ) : !locked && onSend ? (
+          ) : !isFinal && onSend ? (
             <Btn size="sm" icon={Send} onClick={openSend} disabled={saving || sending} label={status === "envoyé" ? "Relancer" : "Envoyer"}>
               <span className="hidden sm:inline">{status === "envoyé" ? "Relancer" : "Envoyer"}</span>
             </Btn>
@@ -442,11 +469,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
         }
         menuActions={[
           ...(savedDevis ? [{ label: "Dupliquer", icon: Copy, onSelect: duplicate, disabled: saving }] : []),
-          ...(savedDevis && !locked && onUpdateStatus ? [
+          ...(savedDevis && isSent && onReopen ? [{ label: "Modifier le devis", icon: Pen, onSelect: () => setReopenConfirm(true) }] : []),
+          ...(savedDevis && !isFinal && onUpdateStatus ? [
             { label: "Marquer accepté", icon: CheckCircle2, onSelect: () => setStatusConfirm("accepté") },
             { label: "Marquer refusé", icon: XCircle, onSelect: () => setStatusConfirm("refusé") },
           ] : []),
-          ...(existing && onDelete ? [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) }] : []),
+          // Un devis envoyé ou accepté engage le client : il ne se supprime pas.
+          ...(existing && onDelete && !isSent && status !== "accepté" ? [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) }] : []),
         ]}
       />
 
@@ -463,6 +492,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 {invoice
                   ? <>son contenu est figé. Il est facturé par {invoice.number}.</>
                   : <>son contenu est figé. Prochaine étape : créer la facture, pré-remplie avec ses lignes.</>}
+              </EditorNotice>
+            )}
+            {isSent && (
+              <EditorNotice
+                title="Devis envoyé"
+                action={onReopen ? <Btn size="sm" variant="soft" icon={Pen} onClick={() => setReopenConfirm(true)}>Modifier le devis</Btn> : null}
+              >
+                son contenu est figé, comme le PDF reçu par le client. Pour le corriger, rouvre-le : le lien déjà envoyé sera désactivé.
               </EditorNotice>
             )}
             {(status === "refusé" || status === "annulé") && (
@@ -650,6 +687,18 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
           busy={changingStatus}
           onCancel={() => setStatusConfirm(null)}
           onConfirm={() => changeStatus(statusConfirm)}
+        />
+      )}
+      {reopenConfirm && (
+        <ConfirmModal
+          title="Modifier ce devis envoyé"
+          message={`${savedDevis?.number || "Le devis"} repasse en brouillon et garde son numéro. Le lien déjà envoyé au client cesse de fonctionner : après ta correction, renvoie le devis pour lui donner un nouveau lien.`}
+          confirmLabel="Rouvrir le devis"
+          danger={false}
+          icon={Pen}
+          busy={reopening}
+          onCancel={() => setReopenConfirm(false)}
+          onConfirm={handleReopen}
         />
       )}
       {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
