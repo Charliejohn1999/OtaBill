@@ -216,8 +216,13 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
   };
 
-  const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
+  // Vrai pendant l'émission : aucun autre enregistrement ne part (voir handleIssue).
+  const issuingRef = useRef(false);
+  const autoSaveTimerRef = useRef(null);
+
+  const save = async (navigate = true, { silent = false, priority = "manual", forIssue = false } = {}) => {
     if (!canSave) return;
+    if (issuingRef.current && !forIssue) return undefined;
     if (isIssued) {
       toast("Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.");
       return;
@@ -294,11 +299,20 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     if (!onIssue || issuing) return;
     if (!canSave) { toast("Complète la facture avant de l'émettre."); return; }
     setIssuing(true);
+    issuingRef.current = true;
+    clearTimeout(autoSaveTimerRef.current);
     try {
-      const saved = await save(false, { silent: true });
-      const targetId = saved?.id;
-      if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
-      const issued = await onIssue(targetId);
+      // L'émission s'exécute seule : l'enregistrement automatique déjà parti
+      // se termine d'abord, aucun autre ne part avant la fin. Sinon il
+      // arrivait sur une facture en cours d'émission et affichait une erreur
+      // alors que rien n'était perdu. La version envoyée est celle que vient
+      // de rendre le dernier enregistrement : le serveur émet ce contenu-là.
+      const issued = await queueRef.current.exclusive(async () => {
+        const saved = await save(false, { silent: true, forIssue: true });
+        const targetId = saved?.id;
+        if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
+        return onIssue(targetId, saved.version ?? versionRef.current);
+      });
       setIssueDialog(false);
       toast(`Facture ${issued.number} émise — son contenu est maintenant définitif.`);
       if (!existing?.id) go("facture-edit", issued.id, andSend ? { openSend: true } : null);
@@ -309,6 +323,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       setIssueDialog(false);
       toast("Erreur : " + (err.message || "Émission impossible"));
     } finally {
+      issuingRef.current = false;
       setIssuing(false);
     }
   };
@@ -361,6 +376,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     if (!canSave) return;
     if (!existing && !savedId && mode === "convert") return;
     const timer = setTimeout(() => { save(false, { silent: true, priority: "auto" }); }, 2000);
+    autoSaveTimerRef.current = timer;
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 

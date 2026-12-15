@@ -506,8 +506,8 @@ export default function App() {
       throw err;
     }
   };
-  const issueFacture = async (id) => {
-    const issued = await api.factures.issue(id);
+  const issueFacture = async (id, expectedVersion) => {
+    const issued = await api.factures.issue(id, expectedVersion);
     setFactures(prev => prev.map(x => x.id === issued.id ? issued : x));
     setDevis(prev => linkInvoices(prev, [issued]));
     void refreshDashboard();

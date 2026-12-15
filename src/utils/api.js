@@ -1,6 +1,7 @@
 import { normalizeDocumentSettings } from "./documentSettings";
 import { normalizeUnit } from "./units";
 import { streamChat } from "./sseChat";
+import { ASSISTANT_TIMEOUT_MS, SLOW_TIMEOUT_MS, fetchWithTimeout } from "./fetchWithTimeout";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -29,9 +30,13 @@ function removeContentType(headers) {
   }
 }
 
+// `options.timeoutMs` : délai propre à un appel lent par nature. Tous les
+// autres sont annulés après 30 secondes, avec un message qui dit quoi faire
+// (voir fetchWithTimeout.js).
 async function request(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  const hasBody = options.body !== undefined && options.body !== null;
+  const { timeoutMs, ...fetchOptions } = options;
+  const headers = { ...(fetchOptions.headers || {}) };
+  const hasBody = fetchOptions.body !== undefined && fetchOptions.body !== null;
 
   if (hasBody && !hasContentType(headers)) {
     headers["Content-Type"] = "application/json";
@@ -40,7 +45,13 @@ async function request(path, options = {}) {
     removeContentType(headers);
   }
 
-  const res = await fetch(API + path, { ...options, headers, credentials: "include" });
+  // Le corps est lu dans le délai : une réponse qui s'interrompt en route ne
+  // laisse pas l'écran en attente.
+  const { res, text } = await fetchWithTimeout(
+    API + path,
+    { ...fetchOptions, headers, credentials: "include" },
+    { timeoutMs, handle: async (response) => ({ res: response, text: response.status === 204 || response.status === 401 ? "" : await response.text() }) },
+  );
 
   if (res.status === 401) {
     setToken(null);
@@ -50,7 +61,6 @@ async function request(path, options = {}) {
 
   if (res.status === 204) return null;
 
-  const text = await res.text();
   let data;
   try {
     data = text ? JSON.parse(text) : null;
@@ -78,10 +88,12 @@ function sendDocument(path, payload = {}) {
   if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16) {
     return Promise.reject(new Error("Clé d'idempotence d'envoi manquante."));
   }
+  // Rendu du PDF puis remise au fournisseur d'e-mail : deux étapes lentes.
   return request(path, {
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify(body),
+    timeoutMs: SLOW_TIMEOUT_MS,
   });
 }
 
@@ -90,7 +102,7 @@ function financialCommand(path, payload = {}) {
   if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16) {
     return Promise.reject(new Error("Clé d'idempotence de commande manquante."));
   }
-  return request(path, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body) });
+  return request(path, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body), timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 function pagePath(resource, params = {}) {
@@ -361,7 +373,7 @@ export const api = {
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     // Chaque facture créée passe par mapFacture, comme partout ailleurs : sans
     // cela, version, unité et taux de TVA des lignes seraient perdus côté client.
-    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) })
+    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }), timeoutMs: SLOW_TIMEOUT_MS })
       .then((data) => ({
         ...data,
         results: data.results.map((r) => (r.facture ? { ...r, facture: mapFacture(r.facture) } : r)),
@@ -387,7 +399,13 @@ export const api = {
     get: (id) => request(`/factures/${id}`).then(mapFacture),
     create: (f) => request("/factures", { method: "POST", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
-    issue: (id) => request(`/factures/${id}/issue`, { method: "POST" }).then(mapFacture),
+    // `expectedVersion` : la version rendue par le dernier enregistrement. Le
+    // serveur refuse d'émettre un contenu modifié entre-temps (409).
+    issue: (id, expectedVersion) => request(`/factures/${id}/issue`, {
+      method: "POST",
+      timeoutMs: SLOW_TIMEOUT_MS,
+      ...(Number.isInteger(expectedVersion) ? { body: JSON.stringify({ expectedVersion }) } : {}),
+    }).then(mapFacture),
     updateStatus: (id, data) => request(`/factures/${id}/status`, { method: "PATCH", body: JSON.stringify(data) }).then(mapFacture),
     pay: (id, payload) => financialCommand(`/factures/${id}/pay`, payload)
       .then((data) => ({ ...data, facture: mapFacture(data.facture) })),
@@ -409,7 +427,7 @@ export const api = {
   },
 
   ai: {
-    draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }) }).then((data) => data.draft),
+    draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }), timeoutMs: ASSISTANT_TIMEOUT_MS }).then((data) => data.draft),
     listDrafts: () => request("/ai/drafts"),
     getDraft: (id) => request(`/ai/drafts/${id}`),
     markDraftUsed: (id, devisId = null) => request(`/ai/drafts/${id}/use`, { method: "PATCH", body: JSON.stringify({ devisId }) }),

@@ -1282,3 +1282,59 @@ test("MAIL-04 a failed send shows a stable sentence and keeps the provider's raw
   assert.equal(unknown.error, MAIL_FAILURE_MESSAGES.unconfirmed);
   assert.equal(unknown.errorDetail, "Délai provider dépassé (10000 ms).");
 });
+
+// FE-04 : pendant l'émission, un enregistrement automatique pouvait croiser la
+// commande. L'éditeur attend désormais sa file d'enregistrement, puis émet en
+// donnant la version qu'il vient d'enregistrer : le serveur émet ce contenu-là
+// ou refuse, sans rien écrire.
+test("FE-04 issuing with the version the editor last saved refuses a draft changed meanwhile", { skip: !enabled }, async (t) => {
+  const session = randomBytes(32).toString("base64url");
+  const tenant = await prisma.user.create({ data: {
+    email: `fe04-${runId}@example.test`, passwordHash: "unused", emailVerified: true,
+    name: "Émission", initials: "EM", company: "Émission SA", address: "Rue du Test 1", postalCode: "1000",
+    city: "Lausanne", country: "CH", countryCode: "CH", vatRegime: "FRANCHISE", defaultCurrency: "CHF",
+    iban: "CH9300762011623852957",
+  } });
+  t.after(() => deleteIntegrationTenants(prisma, [tenant.id]));
+  const customer = await prisma.client.create({ data: { userId: tenant.id, name: "Client émission", addressLine1: "Rue du Test 2", postalCode: "1200", city: "Genève", country: "CH" } });
+  await prisma.session.create({ data: { userId: tenant.id, tokenHash: hashSessionToken(session), expiresAt: new Date(Date.now() + 3_600_000) } });
+  const call = (options: any) => app.inject({ ...options, headers: { cookie: `otabill_session=${session}`, ...options.headers } });
+  t.mock.method(globalThis, "fetch", async () => new Response("%PDF-1.7 test"));
+
+  const body = (unitPrice: number) => ({
+    status: "brouillon", amount: 0, clientId: customer.id, dueMode: "NET_30",
+    lines: [{ label: "Prestation", quantity: 1, unitPrice }],
+  });
+  const created = await call({ method: "POST", url: "/api/factures", payload: body(500) });
+  assert.equal(created.statusCode, 201, created.body);
+  const draft = created.json();
+
+  // Un enregistrement passe entre la version que l'écran connaît et l'émission.
+  const saved = await call({ method: "PUT", url: `/api/factures/${draft.id}`, payload: { ...body(650), version: draft.version } });
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.notEqual(saved.json().version, draft.version);
+
+  const stale = await call({ method: "POST", url: `/api/factures/${draft.id}/issue`, payload: { expectedVersion: draft.version } });
+  assert.equal(stale.statusCode, 409, stale.body);
+  assert.equal(stale.json().code, "VERSION_CONFLICT");
+  const untouched = await prisma.facture.findUniqueOrThrow({ where: { id: draft.id } });
+  assert.equal(untouched.issuedAt, null);
+  assert.equal(untouched.number, null);
+  assert.equal(untouched.issuanceToken, null);
+
+  // Avec la version du dernier enregistrement, la facture émise porte bien ce contenu.
+  const issued = await call({ method: "POST", url: `/api/factures/${draft.id}/issue`, payload: { expectedVersion: saved.json().version } });
+  assert.equal(issued.statusCode, 200, issued.body);
+  assert.equal(issued.json().amount, 650);
+  assert.ok(issued.json().number);
+
+  // Rejouer la commande, même avec une version dépassée, rend la facture émise.
+  const replay = await call({ method: "POST", url: `/api/factures/${draft.id}/issue`, payload: { expectedVersion: draft.version } });
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.equal(replay.json().number, issued.json().number);
+
+  // Sans version (anciens clients, outils), l'émission fonctionne comme avant.
+  const other = (await call({ method: "POST", url: "/api/factures", payload: body(120) })).json();
+  const plain = await call({ method: "POST", url: `/api/factures/${other.id}/issue` });
+  assert.equal(plain.statusCode, 200, plain.body);
+});

@@ -250,8 +250,8 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     }
   });
 
-  const issue = (userId: string, factureId: string, source: "user" | "system" = "user") =>
-    issueFactureIfNeeded(app.prisma, userId, factureId, (snapshot) => renderFor(app, userId, factureId, snapshot), source);
+  const issue = (userId: string, factureId: string, source: "user" | "system" = "user", expectedVersion?: number) =>
+    issueFactureIfNeeded(app.prisma, userId, factureId, (snapshot) => renderFor(app, userId, factureId, snapshot), source, expectedVersion);
 
   app.get("/", async (request) => {
     const { userId } = request.user;
@@ -351,13 +351,27 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     return facture ? serializeFactureWithRelations(facture) : notFound(reply, "Facture");
   });
 
-  app.post<{ Params: IdParams }>("/:id/issue", async (request, reply) => {
+  app.post<{ Params: IdParams }>("/:id/issue", {
+    schema: {
+      body: {
+        type: ["object", "null"],
+        additionalProperties: false,
+        properties: { expectedVersion: { type: "integer", minimum: 0 } },
+      },
+    },
+  }, async (request, reply) => {
     const { userId } = request.user;
+    const body = (request.body ?? {}) as { expectedVersion?: number };
     try {
-      const facture = await issue(userId, request.params.id);
+      const facture = await issue(userId, request.params.id, "user", body.expectedVersion);
       if (!facture) return notFound(reply, "Facture");
       return serializeFactureWithRelations(facture);
     } catch (error) {
+      // La facture a été enregistrée ailleurs depuis la version que l'écran
+      // connaît : rien n'est émis, l'utilisateur recharge et relit.
+      if (error instanceof ConcurrentDocumentUpdateError) {
+        return reply.code(409).send({ error: error.message, code: "VERSION_CONFLICT" });
+      }
       if (error instanceof IssueInProgressError) {
         return reply.header("Retry-After", String(error.retryAfterSeconds)).code(409).send({ error: error.message });
       }

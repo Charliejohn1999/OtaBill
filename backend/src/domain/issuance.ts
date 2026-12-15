@@ -5,6 +5,7 @@ import { formatDocumentDate } from "./documentDate.js";
 import { isDueMode, parseDueMode, resolveDue } from "./dueTerms.js";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
 import { isNumberUniqueConstraint, peekNextDocumentNumber, reserveDocumentNumber } from "../utils/documentNumbers.js";
+import { ConcurrentDocumentUpdateError } from "./statusCommands.js";
 
 // Émission d'une facture : le moment où elle devient un document légal.
 // Création/autosave et émission sont deux commandes distinctes. Une réservation
@@ -338,6 +339,10 @@ export async function issueFactureIfNeeded(
   factureId: string,
   renderPdf: RenderPdf,
   source: "user" | "system" = "user",
+  // Version que l'appelant a sous les yeux (celle de son dernier
+  // enregistrement). Fournie, elle garantit que le contenu émis est celui-là :
+  // une modification arrivée entre-temps fait échouer la commande (409).
+  expectedVersion?: number,
 ) {
   const existing = await prisma.facture.findFirst({
     where: { id: factureId, userId },
@@ -345,6 +350,9 @@ export async function issueFactureIfNeeded(
   });
   if (!existing) return null;
   if (existing.issuedAt) return existing;
+  if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+    throw new ConcurrentDocumentUpdateError();
+  }
 
   const token = randomUUID();
   const startedAt = new Date();
@@ -354,6 +362,9 @@ export async function issueFactureIfNeeded(
       id: factureId,
       userId,
       issuedAt: null,
+      // La réservation et le contrôle de version sont une seule écriture :
+      // un enregistrement ne peut pas se glisser entre les deux.
+      ...(expectedVersion !== undefined ? { version: expectedVersion } : {}),
       OR: [
         { issuanceToken: null },
         { issuanceStartedAt: null },
@@ -370,6 +381,9 @@ export async function issueFactureIfNeeded(
     });
     if (!current) return null;
     if (current.issuedAt) return current;
+    if (expectedVersion !== undefined && current.version !== expectedVersion) {
+      throw new ConcurrentDocumentUpdateError();
+    }
     throw new IssueInProgressError();
   }
 

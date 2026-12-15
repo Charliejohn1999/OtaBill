@@ -3,6 +3,7 @@
 // GET /api/devis/:id/pdf, GET /api/factures/:id/pdf et POST /preview-pdf.
 
 import { documentPdfFilename } from "./documentFile";
+import { fetchWithTimeout, timeoutMessage } from "./fetchWithTimeout";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -10,10 +11,11 @@ const API = import.meta.env.VITE_API_URL || "/api";
 export async function fetchDocumentPdfBlob(kind, id, { theme } = {}) {
   if (!id) throw new Error("Document non enregistré : impossible de générer le PDF.");
   const qs = theme ? `?theme=${encodeURIComponent(theme)}` : "";
-  const res = await fetch(`${API}/${kind}/${id}/pdf${qs}`, {
-    credentials: "include",
-  });
+  return fetchWithTimeout(`${API}/${kind}/${id}/pdf${qs}`, { credentials: "include" }, { handle: readPdfResponse });
+}
 
+// Lit la réponse d'un rendu : le PDF, ou le message d'erreur du serveur.
+async function readPdfResponse(res) {
   if (res.status === 401) throw new Error("Session expirée.");
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
@@ -110,28 +112,21 @@ export function buildPreviewBody(type, params = {}) {
 
 // kind: "devis" | "factures". Rend l'aperçu de l'état courant (non enregistré).
 export async function fetchPreviewPdfBlob(kind, body, { signal } = {}) {
-  const res = await fetch(`${API}/${kind}/preview-pdf`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-    signal,
-  });
-
-  if (res.status === 401) throw new Error("Session expirée.");
-  if (!res.ok) {
-    let message = `HTTP ${res.status}`;
-    try {
-      const data = await res.json();
-      message = data.error || data.message || message;
-    } catch {
-      /* corps non JSON */
-    }
-    throw new Error(message);
+  // Un aperçu ne crée rien : son délai dépassé se lit comme celui d'une lecture.
+  try {
+    return await fetchWithTimeout(`${API}/${kind}/preview-pdf`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal,
+    }, { handle: readPdfResponse });
+  } catch (error) {
+    if (error?.code === "TIMEOUT") error.message = timeoutMessage("GET");
+    throw error;
   }
-  return res.blob();
 }
 
 // Helper combiné pour l'aperçu plein écran (modale) : renvoie une object URL.
