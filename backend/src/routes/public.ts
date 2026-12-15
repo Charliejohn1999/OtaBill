@@ -1,7 +1,8 @@
 import type { FastifyPluginAsync } from "fastify";
 import { createHash } from "node:crypto";
 import rateLimit from "@fastify/rate-limit";
-import { buildPublicDocument, isDevisExpired } from "../domain/publicDocument.js";
+import { buildPublicDocument } from "../domain/publicDocument.js";
+import { isQuoteExpired } from "../domain/validity.js";
 import { recordDocumentEvent } from "../domain/documentEvents.js";
 import { hashPublicToken } from "../domain/publicToken.js";
 import { generateDocumentPdf, PdfServiceError } from "../services/pdfService.js";
@@ -61,7 +62,7 @@ function quoteExpired(devis: DevisRecord, frozen: Record<string, any> | null, no
     const expiry = frozen.validityDate ? new Date(frozen.validityDate) : null;
     return Boolean(expiry && Number.isFinite(expiry.getTime()) && now.getTime() > expiry.getTime());
   }
-  return isDevisExpired({ validityMode: devis.validityMode, validityDate: devis.validityDate, anchorDate: devis.issueDate ?? devis.createdAt }, now);
+  return isQuoteExpired(devis, now);
 }
 
 function clientIp(request: any): string | null {

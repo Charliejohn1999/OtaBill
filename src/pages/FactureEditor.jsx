@@ -23,6 +23,7 @@ import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
+import { businessDay } from "../utils/businessCalendar";
 import { createLatestSaveQueue } from "../utils/saveQueue";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
@@ -170,7 +171,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     const f = {
       clientId: effectiveClient,
       fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon",
-      date: existing?.date || today(),
+      // La date est posée par le serveur (jour d'émission) ; ce champ n'est
+      // plus lu, il reste pour les anciennes versions de l'API.
+      date: today(),
       dueMode, dueDays: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDays, dueDate: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDate,
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
@@ -199,7 +202,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
 
   const sendPayload = (doc, reminder = false) => ({
     id: doc.id, number: doc.number, amount: doc.amount ?? total, outstandingAmount: doc.outstandingAmount, currency: doc.currency, payment,
-    reminder, dueLabel: doc.dueDate ? formatListDate(doc.dueDate) : null,
+    reminder, dueLabel: doc.dueDate && doc.dueMode !== "RECEPTION" ? formatListDate(doc.dueDate) : null,
   });
 
   const openSend = async () => {
@@ -242,6 +245,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       if (!existing?.id) go("facture-edit", issued.id, andSend ? { openSend: true } : null);
       else if (andSend) setSendDoc(sendPayload(issued));
     } catch (err) {
+      // Le refus dit quoi corriger : on referme la fenêtre pour laisser
+      // l'utilisateur lire le message et revenir au formulaire.
+      setIssueDialog(false);
       toast("Erreur : " + (err.message || "Émission impossible"));
     } finally {
       setIssuing(false);
@@ -323,13 +329,16 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
-  // Échéance : dérivée du mode + date d'ancrage (aujourd'hui côté aperçu ;
-  // le backend re-ancre sur la date de création à l'enregistrement).
+  // Une facture porte la date du jour où elle est émise : un brouillon
+  // affiche donc la date d'aujourd'hui et l'échéance qui en découle, celles
+  // qu'il aurait s'il était émis maintenant. Le serveur les fixe à l'émission.
+  const documentDate = isIssued ? (existing?.date || today()) : today();
   const duePreview = resolveDuePreview(dueMode, new Date(), dueCustomDate);
+  const dueInPast = !isIssued && dueMode === "CUSTOM" && Boolean(duePreview.dueDate) && duePreview.dueDate < businessDay();
 
   const docCurrency = existing?.currency || srcDevis?.currency || user.defaultCurrency || null;
   const previewParams = {
-    docId: existing?.number || "APERÇU", date: existing?.date || today(),
+    docId: existing?.number || "APERÇU", date: documentDate,
     currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
@@ -485,8 +494,13 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Date</label>
                     <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {formatListDate(existing?.date || today())}
+                      {formatListDate(documentDate)}
                     </div>
+                    {!isIssued && (
+                      <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                        La facture portera la date du jour où tu l'émets.
+                      </p>
+                    )}
                   </div>
                   {/* Échéance : information clé d'une facture, au premier plan. */}
                   <div>
@@ -500,10 +514,13 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                         className="w-full mt-2 px-3 py-2 rounded-xl text-sm outline-none"
                         style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                     )}
-                    <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                    <p className="text-[11px] mt-1.5" style={{ color: dueInPast ? "var(--red)" : "var(--faint)" }}>
                       {isIssued
-                        ? (existing?.dueDate ? `Due le ${formatListDate(existing.dueDate)}.` : "Payable dès réception.")
-                        : dueMode === "RECEPTION" ? "Payable dès réception de la facture." : `Due le ${duePreview.dueLabel}.`}
+                        ? (existing?.dueDate && existing?.dueMode !== "RECEPTION" ? `Due le ${formatListDate(existing.dueDate)}.` : "Payable dès réception.")
+                        : dueInPast ? "Cette échéance est déjà passée : choisis une date à partir d'aujourd'hui pour pouvoir émettre."
+                        : dueMode === "RECEPTION" ? "Payable dès réception : en retard dès le lendemain de l'émission."
+                        : dueMode === "CUSTOM" ? `Due le ${duePreview.dueLabel}.`
+                        : `Due le ${duePreview.dueLabel} si tu émets aujourd'hui.`}
                     </p>
                   </div>
                   {existing?.fromDevisNumber && (

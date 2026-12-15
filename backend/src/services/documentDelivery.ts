@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
+import { businessDay, formatDay, middayOf } from "../domain/calendar.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "../domain/publicToken.js";
 import { buildPublicDocument } from "../domain/publicDocument.js";
 import { SendDocumentError, sendDocumentEmail } from "../domain/sendDocument.js";
 import { transitionDocumentStatus } from "../domain/statusCommands.js";
+import { parseValidityMode, quoteIssueDay, quoteValidityDay } from "../domain/validity.js";
 import type { Mailer } from "./mailer.js";
 
 // Envoi d'un devis ou d'une facture par email, partagé par les routes
@@ -19,6 +21,37 @@ export class InvoiceArtifactMissingError extends Error {
 
 type Doc = { id: string; number: string; amountCts: number; currency: string; payment: string | null; status: string; client?: any };
 
+// Un devis part daté du jour de son envoi (audit de décembre 2026, MET-07).
+// Un brouillon créé lundi et envoyé mercredi gardait sa date de lundi : sa
+// validité courait depuis la création, et un devis « à réception » arrivait
+// déjà expiré chez le client. Un brouillon dont la date est passée prend donc
+// le jour de l'envoi, avant le rendu du PDF ; une date choisie dans le futur
+// est conservée. Une validité personnalisée déjà dépassée bloque l'envoi.
+// Un devis déjà envoyé (relance) n'est pas touché : son contenu est figé.
+async function dateQuoteForSending(prisma: any, userId: string, devisId: string, now: Date) {
+  const quote = await prisma.devis.findFirst({
+    where: { id: devisId, userId },
+    select: { status: true, date: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true },
+  });
+  if (!quote || quote.status !== "DRAFT") return;
+  const today = businessDay(now);
+  const chosen = quoteIssueDay(quote, now);
+  const sendDay = chosen < today ? today : chosen;
+  if (parseValidityMode(quote.validityMode) === "CUSTOM") {
+    const lastDay = quoteValidityDay(quote, now);
+    if (!lastDay) throw new SendDocumentError("Choisis la date de validité du devis avant de l'envoyer.");
+    if (lastDay < sendDay) {
+      throw new SendDocumentError(`La validité du devis (${formatDay(lastDay)}) est déjà dépassée. Corrige-la avant de l'envoyer.`);
+    }
+  }
+  if (quote.date !== sendDay) {
+    await prisma.devis.updateMany({
+      where: { id: devisId, userId, status: "DRAFT" },
+      data: { date: sendDay, issueDate: middayOf(sendDay) },
+    });
+  }
+}
+
 export async function deliverQuoteEmail(
   deps: { prisma: any; mailer: Mailer; renderPdf: (prisma: any, userId: string, devisId: string) => Promise<Buffer> },
   userId: string,
@@ -28,6 +61,7 @@ export async function deliverQuoteEmail(
 ) {
   const { prisma } = deps;
   const user = await prisma.user.findUnique({ where: { id: userId } });
+  await dateQuoteForSending(prisma, userId, devis.id, new Date());
   // Peut lever PdfServiceError : à l'appelant de la traduire.
   const pdf = await deps.renderPdf(prisma, userId, devis.id);
 

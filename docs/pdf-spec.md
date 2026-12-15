@@ -52,6 +52,12 @@ Dates :
 
 - Facture : `Date d'emission` + `Date d'echeance`
 - Devis : `Date d'emission` + `Date de validite`, puis `Reference client` si le devis porte une reference (champ `clientReference`, optionnel)
+- Toutes les dates du payload sont des jours ISO (`AAAA-MM-JJ`, heure suisse),
+  normalises par `backend/src/services/pdfService.ts` : le PDF les imprime
+  dans un seul format (`JJ/MM/AAAA`). Une facture « a reception » part sans
+  `dueDate` et imprime « À réception ». La date de validite d'un devis est
+  calculee par le backend (`validityDate`), sauf « a reception »
+  (`validityDays: 0`).
 
 ### 4. Tableau des lignes
 

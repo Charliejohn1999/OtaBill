@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { invoiceBalance, issuedCreditSelection } from "./invoiceBalance.js";
 import type { Mailer } from "../services/mailer.js";
 import { config } from "../config.js";
+import { BUSINESS_TIME_ZONE } from "./calendar.js";
 import { fromCents } from "./money.js";
 import { resolveCommercialEmailIdentity } from "./emailIdentity.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "./publicToken.js";
@@ -124,7 +125,7 @@ function formatDate(value: Date | null | undefined): string {
   if (!value) return "";
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("fr-CH", { day: "2-digit", month: "long", year: "numeric" });
+  return d.toLocaleDateString("fr-CH", { day: "2-digit", month: "long", year: "numeric", timeZone: BUSINESS_TIME_ZONE });
 }
 
 export type ExecuteReminderParams = {

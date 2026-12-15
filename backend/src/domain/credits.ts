@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { reserveDocumentNumber } from "../utils/documentNumbers.js";
+import { formatDocumentDate } from "./documentDate.js";
 import { FinancialCommandError } from "./payments.js";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
 import { ConcurrentDocumentUpdateError } from "./statusCommands.js";
@@ -66,7 +67,7 @@ export async function reserveCreditNote(prisma: any, args: {
         status: "DRAFT",
         amountCts: args.amountCts,
         currency: original.currency,
-        date: new Date().toLocaleDateString("fr-CH"),
+        date: formatDocumentDate(new Date()),
         payment: original.payment,
         legal: args.reason?.trim()
           ? `${original.legal ? `${original.legal}\n` : ""}Motif de l'avoir : ${args.reason.trim()}`

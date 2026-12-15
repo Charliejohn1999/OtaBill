@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { packFor } from "../countries/index.js";
 import { createWithDocumentNumber } from "../utils/documentNumbers.js";
 import { normalizeDocumentCurrency } from "./currency.js";
+import { businessDay, middayOf } from "./calendar.js";
 import { formatDocumentDate } from "./documentDate.js";
 import { recordDocumentEvent } from "./documentEvents.js";
 import { parseDueMode, resolveDue, type DueMode } from "./dueTerms.js";
@@ -70,9 +71,9 @@ export async function createDraftQuote({ prisma, userId, log, now = new Date() }
         status: "DRAFT",
         amountCts: totals.totalCts,
         currency,
-        // Même format que l'éditeur de devis (date ISO du jour).
-        date: now.toISOString().slice(0, 10),
-        issueDate: now,
+        // Même format que l'éditeur de devis : le jour ISO, en heure suisse.
+        date: businessDay(now),
+        issueDate: middayOf(businessDay(now)),
         payment: defaults.payment,
         legal: defaults.legal,
         clientReference: input.clientReference?.trim() || null,

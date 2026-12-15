@@ -3,7 +3,7 @@ import { type PrismaClient } from "@prisma/client";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
 import { fromCents } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
-import { daysLate, expiringQuotes, overdueInvoiceWhere } from "../domain/followUp.js";
+import { daysLate, expiringQuotes, overdueInvoiceWhere, startOfToday } from "../domain/followUp.js";
 
 
 function grouped(rows: Array<{ status: string; _count: { _all: number }; _sum: { amountCts: number | null } }>) {
@@ -56,7 +56,7 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
     prisma.devis.findMany({
       where: { userId, currency, status: "SENT" },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 500,
-      select: { id: true, number: true, amountCts: true, currency: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true, client: { select: { name: true } } },
+      select: { id: true, number: true, amountCts: true, currency: true, date: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true, client: { select: { name: true } } },
     }),
     // … et devis acceptés qui n'ont pas encore de facture.
     prisma.devis.findMany({
@@ -89,7 +89,7 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
     }
     if (balance.outstandingCts > 0) {
       unpaid.count += 1; unpaid.amountCts += balance.outstandingCts;
-      if (row.status === "OVERDUE" || (row.dueDate && row.dueDate < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())))) {
+      if (row.status === "OVERDUE" || (row.dueDate && row.dueDate < startOfToday(now))) {
         overdue.count += 1; overdue.amountCts += balance.outstandingCts;
       }
     }

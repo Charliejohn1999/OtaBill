@@ -1,5 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { packFor } from "../countries/index.js";
+import { businessDay, formatDay, parseDateOnly } from "./calendar.js";
+import { formatDocumentDate } from "./documentDate.js";
+import { isDueMode, parseDueMode, resolveDue } from "./dueTerms.js";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
 
 // Émission d'une facture : le moment où elle devient un document légal.
@@ -33,6 +36,57 @@ const factureInclude = {
   lines: { orderBy: { id: "asc" as const } },
   devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
 };
+
+export type IssueDates = {
+  date: string;
+  issueDate: Date;
+  dueMode: string | null;
+  dueDays: number | null;
+  dueDate: Date | null;
+  due: string | null;
+};
+
+// Dates d'une facture au moment de son émission (audit de décembre 2026,
+// MET-02). La date d'un brouillon n'est qu'une date de travail : la facture
+// porte la date du jour où elle est émise, et son échéance part de ce jour.
+// Sans cela un brouillon du 1er novembre émis le 15 décembre partait daté de
+// novembre, avec une échéance « 30 jours » déjà dépassée.
+//
+// Une échéance personnalisée antérieure au jour d'émission est refusée : le
+// client recevrait une facture déjà en retard.
+export function issueDatesFor(
+  facture: { kind?: string | null; dueMode?: string | null; dueDays?: number | null; dueDate?: Date | string | null; due?: string | null },
+  issuedAt: Date,
+): IssueDates {
+  const dated = { date: formatDocumentDate(issuedAt), issueDate: issuedAt };
+  const kept = {
+    dueMode: facture.dueMode ?? null,
+    dueDays: facture.dueDays ?? null,
+    dueDate: facture.dueDate ? new Date(facture.dueDate) : null,
+    due: facture.due ?? null,
+  };
+  // Un avoir n'a pas d'échéance.
+  if (facture.kind === "CREDIT_NOTE") return { ...dated, ...kept };
+  // Anciennes factures à échéance libre (texte ou date sans mode) : inchangées.
+  const legacyFreeDue = !isDueMode(facture.dueMode) && (kept.dueDate !== null || Boolean(kept.due?.trim()));
+  if (legacyFreeDue) return { ...dated, ...kept };
+
+  const mode = parseDueMode(facture.dueMode);
+  if (mode === "CUSTOM") {
+    const issueDay = businessDay(issuedAt);
+    const dueDay = parseDateOnly(facture.dueDate ?? null);
+    if (!dueDay) {
+      throw new IssueValidationError(["Choisis la date d'échéance de la facture, ou un délai de paiement, avant de l'émettre."]);
+    }
+    if (dueDay < issueDay) {
+      throw new IssueValidationError([
+        `L'échéance (${formatDay(dueDay)}) est antérieure à la date de la facture (${formatDay(issueDay)}). Corrige l'échéance avant d'émettre.`,
+      ]);
+    }
+  }
+  const resolved = resolveDue(mode, issuedAt, facture.dueDate ?? null);
+  return { ...dated, dueMode: resolved.dueMode, dueDays: resolved.dueDays, dueDate: resolved.dueDate, due: resolved.due };
+}
 
 function snapshotSettings(settings: any) {
   if (!settings) return null;
@@ -168,11 +222,16 @@ export async function issueFactureIfNeeded(
   }
 
   try {
-    const facture = await prisma.facture.findFirst({
+    const draft = await prisma.facture.findFirst({
       where: { id: factureId, userId, issuanceToken: token },
       include: factureInclude,
     });
-    if (!facture) throw new IssueInProgressError();
+    if (!draft) throw new IssueInProgressError();
+    // La facture telle qu'elle sera émise : datée d'aujourd'hui, échéance
+    // recalculée. C'est elle qui est contrôlée, rendue en PDF et figée.
+    const issuedAt = new Date();
+    const dates = issueDatesFor(draft, issuedAt);
+    const facture = { ...draft, ...dates };
     assertStatusTransition(
       facture.kind === "CREDIT_NOTE" ? "avoir" : "facture",
       facture.status as DocStatusValue,
@@ -202,7 +261,6 @@ export async function issueFactureIfNeeded(
 
     const pdf = await renderPdf({ facture, user, settings });
     const sha256 = createHash("sha256").update(pdf).digest("hex");
-    const issuedAt = new Date();
     const snapshot = buildSnapshot(facture, user, settings, issuedAt);
 
     return await prisma.$transaction(async (tx: any) => {
@@ -233,6 +291,7 @@ export async function issueFactureIfNeeded(
           status: "ISSUED",
           version: { increment: 1 },
           issuedAt,
+          ...dates,
           snapshot,
           issuanceToken: null,
           issuanceStartedAt: null,

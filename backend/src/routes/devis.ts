@@ -20,7 +20,9 @@ import { documentPdfSettingsSchema, lineInputSchema, previewClientSchema, previe
 import { packFor } from "../countries/index.js";
 import { generateDocumentPdf, generateDocumentPdfPreview, PdfDocumentNotFoundError, PdfServiceError, type PdfPreviewInput } from "../services/pdfService.js";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { businessDay, middayOf, parseDateOnly, type DateOnly } from "../domain/calendar.js";
 import { formatDocumentDate } from "../domain/documentDate.js";
+import { DEFAULT_DUE_MODE, resolveDue } from "../domain/dueTerms.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import {
   AttachmentIntegrityError,
@@ -62,29 +64,22 @@ type DevisBody = {
 
 const VALID_DEVIS_STATUSES = acceptedStatusInputs("devis");
 
-function parseNullableDate(value: string | null | undefined) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+// Jour d'un devis : celui choisi dans l'éditeur, sinon aujourd'hui (heure
+// suisse). Stocké en ISO dans `date` ; `issueDate` en est l'instant (midi).
+function quoteDayOf(value: string | null | undefined, now: Date = new Date()): DateOnly {
+  return parseDateOnly(value) ?? businessDay(now);
 }
 
-function toDateOnly(value: string | Date | null | undefined): string | null {
-  if (!value) return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
-  const text = String(value).trim();
-  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const fr = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (fr) return `${fr[3]}-${fr[2]}-${fr[1]}`;
-  const date = new Date(text);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+function convertedDue(anchor: Date) {
+  const due = resolveDue(DEFAULT_DUE_MODE, anchor);
+  return { dueMode: due.dueMode, dueDays: due.dueDays, dueDate: due.dueDate, due: due.due };
 }
 
 function validateValidity(body: DevisBody): string | null {
   const mode = parseValidityMode(body.validityMode);
   if (mode !== "CUSTOM") return null;
-  const issueDate = toDateOnly(body.date) ?? toDateOnly(new Date());
-  const validityDate = toDateOnly(body.validityDate);
+  const issueDate = quoteDayOf(body.date);
+  const validityDate = parseDateOnly(body.validityDate);
   if (!validityDate) return "Choisis une date de validité personnalisée.";
   if (issueDate && validityDate < issueDate) {
     return "La date de validité ne peut pas être antérieure à la date d'émission du devis.";
@@ -93,7 +88,9 @@ function validateValidity(body: DevisBody): string | null {
 }
 
 function normalizedCustomValidityDate(body: DevisBody) {
-  return parseValidityMode(body.validityMode) === "CUSTOM" ? parseNullableDate(body.validityDate) : null;
+  if (parseValidityMode(body.validityMode) !== "CUSTOM") return null;
+  const day = parseDateOnly(body.validityDate);
+  return day ? middayOf(day) : null;
 }
 
 const devisBodySchema = {
@@ -264,10 +261,11 @@ export function makeDevisRoutes(
             status: "DRAFT",
             amountCts,
             currency,
-            date: body.date,
-            // Date métier (source de vérité des calculs de validité). La chaîne
-            // `date` reste purement d'affichage.
-            issueDate: new Date(),
+            // Jour du devis : base unique de la validité (validity.ts), pour
+            // le PDF, la page publique et les listes. Il est remplacé par le
+            // jour de l'envoi s'il est passé (documentDelivery.ts).
+            date: quoteDayOf(body.date),
+            issueDate: middayOf(quoteDayOf(body.date)),
             payment: body.payment,
             legal: body.legal,
             clientReference: body.clientReference?.trim() || null,
@@ -400,7 +398,8 @@ export function makeDevisRoutes(
             // Le statut passe uniquement par les commandes de transition.
             version: { increment: 1 },
             amountCts,
-            date: body.date,
+            date: quoteDayOf(body.date),
+            issueDate: middayOf(quoteDayOf(body.date)),
             payment: body.payment,
             legal: body.legal,
             clientReference: body.clientReference === undefined ? undefined : (body.clientReference?.trim() || null),
@@ -541,6 +540,8 @@ export function makeDevisRoutes(
               currency: d.currency,
               date: formatDocumentDate(factureIssueDate),
               issueDate: factureIssueDate,
+              // Échéance par défaut, comme dans l'éditeur ; recalculée à l'émission.
+              ...convertedDue(factureIssueDate),
               payment: d.payment,
               legal: d.legal,
               subtitle: d.subtitle ?? null,

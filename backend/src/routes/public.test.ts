@@ -14,7 +14,8 @@ function baseDevis(over: Record<string, unknown> = {}) {
     status: "SENT",
     version: 0,
     userId: "u1",
-    date: "10 juil. 2026",
+    // La date du devis fait foi pour sa validité (validity.ts).
+    date: new Date().toISOString().slice(0, 10),
     issueDate: new Date(),
     payment: "À réception",
     validityMode: "ONE_MONTH",
@@ -227,7 +228,7 @@ test("a second acceptance is idempotent", async () => {
 test("an expired devis cannot be accepted", async () => {
   const old = new Date();
   old.setMonth(old.getMonth() - 3);
-  const { app } = buildApp(baseDevis({ issueDate: old }));
+  const { app } = buildApp(baseDevis({ date: old.toISOString().slice(0, 10), issueDate: old }));
   await app.ready();
   const res = await app.inject({ method: "POST", url: `/api/public/documents/${TOKEN}/accept`, payload: { signerName: "Jean Client", accept: true } });
   assert.equal(res.statusCode, 410);

@@ -199,6 +199,8 @@ function mapDevis(d) {
     showSubtitle: d.showSubtitle ?? true,
     validityMode: d.validityMode || "ONE_MONTH",
     validityDate: d.validityDate || "",
+    // Dernier jour de validité, calculé par le serveur (une seule définition).
+    validUntil: d.validUntil || null,
     lines: (d.lines || []).map(mapLine),
     attachments: d.attachments || [],
   };

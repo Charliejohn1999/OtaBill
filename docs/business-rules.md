@@ -15,7 +15,33 @@
 - Réservation du compteur et création du document dans la même transaction
 - Amorçage sûr depuis le plus grand numéro historique ; cinq retries défensifs
   restent présents pour une collision externe au compteur
+- L'année d'un numéro est celle de la Suisse (`businessYear`) : un document
+  créé le 1er janvier à 0 h 30, heure suisse, porte la nouvelle année.
 - Code : `backend/src/utils/documentNumbers.ts`
+
+## Dates : un jour, en heure suisse
+
+Une date de document, une échéance, une fin de validité et l'année d'un
+numéro sont des **jours**, comptés en heure suisse (Europe/Zurich), jamais
+dans le fuseau du serveur ni dans celui du navigateur. Code :
+`backend/src/domain/calendar.ts`, miroir d'affichage
+`src/utils/businessCalendar.js`.
+
+- **Le serveur pose les dates.** La date envoyée par le navigateur pour une
+  facture est ignorée.
+- **Facture** : un brouillon porte une date de travail (le jour de son
+  dernier enregistrement). À l'émission, la facture prend la date du jour et
+  son échéance est recalculée depuis ce jour (`issueDatesFor`,
+  `backend/src/domain/issuance.ts`). C'est cette facture datée qui est
+  contrôlée, rendue en PDF et figée dans le snapshot.
+- **Devis** : la date est choisie dans l'éditeur. À l'envoi par e-mail d'un
+  brouillon dont la date est passée, le devis prend la date du jour avant le
+  rendu du PDF (`dateQuoteForSending`,
+  `backend/src/services/documentDelivery.ts`). Une date future est conservée.
+- **Échéances et fins de validité** sont stockées à la fin de leur jour
+  suisse : un document n'est en retard ou expiré que le lendemain.
+- **PDF et page publique** reçoivent toutes leurs dates en jour ISO
+  (`AAAA-MM-JJ`) et les impriment donc dans un seul format.
 
 ## Statuts et workflow
 
@@ -45,6 +71,14 @@ brouillon → envoyé → accepté
   contenu et des lignes d'un devis qui n'est plus un brouillon
   (migration `20261215120000_quote_lock_public_snapshot`).
 - Code : `backend/src/domain/quoteLifecycle.ts`.
+- **Validité : une seule définition** (`quoteValidityDay`,
+  `backend/src/domain/validity.ts`), utilisée par la page publique, le PDF,
+  les listes (`validUntil` dans l'API), le tableau de bord et l'assistant.
+  Dernier jour de validité = date du devis + délai : 7 jours, 1 mois
+  calendaire, la date personnalisée, ou le lendemain pour « à réception ». La
+  date d'un devis envoyé étant celle de son envoi, la validité court depuis
+  l'envoi. Un brouillon n'expire pas (les listes affichent « Non envoyé »).
+  Une validité personnalisée déjà dépassée bloque l'envoi.
 - Seul un devis en statut **`ACCEPTED`** peut être converti en facture.
 - `ACCEPTED`, `REFUSED` et `CANCELLED` sont terminaux : aucune route normale ne
   peut les ramener à un état antérieur.
@@ -65,8 +99,10 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 
 - Une création, une conversion ou un autosave produit **toujours `DRAFT`**.
 - Modifier le champ `status` ne peut jamais émettre une facture.
-- L'émission explicite valide le document, réserve l'opération, rend un seul PDF,
-  stocke l'artefact et un snapshot versionné, puis pose `issuedAt`.
+- L'émission explicite date la facture du jour et recalcule son échéance,
+  valide le document, réserve l'opération, rend un seul PDF, stocke l'artefact
+  et un snapshot versionné, puis pose `issuedAt`. Une échéance personnalisée
+  absente ou antérieure au jour d'émission bloque l'émission (422).
 - Deux émissions concurrentes ne rendent pas deux PDF : la seconde reçoit un
   conflit temporaire contrôlé ; tout appel après succès réutilise l'artefact.
 - Une facture émise n'est plus modifiable par la route de contenu. Les champs de
@@ -159,13 +195,23 @@ mention.
 - **`dueMode`** : mode d'echeance structure — `RECEPTION`, `NET_15`, `NET_30`,
   `NET_45`, `NET_60`, `CUSTOM`. Defaut : `RECEPTION`.
 - **`dueDays`** : delai en jours derive du mode (0 pour « a reception »).
-- **`dueDate`** : DateTime materialise, derive par le backend :
-  - `RECEPTION` → pas de date, le PDF affiche « À réception » ;
-  - `NET_N` → `dueDate` = date de facture + N jours ;
+- **`dueDate`** : DateTime matérialisé par le backend, à la fin du jour
+  d'échéance en heure suisse :
+  - `RECEPTION` → le jour de la facture ; le PDF, la page publique et les
+    listes affichent « À réception », et la facture est en retard dès le
+    lendemain (elle est donc suivie et relancée comme les autres) ;
+  - `NET_N` → date de facture + N jours ;
   - `CUSTOM` → date explicite saisie.
-- **Ancrage** : la date de facture = `createdAt` (aussi la « Date d'émission »
-  imprimee). L'echeance n'est **pas** re-ancree sur `issuedAt` a l'emission,
-  pour rester coherente avec la date affichee et le PDF fige.
+- **Ancrage** : la date de la facture. Pour un brouillon c'est une date de
+  travail ; **à l'émission, l'échéance est recalculée depuis le jour
+  d'émission**, qui devient la date imprimée. Un brouillon ancien émis
+  aujourd'hui a donc son délai complet.
+- **Retard** : une facture est en retard à partir du lendemain de son
+  échéance, en jours suisses (`backend/src/domain/followUp.ts`,
+  `reminderPolicy.ts`).
+- Les factures « à réception » émises avant décembre 2026 n'ont pas de date
+  d'échéance (elles sont figées) : elles ne passent pas en retard
+  automatiquement.
 - **Champ `payment`** : texte libre complementaire (modalites, ex. « virement
   bancaire »), independant du calcul d'echeance.
 - Logique centralisee : `backend/src/domain/dueTerms.ts` (`resolveDue`), miroir

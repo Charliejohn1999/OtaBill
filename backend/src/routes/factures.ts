@@ -15,6 +15,7 @@ import { TEXT_LIMITS } from "../domain/limits.js";
 import { documentPdfSettingsSchema, lineInputSchema, previewClientSchema, previewLineSchema, previewSettingsSchema } from "../utils/inputSchemas.js";
 import { packFor } from "../countries/index.js";
 import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded, type IssuanceSource } from "../domain/issuance.js";
+import { formatDocumentDate } from "../domain/documentDate.js";
 import { DUE_MODES, parseDueMode, resolveDue } from "../domain/dueTerms.js";
 import { recordDocumentEvent, serializeTimeline } from "../domain/documentEvents.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
@@ -300,10 +301,12 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             status: "DRAFT",
             amountCts,
             currency: sourceDevis?.currency ?? profileCurrency,
-            date: body.date,
-            // Date métier (source de vérité de l'échéance) ; `date` reste l'affichage.
+            // La date d'une facture est posée par le serveur, jamais par le
+            // navigateur : le jour de travail pour un brouillon, puis le
+            // jour d'émission (issuance.ts). `date` en est l'écriture affichée.
+            date: formatDocumentDate(factureIssueDate),
             issueDate: factureIssueDate,
-            // Échéance ancrée sur la date métier de la facture.
+            // Échéance provisoire, recalculée à l'émission.
             ...resolveDueFields(body, factureIssueDate),
             paidAt: null,
             paymentMethod: null,
@@ -578,6 +581,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
         }
       }
 
+      // Un brouillon est daté du jour où il est enregistré : c'est la date
+      // qu'il porterait s'il était émis maintenant. L'émission la fixe.
+      const workingDate = new Date();
       const facture = await app.prisma.$transaction(async (tx) => {
         const changed = await tx.facture.updateMany({
           where: { id: existing.id, userId, version: body.version, issuedAt: null, issuanceToken: null },
@@ -587,9 +593,9 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
             status: "DRAFT",
             version: { increment: 1 },
             amountCts,
-            date: body.date,
-            // Ancrage stable sur la date métier (repli createdAt pour l'historique).
-            ...resolveDueFields(body, existing.issueDate ?? existing.createdAt),
+            date: formatDocumentDate(workingDate),
+            issueDate: workingDate,
+            ...resolveDueFields(body, workingDate),
             paidAt: null,
             paymentMethod: null,
             payment: body.payment,

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { validDocumentLines } from "../utils/editorLines";
+import { addDays, addMonths, businessDay, formatDayFr } from "../utils/businessCalendar";
+import { parseDocumentDate } from "../utils/documentDeadline";
 import { TEXT_LIMITS } from "../utils/fieldLimits";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
@@ -31,51 +33,20 @@ const VALIDITY_CHOICES = [
   ["CUSTOM", "Personnalisé"],
 ];
 
-function localDateInput(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
+// Jour du devis au format du champ date (« AAAA-MM-JJ »), en heure suisse.
 function toDateInput(value) {
-  if (!value) return localDateInput();
-  const text = String(value).trim();
-  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const fr = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (fr) return `${fr[3]}-${fr[2]}-${fr[1]}`;
-  const d = new Date(text);
-  return Number.isNaN(d.getTime()) ? localDateInput() : localDateInput(d);
+  const parsed = parseDocumentDate(value);
+  if (!parsed) return businessDay();
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
 }
 
-function formatDateFr(value) {
-  const input = toDateInput(value);
-  const [y, m, d] = input.split("-");
-  return `${d}/${m}/${y}`;
-}
-
-function addDaysInput(dateInput, days) {
-  const d = new Date(`${dateInput}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return localDateInput();
-  d.setDate(d.getDate() + days);
-  return localDateInput(d);
-}
-
-function addMonthsInput(dateInput, months) {
-  const [year, month, day] = dateInput.split("-").map(Number);
-  if (!year || !month || !day) return localDateInput();
-  const target = new Date(year, month - 1 + months, 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  target.setDate(Math.min(day, lastDay));
-  return localDateInput(target);
-}
-
-function validitySummary(mode, customDate, issueDateInput) {
-  if (mode === "RECEPTION") return "Validité : à réception.";
-  if (mode === "ONE_WEEK") return `Date de validité calculée : ${formatDateFr(addDaysInput(issueDateInput, 7))}.`;
-  if (mode === "ONE_MONTH") return `Date de validité calculée : ${formatDateFr(addMonthsInput(issueDateInput, 1))}.`;
-  if (customDate) return `Date de validité personnalisée : ${formatDateFr(customDate)}.`;
+// Même règle que le serveur (backend/src/domain/validity.ts) : le délai part
+// de la date du devis ; « à réception » laisse jusqu'au lendemain.
+function validitySummary(mode, customDate, quoteDay) {
+  if (mode === "RECEPTION") return `À réception : le client peut accepter jusqu'au ${formatDayFr(addDays(quoteDay, 1))}.`;
+  if (mode === "ONE_WEEK") return `Valable jusqu'au ${formatDayFr(addDays(quoteDay, 7))}.`;
+  if (mode === "ONE_MONTH") return `Valable jusqu'au ${formatDayFr(addMonths(quoteDay, 1))}.`;
+  if (customDate) return `Valable jusqu'au ${formatDayFr(customDate)}.`;
   return "Choisissez une date de validité personnalisée.";
 }
 
@@ -120,7 +91,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || prefill?.pdfSettings || documentSettings));
   const subtitle = existing?.subtitle || prefill?.subtitle || "";
   const showSubtitle = false;
-  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
+  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date));
   const [clientReference, setClientReference] = useState(existing?.clientReference || "");
   const [validityMode, setValidityMode] = useState(existing?.validityMode || prefill?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
@@ -148,6 +119,15 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const isFinal = FINAL_STATUSES.has(status);
   // Seul un brouillon se modifie : le serveur refuse tout le reste.
   const locked = isSent || isFinal;
+  // Un devis part daté du jour de son envoi : tant qu'il est en brouillon,
+  // une date passée est remplacée par aujourd'hui (aperçu et validité), comme
+  // le serveur le fera à l'envoi.
+  const todayDay = businessDay();
+  const datedOnSend = !locked && issueDateInput < todayDay;
+  const quoteDay = datedOnSend ? todayDay : issueDateInput;
+  // Une fois envoyé, le devis affiche la date que le serveur lui a donnée.
+  const sentDate = locked ? savedDevis?.date : null;
+  useEffect(() => { if (sentDate) setIssueDateInput(toDateInput(sentDate)); }, [sentDate]);
   const invoice = savedDevis ? factures.find(f => f.fromDevis === savedDevis.id) : null;
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
@@ -193,7 +173,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     setValidityError("");
   };
 
-  const validateValidity = ({ silent = false } = {}) => {
+  // `beforeSend` : une validité déjà dépassée n'empêche pas d'enregistrer le
+  // brouillon, mais bloque l'envoi (le serveur le refuserait aussi).
+  const validateValidity = ({ silent = false, beforeSend = false } = {}) => {
     if (validityMode !== "CUSTOM") return true;
     if (!validityDate) {
       const message = "Choisissez une date de validité personnalisée.";
@@ -203,6 +185,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     }
     if (validityDate < issueDateInput) {
       const message = "La date de validité ne peut pas être antérieure à la date d'émission du devis.";
+      setValidityError(message);
+      if (!silent) toast("Erreur : " + message);
+      return false;
+    }
+    if (beforeSend && validityDate < quoteDay) {
+      const message = "La date de validité est déjà passée : choisis une date à partir d'aujourd'hui.";
       setValidityError(message);
       if (!silent) toast("Erreur : " + message);
       return false;
@@ -305,7 +293,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const openSend = async () => {
     if (!clientId) { toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
-    if (!validateValidity()) return;
+    if (!validateValidity({ beforeSend: true })) return;
     const saved = await save(false, { silent: true });
     const resolved = saved || existing || (savedIdRef.current ? devis.find(d => d.id === savedIdRef.current) : null);
     if (!resolved?.id) { toast("Erreur : enregistre le devis avant de l'envoyer."); return; }
@@ -401,7 +389,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
 
   const docCurrency = existing?.currency || user.defaultCurrency || null;
   const previewParams = {
-    docId: existing?.number || "APERÇU", date: issueDateInput,
+    docId: existing?.number || "APERÇU", date: quoteDay,
     currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
@@ -540,10 +528,15 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                     <input
                       type="date"
                       value={issueDateInput}
-                      onChange={e => setIssueDateInput(e.target.value || localDateInput())}
+                      onChange={e => setIssueDateInput(e.target.value || businessDay())}
                       className="w-full px-3 py-2 rounded-xl text-sm outline-none"
                       style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
                     />
+                    {datedOnSend && (
+                      <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                        Date passée : le devis sera daté du jour de son envoi.
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div>
@@ -574,7 +567,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                       className="mt-2 px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: `1px solid ${validityError ? "var(--red)" : "var(--border)"}`, color: "var(--text)" }} />
                   )}
                   <p className="text-[11px] mt-1.5" style={{ color: validityError ? "var(--red)" : "var(--faint)" }}>
-                    {validityError || validitySummary(validityMode, validityDate, issueDateInput)}
+                    {validityError || validitySummary(validityMode, validityDate, quoteDay)}
                   </p>
                 </div>
                 {!locked && <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>{attachmentsPanel}</div>}

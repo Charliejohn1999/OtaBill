@@ -1,3 +1,5 @@
+import { businessDay } from "./businessCalendar";
+
 export const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.price) || 0);
 
 // Symbole affiché après le montant (convention fr). Une devise inconnue est
@@ -15,8 +17,10 @@ export const money = (n, currency) => {
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
+// Date du jour en heure suisse, dans l'écriture des dates de facture
+// (« 15 déc. 2026 », comme backend/src/domain/documentDate.ts).
 export const today = () => {
-  const d = new Date();
+  const [year, month, day] = businessDay().split("-");
   const months = ["jan.", "fév.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
-  return `${d.getDate().toString().padStart(2, "0")} ${months[d.getMonth()]} ${d.getFullYear()}`;
+  return `${day} ${months[Number(month) - 1]} ${year}`;
 };

@@ -4,7 +4,7 @@ import type { PrismaClient, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { fromCents, fromMilli } from "../../domain/money.js";
 import { parseStatus, statusLabel } from "../../domain/status.js";
-import { daysLate, invoiceDisplayStatusWhere, quoteExpiry, startOfUtcDay } from "../../domain/followUp.js";
+import { daysLate, invoiceDisplayStatusWhere, quoteExpiry, startOfToday } from "../../domain/followUp.js";
 import { UNIT_CODES, unitLabel } from "../../domain/units.js";
 import type { DocumentCurrency } from "../../domain/currency.js";
 import { computeDashboardSummary } from "../dashboardSummary.js";
@@ -121,7 +121,7 @@ const searchClients: ToolDefinition = {
       where: { userId: ctx.userId, clientId: { in: ids }, kind: "INVOICE", status: { not: "DRAFT" } },
       select: { clientId: true, status: true, amountCts: true, currency: true, dueDate: true, paidAt: true, paidAmountCts: true, avoirs: issuedCreditSelection },
     }) : [];
-    const today = startOfUtcDay(ctx.now);
+    const today = startOfToday(ctx.now);
     return json(clients.map((client) => {
       const own = invoices.filter((invoice) => invoice.clientId === client.id);
       const sum = (rows: typeof own, kind: "receivedCts" | "outstandingCts") => rows.reduce<Record<string, number>>((acc, row) => {
@@ -189,7 +189,7 @@ const listQuotes: ToolDefinition = {
       currency: row.currency,
       status: statusLabel("devis", row.status),
       date: row.date,
-      expiresOn: row.status === "SENT" ? iso(quoteExpiry(row)) : null,
+      expiresOn: row.status === "SENT" ? iso(quoteExpiry(row, ctx.now)) : null,
       invoicedBy: row.facture?.number ?? null,
     })));
   },
@@ -234,7 +234,7 @@ const listInvoices: ToolDefinition = {
         lines: { select: { label: true }, orderBy: { id: "asc" } },
       },
     });
-    const today = startOfUtcDay(ctx.now);
+    const today = startOfToday(ctx.now);
     return json(rows.map((row) => {
       const late = row.kind === "INVOICE" && !["DRAFT", "PAID", "CANCELLED"].includes(row.status)
         && (row.status === "OVERDUE" || (row.dueDate !== null && row.dueDate < today));

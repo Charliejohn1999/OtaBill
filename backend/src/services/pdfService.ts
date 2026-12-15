@@ -9,7 +9,8 @@ import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
 import { unitLabel } from "../domain/units.js";
-import { parseValidityMode, resolveValidity } from "../domain/validity.js";
+import { businessDay, parseDateOnly } from "../domain/calendar.js";
+import { DEFAULT_VALIDITY_MODE, parseValidityMode, quoteValidityDay, resolveValidity, type QuoteValidityInput } from "../domain/validity.js";
 import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
 import { safeLogoDataUri } from "../domain/pdfAssets.js";
 import { PdfPreviewCache } from "./pdfPreviewCache.js";
@@ -392,6 +393,23 @@ function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) 
   return { logo, footer, bank, style, mentions };
 }
 
+// Jour ISO d'une date de document. Le PDF reçoit toutes ses dates dans cette
+// écriture et les imprime donc dans un seul format, quel que soit le chemin
+// qui a écrit la date en base (audit de décembre 2026, MET-11). Un texte que
+// l'on ne sait pas lire est transmis tel quel, comme avant.
+function documentDay(date: string | null | undefined, fallback?: Date | null): string | null {
+  return parseDateOnly(date) ?? (date?.trim() ? date : fallback ? businessDay(fallback) : null);
+}
+
+// Validité imprimée sur un devis : le jour calculé par validity.ts, le même
+// que la page publique et les listes. « À réception » reste un libellé.
+function pdfValidity(quote: QuoteValidityInput) {
+  if (parseValidityMode(quote.validityMode) === "RECEPTION") return { validityDays: 0, validityMonths: null, validityDate: null };
+  const day = quoteValidityDay(quote);
+  if (day) return { validityDays: null, validityMonths: null, validityDate: day };
+  return resolveValidity(parseValidityMode(quote.validityMode), quote.validityDate ?? null);
+}
+
 /**
  * Récupère un devis/facture enregistré, le sérialise au format attendu par le
  * microservice Python (build_context) et renvoie les octets du PDF WeasyPrint.
@@ -421,10 +439,10 @@ export async function generateDocumentPdf(
     client = devis.client;
     documentCurrency = resolveDocumentCurrency(devis.currency, (user as any)?.defaultCurrency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (devis.pdfSettings as Record<string, any>) ?? {};
-    const validity = resolveValidity(parseValidityMode(devis.validityMode), devis.validityDate);
+    const validity = pdfValidity(devis);
     document = {
       number: devis.number,
-      date: devis.date,
+      date: documentDay(devis.date, devis.issueDate ?? devis.createdAt),
       amount: fromCents(devis.amountCts),
       payment: devis.payment,
       legal: devis.legal,
@@ -450,14 +468,16 @@ export async function generateDocumentPdf(
     document = {
       number: facture.number,
       kind: facture.kind,
-      date: facture.date,
+      date: documentDay(facture.date, facture.issueDate ?? facture.createdAt),
       amount: fromCents(facture.amountCts),
       payment: facture.payment,
       legal: facture.legal,
       subtitle: facture.subtitle,
       showSubtitle: facture.showSubtitle,
       due: facture.due,
-      dueDate: facture.dueDate ? facture.dueDate.toISOString() : null,
+      // « À réception » s'imprime en toutes lettres : sa date technique
+      // (le jour de la facture) ne sert qu'au suivi des retards.
+      dueDate: facture.dueDate && facture.dueMode !== "RECEPTION" ? businessDay(new Date(facture.dueDate)) : null,
       sourceQuote: facture.devis?.number ?? null,
       lines: serializeLines(facture.lines),
     };
@@ -519,7 +539,7 @@ export async function generateDocumentPdfPreview(
 
   const document: Record<string, unknown> = {
     number: input.number ?? "",
-    date: input.date ?? null,
+    date: documentDay(input.date, new Date()),
     amount: input.amount ?? 0,
     payment: input.payment ?? null,
     legal: input.legal ?? null,
@@ -530,10 +550,10 @@ export async function generateDocumentPdfPreview(
   };
   if (docType === "facture") {
     document.due = input.due ?? null;
-    document.dueDate = input.dueDate ?? null;
+    document.dueDate = parseDateOnly(input.dueDate) ?? input.dueDate ?? null;
     document.sourceQuote = input.sourceQuote ?? null;
   } else {
-    const validity = resolveValidity(parseValidityMode(input.validityMode), input.validityDate);
+    const validity = pdfValidity({ date: input.date, validityMode: input.validityMode ?? DEFAULT_VALIDITY_MODE, validityDate: input.validityDate });
     document.validityDays = validity.validityDays;
     document.validityMonths = validity.validityMonths;
     document.validityDate = validity.validityDate;

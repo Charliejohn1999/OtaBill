@@ -9,7 +9,7 @@ import { SendDocumentError } from "../../domain/sendDocument.js";
 import { deliverInvoiceEmail, deliverQuoteEmail, InvoiceArtifactMissingError } from "../documentDelivery.js";
 import { createMailer, type Mailer } from "../mailer.js";
 import { generateDocumentPdf, PDF_DATA_REJECTED_MESSAGE, PdfDataRejectedError, PdfServiceError } from "../pdfService.js";
-import { quoteExpiry } from "../../domain/followUp.js";
+import { quoteExpiry } from "../../domain/validity.js";
 import { fromCents, fromMilli, lineTotalCents } from "../../domain/money.js";
 import { statusLabel } from "../../domain/status.js";
 import { UNIT_CODES, unitLabel } from "../../domain/units.js";
@@ -95,7 +95,7 @@ export async function documentView(prisma: PrismaClient, userId: string, type: "
   const filter = { userId, ...(where.id ? { id: where.id } : { number: { equals: String(where.number).trim(), mode: "insensitive" as const } }) };
   const lines = { orderBy: { id: "asc" as const }, select: { label: true, description: true, quantityMilli: true, unitPriceCts: true, unit: true, vatRateCode: true, vatRatePpm: true } };
   const common = { id: true, number: true, status: true, version: true, amountCts: true, currency: true, subtitle: true, payment: true, issueDate: true, createdAt: true, client: { select: { name: true, city: true } }, lines };
-  const quote = type === "quote" ? await prisma.devis.findFirst({ where: filter, select: { ...common, validityMode: true, validityDate: true } }) : null;
+  const quote = type === "quote" ? await prisma.devis.findFirst({ where: filter, select: { ...common, date: true, validityMode: true, validityDate: true } }) : null;
   const invoice = type === "invoice" ? await prisma.facture.findFirst({ where: filter, select: { ...common, kind: true, dueDate: true, due: true, paidAt: true } }) : null;
   const doc = quote ?? invoice;
   if (!doc) return null;

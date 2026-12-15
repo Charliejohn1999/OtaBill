@@ -1,6 +1,7 @@
 import { invoiceBalance, type BalanceInvoice } from "../domain/invoiceBalance.js";
 import { fromCents, fromMilli } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
+import { quoteValidityDay, type QuoteValidityInput } from "../domain/validity.js";
 import { computeVatTotals } from "../domain/vat.js";
 
 // Frontière API : la base stocke des entiers (centimes, millièmes) et des
@@ -48,11 +49,15 @@ export function serializeAttachment<T extends { size: number; createdAt: Date }>
 
 export function serializeDevis<T extends { amountCts: number; status: string; lines?: RawLine[]; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
   const { amountCts, ...rest } = devis;
+  const validity = devis as Partial<QuoteValidityInput>;
   return {
     ...rest,
     status: statusLabel("devis", devis.status),
     amount: fromCents(amountCts),
     totals: vatSummary(devis.lines),
+    // Dernier jour de validité (AAAA-MM-JJ), calculé une seule fois côté
+    // serveur : les listes n'ont plus à le recalculer à leur façon.
+    validUntil: typeof validity.validityMode === "string" ? quoteValidityDay(validity as QuoteValidityInput) : null,
     lines: devis.lines?.map(serializeLine),
     attachments: devis.attachments?.map(serializeAttachment),
   };

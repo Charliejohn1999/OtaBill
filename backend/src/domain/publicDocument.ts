@@ -1,5 +1,7 @@
 import { fromCents, fromMilli } from "./money.js";
 import { computeVatTotals } from "./vat.js";
+import { parseDateOnly } from "./calendar.js";
+import { quoteExpiry } from "./validity.js";
 
 // Payload de la page publique d'un document. N'expose que ce que le client doit
 // voir : identité émettrice, lignes, totaux, conditions, statut d'acceptation.
@@ -13,53 +15,6 @@ type RawLine = {
   unit?: string | null;
   vatRatePpm?: number | null;
 };
-
-export type DevisExpiryInput = {
-  validityMode: string;
-  validityDate?: Date | null;
-  // Date métier d'émission (issueDate) ; jamais createdAt directement.
-  anchorDate: Date;
-};
-
-function addDays(base: Date, days: number): Date {
-  const d = new Date(base.getTime());
-  d.setUTCDate(d.getUTCDate() + days);
-  return d;
-}
-
-function addMonths(base: Date, months: number): Date {
-  // Mois calendaire avec clamp de fin de mois (31 jan + 1 mois = 28/29 fév),
-  // cohérent avec add_months du pdf-service.
-  const year = base.getUTCFullYear();
-  const month = base.getUTCMonth() + months;
-  const day = base.getUTCDate();
-  const firstOfTarget = new Date(Date.UTC(year, month, 1, base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds()));
-  const daysInTarget = new Date(Date.UTC(firstOfTarget.getUTCFullYear(), firstOfTarget.getUTCMonth() + 1, 0)).getUTCDate();
-  firstOfTarget.setUTCDate(Math.min(day, daysInTarget));
-  return firstOfTarget;
-}
-
-// Date d'expiration d'un devis, ancrée sur createdAt (date réelle, contrairement
-// à la date affichée). null = pas d'expiration exploitable.
-export function resolveDevisExpiry(input: DevisExpiryInput): Date | null {
-  switch (input.validityMode) {
-    case "CUSTOM":
-      return input.validityDate ?? null;
-    case "ONE_WEEK":
-      return addDays(input.anchorDate, 7);
-    case "ONE_MONTH":
-      return addMonths(input.anchorDate, 1);
-    case "RECEPTION":
-      return addDays(input.anchorDate, 1); // À réception : validité courte.
-    default:
-      return addMonths(input.anchorDate, 1);
-  }
-}
-
-export function isDevisExpired(input: DevisExpiryInput, now: Date = new Date()): boolean {
-  const expiry = resolveDevisExpiry(input);
-  return expiry !== null && now.getTime() > expiry.getTime();
-}
 
 type BuildInput = {
   docType: "devis" | "facture";
@@ -92,21 +47,23 @@ export function buildPublicDocument(input: BuildInput) {
   );
 
   const isDevis = docType === "devis";
-  const expiry = isDevis
-    ? resolveDevisExpiry({ validityMode: doc.validityMode, validityDate: doc.validityDate, anchorDate: doc.issueDate ?? doc.createdAt ?? new Date() })
-    : null;
+  const expiry = isDevis ? quoteExpiry(doc) : null;
 
   return {
     docType,
     number: doc.number,
-    date: doc.date ?? null,
+    // Jour ISO quand la date est lisible : la page l'écrit comme l'échéance
+    // et la validité, dans un seul format.
+    date: parseDateOnly(doc.date) ?? doc.date ?? null,
     subtitle: doc.showSubtitle ? doc.subtitle ?? null : null,
     payment: doc.payment ?? null,
     currency: doc.currency || user?.defaultCurrency || "CHF",
     emitter: emitterIdentity(user),
     clientName: doc.client?.name ?? null,
     validityDate: isDevis ? (expiry ? expiry.toISOString() : null) : null,
-    dueDate: !isDevis && doc.dueDate ? new Date(doc.dueDate).toISOString() : null,
+    // « À réception » : la date technique d'échéance (le jour de la facture)
+    // sert au suivi des retards, le client lit le libellé.
+    dueDate: !isDevis && doc.dueDate && doc.dueMode !== "RECEPTION" ? new Date(doc.dueDate).toISOString() : null,
     due: !isDevis ? doc.due ?? null : null,
     lines: lines.map((l) => ({
       label: l.label,

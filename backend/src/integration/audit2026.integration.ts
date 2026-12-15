@@ -10,6 +10,11 @@ import { loginThrottleKey } from "../services/loginThrottle.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { derivePublicToken } from "../domain/publicToken.js";
+import { addDays, businessDay, endOfBusinessDay, formatDay } from "../domain/calendar.js";
+import { formatDocumentDate } from "../domain/documentDate.js";
+import { overdueInvoiceWhere } from "../domain/followUp.js";
+import { evaluateReminder } from "../domain/reminderPolicy.js";
+import { reserveDocumentNumber } from "../utils/documentNumbers.js";
 
 // Un test par constat reproduit de l'audit de décembre 2026. Chaque test
 // rejoue le parcours de l'audit sur l'application réelle et PostgreSQL.
@@ -431,4 +436,166 @@ test("MET-05 a sent or accepted quote cannot be deleted, by the API or in the da
   assert.equal(cancel.statusCode, 200, cancel.body);
   assert.equal((await inject({ method: "DELETE", url: `/api/devis/${cancelled.id}` })).statusCode, 204);
   assert.equal(await prisma.devisLine.count({ where: { devisId: cancelled.id } }), 0);
+});
+
+// --- Lot 2 : dates, échéances et validité ---
+
+const DAY_MS = 86_400_000;
+const pdfPayloads = (t: any) => {
+  const payloads: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    payloads.push(JSON.parse(String(options.body)));
+    return new Response("%PDF-1.7 test");
+  });
+  return payloads;
+};
+const draftInvoice = async (extra: Record<string, unknown>) => {
+  const created = await inject({ method: "POST", url: "/api/factures", payload: {
+    status: "brouillon", amount: 0, clientId, date: "01/01/2020",
+    lines: [{ label: "Prestation", quantity: 1, unitPrice: 500 }], ...extra,
+  } });
+  assert.equal(created.statusCode, 201, created.body);
+  return created.json();
+};
+
+// MET-02, MET-11 et FE-06 : un brouillon du 25 novembre émis aujourd'hui
+// partait daté du 25 novembre, avec un délai « 30 jours » de 10 jours réels.
+// La date vient du serveur, l'émission la fixe et recalcule l'échéance, et
+// le PDF reçoit toutes ses dates dans une seule écriture.
+test("MET-02 an old draft issued today is dated today, with its full payment delay", { skip: !enabled }, async (t) => {
+  const payloads = pdfPayloads(t);
+  // La date envoyée par le navigateur (01/01/2020) est ignorée.
+  const draft = await draftInvoice({ dueMode: "NET_30" });
+  assert.equal(draft.date, formatDocumentDate(new Date()));
+
+  // Le cas de l'audit : brouillon du 25 novembre, échéance au 25 décembre.
+  await prisma.facture.update({ where: { id: draft.id }, data: {
+    date: "25 nov. 2026", issueDate: new Date("2026-11-25T09:00:00.000Z"), dueDate: new Date("2026-12-25T09:00:00.000Z"),
+  } });
+  const before = Date.now();
+  const issued = await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+  assert.equal(issued.statusCode, 200, issued.body);
+
+  const stored = await prisma.facture.findUniqueOrThrow({ where: { id: draft.id } });
+  assert.ok(stored.issuedAt && stored.issuedAt.getTime() >= before - 1000);
+  const issueDay = businessDay(stored.issuedAt);
+  assert.equal(stored.date, formatDocumentDate(stored.issuedAt));
+  assert.equal(businessDay(stored.issueDate!), issueDay);
+  assert.deepEqual(stored.dueDate, endOfBusinessDay(addDays(issueDay, 30)));
+  // La photographie légale et l'API portent les mêmes dates.
+  const snapshot = stored.snapshot as { date: string; dueDate: string };
+  assert.equal(snapshot.date, stored.date);
+  assert.equal(snapshot.dueDate, stored.dueDate!.toISOString());
+  assert.equal(issued.json().date, stored.date);
+
+  // MET-11 : le PDF reçoit la date et l'échéance en jours ISO, donc les
+  // imprime dans le même format (avant : « 25 nov. 2026 » et « 25/12/2026 »).
+  assert.equal(payloads.length, 1);
+  assert.equal(payloads[0].document.date, issueDay);
+  assert.equal(payloads[0].document.dueDate, addDays(issueDay, 30));
+
+  // Un avoir suit la même écriture de date que les factures.
+  const credit = await inject({ method: "POST", url: `/api/factures/${draft.id}/avoir`, headers: { "idempotency-key": `met11-${runId}` }, payload: {} });
+  assert.equal(credit.statusCode, 201, credit.body);
+  assert.equal(credit.json().avoir.date, formatDocumentDate(new Date()));
+  assert.match(payloads[1].document.date, /^\d{4}-\d{2}-\d{2}$/);
+
+  // Échéance personnalisée déjà passée : l'émission est refusée avant tout
+  // rendu, la facture reste un brouillon.
+  const custom = await draftInvoice({ dueMode: "CUSTOM", dueDate: "2026-12-01" });
+  const refused = await inject({ method: "POST", url: `/api/factures/${custom.id}/issue` });
+  assert.equal(refused.statusCode, 422, refused.body);
+  assert.equal(refused.json().error, `L'échéance (01.12.2026) est antérieure à la date de la facture (${formatDay(businessDay(new Date()))}). Corrige l'échéance avant d'émettre.`);
+  assert.equal(payloads.length, 2);
+  const kept = await prisma.facture.findUniqueOrThrow({ where: { id: custom.id } });
+  assert.equal(kept.status, "DRAFT");
+  assert.equal(kept.issuanceToken, null);
+  await prisma.facture.delete({ where: { id: custom.id } });
+});
+
+// MET-06 : une facture « à réception » n'avait pas de date d'échéance. Elle
+// n'était jamais en retard et jamais relancée.
+test("MET-06 an invoice due on receipt becomes overdue the next day and can be reminded", { skip: !enabled }, async (t) => {
+  const payloads = pdfPayloads(t);
+  const draft = await draftInvoice({ dueMode: "RECEPTION" });
+  const issued = await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+  assert.equal(issued.statusCode, 200, issued.body);
+  const stored = await prisma.facture.findUniqueOrThrow({ where: { id: draft.id } });
+  const issueDay = businessDay(stored.issuedAt!);
+  assert.deepEqual(stored.dueDate, endOfBusinessDay(issueDay));
+  assert.equal(stored.due, "À réception");
+  // Le client lit toujours « À réception », pas une date.
+  assert.equal(payloads[0].document.due, "À réception");
+  assert.equal(payloads[0].document.dueDate, null);
+
+  // Le jour même : pas en retard. Le lendemain : en retard. Trois jours
+  // après : première relance.
+  const lateOn = (now: Date) => prisma.facture.count({ where: { id: draft.id, ...overdueInvoiceWhere(now) } });
+  assert.equal(await lateOn(stored.issuedAt!), 0);
+  assert.equal(await lateOn(endOfBusinessDay(issueDay)), 0);
+  assert.equal(await lateOn(new Date(endOfBusinessDay(issueDay).getTime() + 1)), 1);
+  const reminder = evaluateReminder({ status: "SENT", dueDate: stored.dueDate, now: new Date(stored.issuedAt!.getTime() + 3 * DAY_MS), sentStages: [] });
+  assert.equal(reminder.eligible, true);
+  assert.equal(reminder.eligible && reminder.stage, 1);
+});
+
+// MET-07 : un devis « à réception » créé lundi et envoyé mercredi arrivait
+// déjà expiré. La validité part du jour de l'envoi, et la page publique, le
+// PDF, les listes et le tableau de bord donnent la même date.
+test("MET-07 a quote is dated on the day it is sent and every screen gives the same validity", { skip: !enabled }, async (t) => {
+  const payloads = pdfPayloads(t);
+  const line = { label: "Prestation", quantity: 1, unitPrice: 500 };
+  const today = businessDay(new Date());
+  const twoDaysAgo = addDays(today, -2);
+
+  // Le cas de l'audit : « à réception », créé il y a deux jours.
+  const created = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line], { date: twoDaysAgo, validityMode: "RECEPTION" }) })).json();
+  assert.equal(created.date, twoDaysAgo);
+  assert.equal(created.validUntil, addDays(twoDaysAgo, 1));
+  const key = `met07-reception-${runId}`;
+  const sent = await sendQuote(created.id, key);
+  assert.equal(sent.date, today);
+  assert.equal(sent.validUntil, addDays(today, 1));
+  assert.equal(payloads[0].document.date, today);
+  assert.equal(payloads[0].document.validityDays, 0);
+  const page = (await publicGet(publicTokenFor(created.id, key))).json();
+  assert.equal(page.expired, false);
+  assert.equal(page.acceptable, true);
+  assert.equal(page.validityDate, endOfBusinessDay(addDays(today, 1)).toISOString());
+
+  // Une semaine : même date dans le PDF, la page, la liste et le tableau de bord.
+  const week = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line], { date: addDays(today, -10), validityMode: "ONE_WEEK" }) })).json();
+  const weekKey = `met07-week-${runId}`;
+  await sendQuote(week.id, weekKey);
+  const lastDay = addDays(today, 7);
+  assert.equal(payloads[1].document.validityDate, lastDay);
+  assert.equal((await publicGet(publicTokenFor(week.id, weekKey))).json().validityDate, endOfBusinessDay(lastDay).toISOString());
+  const listed = (await inject({ method: "GET", url: `/api/devis/${week.id}` })).json();
+  assert.equal(listed.validUntil, lastDay);
+  const summary = (await inject({ method: "GET", url: "/api/dashboard/summary" })).json();
+  const row = summary.todo.expiring.find((entry: { id: string }) => entry.id === week.id);
+  assert.equal(row?.expiresAt, endOfBusinessDay(lastDay).toISOString());
+  assert.equal(row?.daysLeft, 7);
+
+  // Une date choisie dans le futur est conservée.
+  const future = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line], { date: addDays(today, 3) }) })).json();
+  assert.equal((await sendQuote(future.id, `met07-future-${runId}`)).date, addDays(today, 3));
+
+  // Validité personnalisée déjà dépassée : l'envoi est refusé, rien ne part.
+  const stale = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line], {
+    date: addDays(today, -10), validityMode: "CUSTOM", validityDate: addDays(today, -5),
+  }) })).json();
+  const refused = await inject({ method: "POST", url: `/api/devis/${stale.id}/send`, headers: { "idempotency-key": `met07-stale-${runId}` }, payload: { to: "client@example.test" } });
+  assert.equal(refused.statusCode, 400, refused.body);
+  assert.equal(refused.json().error, `La validité du devis (${formatDay(addDays(today, -5))}) est déjà dépassée. Corrige-la avant de l'envoyer.`);
+  assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: stale.id } })).status, "DRAFT");
+  assert.equal(payloads.length, 3);
+});
+
+// MET-15 : l'année d'un numéro était celle du temps universel.
+test("MET-15 a document created on 1 January at 00:30 Swiss time takes the new year", { skip: !enabled }, async () => {
+  const number = await prisma.$transaction((tx) => reserveDocumentNumber(tx as any, userId, "D", new Date("2030-12-31T23:30:00.000Z")));
+  assert.match(number, /^D-2031-/);
+  const sameYear = await prisma.$transaction((tx) => reserveDocumentNumber(tx as any, userId, "D", new Date("2030-12-31T22:30:00.000Z")));
+  assert.match(sameYear, /^D-2030-/);
 });

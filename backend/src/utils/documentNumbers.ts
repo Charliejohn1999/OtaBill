@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import { Prisma } from "@prisma/client";
+import { businessYear } from "../domain/calendar.js";
 
 export type DocumentNumberPrefix = "D" | "F" | "A";
 
@@ -84,7 +85,9 @@ export async function reserveDocumentNumber(
   prefix: DocumentNumberPrefix,
   now = new Date(),
 ) {
-  const year = now.getUTCFullYear();
+  // L'année d'un numéro est celle de la Suisse : un document créé le
+  // 1er janvier à 00 h 30 porte l'année nouvelle, pas celle d'UTC (MET-15).
+  const year = businessYear(now);
   const value = await reserveNumber(tx, userId, prefix, year);
   return formatDocumentNumber(prefix, year, value);
 }
@@ -100,7 +103,7 @@ export async function createWithDocumentNumber<T>({
   now = new Date(),
   create,
 }: CreateWithNumberOptions<T>) {
-  const year = now.getUTCFullYear();
+  const year = businessYear(now);
 
   for (let attempt = 1; attempt <= MAX_NUMBER_RETRIES; attempt += 1) {
     try {

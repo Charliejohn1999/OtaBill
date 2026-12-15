@@ -8,12 +8,24 @@ function iso(date: Date | null) {
   return date ? date.toISOString().slice(0, 10) : null;
 }
 
-// « À réception » : pas de date, libellé de repli, délai 0.
-test("RECEPTION resolves to no date with an 'À réception' label", () => {
+// « À réception » : échéance le jour même de la facture, libellé conservé
+// (audit de décembre 2026, MET-06 : sans date, jamais en retard ni relancée).
+test("RECEPTION is due on the invoice day and keeps its 'À réception' label", () => {
   const r = resolveDue("RECEPTION", ANCHOR);
-  assert.equal(r.dueDate, null);
+  assert.deepEqual(r.dueDate, new Date("2026-07-10T21:59:59.999Z"));
   assert.equal(r.due, "À réception");
   assert.equal(r.dueDays, 0);
+});
+
+// Une échéance est un jour : elle tombe à la fin de ce jour, en heure suisse
+// (MET-15), été comme hiver.
+test("a due date is the end of the Swiss day, never an hour in the day", () => {
+  assert.deepEqual(resolveDue("NET_30", new Date("2026-07-10T14:23:00.000Z")).dueDate, new Date("2026-08-09T21:59:59.999Z"));
+  assert.deepEqual(resolveDue("NET_30", new Date("2026-11-25T08:00:00.000Z")).dueDate, new Date("2026-12-25T22:59:59.999Z"));
+  // 23 h 30 UTC le 31 décembre : déjà le 1er janvier en Suisse.
+  assert.deepEqual(resolveDue("NET_15", new Date("2026-12-31T23:30:00.000Z")).dueDate, new Date("2027-01-16T22:59:59.999Z"));
+  assert.deepEqual(resolveDue("CUSTOM", ANCHOR, "2026-12-31").dueDate, new Date("2026-12-31T22:59:59.999Z"));
+  assert.deepEqual(resolveDue("CUSTOM", ANCHOR, "31/12/2026").dueDate, new Date("2026-12-31T22:59:59.999Z"));
 });
 
 // Délai en jours : date = ancrage + N jours.
