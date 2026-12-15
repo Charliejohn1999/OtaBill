@@ -3,7 +3,7 @@ import {
   ChevronLeft, X, Eye, GripVertical, Trash2, Copy, Plus,
   Loader2, AlertCircle, ChevronDown, Pen, Check
 } from "lucide-react";
-import { Btn, Badge } from "./primitives";
+import { Btn } from "./primitives";
 import { money } from "../utils";
 import { api } from "../utils/api";
 import { isAssujetti } from "../utils/vat";
@@ -213,14 +213,19 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
     }).catch((error) => { if (!cancelled) setSearchError(error.message); }), 200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [query]);
+  // Le parent recrée `onChangeClient` à chaque rendu : on lit sa dernière
+  // version par une référence pour ne pas relancer le chargement.
+  const onChangeClientRef = useRef(onChangeClient);
+  useEffect(() => { onChangeClientRef.current = onChangeClient; });
+  const hasClient = Boolean(client);
   useEffect(() => {
-    if (!clientId || client) return;
+    if (!clientId || hasClient) return;
     let cancelled = false;
     api.clients.get(clientId).then((selected) => {
-      if (!cancelled) onChangeClient(clientId, selected);
+      if (!cancelled) onChangeClientRef.current(clientId, selected);
     }).catch((error) => { if (!cancelled) setSearchError(error.message); });
     return () => { cancelled = true; };
-  }, [clientId, Boolean(client)]);
+  }, [clientId, hasClient]);
   const options = query.trim() ? results : clients;
 
   useEffect(() => {
@@ -455,7 +460,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
   );
 }
 
-export function FinancialSummary({ total, validCount, breakdown, currency }) {
+export function FinancialSummary({ total, breakdown, currency }) {
   // Assujetti (TVA due) : ventilation HT / TVA par taux / TTC.
   if (breakdown && !breakdown.exempt) {
     return (

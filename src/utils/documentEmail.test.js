@@ -25,7 +25,7 @@ describe("defaultEmailBody", () => {
     expect(body).toContain("Bonjour Jean Dupont,");
     expect(body).toContain("le devis D-2026-0001");
     // Montant formaté en CHF (fr-CH), sans dépendre des espaces insécables exacts.
-    expect(body).toMatch(/1['’   ]?234[.,]50/);
+    expect(body).toMatch(/1['\u2019 \u00a0\u202f]?234[.,]50/);
     expect(body).toContain("Studio Otarie");
   });
 

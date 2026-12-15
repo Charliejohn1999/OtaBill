@@ -18,7 +18,6 @@ export function SearchPanel({ go, onClose }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [focused, setFocused] = useState(true);
   const inputRef = useRef(null);
   const panelRef = useRef(null);
   const debounced = useDebounce(query, 250);

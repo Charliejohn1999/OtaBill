@@ -271,8 +271,6 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       setSendDoc(null);
       toast(`Facture envoyée à ${result.email.toEmail}`);
       go("factures");
-    } catch (err) {
-      throw err;
     } finally {
       setSending(false);
     }
@@ -584,7 +582,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   </>
                 )}
 
-                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
+                <FinancialSummary total={total} breakdown={breakdown} currency={docCurrency} />
                 {qrBillHint(user) && (
                   <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
@@ -669,7 +667,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       {paying && existing && <PaymentModal invoice={existing} onSave={handlePayment} onCancel={() => setPaying(false)} />}
       {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       {sendDoc && (
         <SendDocumentModal
           docType="facture"

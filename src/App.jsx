@@ -414,25 +414,21 @@ export default function App() {
   };
 
   const saveDevis = async (d) => {
-    try {
-      if (d.id) {
-        const updated = await api.devis.update(d);
-        setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
-        void refreshDashboard();
-        return updated;
-      }
-      const created = await api.devis.create(d);
-      setDevis(prev => [created, ...prev]);
+    if (d.id) {
+      const updated = await api.devis.update(d);
+      setDevis(prev => prev.map(x => x.id === updated.id ? updated : x));
       void refreshDashboard();
-      return created;
-    } catch (err) { throw err; }
+      return updated;
+    }
+    const created = await api.devis.create(d);
+    setDevis(prev => [created, ...prev]);
+    void refreshDashboard();
+    return created;
   };
   const deleteDevis = async (id) => {
-    try {
-      await api.devis.remove(id);
-      setDevis(prev => prev.filter(x => x.id !== id));
-      void refreshDashboard();
-    } catch (err) { throw err; }
+    await api.devis.remove(id);
+    setDevis(prev => prev.filter(x => x.id !== id));
+    void refreshDashboard();
   };
   const sendDevis = async (id, payload) => {
     const result = await api.devis.send(id, payload);
@@ -519,11 +515,9 @@ export default function App() {
     return result;
   };
   const deleteFacture = async (id) => {
-    try {
-      await api.factures.remove(id);
-      setFactures(prev => prev.filter(x => x.id !== id));
-      void refreshDashboard();
-    } catch (err) { throw err; }
+    await api.factures.remove(id);
+    setFactures(prev => prev.filter(x => x.id !== id));
+    void refreshDashboard();
   };
   const sendFacture = async (id, payload) => {
     // L'envoi est distinct de l'émission : le backend refuse un brouillon.
@@ -659,7 +653,7 @@ export default function App() {
       case "factures": return <DocList key="factures-list" kind="factures" onMergeDocs={(items) => mergeDocs("factures", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
       case "facture-new": return <FactureEditor key={`facture-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onUpdateStatus={updateFactureStatus} />;
       case "facture-edit": return <FactureEditor key={`facture-edit-${route.id}`} go={go} toast={toast} id={route.id} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} onUpdateStatus={updateFactureStatus} />;
-      case "apparence": return <Apparence user={user} documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
+      case "apparence": return <Apparence documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={(next) => { if (isCurrentSession()) setUser(next); }} onLogout={logout} toast={toast} go={go} />;
       case "assistant": return <Assistant key={`assistant-${location.key}`} go={go} user={user} prefill={route.prefill} />;
       // Protection visuelle : un non-administrateur est renvoyé au tableau de

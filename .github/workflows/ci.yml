@@ -35,6 +35,9 @@ jobs:
       - name: Verify runtime reachability and legacy cleanup
         run: npm run check:reachability
 
+      - name: Lint (React hooks rules, undefined and unused symbols)
+        run: npm run lint
+
       - name: Test
         run: npm test
 

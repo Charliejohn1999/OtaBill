@@ -56,7 +56,10 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
       .finally(() => { if (!cancelled) setSearching(false); }), 200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [searchQuery]);
-  const visibleClients = searchQuery ? (searchPage.query === searchQuery ? searchPage.items : []) : clients;
+  const visibleClients = useMemo(
+    () => (searchQuery ? (searchPage.query === searchQuery ? searchPage.items : []) : clients),
+    [searchQuery, searchPage, clients],
+  );
   const loadSearchPage = async () => {
     setSearching(true);
     try {

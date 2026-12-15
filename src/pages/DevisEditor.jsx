@@ -14,7 +14,6 @@ import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { buildDuplicatePrefill } from "../utils/duplicateDocument";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
-import { money } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
@@ -143,7 +142,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const status = savedDevis?.status || "brouillon";
   const locked = LOCKED_STATUSES.has(status);
   const invoice = savedDevis ? factures.find(f => f.fromDevis === savedDevis.id) : null;
-  const issueDate = issueDateInput;
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -337,8 +335,6 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
       setSendDoc(null);
       toast(`Devis envoyé à ${result.email.toEmail}`);
       go("devis");
-    } catch (err) {
-      throw err;
     } finally {
       setSending(false);
     }
@@ -586,7 +582,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 </button>
                 <span className="otb-line-hint">Tapez un titre pour retrouver une prestation déjà facturée. <kbd className="otb-kbd">↵</kbd> passe au champ suivant, puis à une nouvelle ligne.</span>
               </div>
-              <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
+              <FinancialSummary total={total} breakdown={breakdown} currency={docCurrency} />
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
@@ -665,7 +661,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
           defaultCountry={user?.countryCode}
         />
       )}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       {sendDoc && (
         <SendDocumentModal
           docType="devis"

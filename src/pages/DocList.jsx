@@ -640,9 +640,6 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         <BulkActionBar
           kind={kind}
           count={selected.size}
-          selected={selected}
-          rows={rows}
-          clients={clients}
           onAction={handleBulkAction}
           onClear={clearSelection}
         />

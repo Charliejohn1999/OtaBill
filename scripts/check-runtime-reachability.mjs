@@ -47,9 +47,9 @@ function resolveLocalImport(from, specifier) {
 }
 
 const importPatterns = [
-  /(?:import|export)\s+(?:[^'\"]*?\s+from\s+)?['\"]([^'\"]+)['\"]/g,
-  /import\(['\"]([^'\"]+)['\"]\)/g,
-  /@import\s+(?:url\()?['\"]([^'\"]+)['\"]/g,
+  /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+  /import\(['"]([^'"]+)['"]\)/g,
+  /@import\s+(?:url\()?['"]([^'"]+)['"]/g,
 ];
 
 const graph = new Map();

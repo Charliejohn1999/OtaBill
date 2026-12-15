@@ -303,6 +303,8 @@ export function AssistantBrief({ go, user = {}, prefill = null }) {
     if (autoPrompted.current || !prefill?.prompt) return;
     autoPrompted.current = true;
     generate(prefill.prompt);
+    // Lancement unique au montage : la demande préremplie ne change pas ensuite.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openDraft = async (id) => {
