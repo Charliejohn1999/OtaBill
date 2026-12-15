@@ -83,7 +83,10 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
 
   const isDevis = kind === "devis";
   // Mêmes seuils que p1-lists.css (la liste des factures a plus de colonnes).
-  const mobile = useMediaQuery(isDevis ? "(max-width: 1023px)" : "(max-width: 1320px)");
+  // Même seuil que la feuille de style (p1-lists.css) pour les devis et les
+  // factures : au-dessus, la table ; en dessous, les cartes. Un seuil différent
+  // ici laissait la liste des factures vide entre 1024 et 1320 px de large.
+  const mobile = useMediaQuery("(max-width: 1023px)");
   const data = isDevis ? devis : factures;
   const tabs = isDevis ? ["tous", "brouillon", "envoyé", "accepté", "refusé"] : ["tous", "brouillon", "émise", "envoyée", "payée", "en retard"];
 

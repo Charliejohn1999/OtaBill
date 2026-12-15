@@ -21,6 +21,16 @@ et resté en euros : la fenêtre s'ouvre à la connexion, la devise choisie est
 enregistrée, la fenêtre ne revient pas, puis le brouillon créé avant passe en
 CHF depuis l'éditeur sans conversion du montant.
 
+`e2e/invoice-issue.spec.js` rejoue l'émission d'une facture à l'écran (MET-03) :
+le brouillon s'affiche sans numéro dans la liste et dans l'éditeur, l'émission
+lui en attribue un, et la facture émise n'affiche pas « Modifications non
+enregistrées ». Il couvre aussi une régression : sur un écran de 1280 px, la
+liste des factures était vide.
+
+Ces deux scénarios se connectent une seule fois, par l'écran, et font leurs
+appels d'API avec la session du navigateur (`page.request`) : la limite de dix
+connexions par minute et par adresse IP s'applique aussi à la suite.
+
 ## Garde de sécurité de la fixture
 
 `backend/src/integration/e2eFixture.ts` refuse de s'exécuter sauf si :

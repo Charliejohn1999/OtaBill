@@ -300,9 +300,11 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   formSignatureRef.current = formSignature;
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    // Une facture émise n'a plus rien à enregistrer : le changement de statut
+    // qui suit l'émission ne doit pas afficher « Modifications non enregistrées ».
+    if (isIssued) { setSaveState("saved"); setSaveError(""); return; }
     setSaveState("dirty");
     setSaveError("");
-    if (isIssued) return;
     if (!canSave) return;
     if (!existing && !savedId && mode === "convert") return;
     const timer = setTimeout(() => { save(false, { silent: true, priority: "auto" }); }, 2000);

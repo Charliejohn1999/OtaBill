@@ -608,17 +608,6 @@
   }
 }
 
-@media (max-width: 1320px) {
-  .otb-doc-desktop--factures {
-    display: none;
-  }
-
-  .otb-doc-mobile--factures {
-    display: grid;
-    gap: var(--space-3, 12px);
-  }
-}
-
 @media (max-width: 767px) {
   .otb-page {
     padding: var(--space-5, 20px) var(--space-4, 16px) calc(var(--space-8, 32px) + 64px);
@@ -1000,8 +989,6 @@
    table, avec moins de colonnes. La date d'abord, puis le statut, que le
    groupe ou l'onglet disent déjà. */
 @media (min-width: 1024px) and (max-width: 1439px) {
-  .otb-doc-desktop--factures { display: block; }
-  .otb-doc-mobile--factures { display: none; }
   .otb-doc-row--devis, .otb-doc-head--devis, .otb-doc-row--factures, .otb-doc-head--factures {
     grid-template-columns: 32px minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, .9fr) 124px 118px 40px;
   }
