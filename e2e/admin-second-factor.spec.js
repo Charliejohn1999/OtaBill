@@ -71,7 +71,8 @@ test("l'administration se configure avec un second facteur avant de montrer un s
 
   // Administration ouverte : comptes, journal, et l'API suit.
   await expect(page.locator(".otb-admin__table").first().getByText(owner.email)).toBeVisible();
-  await expect(page.locator(".otb-alog").getByText("Double authentification activée")).toBeVisible();
+  // La ligne la plus récente du journal (une base réutilisée en garde d'autres).
+  await expect(page.locator(".otb-alog").getByText("Double authentification activée").first()).toBeVisible();
   await expect(page.getByText("Double authentification active", { exact: true })).toBeVisible();
   expect((await api.get("/api/admin/users")).status()).toBe(200);
   expect(errors).toEqual([]);

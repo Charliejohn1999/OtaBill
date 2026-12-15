@@ -182,4 +182,9 @@ si l'identité est douteuse.
 
 La seed marque uniquement l'administrateur explicitement provisionné et le
 compte démo local comme vérifiés. Elle s'arrête dès qu'un utilisateur existe et
-ne constitue donc pas un mécanisme de migration des comptes de production.
+ne constitue donc pas un mécanisme de migration des comptes de production. En
+production (`NODE_ENV=production`), elle ne crée que le compte principal : ni
+compte de démonstration, ni client, ni document. Hors production, le jeu de
+démonstration passe par les commandes du produit (création de brouillon,
+émission, paiement) et se contrôle lui-même ; la CI le rejoue sur une base
+vide.

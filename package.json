@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "check:reachability": "node scripts/check-runtime-reachability.mjs"
   },
@@ -30,6 +31,7 @@
     "@eslint/js": "^10.0.1",
     "@playwright/test": "1.60.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "@vitest/coverage-v8": "4.1.12",
     "autoprefixer": "^10.4.20",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
