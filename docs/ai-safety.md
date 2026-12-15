@@ -169,10 +169,13 @@ modèle.
 
 ## Fiabilité et coûts
 
-- Refus du modèle (Anthropic, modèles Opus, Sonnet et Fable) :
+- Refus du modèle (Anthropic : `claude-fable-5-2`, `claude-fable-5-1`,
+  `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5`) :
   `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) rejoue la
   demande sur le modèle de secours recommandé ; sinon, et avec DeepSeek
-  (`content_filter`), la page affiche un message neutre.
+  (`content_filter`), la page affiche un message neutre. La liste vit dans
+  `SERVER_FALLBACK_MODELS` (`backend/src/services/otarie/chat.ts`) : un modèle
+  choisi dans `AI_CHAT_MODEL` qui n'y figure pas s'arrête sur son refus.
 - Erreurs du fournisseur : clé invalide, crédit épuisé (402 DeepSeek), quota
   et indisponibilité donnent chacun un message clair, sans détail technique.
 - Cache de prompt : bloc système stable et définitions d'outils mis en cache,
