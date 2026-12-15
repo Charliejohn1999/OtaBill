@@ -131,6 +131,54 @@ test("the PDF payload carries country labels and the emitter's VAT mention", () 
 });
 
 
+test("PDF-04 the payment labels come from the emitter's country pack, the typed legal mention is printed", () => {
+  const base = {
+    docType: "facture" as const,
+    currency: "CHF" as const,
+    theme: "default",
+    client: { name: "Client SA", country: "CH" },
+    vat: { regime: "FRANCHISE", exempt: true, mention: "TVA non applicable — prestataire non assujetti (art. 10 LTVA).", totals: { net: 100, vat: 0, total: 100, byRate: [] } },
+    mentions: { terms: "Conditions du compte", mediator: null },
+  };
+  // Compte suisse : aucun escompte ; l'ancien défaut « art. 293 B du CGI »
+  // enregistré sur le document ne s'imprime pas, ce que l'utilisateur a écrit si.
+  const swiss = buildPayload({
+    ...base,
+    document: { number: "F-2026-0042", amount: 100, legal: "TVA non applicable, art. 293 B du CGI.\nPrestation réalisée à Lausanne." },
+    emitter: { countryCode: "CH" } as any,
+    settings: {},
+  });
+  assert.deepEqual(swiss.settings.paymentLabels, { delay: "Délai de paiement", earlyPayment: null });
+  assert.equal(swiss.mentions.legal, "Prestation réalisée à Lausanne.");
+  assert.equal((swiss.mentions as any).terms, "Conditions du compte");
+
+  // Compte français : l'escompte reste, c'est une mention que la loi y exige.
+  const french = buildPayload({
+    ...base,
+    currency: "EUR",
+    document: { number: "F-2026-0043", amount: 100, legal: "TVA non applicable, art. 293 B du CGI." },
+    emitter: { countryCode: "FR" } as any,
+    settings: {},
+    vat: { regime: "FRANCHISE", exempt: true, mention: "TVA non applicable, art. 293 B du CGI.", totals: { net: 100, vat: 0, total: 100, byRate: [] } },
+  });
+  assert.deepEqual(french.settings.paymentLabels, {
+    delay: "Délai de paiement",
+    earlyPayment: { label: "Escompte", text: "Pas d’escompte en cas de paiement anticipé" },
+  });
+  assert.equal(french.mentions.legal, null);
+
+  // La mention TVA déjà imprimée sous les totaux n'est pas répétée en bas de
+  // page ; le motif d'un avoir, lui, s'imprime.
+  const credit = buildPayload({
+    ...base,
+    document: { number: "A-2026-0001", amount: -100, legal: "tva non applicable - prestataire non assujetti (art. 10 LTVA)\nMotif de l'avoir : erreur de prix" },
+    emitter: { countryCode: "CH" } as any,
+    settings: { vatMention: "TVA non applicable - prestataire non assujetti (art. 10 LTVA)." },
+    mentions: null,
+  });
+  assert.equal(credit.mentions.legal, "Motif de l'avoir : erreur de prix");
+});
+
 test("issuance renders only its frozen source and never transmits account secrets", async (t) => {
   let payload: any;
   t.mock.method(globalThis, "fetch", async (_url: unknown, options: any) => {

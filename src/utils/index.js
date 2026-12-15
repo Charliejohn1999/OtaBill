@@ -1,7 +1,19 @@
 import { businessDay } from "./businessCalendar";
 import { FALLBACK_CURRENCY } from "./currency";
 
-export const lineTotal = (l) => (Number(l.qty) || 0) * (Number(l.price) || 0);
+// Montant d'une ligne au centime, calculé comme le serveur
+// (backend/src/domain/money.ts) : en entiers, millièmes de quantité par
+// centimes de prix, arrondi commercial. 1,5 × 33,35 fait 50,03 à l'écran,
+// dans le PDF et en base, jamais 50,025 (audit de décembre 2026, PDF-03).
+const roundSigned = (value) => {
+  const rounded = Math.round(Math.abs(value));
+  return rounded === 0 ? 0 : Math.sign(value) * rounded;
+};
+export const lineTotalCents = (qty, price) =>
+  roundSigned((roundSigned((Number(qty) || 0) * 1000) * roundSigned((Number(price) || 0) * 100)) / 1000);
+export const lineTotal = (l) => lineTotalCents(l?.qty, l?.price) / 100;
+// Total d'un document : la somme des lignes déjà arrondies, comme le serveur.
+export const linesTotal = (lines) => (lines || []).reduce((sum, l) => sum + lineTotalCents(l?.qty, l?.price), 0) / 100;
 
 // Symbole affiché après le montant (convention fr). Une devise inconnue est
 // affichée par son code ISO plutôt que masquée derrière un mauvais symbole.

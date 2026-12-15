@@ -274,8 +274,10 @@
         <div class="cond">
           <h4>{{ payment.delay_label | default("Délai de paiement") }}</h4>
           <p>{{ payment.delay }}</p>
-          <h4>{{ payment.escompte_label | default("Escompte") }}</h4>
+          {% if payment.escompte %}
+          {% if payment.escompte_label %}<h4>{{ payment.escompte_label }}</h4>{% endif %}
           <p>{{ payment.escompte }}</p>
+          {% endif %}
           {% if bank and (bank.iban or bank.bic) %}
           <h4>Coordonnées bancaires</h4>
           {% if bank.name %}<p style="margin:0">{{ bank.name }}</p>{% endif %}
@@ -306,8 +308,12 @@
     </tr>
   </table>
 
-  {% if mentions.terms or mentions.mediator %}
+  {% if mentions.legal or mentions.terms or mentions.mediator %}
   <div class="mentions">
+    {% if mentions.legal %}
+    <p class="m-title">Mentions</p>
+    <p class="m-text">{{ mentions.legal }}</p>
+    {% endif %}
     {% if mentions.terms %}
     <p class="m-title">Conditions générales</p>
     <p class="m-text">{{ mentions.terms }}</p>

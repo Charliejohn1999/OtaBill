@@ -123,6 +123,9 @@ export const chPack: CountryPack = {
   companyIdLabel: "IDE/UID",
   documentIdLabel: "N° IDE",
   countryNames: ["ch", "suisse", "switzerland", "schweiz", "svizzera"],
+  // Une facture suisse annonce son délai, rien de plus : la mention
+  // d'escompte est une exigence française, elle ne s'imprime pas ici.
+  paymentLabels: { delay: "Délai de paiement", earlyPayment: null },
 
   vatRates(prisma, at = new Date()) {
     return vatRatesFor(prisma, "CH", at, this.locale);

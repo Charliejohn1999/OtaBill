@@ -18,7 +18,7 @@ import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
 import { isQuoteInvoiced, quoteInvoice } from "../utils/quoteInvoice";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
-import { money, today } from "../utils";
+import { lineTotal, linesTotal, money, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
@@ -28,6 +28,7 @@ import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
 import { businessDay } from "../utils/businessCalendar";
 import { createLatestSaveQueue } from "../utils/saveQueue";
 import { accountCurrency } from "../utils/currency";
+import { cleanLegalMention, initialLegalMention } from "../utils/legalMention";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 
@@ -82,7 +83,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
   const [dueMode, setDueMode] = useState(existing?.dueMode || prefill?.dueMode || "RECEPTION");
   const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
-  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [legal, setLegal] = useState(() => initialLegalMention(existing, prefill?.legal, user.legalMentions));
   // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
   // jamais un raccourci d'émission depuis l'éditeur.
   const status = existing?.status || "brouillon";
@@ -152,7 +153,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     api.clients.get(effectiveClient).then((found) => { if (!cancelled) setSearchedClient(found); }).catch(() => {});
     return () => { cancelled = true; };
   }, [effectiveClient, Boolean(client)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  const total = linesTotal(effectiveLines);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(effectiveLines, vatInfo);
@@ -210,7 +211,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       setMode("manual");
       setClientId(srcDevis.clientId);
       if (srcDevis.payment) setPayment(srcDevis.payment);
-      if (srcDevis.legal) setLegal(srcDevis.legal);
+      if (cleanLegalMention(srcDevis.legal)) setLegal(cleanLegalMention(srcDevis.legal));
     }
   };
 
@@ -635,7 +636,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                         <span className="flex-1 truncate" style={{ color: "var(--text)" }}>{l.label}</span>
                         <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{l.qty} ×</span>
                         <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{money(l.price, srcDevis?.currency)}</span>
-                        <span className="font-mono text-[12px] font-medium" style={{ color: "var(--text)" }}>{money((Number(l.qty) || 0) * (Number(l.price) || 0), srcDevis?.currency)}</span>
+                        <span className="font-mono text-[12px] font-medium" style={{ color: "var(--text)" }}>{money(lineTotal(l), srcDevis?.currency)}</span>
                       </div>
                     ))}
                   </div>
@@ -696,9 +697,10 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
                 <div>
-                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Mention légale à afficher"
+                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mention légale</label>
+                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Exemple : autoliquidation de la TVA"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  <p className="text-[12px] mt-1.5" style={{ color: "var(--faint)" }}>Imprimée en bas de la facture. La mention de TVA s'ajoute d'elle-même selon votre pays et votre régime.</p>
                 </div>
                 </div>
 

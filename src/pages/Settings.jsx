@@ -4,6 +4,7 @@ import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
 import { TEXT_LIMITS } from "../utils/fieldLimits";
 import { accountCurrency } from "../utils/currency";
+import { cleanLegalMention } from "../utils/legalMention";
 import { ConnectedApps } from "../components/ConnectedApps";
 import { profileFormatErrors, missingProfileFields, PROFILE_FIELD_LABELS } from "../utils/profileSettings";
 
@@ -203,7 +204,7 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         qrIban: user.qrIban || "",
         bic: user.bic || "",
         paymentTerms: user.paymentTerms || "",
-        legalMentions: user.legalMentions || "",
+        legalMentions: cleanLegalMention(user.legalMentions),
         emailSenderName: user.emailSenderName || "",
         emailReplyTo: user.emailReplyTo || "",
         remindersEnabled: user.remindersEnabled ?? false,
@@ -330,8 +331,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
             <TextArea name="paymentTerms" label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Exemple : 30 jours" help="Modalités affichées sur vos documents." />
           </Section>
 
-          <Section title="Mentions légales historiques" description="Conservées pour les anciens documents.">
-            <TextArea name="legalMentions" label="Mention légale" value={form.legalMentions} onChange={set("legalMentions")} placeholder="Mention légale à afficher" help="La page Apparence pilote l'affichage moderne des mentions." />
+          <Section title="Mention légale par défaut" description="Reprise sur chaque nouveau document, modifiable dans l'éditeur.">
+            <TextArea name="legalMentions" label="Mention légale" value={form.legalMentions} onChange={set("legalMentions")} placeholder="Exemple : autoliquidation de la TVA" help="Imprimée en bas de vos documents. La mention de TVA s'ajoute d'elle-même selon votre pays et votre régime." />
           </Section>
         </Column>
 

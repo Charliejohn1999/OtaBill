@@ -4,7 +4,7 @@ import {
   Loader2, AlertCircle, ChevronDown, Pen, Check
 } from "lucide-react";
 import { Btn } from "./primitives";
-import { money } from "../utils";
+import { lineTotal as computeLineTotal, money } from "../utils";
 import { api } from "../utils/api";
 import { isAssujetti } from "../utils/vat";
 import { UNIT_OPTIONS } from "../utils/units";
@@ -356,7 +356,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
       e.currentTarget.closest(".otb-line-card")?.querySelector(".otb-line__field--qty input")?.focus();
     }
   };
-  const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
+  const lineTotal = computeLineTotal(line);
   const hasVat = vatOptions && vatOptions.length > 0;
   const { draggable, onDragStart, onDragEnd, ...dropHandlers } = dragHandlers || {};
   const n = index + 1;

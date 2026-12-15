@@ -322,6 +322,21 @@ transmet et le backend le stocke par document.
 | `footerText` | « Document genere avec OtaBill » | Pied de page |
 | `mediatorMention` | — | Mediateur de la consommation |
 
+### Mention legale d'un document et libelles de paiement
+
+- Chaque devis et chaque facture porte une mention libre (`legal`), prereglee
+  depuis `User.legalMentions` et modifiable dans l'editeur. Elle s'imprime en
+  bas de page sous le titre « Mentions ». Le motif d'un avoir y figure aussi.
+- Deux lignes ne s'impriment jamais (`documentLegalMention`) : l'ancien texte par
+  defaut des editeurs (« TVA non applicable, art. 293 B du CGI. », pose sur tous
+  les comptes, suisses compris) et une repetition de la mention TVA deja
+  imprimee sous le total. Les editeurs ne proposent plus ce texte par defaut.
+- Les libelles du bloc « Conditions de paiement » viennent du Country Pack
+  (`paymentLabels`). France : « Escompte », « Pas d'escompte en cas de paiement
+  anticipe » (mention exigee par le code de commerce). Suisse : le delai seul.
+- A l'ecran comme sur le PDF, le montant d'une ligne est arrondi au centime en
+  entiers (arrondi commercial) et le total est la somme des lignes arrondies.
+
 Les anciennes options sans chemin de rendu (`pdfTypography`, notes historiques,
 colonnes detaillees, AGA, etc.) ont ete archivees dans
 `DocumentSettings.legacySettings` par la migration du lot 2 puis retirees du

@@ -46,7 +46,6 @@ function buildSampleParams(type, settings) {
       date: new Date().toISOString().slice(0, 10),
       total: 3900,
       payment: "Acompte de 30% à la commande, solde à la livraison.",
-      legal: settings.vatMention || "TVA non applicable, art. 293 B du CGI",
       validityMode: "ONE_MONTH",
       validityDate: null,
     };
@@ -59,7 +58,6 @@ function buildSampleParams(type, settings) {
     status: "impayé",
     fromDevis: "D-2026-0042",
     payment: "Paiement à réception par virement bancaire.",
-    legal: settings.vatMention || "TVA non applicable, art. 293 B du CGI",
   };
 }
 

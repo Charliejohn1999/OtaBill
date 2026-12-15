@@ -27,6 +27,10 @@ export interface CountryPack {
   readonly documentIdLabel: string; // "N° IDE" (CH), "N° SIRET" (FR)
   // Noms du pays acceptés dans une adresse saisie librement (client).
   readonly countryNames: readonly string[];
+  // Libellés du bloc « Conditions de paiement » des PDF. `earlyPayment` est
+  // la mention d'escompte que le pays exige sur ses factures (France) ; null
+  // quand le pays n'en demande aucune (Suisse) : le PDF n'imprime alors rien.
+  readonly paymentLabels: PaymentLabels;
 
   // Taux de TVA en vigueur à une date donnée, lus depuis VatRateSchedule.
   vatRates(prisma: any, at?: Date): Promise<VatRate[]>;
@@ -53,6 +57,11 @@ export interface CountryPack {
   // version règles ; l'explication pédagogique IA viendra par-dessus.
   validateForIssue(input: IssueValidationInput): string[];
 }
+
+export type PaymentLabels = {
+  delay: string;
+  earlyPayment: { label: string; text: string } | null;
+};
 
 export type IssueValidationInput = {
   emitter: {

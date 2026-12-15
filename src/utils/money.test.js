@@ -60,3 +60,18 @@ describe("accountCurrency", () => {
     expect(normalizeCurrency("SEK", "EUR")).toBe("EUR");
   });
 });
+
+describe("montant d'une ligne (PDF-03)", () => {
+  it("arrondit au centime comme le serveur, arrondi commercial en entiers", async () => {
+    const { lineTotal, linesTotal } = await import("./index.js");
+    expect(lineTotal({ qty: 1.5, price: 33.35 })).toBe(50.03);
+    expect(lineTotal({ qty: 2.5, price: 0.01 })).toBe(0.03);
+    expect(lineTotal({ qty: 0.333, price: 10.05 })).toBe(3.35);
+    expect(lineTotal({ qty: -1.5, price: 33.35 })).toBe(-50.03);
+    expect(lineTotal({ qty: "", price: "abc" })).toBe(0);
+    // Le total est la somme des lignes déjà arrondies : 3 × 0,335 fait 1,02, pas 1,005.
+    expect(linesTotal([{ qty: 0.5, price: 0.67 }, { qty: 0.5, price: 0.67 }, { qty: 0.5, price: 0.67 }])).toBe(1.02);
+    expect(linesTotal([{ qty: 0.1, price: 1 }, { qty: 0.2, price: 1 }])).toBe(0.3);
+    expect(linesTotal(null)).toBe(0);
+  });
+});

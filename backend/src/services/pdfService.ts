@@ -4,7 +4,7 @@ import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { fromCents, fromMilli, lineTotalCents } from "../domain/money.js";
-import { countryName, documentIdLabelFor, documentVatMention, packFor } from "../countries/index.js";
+import { countryName, documentIdLabelFor, documentLegalMention, documentVatMention, packFor, paymentLabelsFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
@@ -328,6 +328,10 @@ export function buildPayload(args: {
   style?: Record<string, any> | null;
   mentions?: Record<string, any> | null;
 }) {
+  const emitterCountry = (args.emitter as any)?.countryCode ?? "CH";
+  // Mention du pays et du régime de l'émetteur ; jamais de mention
+  // d'exonération sous une TVA facturée (voir countries/index.ts).
+  const vatMention = documentVatMention(args.vat, args.settings.vatMention);
   return {
     contractVersion: PDF_CONTRACT_VERSION,
     docType: args.docType,
@@ -339,7 +343,9 @@ export function buildPayload(args: {
     footer: args.footer ?? null,
     bank: args.bank ?? null,
     style: args.style ?? null,
-    mentions: args.mentions ?? null,
+    // Mentions de bas de page : celle du document (saisie dans l'éditeur,
+    // motif d'un avoir), puis les conditions générales et la médiation.
+    mentions: { ...(args.mentions ?? {}), legal: documentLegalMention(args.document.legal, vatMention) },
     document: args.document,
     client: {
       name: args.client.name ?? "",
@@ -358,12 +364,10 @@ export function buildPayload(args: {
     },
     emitter: {
       ...Object.fromEntries(Object.keys(userSelect).map((key) => [key, args.emitter?.[key as keyof NonNullable<Emitter>]])),
-      idLabel: packFor((args.emitter as any)?.countryCode ?? "CH").documentIdLabel,
+      idLabel: packFor(emitterCountry).documentIdLabel,
     },
     settings: {
-      // Mention du pays et du régime de l'émetteur ; jamais de mention
-      // d'exonération sous une TVA facturée (voir countries/index.ts).
-      vatMention: documentVatMention(args.vat, args.settings.vatMention),
+      vatMention,
       showVatMention: args.settings.showVatMention,
       approvalMention: args.settings.approvalMention,
       showApprovalMention: args.settings.showApprovalMention,
@@ -375,6 +379,9 @@ export function buildPayload(args: {
       showSiret: args.settings.showSiret ?? true,
       showVatNumber: args.settings.showVatNumber ?? true,
       paymentTerms: args.paymentTerms ?? null,
+      // Libellés du bloc « Conditions de paiement » : ceux du pays de
+      // l'émetteur, jamais un texte figé dans le service PDF.
+      paymentLabels: paymentLabelsFor(emitterCountry),
     },
   };
 }

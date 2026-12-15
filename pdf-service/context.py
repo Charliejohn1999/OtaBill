@@ -18,6 +18,7 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
                city?, country?, siret?, vatNumber? },
   "settings": { vatMention?, showVatMention?, approvalMention?,
                 showApprovalMention?, paymentTerms?,
+                paymentLabels?: { delay, earlyPayment?: { label, text } },
                 showEmail?, showPhone?, showAddress?, showSiret?, showVatNumber? }
 }
 """
@@ -30,7 +31,7 @@ from qr_section import qr_bill_svg
 DEFAULT_VALIDITY_MONTHS = 1
 DEFAULT_UNIT = "Forfait"
 DEFAULT_VAT_MENTION = "TVA non applicable, art. 293 B du CGI"
-DEFAULT_ESCOMPTE = "Pas d’escompte en cas de paiement anticipé"
+DEFAULT_PAYMENT_DELAY_LABEL = "Délai de paiement"
 
 
 def _non_empty(*parts) -> list:
@@ -271,6 +272,14 @@ def build_context(payload: dict) -> dict:
         or "30 jours"
     )
 
+    # Libellés du bloc paiement : fournis par le pack du pays de l'émetteur
+    # (backend). Sans mention d'escompte dans la charge utile, rien ne
+    # s'imprime : le service ne porte aucun texte propre à un pays.
+    payment_labels = settings.get("paymentLabels") or {}
+    early_payment = payment_labels.get("earlyPayment") or {}
+    early_label = (early_payment.get("label") or "").strip()
+    early_text = (early_payment.get("text") or "").strip()
+
     client_reference = ((document.get("clientReference") or "").strip() or None) if not is_facture else None
 
     show_accord = (not is_facture) and bool(settings.get("showApprovalMention", True))
@@ -292,10 +301,10 @@ def build_context(payload: dict) -> dict:
         "total": total_rows[-1]["value"],
         "tva_note": tva_note,
         "payment": {
-            "delay_label": "Délai de paiement",
+            "delay_label": (payment_labels.get("delay") or "").strip() or DEFAULT_PAYMENT_DELAY_LABEL,
             "delay": payment_delay,
-            "escompte_label": "Escompte",
-            "escompte": DEFAULT_ESCOMPTE,
+            "escompte_label": early_label if early_text else None,
+            "escompte": early_text or None,
         },
         "show_accord": show_accord,
         # Options documentaires (logo, RIB, pied de page, style, mentions).

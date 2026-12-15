@@ -25,6 +25,8 @@ import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { createLatestSaveQueue } from "../utils/saveQueue";
 import { accountCurrency } from "../utils/currency";
+import { linesTotal } from "../utils";
+import { initialLegalMention } from "../utils/legalMention";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
@@ -69,7 +71,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     return [emptyLine()];
   });
   const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
-  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [legal, setLegal] = useState(() => initialLegalMention(existing, prefill?.legal, user.legalMentions));
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
@@ -138,7 +140,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const sentDate = locked ? savedDevis?.date : null;
   useEffect(() => { if (sentDate) setIssueDateInput(toDateInput(sentDate)); }, [sentDate]);
   const invoice = quoteInvoice(savedDevis, factures);
-  const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  const total = linesTotal(lines);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(lines, vatInfo);
@@ -664,9 +666,10 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                       className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   </div>
                   <div>
-                    <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Mention légale à afficher"
+                    <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mention légale</label>
+                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Exemple : autoliquidation de la TVA"
                       className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                    <p className="text-[12px] mt-1.5" style={{ color: "var(--faint)" }}>Imprimée en bas du devis. La mention de TVA s'ajoute d'elle-même selon votre pays et votre régime.</p>
                   </div>
                 </div>
 

@@ -95,8 +95,15 @@ Le template ne detecte pas le regime par recherche de texte.
 ### 6. Conditions, RIB, mentions et accord
 
 - Conditions de paiement affichees selon `style.showPaymentTerms`.
+- Libelles du bloc paiement fournis par le Country Pack de l'emetteur dans
+  `settings.paymentLabels` (`delay`, `earlyPayment`). La mention d'escompte
+  (`earlyPayment`) est francaise : un compte suisse n'en recoit pas et le PDF
+  n'imprime alors que le delai. Le service PDF ne porte aucun texte propre a un pays.
 - RIB affiche depuis `bank` si les options IBAN/BIC sont actives pour le type de document.
-- Mentions CGV et mediateur depuis `mentions`.
+- Mentions de bas de page depuis `mentions`, dans cet ordre : `legal` (titre
+  « Mentions » : mention saisie sur le document ou motif d'un avoir, resolue par
+  le backend avec `documentLegalMention`), `terms` (conditions generales),
+  `mediator` (mediation).
 - Bon pour accord affiche sur les devis selon `showApprovalMention`, jamais sur les factures.
 
 ### 7. Footer

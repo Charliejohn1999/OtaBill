@@ -187,7 +187,8 @@ function getQuoteToInvoice(devis, factures) {
 }
 
 function hasIncompleteCompanySettings(user = {}) {
-  const required = ["company", "address", "postalCode", "city", "paymentTerms", "legalMentions"];
+  // La mention légale est facultative : celle de TVA vient du pays du compte.
+  const required = ["company", "address", "postalCode", "city", "paymentTerms"];
   return required.some((field) => !safeText(user[field], ""));
 }
 
