@@ -10,7 +10,8 @@ de migration à son démarrage.
 - Docker Engine et Docker Compose v2 à jour ;
 - dépôt positionné sur un commit revu, sans modification locale ;
 - `.env` hors Git, permissions `0600`, construit depuis `.env.example` ;
-- DNS Cloudflare et TLS configurés selon
+- DNS Cloudflare configuré et origine fermée (tunnel Cloudflare, ou certificat
+  d'origine et pare-feu) selon
   [la politique proxy et headers](security-headers-cloudflare.md) ;
 - espace disque contrôlé pour PostgreSQL, dumps, images et logs ;
 - remote de sauvegarde hors VPS et restore récent selon [backups.md](backups.md).
@@ -33,6 +34,10 @@ Avant toute production, définir au minimum :
 - `OTABILL_IMAGE_REPOSITORY` et un `OTABILL_IMAGE_TAG` immuable en cas de
   déploiement d'images préconstruites ;
 - `OLLAMA_DATA_DIR` sur un disque persistant du VPS.
+
+Avec le tunnel Cloudflare : `COMPOSE_PROFILES=cloudflare-tunnel`,
+`CLOUDFLARE_TUNNEL_TOKEN` et `FRONTEND_BIND_ADDRESS=127.0.0.1`. Le script de
+déploiement refuse de démarrer le profil sans jeton.
 
 `node scripts/check-compose-environment.mjs` compare automatiquement toutes les
 variables lues par le backend avec celles transmises par Compose.

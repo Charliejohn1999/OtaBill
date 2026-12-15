@@ -312,7 +312,9 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-80}:8080"
+      # FRONTEND_BIND_ADDRESS=127.0.0.1 ferme le port au reste d'Internet
+      # (tunnel Cloudflare ou proxy TLS local). Vide : toutes les interfaces.
+      - "${FRONTEND_BIND_ADDRESS:+${FRONTEND_BIND_ADDRESS}:}${FRONTEND_PORT:-80}:8080"
     networks: [edge]
     read_only: true
     tmpfs:
@@ -326,6 +328,28 @@ services:
       start_period: 10s
     mem_limit: ${FRONTEND_MEMORY_LIMIT:-128m}
     cpus: ${FRONTEND_CPU_LIMIT:-0.5}
+    pids_limit: 128
+    logging: *default-logging
+
+  # Tunnel Cloudflare (facultatif, profil cloudflare-tunnel) : Cloudflare
+  # rejoint Nginx par une connexion sortante chiffrée, l'origine n'a plus
+  # aucun port public à protéger. Voir docs/security-headers-cloudflare.md.
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.7
+    profiles: ["cloudflare-tunnel"]
+    container_name: otabill-cloudflared
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      frontend:
+        condition: service_healthy
+    networks: [edge]
+    read_only: true
+    <<: *app-security
+    mem_limit: ${CLOUDFLARED_MEMORY_LIMIT:-128m}
+    cpus: ${CLOUDFLARED_CPU_LIMIT:-0.5}
     pids_limit: 128
     logging: *default-logging
 

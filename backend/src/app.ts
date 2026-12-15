@@ -11,6 +11,7 @@ import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGua
 import { createPdfRateLimiter } from "./utils/pdfRateLimit.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
 import { setSensitiveResponseHeaders } from "./utils/sensitiveHeaders.js";
+import { trustInternalProxyHop } from "./utils/trustedProxy.js";
 import { RuntimeMetrics } from "./services/runtimeMetrics.js";
 import { checkDatabaseReadiness } from "./services/readiness.js";
 
@@ -45,10 +46,11 @@ export function buildApp() {
   const app = Fastify({
     genReqId: requestIdFromRequest,
     logger: buildLoggerOptions(config.nodeEnv),
-    // Derive request.ip / request.protocol from the nginx proxy headers
-    // (X-Forwarded-For, X-Forwarded-Proto) so rate limiting keys on the real
-    // client instead of the proxy container address.
-    trustProxy: true,
+    // request.ip / request.protocol viennent des en-têtes posés par Nginx,
+    // et seulement de lui : un saut, depuis le réseau interne. Voir
+    // utils/trustedProxy.ts — ne jamais revenir à `true`, qui laisse le
+    // visiteur choisir l'adresse sur laquelle porte la limite de débit.
+    trustProxy: trustInternalProxyHop,
   });
   const runtimeMetrics = new RuntimeMetrics();
 

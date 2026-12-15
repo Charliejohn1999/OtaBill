@@ -26,9 +26,79 @@ un changement CSP non observé.
 Le test automatisé `sh scripts/check-nginx-security.sh` démarre l'image finale
 en rootfs read-only, vérifie l'utilisateur non-root et contrôle tous les headers.
 
+## Origine : jamais joignable en clair depuis Internet
+
+Le conteneur Nginx parle HTTP. Deux montages rendent l'origine sûre ; un seul
+suffit, le premier est le plus simple à tenir dans le temps. Tant qu'aucun des
+deux n'est en place, n'importe qui peut viser l'adresse IP du VPS, contourner
+Cloudflare (pare-feu applicatif, limites) et lire le trafic entre Cloudflare
+et le serveur s'il circule en HTTP (audit de décembre 2026, INF-01).
+
+### Montage A (recommandé) : tunnel Cloudflare, aucun port public
+
+Le service `cloudflared` de Compose ouvre une connexion sortante chiffrée vers
+Cloudflare. L'origine n'a plus de port à protéger ni de certificat à renouveler.
+
+1. Cloudflare Zero Trust > Networks > Tunnels : créer un tunnel « Cloudflared »,
+   copier son jeton.
+2. Dans le tunnel, ajouter un nom d'hôte public par domaine servi
+   (`otabill.com`, `www.otabill.com`) vers le service `http://frontend:8080`.
+   Cloudflare remplace alors les enregistrements DNS A/AAAA par le tunnel.
+3. Dans `.env` du VPS :
+
+   ```bash
+   COMPOSE_PROFILES=cloudflare-tunnel
+   CLOUDFLARE_TUNNEL_TOKEN=<jeton du tunnel>
+   FRONTEND_BIND_ADDRESS=127.0.0.1
+   ```
+
+   Si `COMPOSE_PROFILES` existe déjà, séparer les profils par une virgule.
+4. `make deploy`, puis contrôler le site et la section « Vérifier » ci-dessous.
+
+### Montage B : certificat d'origine et pare-feu
+
+Garder un proxy TLS sur le VPS (certificat d'origine Cloudflare, mode
+**Full (strict)**) devant Nginx, lier Nginx à la boucle locale
+(`FRONTEND_BIND_ADDRESS=127.0.0.1`) et n'ouvrir le port 443 qu'aux
+[plages Cloudflare](https://www.cloudflare.com/ips/). Attention : un port
+publié par Docker ne passe pas par `ufw` ; sans la liaison à `127.0.0.1`, la
+restriction doit être posée dans la chaîne `DOCKER-USER` d'iptables.
+
+### Vérifier
+
+Depuis une machine extérieure, en remplaçant l'adresse IP du VPS :
+
+```bash
+curl -sS -m 5 -o /dev/null -w '%{http_code}\n' -H 'Host: otabill.com' http://<IP-du-VPS>/
+curl -sS -m 5 -o /dev/null -w '%{http_code}\n' -H 'Host: otabill.com' http://<IP-du-VPS>:8080/
+```
+
+Les deux commandes doivent échouer (délai dépassé ou connexion refusée). Une
+réponse `200` signifie que l'origine est encore joignable sans Cloudflare.
+
+### Adresse réelle du visiteur
+
+La limite de tentatives (connexion, liens publics, OAuth) et la preuve
+d'acceptation d'un devis portent sur l'adresse du visiteur. Nginx l'établit
+lui-même (`nginx-real-ip.conf`) : il ne croit `CF-Connecting-IP` que si la
+connexion vient d'une plage Cloudflare ou du réseau interne (tunnel, proxy
+local), puis **remplace** `X-Forwarded-For` par cette adresse
+(`nginx-proxy-headers.conf`). Le backend ne croit que ce seul saut
+(`backend/src/utils/trustedProxy.ts`). `sh scripts/check-nginx-real-ip.sh`
+le contrôle en CI sur l'image finale.
+
+Limite connue : tant que l'origine reste joignable directement (aucun des deux
+montages), un appel qui arrive par un proxy local ou par la passerelle Docker
+est vu comme interne. Fermer l'origine supprime ce cas.
+
+Si Cloudflare publie de nouvelles plages, mettre à jour `nginx-real-ip.conf` :
+une plage manquante ferait partager une même limite de débit à tous les
+visiteurs servis par ce point de présence.
+
 ## Réglages Cloudflare à vérifier manuellement
 
-1. mode TLS **Full (strict)** avec certificat origin valide ;
+1. origine fermée selon le montage A ou B ci-dessus ; avec le montage B, mode
+   TLS **Full (strict)** avec certificat d'origine valide ;
 2. Always Use HTTPS et version TLS minimale conforme à la politique ;
 3. ne pas dupliquer HSTS avec une durée divergente ; l'origine Nginx est ici la
    source canonique ;

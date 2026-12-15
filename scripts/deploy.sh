@@ -20,6 +20,10 @@ elif docker compose -f "$COMPOSE_FILE" config --environment | grep -E '^PDF_BACK
   echo "Le secours PDF local requiert COMPOSE_PROFILES=pdf-ha" >&2
   exit 1
 fi
+if docker compose -f "$COMPOSE_FILE" config --services | grep -qx cloudflared; then
+  : "${CLOUDFLARE_TUNNEL_TOKEN:?Le profil cloudflare-tunnel requiert CLOUDFLARE_TUNNEL_TOKEN}"
+  set -- "$@" cloudflared
+fi
 docker compose -f "$COMPOSE_FILE" build backend pdf-service frontend
 docker compose -f "$COMPOSE_FILE" up -d postgres
 

@@ -329,3 +329,6 @@ jobs:
 
       - name: Verify Nginx read-only runtime and security headers
         run: sh scripts/check-nginx-security.sh
+
+      - name: Verify Nginx never forwards a client-chosen address
+        run: sh scripts/check-nginx-real-ip.sh
