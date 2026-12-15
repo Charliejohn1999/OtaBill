@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Building2, Check, Loader2, Search, UserPlus, X } from "lucide-react";
-import { Btn, InputField } from "../components/primitives";
+import { Btn, InputField, selStyle } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
 import { api } from "../utils/api";
 import { TEXT_LIMITS } from "../utils/fieldLimits";
 import { ClientLogo } from "../components/ClientLogo";
+import { countryName, FREQUENT_COUNTRY_CODES, ISO_COUNTRIES, normalizeCountryCode } from "../data/countries";
 
 const COUNTRIES = [
   { value: "FR", label: "France" },
@@ -22,7 +23,12 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
   const [address, setAddress] = useState(initial?.address || "");
   const [postalCode, setPostalCode] = useState(initial?.postalCode || "");
   const [city, setCity] = useState(initial?.city || "");
-  const [country, setCountry] = useState(initial?.country || "");
+  // Pays : code ISO choisi dans la liste. Un ancien texte libre reconnu
+  // (« Belgique ») retrouve son code ; un texte non reconnu reste proposé tel
+  // quel, avec une invitation à choisir. Nouveau client : pays du compte.
+  const initialCountry = (initial?.country || "").trim();
+  const unknownCountry = initialCountry && !normalizeCountryCode(initialCountry) ? initialCountry : "";
+  const [country, setCountry] = useState(initial ? normalizeCountryCode(initialCountry) || initialCountry : normalizeCountryCode(defaultCountry) || "");
   const [siret, setSiret] = useState(initial?.siret || "");
   const [vatNumber, setVatNumber] = useState(initial?.vatNumber || "");
   const [type, setType] = useState(initial?.type || "");
@@ -35,7 +41,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
   const [registrySource, setRegistrySource] = useState(initial?.registrySource || "");
   const [registryExternalId, setRegistryExternalId] = useState(initial?.registryExternalId || "");
   const [registryFetchedAt, setRegistryFetchedAt] = useState(initial?.registryFetchedAt || "");
-  const [registryCountry, setRegistryCountry] = useState(initial?.country === "CH" ? "CH" : initial?.country === "FR" ? "FR" : defaultCountry === "FR" ? "FR" : "CH");
+  const [registryCountry, setRegistryCountry] = useState(["CH", "FR"].includes(normalizeCountryCode(initialCountry)) ? normalizeCountryCode(initialCountry) : defaultCountry === "FR" ? "FR" : "CH");
   const [registryQuery, setRegistryQuery] = useState("");
   const [registryResults, setRegistryResults] = useState([]);
   const [registryLoading, setRegistryLoading] = useState(false);
@@ -121,7 +127,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
       const companyAddress = company.address || {};
       setName(company.legalName || "");
       setCompanyName(company.legalName || "");
-      setCountry(company.address?.country === "CH" ? "CH" : company.address?.country === "FR" ? "FR" : company.country);
+      setCountry(normalizeCountryCode(company.address?.country) || normalizeCountryCode(company.country) || "");
       setAddress(companyAddress.street || "");
       setAddressLine1(companyAddress.street || "");
       setPostalCode(companyAddress.postalCode || "");
@@ -308,7 +314,23 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
         <div className="sm:col-span-2"><InputField label="Complément d'adresse" maxLength={TEXT_LIMITS.addressLine} value={addressLine2} onChange={setAddressLine2} placeholder="Complément d'adresse" /></div>
         <InputField label="Code postal" maxLength={TEXT_LIMITS.postalCode} value={postalCode} onChange={setPostalCode} placeholder="Code postal" />
         <InputField label="Ville" maxLength={TEXT_LIMITS.city} value={city} onChange={setCity} placeholder="Ville du client" />
-        <InputField label="Pays" maxLength={TEXT_LIMITS.country} value={country} onChange={setCountry} placeholder="Pays" />
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Pays</span>
+          <select value={country} onChange={(event) => setCountry(event.target.value)}
+            className="px-3 py-2.5 rounded-xl text-sm outline-none" style={selStyle}>
+            <option value="">Non renseigné</option>
+            {unknownCountry && <option value={unknownCountry}>{unknownCountry} (non reconnu)</option>}
+            <optgroup label="Fréquents">
+              {FREQUENT_COUNTRY_CODES.map((code) => <option key={code} value={code}>{countryName(code)}</option>)}
+            </optgroup>
+            <optgroup label="Tous les pays">
+              {ISO_COUNTRIES.map((item) => <option key={item.code} value={item.code}>{item.name}</option>)}
+            </optgroup>
+          </select>
+          {unknownCountry && country === unknownCountry && (
+            <span className="text-[12px]" style={{ color: "var(--text-muted)" }}>Pays non reconnu : choisissez-le dans la liste.</span>
+          )}
+        </label>
         <InputField label="Type" maxLength={TEXT_LIMITS.shortCode} value={type} onChange={setType} placeholder="Type de client" />
         <InputField label="SIREN / IDE" maxLength={TEXT_LIMITS.identifier} value={registryNumber} onChange={setRegistryNumber} placeholder="Numéro officiel" />
         <InputField label="SIRET" maxLength={TEXT_LIMITS.identifier} value={siret} onChange={(value) => { setSiret(value); setEstablishmentNumber(value); }} placeholder="Numéro d'établissement" />

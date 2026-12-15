@@ -12,6 +12,7 @@ import { generateDocumentPdf, PDF_DATA_REJECTED_MESSAGE, PdfDataRejectedError, P
 import { quoteExpiry } from "../../domain/validity.js";
 import { fromCents, fromMilli, lineTotalCents } from "../../domain/money.js";
 import { statusLabel } from "../../domain/status.js";
+import { storedCountry } from "../../countries/index.js";
 import { UNIT_CODES, unitLabel } from "../../domain/units.js";
 import { InputLimitError, MAX_LINE_QUANTITY, MAX_LINE_UNIT_PRICE } from "../../domain/limits.js";
 import { computeVatTotals } from "../../domain/vat.js";
@@ -296,7 +297,7 @@ const createClient: McpOwnTool = {
         addressLine1: input.addressLine1 || null,
         postalCode: input.postalCode || null,
         city: input.city || null,
-        country: input.country || null,
+        country: storedCountry(input.country),
         vatNumber: input.vatNumber || null,
       },
       select: { id: true, name: true, city: true, country: true },

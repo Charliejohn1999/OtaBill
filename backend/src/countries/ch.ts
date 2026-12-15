@@ -1,5 +1,6 @@
 import { fromCents, roundToFiveCents } from "../domain/money.js";
 import { baseIssueIssues, vatRatesFor } from "./shared.js";
+import { normalizeCountryCode } from "./isoCountries.js";
 import type { CountryPack, IssueValidationInput, PaymentSectionInput, PaymentSectionSpec, VatRegime } from "./types.js";
 
 // Suisse : TVA LTVA (franchise sous 100 000 CHF de CA), arrondi commercial
@@ -52,18 +53,9 @@ export function isQrIban(iban: string): boolean {
   return iid >= 30000 && iid <= 31999;
 }
 
-// Pays d'une adresse en texte libre → code ISO pour la partie paiement.
-function isoCountry(raw: string | null | undefined): string | null {
-  const text = (raw ?? "").trim().toLowerCase();
-  if (/^[a-z]{2}$/.test(text)) return text.toUpperCase();
-  if (text === "suisse" || text === "schweiz" || text === "switzerland" || text === "ch") return "CH";
-  if (text === "france" || text === "fr") return "FR";
-  if (text === "liechtenstein" || text === "li") return "LI";
-  if (text === "allemagne" || text === "deutschland" || text === "de") return "DE";
-  if (text === "italie" || text === "italia" || text === "it") return "IT";
-  if (text === "autriche" || text === "at") return "AT";
-  return null;
-}
+// Pays d'une adresse (code de la fiche client, ou ancien texte libre reconnu)
+// → code ISO pour la partie paiement.
+const isoCountry = normalizeCountryCode;
 
 function firstAddressLine(address: string | null | undefined): string {
   return (address ?? "").split("\n")[0]?.trim() ?? "";
@@ -189,7 +181,10 @@ export const chPack: CountryPack = {
         issues.push("Le code postal du client est requis pour l'adresse structurée de la QR-facture.");
       }
       if (!isoCountry(input.client?.country)) {
-        issues.push("Le pays du client doit être renseigné avec un pays pris en charge pour la QR-facture.");
+        const typed = (input.client?.country ?? "").trim();
+        issues.push(typed
+          ? `Le pays du client (« ${typed} ») n'est pas reconnu : choisis-le dans la liste de sa fiche pour émettre la QR-facture.`
+          : "Le pays du client manque : choisis-le dans sa fiche pour émettre la QR-facture.");
       }
       issues.push(
         ...qrLengthIssues("creditor", creditorAddress(input.emitter)),

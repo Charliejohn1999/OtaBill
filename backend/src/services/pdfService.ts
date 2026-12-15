@@ -4,7 +4,7 @@ import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { fromCents, fromMilli } from "../domain/money.js";
-import { documentIdLabelFor, documentVatMention, packFor } from "../countries/index.js";
+import { countryName, documentIdLabelFor, documentVatMention, packFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
@@ -337,7 +337,8 @@ export function buildPayload(args: {
       address: args.client.address ?? null,
       postalCode: args.client.postalCode ?? null,
       city: args.client.city ?? null,
-      country: args.client.country ?? null,
+      // La fiche enregistre un code (« BE ») : le document imprime le nom.
+      country: countryName(args.client.country) || null,
       siret: args.client.siret ?? null,
       vatNumber: args.client.vatNumber ?? null,
       // Libellé de l'identifiant selon le pays du client (« N° IDE », « N° SIRET »).

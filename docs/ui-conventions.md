@@ -30,6 +30,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 
 - Toolbar : titre + meta a gauche, bouton action primaire a droite
 - Clients : tableau (client, activite, a encaisser, encaisse, derniere activite, menu « … ») avec recherche et tri ; tri par defaut : retards puis montants dus puis activite (`src/utils/clientStats.js`) ; montants jamais additionnes entre devises
+- Pays d'un client : liste deroulante (noms francais, pays frequents en tete, `src/data/countries.js`), jamais un texte libre ; la fiche enregistre le code ISO ; un nouveau client prend le pays du compte ; un ancien texte reconnu (« Belgique ») retrouve son pays, un texte non reconnu reste propose avec « Pays non reconnu : choisissez-le dans la liste »
 - Fiche client : actions Nouveau devis / Nouvelle facture (editeur pre-rempli avec le client), chiffres Encaisse / A encaisser / En retard / Devis en cours, coordonnees completes, historique avec titres et echeances
 - Devis / Factures : tableau avec colonnes triables
 - Ligne de liste devis / factures : titre (objet, sinon premiere prestation + nombre d'autres) au-dessus de « client · numero » (`src/utils/documentTitle.js`), puis validite ou echeance, date, montant dans la devise du document, statut ; meme titre sur les cartes du suivi financier

@@ -16,6 +16,7 @@ import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 import { documentTitle } from "../utils/documentTitle";
 import { documentDeadline, formatListDate } from "../utils/documentDeadline";
 import { CLIENT_SORTS, clientStats, formatAmounts, hasAmount, matchesClientSearch, plural } from "../utils/clientStats";
+import { countryName } from "../data/countries";
 
 const SORT_OPTIONS = [
   ["priority", "Priorité : retards d'abord"],
@@ -281,7 +282,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   const stats = activity.data[id] || clientStats(id, [], []);
   const cd = history.devis;
   const cf = history.factures;
-  const address = [c.addressLine1 || c.address, c.addressLine2, [c.postalCode, c.city].filter(Boolean).join(" "), c.country].filter(Boolean);
+  const address = [c.addressLine1 || c.address, c.addressLine2, [c.postalCode, c.city].filter(Boolean).join(" "), countryName(c.country)].filter(Boolean);
 
   const handleUpdate = async (client) => {
     await onUpdate(client);

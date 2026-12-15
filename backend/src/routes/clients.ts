@@ -3,6 +3,7 @@ import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
 import { decodeUploadedLogo, findClientLogo, findClientSite } from "../services/clientLogo.js";
 import { TEXT_LIMITS } from "../domain/limits.js";
+import { storedCountry } from "../countries/index.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { clientFieldProperties } from "../utils/inputSchemas.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
@@ -49,6 +50,8 @@ function clientData(body: ClientBody) {
   const safeFetchedAt = registryFetchedAt && Number.isFinite(registryFetchedAt.getTime()) ? registryFetchedAt : null;
   return {
     ...body,
+    // Pays reconnu : on enregistre son code ISO (« Belgique » → « BE »).
+    ...(body.country !== undefined ? { country: storedCountry(body.country) } : {}),
     companyName: body.companyName || body.name,
     address: body.address || body.addressLine1 || null,
     addressLine1: body.addressLine1 || body.address || null,

@@ -280,7 +280,7 @@ mention.
 | city | Optionnel | — |
 | address / addressLine1 / addressLine2 | Optionnel | Présent au schema. Adresse imprimee (émetteur et débiteur QR-facture). |
 | postalCode | Optionnel | Présent au schema. |
-| country | Optionnel | Présent au schema (débiteur QR-facture CH). |
+| country | Optionnel | Code ISO 3166-1 du pays (« BE »), choisi dans une liste ; débiteur de la QR-facture CH. |
 | siret / establishmentNumber | Optionnel | Présent au schema. |
 | vatNumber | Optionnel | Présent au schema. |
 | registryNumber / legalForm / registrySource… | Optionnel | Auto-remplis via le registre d'entreprises (SIRENE / UID). |
@@ -288,6 +288,14 @@ mention.
 > Une facture exige l'adresse client (rue + ville) : la conformite est validee
 > a l'emission (`backend/src/countries/shared.ts`), et l'adresse alimente le
 > debiteur de la QR-facture suisse (`backend/src/countries/ch.ts`).
+>
+> Pays du client (`backend/src/countries/isoCountries.ts`) : la fiche enregistre
+> le code ISO du pays. Un pays reçu en toutes lettres (ancienne fiche, Otarie,
+> connexion MCP) est converti quand il est reconnu, en français, anglais,
+> allemand ou italien ; l'émission lit de la même façon les fiches non encore
+> converties, et les documents impriment le nom français (« Belgique »). Un
+> pays non reconnu n'est pas effacé : l'émission d'une QR-facture le nomme et
+> demande de le choisir dans la liste.
 
 ### Champ `unit` sur les lignes
 

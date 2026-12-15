@@ -1044,3 +1044,52 @@ test("MAIL-01 a bounced e-mail marks the document as not delivered in lists and 
   assert.equal((await listed("factures", draft.id)).deliveryIssue, null);
   assert.equal((await todo()).undelivered.some((row: any) => row.id === draft.id), false);
 });
+
+// MET-09 : le pays d'un client était un texte libre. « Belgique » bloquait
+// l'émission sans que le message dise pourquoi. La fiche enregistre le code
+// du pays, l'émission lit aussi les anciens textes, et un pays inconnu est
+// nommé dans le refus.
+test("MET-09 a client's country is stored as a code, printed by name, and an unknown one is named when issuing", { skip: !enabled }, async (t) => {
+  const payloads = pdfPayloads(t);
+  const base = { name: "Atelier bruxellois", addressLine1: "Rue de la Loi 16", postalCode: "1000", city: "Bruxelles" };
+
+  // Fiche créée avec le nom du pays (ancienne interface, assistant, import).
+  const created = await inject({ method: "POST", url: "/api/clients", payload: { ...base, country: "Belgique" } });
+  assert.equal(created.statusCode, 201, created.body);
+  assert.equal(created.json().country, "BE");
+
+  // Fiche d'avant la correction, avec son texte libre tel qu'il est en base.
+  const legacy = await prisma.client.create({ data: { userId, ...base, name: "Ancienne fiche", country: "Belgique" } });
+  const typo = await prisma.client.create({ data: { userId, ...base, name: "Fiche à corriger", country: "Belgik" } });
+  const drafts: string[] = [];
+  const issueFor = async (client: string) => {
+    const draft = await invoiceFor(client);
+    drafts.push(draft.id);
+    return inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+  };
+  for (const client of [created.json().id, legacy.id]) {
+    const issued = await issueFor(client);
+    assert.equal(issued.statusCode, 200, issued.body);
+    const payload = payloads.at(-1);
+    assert.equal(payload.client.country, "Belgique");
+    assert.equal(payload.paymentSection.debtor.country, "BE");
+  }
+
+  const refused = await issueFor(typo.id);
+  assert.equal(refused.statusCode, 422, refused.body);
+  assert.deepEqual(refused.json().issues, [
+    "Le pays du client (« Belgik ») n'est pas reconnu : choisis-le dans la liste de sa fiche pour émettre la QR-facture.",
+  ]);
+
+  // Corrigée dans la fiche (la liste envoie le code) : l'émission passe.
+  const fixed = await inject({ method: "PUT", url: `/api/clients/${typo.id}`, payload: { ...base, name: "Fiche à corriger", country: "BE" } });
+  assert.equal(fixed.statusCode, 200, fixed.body);
+  assert.equal(fixed.json().country, "BE");
+  const retried = await inject({ method: "POST", url: `/api/factures/${drafts.at(-1)}/issue` });
+  assert.equal(retried.statusCode, 200, retried.body);
+
+  // Pays retiré : la fiche reste enregistrable, vide.
+  const cleared = await inject({ method: "PUT", url: `/api/clients/${created.json().id}`, payload: { ...base, country: "" } });
+  assert.equal(cleared.statusCode, 200, cleared.body);
+  assert.equal(cleared.json().country, null);
+});

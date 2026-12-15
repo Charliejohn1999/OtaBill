@@ -2,6 +2,9 @@ import { chPack } from "./ch.js";
 import { frPack } from "./fr.js";
 import type { CountryCode, CountryPack } from "./types.js";
 import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
+import { normalizeCountryCode } from "./isoCountries.js";
+
+export { countryName, ISO_COUNTRIES, normalizeCountryCode, storedCountry } from "./isoCountries.js";
 
 const PACKS: Record<CountryCode, CountryPack> = {
   CH: chPack,
@@ -34,6 +37,8 @@ export function countryCurrency(country: string | null | undefined = "CH"): Docu
 export function packForCountryName(country: string | null | undefined): CountryPack | null {
   const name = String(country ?? "").trim().toLowerCase();
   if (!name) return null;
+  const code = normalizeCountryCode(name);
+  if (code && code in PACKS) return PACKS[code as CountryCode];
   return Object.values(PACKS).find((pack) => pack.countryNames.includes(name)) ?? null;
 }
 

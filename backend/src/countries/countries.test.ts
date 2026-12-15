@@ -355,3 +355,50 @@ test("MET-04 an account's currency comes from its country when it has chosen non
   assert.equal(accountCurrency({ defaultCurrency: "chf", countryCode: "FR" }), "CHF");
   assert.equal(accountCurrency({ defaultCurrency: "USD", countryCode: "CH" }), "USD");
 });
+
+// MET-09 (audit de décembre 2026) : « Belgique » bloquait l'émission d'une
+// QR-facture alors que « BE » passait, sans que le message le dise.
+test("MET-09 a client country is read whatever the way it was typed, and stored as its ISO code", async () => {
+  const { countryName, ISO_COUNTRIES, normalizeCountryCode, storedCountry } = await import("./index.js");
+  for (const typed of ["Belgique", " belgique ", "BE", "be", "Belgium", "Belgien", "Belgio"]) {
+    assert.equal(normalizeCountryCode(typed), "BE", typed);
+  }
+  assert.equal(normalizeCountryCode("Schweiz"), "CH");
+  assert.equal(normalizeCountryCode("Etats-Unis"), "US");
+  assert.equal(normalizeCountryCode("Côte d’Ivoire"), "CI");
+  assert.equal(normalizeCountryCode("UK"), "GB");
+  assert.equal(normalizeCountryCode("Kosovo"), "XK");
+  // Deux lettres qui ne sont pas un pays, ou une faute de frappe : non reconnu.
+  for (const typed of ["XX", "ZZ", "Belgik", "", null, undefined]) assert.equal(normalizeCountryCode(typed), null, String(typed));
+
+  assert.equal(storedCountry("Belgique"), "BE");
+  assert.equal(storedCountry("  "), null);
+  // Un texte non reconnu n'est pas effacé : l'émission dira quoi corriger.
+  assert.equal(storedCountry("Belgik"), "Belgik");
+  assert.equal(countryName("BE"), "Belgique");
+  assert.equal(countryName("Deutschland"), "Allemagne");
+  assert.equal(countryName("Belgik"), "Belgik");
+
+  // La liste proposée par la fiche client : 249 codes officiels et le Kosovo.
+  assert.equal(ISO_COUNTRIES.length, 250);
+  assert.equal(new Set(ISO_COUNTRIES.map((country) => country.code)).size, 250);
+  assert.equal(ISO_COUNTRIES.every((country) => /^[A-Z]{2}$/.test(country.code) && country.name.length > 1 && country.name !== country.code), true);
+  assert.deepEqual(ISO_COUNTRIES.find((country) => country.code === "CH"), { code: "CH", name: "Suisse" });
+});
+
+test("MET-09 a Belgian client typed in full gets its QR-bill, and an unknown country is named in the refusal", () => {
+  const emitter = { ...emitterCH, vatRegime: "FRANCHISE" as const };
+  const document = { number: "F-2026-0042", kind: "INVOICE" as const, amountCts: 10000, currency: "CHF" };
+  const lines = [{ label: "Conseil", vatRatePpm: 0 }];
+  const client = (country: string | null) => ({ name: "Client SA", addressLine1: "Rue de la Loi 16", postalCode: "1000", city: "Bruxelles", country });
+
+  assert.deepEqual(chPack.validateForIssue({ emitter, client: client("Belgique"), lines, document }), []);
+  assert.equal(chPack.paymentSection({ emitter: emitterCH, client: client("Belgique"), document })?.debtor?.country, "BE");
+
+  assert.deepEqual(chPack.validateForIssue({ emitter, client: client("Belgik"), lines, document }), [
+    "Le pays du client (« Belgik ») n'est pas reconnu : choisis-le dans la liste de sa fiche pour émettre la QR-facture.",
+  ]);
+  assert.deepEqual(chPack.validateForIssue({ emitter, client: client(null), lines, document }), [
+    "Le pays du client manque : choisis-le dans sa fiche pour émettre la QR-facture.",
+  ]);
+});
