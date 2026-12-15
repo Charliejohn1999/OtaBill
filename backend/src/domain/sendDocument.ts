@@ -3,6 +3,7 @@ import { MailerError, mailFailureMessage } from "../services/mailer.js";
 import { defaultEmailBody, defaultEmailSubject, textToHtml } from "./documentEmail.js";
 import { resolveCommercialEmailIdentity, type EmailIdentitySource } from "./emailIdentity.js";
 import { recordDocumentEvent } from "./documentEvents.js";
+import { documentPdfFilename } from "./documentFile.js";
 import { createHash } from "node:crypto";
 
 // Envoi d'un document par email : réservation outbox avant réseau, PDF/lien
@@ -66,7 +67,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     ? `${baseText}\n\nConsulter le document en ligne : ${input.publicUrl}`
     : baseText;
   const cc = input.body?.ccSelf && emitter.email ? [emitter.email] : undefined;
-  const filename = `${doc.number}.pdf`;
+  const filename = documentPdfFilename({ docType, kind: doc.kind, number: doc.number });
 
   // Identité commerciale : From = « Nom entreprise <documents@domaine> »,
   // Reply-To = adresse professionnelle configurée (repli sur l'email du compte).

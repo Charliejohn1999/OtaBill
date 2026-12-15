@@ -4,7 +4,10 @@
 
 function isValidChLiIban(value) {
   const compact = (value || "").replace(/\s/g, "").toUpperCase();
-  if (!/^(CH|LI)\d{19}$/.test(compact)) return false;
+  // Deux chiffres de contrôle, cinq chiffres d'établissement, puis douze
+  // caractères de compte qui peuvent être des lettres (« LI21 0881 0000 2324
+  // 013A A », certains comptes suisses).
+  if (!/^(CH|LI)\d{7}[0-9A-Z]{12}$/.test(compact)) return false;
 
   const rearranged = compact.slice(4) + compact.slice(0, 4);
   let remainder = 0;

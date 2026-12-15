@@ -296,7 +296,7 @@ test("the explicit full-payment command is atomic and does not re-render", async
 });
 
 test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
-  const artifact = { pdf: new Uint8Array(FAKE_PDF), sha256: "abc123", sizeBytes: FAKE_PDF.length };
+  const artifact = { pdf: new Uint8Array(FAKE_PDF), sha256: "abc123", sizeBytes: FAKE_PDF.length, facture: { number: "F-2026-0042", kind: "INVOICE" } };
   const app = await buildApp({
     factureArtifact: { findFirst: mockFn(async () => artifact) },
     facture: { findFirst: mockFn(async () => issuedFacture()) },
@@ -307,6 +307,8 @@ test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["content-type"], "application/pdf");
+    // PDF-05 : le fichier porte le numéro de la facture, pas son identifiant technique.
+    assert.equal(response.headers["content-disposition"], 'inline; filename="Facture F-2026-0042.pdf"');
     assert.equal(response.headers["x-document-sha256"], "abc123");
     assert.equal(response.rawPayload.toString(), FAKE_PDF.toString());
   });

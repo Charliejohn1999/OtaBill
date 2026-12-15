@@ -134,6 +134,8 @@ test("two versioned public links remain valid for the same document", async () =
   const pdfB = await app.inject({ method: "GET", url: `/api/public/documents/${tokenB}/pdf` });
   assert.equal(pdfA.rawPayload.toString(), "%PDF-version-0");
   assert.equal(pdfB.rawPayload.toString(), "%PDF-version-1");
+  // PDF-05 : le client enregistre un fichier au nom du document, pas le jeton du lien.
+  assert.equal(pdfA.headers["content-disposition"], 'inline; filename="Devis D-2026-0007.pdf"');
   assert.ok(rows.every((row) => (row.lastUsedAt as unknown) instanceof Date));
   await app.close();
 });

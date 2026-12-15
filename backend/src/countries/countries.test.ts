@@ -402,3 +402,31 @@ test("MET-09 a Belgian client typed in full gets its QR-bill, and an unknown cou
     "Le pays du client manque : choisis-le dans sa fiche pour émettre la QR-facture.",
   ]);
 });
+
+test("PDF-05 the QR-bill creditor country comes from the profile, then from the account, never CH by default", () => {
+  const client = { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "CH" };
+  const document = { number: "F-2026-0042", amountCts: 10000, currency: "CHF" };
+  const creditor = (emitter: Record<string, unknown>) => chPack.paymentSection({ emitter: { ...emitterCH, ...emitter }, client, document })?.creditor.country;
+
+  // Profil renseigné : le pays qu'il indique, écrit en toutes lettres ou en code.
+  assert.equal(creditor({ country: "Liechtenstein" }), "LI");
+  assert.equal(creditor({ country: "LI" }), "LI");
+  assert.equal(creditor({ country: "Suisse" }), "CH");
+  // Profil vide ou illisible : le pays du compte bancaire.
+  const liechtensteinAccount = { qrIban: null, iban: "LI21 0881 0000 2324 013A A" };
+  assert.equal(creditor({ ...liechtensteinAccount, country: null }), "LI");
+  assert.equal(creditor({ ...liechtensteinAccount, country: "Pays inconnu" }), "LI");
+  assert.equal(creditor({ country: null }), "CH");
+  assert.equal(creditor({}), "CH");
+});
+
+test("PDF-05 a Swiss or Liechtenstein IBAN may carry letters in its account part", () => {
+  // Exemple du registre IBAN pour le Liechtenstein, et un compte suisse à lettre.
+  assert.equal(isValidChLiIban("LI21 0881 0000 2324 013A A"), true);
+  assert.equal(isValidChLiIban("CH30 0020 6206 P097 4630 0"), true);
+  assert.equal(isValidChLiIban("CH31 0020 6206 P097 4630 0"), false);
+  assert.equal(isValidChLiIban("CH93 0076 2011 6238 5295 7"), true);
+  // Les lettres ne sont admises que dans le numéro de compte.
+  assert.equal(isValidChLiIban("CH30 00A0 6206 P097 4630 0"), false);
+  assert.equal(isValidChLiIban("FR76 3000 4009 6400 0007 6591 344"), false);
+});

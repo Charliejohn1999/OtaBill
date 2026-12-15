@@ -216,7 +216,7 @@ test("sending a draft devis emails the client with the PDF, records it and moves
     // Reply-To = email du compte (aucune adresse de réponse personnalisée).
     assert.equal(mailer.sent[0].from, `Studio <${COMMERCIAL_ADDR}>`);
     assert.equal(mailer.sent[0].replyTo, "alex@studio.test");
-    assert.equal(mailer.sent[0].attachments?.[0].filename, "D-2026-0001.pdf");
+    assert.equal(mailer.sent[0].attachments?.[0].filename, "Devis D-2026-0001.pdf");
     assert.equal(mailer.sent[0].attachments?.[0].content.toString(), FAKE_PDF.toString());
 
     // L'intention est d'abord persistée dans l'outbox avant tout appel réseau.

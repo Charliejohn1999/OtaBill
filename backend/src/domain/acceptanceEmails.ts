@@ -5,6 +5,7 @@ import { textToHtml } from "./documentEmail.js";
 import { recordDocumentEvent } from "./documentEvents.js";
 import { isValidEmail, resolveCommercialEmailIdentity } from "./emailIdentity.js";
 import { fromCents } from "./money.js";
+import { documentPdfFilename } from "./documentFile.js";
 
 // Acceptation d'un devis sur sa page publique (audit de décembre 2026,
 // MET-08). Avant, personne n'était prévenu : le prestataire devait ouvrir
@@ -179,7 +180,7 @@ export async function notifyQuoteAccepted(
         subject: mail.subject,
         text: mail.text,
         html: textToHtml(mail.text, { footer: true }),
-        attachments: input.pdf ? [{ filename: `${quote.number}.pdf`, content: input.pdf, contentType: "application/pdf" }] : undefined,
+        attachments: input.pdf ? [{ filename: documentPdfFilename({ docType: "devis", number: quote.number }), content: input.pdf, contentType: "application/pdf" }] : undefined,
         idempotencyKey: `quote-accepted-client-${quote.id}`,
       });
     } catch {

@@ -1,4 +1,5 @@
 import { getDocumentPdfBlob } from "./pdfRender";
+import { documentPdfFilename } from "./documentFile";
 
 // kind: "devis" | "factures". Tous les documents passent par le rendu serveur.
 export async function downloadBulkPdf(docs, _clients, kind) {
@@ -12,8 +13,7 @@ export async function downloadBulkPdf(docs, _clients, kind) {
   let drafts = 0;
   for (const doc of docs) {
     const blob = await getDocumentPdfBlob(apiKind, doc);
-    const name = doc.number || `facture-brouillon-${++drafts}`;
-    zip.file(name + ".pdf", blob);
+    zip.file(documentPdfFilename(apiKind, doc, { rank: doc.number ? undefined : ++drafts }), blob);
   }
 
   const now = new Date();

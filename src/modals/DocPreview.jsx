@@ -8,6 +8,7 @@ import { getDocumentPdfBlob } from "../utils/pdfRender";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 import { formatMoney } from "../utils/dashboardStats";
 import { documentNumber } from "../utils";
+import { documentPdfFilename } from "../utils/documentFile";
 
 const DP_CSS = `
 .dp__meta{display:flex; align-items:center; gap:12px; margin:-4px 0 14px; flex-wrap:wrap}
@@ -53,7 +54,7 @@ export function DocPreview({ kind, doc, client, go, onClose, onUploadAttachment,
     if (!blobUrl) return;
     const a = document.createElement("a");
     a.href = blobUrl;
-    a.download = `${doc.number || (isDevis ? "devis" : "facture-brouillon")}.pdf`;
+    a.download = documentPdfFilename(kind, doc);
     a.click();
   };
 

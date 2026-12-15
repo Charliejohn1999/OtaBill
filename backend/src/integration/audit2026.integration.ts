@@ -657,7 +657,7 @@ test("MET-03 invoice numbers are given at issuance, in issue order, with no gap"
   const working = await call({ method: "GET", url: `/api/factures/${third.id}/pdf` });
   assert.equal(working.statusCode, 200, working.body);
   assert.equal(payloads.at(-1).document.number, "Brouillon");
-  assert.match(String(working.headers["content-disposition"]), /facture-brouillon\.pdf/);
+  assert.match(String(working.headers["content-disposition"]), /Facture brouillon\.pdf/);
 
   // La base elle-même refuse un numéro sur un brouillon.
   await assert.rejects(prisma.facture.update({ where: { id: third.id }, data: { number: numbered(99) } }));
@@ -915,7 +915,7 @@ test("MET-08 accepting a quote online notifies the owner and confirms to the cli
   assert.match(confirmation.subject, new RegExp(`^Confirmation de votre accord : devis ${quote.number}`));
   assert.match(String(confirmation.from), /Audit SA/);
   assert.equal(confirmation.attachments?.length, 1);
-  assert.equal(confirmation.attachments?.[0].filename, `${quote.number}.pdf`);
+  assert.equal(confirmation.attachments?.[0].filename, `Devis ${quote.number}.pdf`);
   const proof = await prisma.devisAcceptance.findUniqueOrThrow({ where: { devisId: quote.id } });
   assert.equal(sha256(confirmation.attachments![0].content), proof.sha256);
   assert.equal(sha256(confirmation.attachments![0].content), sha256(pdf.rawPayload));

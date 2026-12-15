@@ -28,7 +28,10 @@ function normalizeIban(value: string | null | undefined): string {
 // par qrbill au moment du rendu.
 export function isValidChLiIban(value: string | null | undefined): boolean {
   const compact = normalizeIban(value);
-  if (!/^(CH|LI)\d{19}$/.test(compact)) return false;
+  // Deux chiffres de contrôle, cinq chiffres d'établissement, puis douze
+  // caractères de compte qui peuvent être des lettres (« LI21 0881 0000 2324
+  // 013A A », certains comptes suisses).
+  if (!/^(CH|LI)\d{7}[0-9A-Z]{12}$/.test(compact)) return false;
 
   const rearranged = compact.slice(4) + compact.slice(0, 4);
   let remainder = 0;
@@ -76,6 +79,13 @@ function creditorAddress(emitter: PaymentSectionInput["emitter"]): QrAddress {
     postalCode: (emitter.postalCode ?? "").trim(),
     city: (emitter.city ?? "").trim(),
   };
+}
+
+// Pays du créancier : celui du profil quand il est reconnu. Sans lui, celui
+// du compte bancaire (un IBAN « LI » désigne le Liechtenstein), jamais « CH »
+// d'office (audit de décembre 2026, PDF-05).
+function creditorCountry(emitter: PaymentSectionInput["emitter"], account: string): string {
+  return isoCountry(emitter.country) ?? (account.startsWith("LI") ? "LI" : "CH");
 }
 
 function debtorAddress(client: PaymentSectionInput["client"]): QrAddress {
@@ -247,7 +257,7 @@ export const chPack: CountryPack = {
     return {
       type: "qr_bill",
       account,
-      creditor: { ...creditor, country: "CH" },
+      creditor: { ...creditor, country: creditorCountry(emitter, account) },
       amount: fromCents(document.amountCts).toFixed(2),
       currency,
       reference,

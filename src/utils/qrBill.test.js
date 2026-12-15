@@ -10,6 +10,11 @@ describe("qrBillHint", () => {
     expect(qrBillHint({ countryCode: "CH", qrIban: "CH44 3199 9123 0008 8901 2", postalCode: "1007", city: "Lausanne" })).toBeNull();
   });
 
+  it("accepte un IBAN du Liechtenstein ou suisse dont le compte porte des lettres", () => {
+    expect(qrBillHint({ countryCode: "CH", iban: "LI21 0881 0000 2324 013A A", postalCode: "9490", city: "Vaduz" })).toBeNull();
+    expect(qrBillHint({ countryCode: "CH", iban: "CH30 0020 6206 P097 4630 0", postalCode: "1007", city: "Lausanne" })).toBeNull();
+  });
+
   it("silencieux pour un compte non suisse", () => {
     expect(qrBillHint({ countryCode: "FR", iban: "FR76 3000 4009 6400 0007 6591 344" })).toBeNull();
   });

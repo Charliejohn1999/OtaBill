@@ -104,6 +104,8 @@ export type PaymentSectionInput = {
     iban?: string | null;
     qrIban?: string | null;
     defaultCurrency?: string | null;
+    // Pays du profil (texte libre ou code ISO) : pays du créancier.
+    country?: string | null;
   };
   client?: {
     name?: string | null;

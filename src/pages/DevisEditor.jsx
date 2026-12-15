@@ -26,6 +26,7 @@ import { normalizeUnit } from "../utils/units";
 import { createLatestSaveQueue } from "../utils/saveQueue";
 import { accountCurrency } from "../utils/currency";
 import { linesTotal } from "../utils";
+import { documentPdfFilename } from "../utils/documentFile";
 import { initialLegalMention } from "../utils/legalMention";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
@@ -428,7 +429,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     if (!validateValidity()) return;
     try {
       const url = await renderPreviewUrl("devis", previewParams);
-      setPdfPreview({ url, name: (existing?.number || "devis") + ".pdf" });
+      setPdfPreview({ url, name: documentPdfFilename("devis", existing) });
     } catch (err) {
       toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
     }

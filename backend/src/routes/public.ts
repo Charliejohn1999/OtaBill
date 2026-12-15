@@ -11,6 +11,7 @@ import { ConcurrentDocumentUpdateError } from "../domain/statusCommands.js";
 import { notifyQuoteAccepted } from "../domain/acceptanceEmails.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { config } from "../config.js";
+import { inlinePdfDisposition } from "../domain/documentFile.js";
 
 // Routes publiques d'un document (page client sans compte). Autorisation :
 // UNIQUEMENT le token public (aléatoire, non énumérable). Jamais l'auth de
@@ -197,18 +198,19 @@ export function makePublicRoutes(
 
     // Une seule source de vérité : l'artefact figé au partage (devis) ou à
     // l'émission (facture). On ne re-rend jamais si l'artefact existe.
-    if (devis?._publicAccess?.pdf) {
-      return reply.header("Content-Type", "application/pdf").send(Buffer.from(devis._publicAccess.pdf));
-    }
-    if (facture?._publicAccess?.pdf) {
-      return reply.header("Content-Type", "application/pdf").send(Buffer.from(facture._publicAccess.pdf));
-    }
-    if (devis?.artifact) {
-      return reply.header("Content-Type", "application/pdf").send(Buffer.from(devis.artifact.pdf));
-    }
+    // Le client qui enregistre le PDF reçoit un fichier à son nom
+    // (« Facture F-2026-0042.pdf »), pas le jeton du lien.
+    const disposition = inlinePdfDisposition({ docType, kind: facture?.kind, number: doc!.number });
+    const frozen = (pdf: Uint8Array) => reply
+      .header("Content-Type", "application/pdf")
+      .header("Content-Disposition", disposition)
+      .send(Buffer.from(pdf));
+    if (devis?._publicAccess?.pdf) return frozen(devis._publicAccess.pdf);
+    if (facture?._publicAccess?.pdf) return frozen(facture._publicAccess.pdf);
+    if (devis?.artifact) return frozen(devis.artifact.pdf);
     if (facture) {
       const artifact = await app.prisma.factureArtifact.findFirst({ where: { factureId: facture.id }, select: { pdf: true } });
-      if (artifact) return reply.header("Content-Type", "application/pdf").send(Buffer.from(artifact.pdf));
+      if (artifact) return frozen(artifact.pdf);
     }
 
     try {

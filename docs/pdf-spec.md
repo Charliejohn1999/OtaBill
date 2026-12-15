@@ -136,6 +136,21 @@ qui nomme le champ et l'endroit ou le corriger : nom 70, rue 70, code postal
 l'editeur l'explique (`src/utils/qrBill.js`). Un debiteur fourni mais incomplet
 est refuse par le service PDF, jamais retire en silence.
 
+Pays du creancier : celui du profil (`User.country`, texte libre ou code ISO)
+quand il est reconnu ; sinon celui du compte bancaire (un IBAN `LI` designe le
+Liechtenstein) ; `CH` seulement en dernier recours. Un IBAN CH ou LI est valide
+avec des lettres dans ses douze caracteres de compte (`CH2!n5!n12!c`).
+
+### Nom du fichier
+
+Le PDF porte le type du document puis son numero, partout ou il sort
+(telechargement, visionneuse du navigateur, page publique, piece jointe d'un
+e-mail, archive groupee) : « Facture F-2026-0042.pdf », « Avoir A-2026-0001.pdf »,
+« Devis D-2026-0007.pdf », « Facture brouillon.pdf » tant qu'aucun numero n'est
+attribue. Une seule regle, ecrite deux fois a l'identique :
+`backend/src/domain/documentFile.ts` et `src/utils/documentFile.js`. Jamais
+l'identifiant technique du document ni le jeton d'un lien public.
+
 Donnee refusee ou panne : quand la norme QR refuse une donnee, le service PDF
 repond 422 `payment_section_rejected` et l'API repond 422 `PDF_DATA_REJECTED`
 (« corrige la fiche du client ou tes reglages »). Les codes 502 et les messages

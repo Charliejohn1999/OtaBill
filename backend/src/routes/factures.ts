@@ -27,6 +27,7 @@ import { DOCUMENT_CURRENCIES, normalizeDocumentCurrency } from "../domain/curren
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 import { FinancialCommandError, parseFinancialCommandKey, recordFullPayment } from "../domain/payments.js";
 import { finalizeCreditedInvoice, reserveCreditNote } from "../domain/credits.js";
+import { inlinePdfDisposition } from "../domain/documentFile.js";
 
 type IdParams = { id: string };
 
@@ -377,11 +378,12 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
     const artifact = await app.prisma.factureArtifact.findFirst({
       where: { factureId: request.params.id, facture: { userId } },
+      include: { facture: { select: { number: true, kind: true } } },
     });
     if (artifact) {
       return reply
         .header("Content-Type", "application/pdf")
-        .header("Content-Disposition", `inline; filename="${request.params.id}.pdf"`)
+        .header("Content-Disposition", inlinePdfDisposition({ docType: "facture", kind: artifact.facture.kind, number: artifact.facture.number }))
         .header("X-Document-Sha256", artifact.sha256)
         .send(Buffer.from(artifact.pdf));
     }

@@ -109,7 +109,7 @@ test("MET-08 both emails leave: the owner at the account address, the client whe
   assert.match(String(client.from), /Studio Lémanique/);
   assert.equal(client.replyTo, "contact@studio.example");
   assert.equal(client.attachments?.length, 1);
-  assert.equal(client.attachments?.[0].filename, "D-2026-0003.pdf");
+  assert.equal(client.attachments?.[0].filename, "Devis D-2026-0003.pdf");
   assert.equal(client.attachments?.[0].content.toString(), "%PDF-accepté");
   assert.notEqual(owner.idempotencyKey, client.idempotencyKey);
 

@@ -2,6 +2,8 @@
 // Source de vérité unique pour le PDF officiel et l'aperçu live :
 // GET /api/devis/:id/pdf, GET /api/factures/:id/pdf et POST /preview-pdf.
 
+import { documentPdfFilename } from "./documentFile";
+
 const API = import.meta.env.VITE_API_URL || "/api";
 
 // kind: "devis" | "factures"
@@ -40,7 +42,7 @@ export function triggerDownload(blob, filename) {
 // doc: objet mappé avec { id, number }
 export async function downloadDocumentPdf(kind, doc, { theme } = {}) {
   const blob = await fetchDocumentPdfBlob(kind, doc.id, { theme });
-  triggerDownload(blob, `${doc.number || (kind === "devis" ? "devis" : "facture-brouillon")}.pdf`);
+  triggerDownload(blob, documentPdfFilename(kind, doc));
 }
 
 // Réglages par-document transmis à l'aperçu (le reste vient des réglages enregistrés).

@@ -4,6 +4,7 @@ import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { fromCents, fromMilli, lineTotalCents } from "../domain/money.js";
+import { documentPdfFilename } from "../domain/documentFile.js";
 import { countryName, documentIdLabelFor, documentLegalMention, documentVatMention, packFor, paymentLabelsFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
@@ -364,6 +365,8 @@ export function buildPayload(args: {
     },
     emitter: {
       ...Object.fromEntries(Object.keys(userSelect).map((key) => [key, args.emitter?.[key as keyof NonNullable<Emitter>]])),
+      // Comme pour le client : le document imprime le nom du pays, pas son code.
+      country: countryName((args.emitter as any)?.country) || null,
       idLabel: packFor(emitterCountry).documentIdLabel,
     },
     settings: {
@@ -547,8 +550,14 @@ export async function generateDocumentPdf(
   });
 
   const buffer = await renderPayload(payload);
-  const fileBase = loadedFacture && !loadedFacture.number ? "facture-brouillon" : document.number || docType;
-  return { buffer, filename: `${fileBase}.pdf` };
+  // Le numéro réel : le PDF de travail d'une facture en brouillon imprime
+  // « Brouillon » à sa place, le fichier s'appelle « Facture brouillon.pdf ».
+  const filename = documentPdfFilename({
+    docType,
+    kind: loadedFacture?.kind,
+    number: loadedFacture ? loadedFacture.number : (document.number as string | null),
+  });
+  return { buffer, filename };
 }
 
 /**
@@ -651,10 +660,11 @@ export async function generateDocumentPdfPreview(
     .update(JSON.stringify(payload))
     .digest("hex");
   const cached = previewCache.get(cacheKey);
-  if (cached) return { buffer: cached, filename: `${input.number || docType}.pdf` };
+  const filename = documentPdfFilename({ docType, number: input.number });
+  if (cached) return { buffer: cached, filename };
 
   const buffer = await renderPayload(payload);
   previewCache.set(cacheKey, buffer);
-  return { buffer, filename: `${input.number || docType}.pdf` };
+  return { buffer, filename };
 }
 

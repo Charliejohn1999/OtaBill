@@ -29,6 +29,7 @@ import { businessDay } from "../utils/businessCalendar";
 import { createLatestSaveQueue } from "../utils/saveQueue";
 import { accountCurrency } from "../utils/currency";
 import { cleanLegalMention, initialLegalMention } from "../utils/legalMention";
+import { documentPdfFilename } from "../utils/documentFile";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 
@@ -415,7 +416,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
     try {
       const url = await renderPreviewUrl("facture", previewParams);
-      setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
+      setPdfPreview({ url, name: documentPdfFilename("facture", existing) });
     } catch (err) {
       toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
     }
