@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Btn } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { api } from "../utils/api";
-import { CURRENCIES, accountCurrency, currencyLabel, normalizeCurrency } from "../utils/currency";
+import { CURRENCIES, accountCurrency, currencyLabel, currencyNamed, currencyPlural, normalizeCurrency } from "../utils/currency";
 import "../styles/currency-switch.css";
 
 // Devise proposée en premier : celle du pays du compte, sauf si le compte
@@ -15,9 +15,6 @@ export function suggestedCurrency(user, documents = []) {
   const used = documents.some((doc) => normalizeCurrency(doc?.currency, null) === current);
   return used ? current : country;
 }
-
-const lowerFirst = (text) => text.charAt(0).toLowerCase() + text.slice(1);
-const named = (code) => `${lowerFirst(currencyLabel(code))} (${code})`;
 
 // Confirmation unique de la devise de facturation (audit de décembre 2026,
 // MET-04). Rien n'est changé tant que la personne n'a pas confirmé : la
@@ -58,9 +55,8 @@ export function CurrencyConfirmModal({ user, documents = [], onConfirmed, onLate
       <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
         <p style={{ margin: 0 }}>
           {current === country
-            ? `Vos nouveaux devis et factures seront créés en ${named(current)}, la devise de votre pays.`
-            : `Votre compte était réglé sur ${named(current)}, alors que la devise de votre pays est ${named(country)}.`}
-          {" "}Choisissez celle dans laquelle vous facturez.
+            ? `Vos nouveaux devis et factures seront créés en ${currencyPlural(current)}, la devise de votre pays. Confirmez-la, ou choisissez celle dans laquelle vous facturez.`
+            : `Votre compte était réglé sur ${currencyNamed(current)}, alors que la devise de votre pays est ${currencyNamed(country)}. Choisissez celle dans laquelle vous facturez.`}
         </p>
         <div className="otb-cur__seg" role="group" aria-label="Devise de facturation" style={{ alignSelf: "flex-start" }}>
           {CURRENCIES.map((currency) => (

@@ -50,12 +50,21 @@ describe("currency confirmation", () => {
       <CurrencyConfirmModal user={swissInEuro} documents={[]} onConfirmed={vi.fn()} onLater={vi.fn()} />,
     );
     expect(html).toContain("Votre devise de facturation");
-    expect(html).toContain("euro (EUR)");
-    expect(html).toContain("franc suisse (CHF)");
+    expect(html).toContain("réglé sur l&#x27;euro (EUR)");
+    expect(html).toContain("est le franc suisse (CHF)");
     expect(html).toMatch(/aria-pressed="true"[^>]*>CHF</);
     expect(html).toMatch(/aria-pressed="false"[^>]*>EUR</);
     expect(html).toContain("Facturer en CHF");
     expect(html).toContain("Plus tard");
+  });
+
+  it("asks a new Swiss account to confirm the franc", () => {
+    const html = renderToString(
+      <CurrencyConfirmModal user={{ defaultCurrency: "CHF", countryCurrency: "CHF", currencyConfirmed: false }} onConfirmed={vi.fn()} onLater={vi.fn()} />,
+    );
+    expect(html).toContain("seront créés en francs suisses (CHF), la devise de votre pays");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>CHF</);
+    expect(html).toContain("Facturer en CHF");
   });
 
   it("keeps the euro selected for a Swiss account that already bills in euros", () => {

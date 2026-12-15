@@ -4,11 +4,12 @@
 // s'afficher dans deux devises.
 
 // Devises qu'un document peut porter (backend/src/domain/currency.ts).
+// `named` et `plural` servent aux phrases (« le franc suisse », « en francs suisses »).
 export const CURRENCIES = [
-  { code: "CHF", label: "Franc suisse" },
-  { code: "EUR", label: "Euro" },
-  { code: "USD", label: "Dollar américain" },
-  { code: "GBP", label: "Livre sterling" },
+  { code: "CHF", label: "Franc suisse", named: "le franc suisse", plural: "francs suisses" },
+  { code: "EUR", label: "Euro", named: "l'euro", plural: "euros" },
+  { code: "USD", label: "Dollar américain", named: "le dollar américain", plural: "dollars américains" },
+  { code: "GBP", label: "Livre sterling", named: "la livre sterling", plural: "livres sterling" },
 ];
 
 const CODES = new Set(CURRENCIES.map((currency) => currency.code));
@@ -30,4 +31,16 @@ export function accountCurrency(user) {
 
 export function currencyLabel(code) {
   return CURRENCIES.find((currency) => currency.code === code)?.label || code;
+}
+
+// « le franc suisse (CHF) », pour nommer une devise dans une phrase.
+export function currencyNamed(code) {
+  const currency = CURRENCIES.find((item) => item.code === code);
+  return currency ? `${currency.named} (${code})` : code;
+}
+
+// « francs suisses (CHF) », après « en ».
+export function currencyPlural(code) {
+  const currency = CURRENCIES.find((item) => item.code === code);
+  return currency ? `${currency.plural} (${code})` : code;
 }
