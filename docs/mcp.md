@@ -217,7 +217,10 @@ confidentialité avant l'ouverture à des comptes clients.
   Elle exige une session OtaBill, une URL `https` sur un nom de domaine public
   (ni adresse IP, ni nom interne), des adresses résolues toutes publiques,
   aucune redirection, 5 secondes et 64 Ko au plus ; le document doit porter
-  son propre `client_id`. Volume borné (audit de décembre 2026, IA-05) :
+  son propre `client_id`. Le nom est résolu une seule fois et la connexion
+  part vers l'adresse vérifiée (`backend/src/services/publicHttp.ts`, audit
+  de décembre 2026, SEC-08) : un domaine qui change de réponse entre la
+  vérification et la connexion n'atteint pas le réseau interne. Volume borné (audit de décembre 2026, IA-05) :
   60 lectures de l'écran par minute et par adresse IP, 10 documents lus par
   compte et par tranche de 10 minutes (compteur en base), et une adresse qui
   n'a rien donné n'est pas relue pendant 10 minutes.
