@@ -257,6 +257,8 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const sendPayload = (doc, reminder = false) => ({
     id: doc.id, number: doc.number, amount: doc.amount ?? total, outstandingAmount: doc.outstandingAmount, currency: doc.currency, payment,
     deliveryIssue: doc.deliveryIssue || null,
+    // Avoir : texte d'e-mail propre, qui nomme la facture corrigée.
+    kind: doc.kind || "INVOICE", relatedNumber: doc.relatedFactureNumber || null,
     reminder: reminder && !doc.deliveryIssue, dueLabel: doc.dueDate && doc.dueMode !== "RECEPTION" ? formatListDate(doc.dueDate) : null,
   });
 

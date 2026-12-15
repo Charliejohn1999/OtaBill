@@ -140,6 +140,7 @@ const NOT_ACCEPTED_SOURCE_MESSAGE = "Seul un devis accepté peut être converti 
 
 const includeRelations = {
   avoirs: issuedCreditSelection,
+  relatedFacture: { select: { number: true } },
   client: true,
   lines: { orderBy: { id: "asc" as const } },
   ...deliverySelection,
@@ -736,7 +737,10 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       });
       if (!reservation) return notFound(reply, "Facture");
 
-      const issued = await issue(userId, reservation.credit.id, "system") ?? reservation.credit;
+      const issuedCredit = await issue(userId, reservation.credit.id, "system") ?? reservation.credit;
+      // Relu avec ses relations : l'avoir renvoyé nomme sa facture d'origine
+      // (texte de l'e-mail d'envoi, MAIL-03).
+      const issued = await app.prisma.facture.findFirst({ where: { id: issuedCredit.id, userId }, include: includeRelations }) ?? issuedCredit;
       const finalizedOriginal = await finalizeCreditedInvoice(app.prisma, userId, original.id);
       const refreshedOriginal = await app.prisma.facture.findFirst({ where: { id: original.id, userId }, include: includeRelations });
       const originalStatus = finalizedOriginal?.status === "CANCELLED" ? statusLabel("facture", finalizedOriginal.status) : null;

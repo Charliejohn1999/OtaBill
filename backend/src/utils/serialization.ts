@@ -124,8 +124,10 @@ export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] 
     creditPayloadHash: _creditPayloadHash,
     emailMessages: _emails,
     events: _events,
+    relatedFacture,
     ...rest
   } = facture as T & DeliveryRelations & {
+    relatedFacture?: { number: string | null } | null;
     snapshot?: unknown;
     issuanceToken?: unknown;
     issuanceStartedAt?: unknown;
@@ -137,6 +139,8 @@ export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] 
   return {
     ...rest,
     status: statusLabel("facture", facture.status),
+    // Avoir : numéro de la facture qu'il corrige (e-mail d'envoi, MAIL-03).
+    relatedFactureNumber: relatedFacture?.number ?? null,
     deliveryIssue: deliveryIssueOf("facture", facture as unknown as DeliveryRelations),
     outstandingAmount: fromCents(invoiceBalance(facture).outstandingCts),
     creditedAmount: fromCents(invoiceBalance(facture).creditedCts),

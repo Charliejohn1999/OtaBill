@@ -22,6 +22,13 @@ export class InvoiceArtifactMissingError extends Error {
 // `number` est absent d'une facture en brouillon, que l'envoi refuse.
 type Doc = { id: string; number: string | null; amountCts: number; currency: string; payment: string | null; status: string; client?: any };
 
+// Un devis refusé ou annulé est clos : l'envoyer de nouveau au client le lui
+// présenterait comme une offre en cours (audit de décembre 2026, MAIL-03).
+const CLOSED_QUOTE_MESSAGES: Record<string, string> = {
+  REFUSED: "Ce devis a été refusé : il ne peut plus être envoyé. Duplique-le pour faire une nouvelle proposition.",
+  CANCELLED: "Ce devis est annulé : il ne peut plus être envoyé. Duplique-le pour faire une nouvelle proposition.",
+};
+
 // Un devis part daté du jour de son envoi (audit de décembre 2026, MET-07).
 // Un brouillon créé lundi et envoyé mercredi gardait sa date de lundi : sa
 // validité courait depuis la création, et un devis « à réception » arrivait
@@ -61,6 +68,10 @@ export async function deliverQuoteEmail(
   body?: SendBody,
 ) {
   const { prisma } = deps;
+  // Statut relu en base : l'appelant a pu charger le devis avant un refus.
+  const current = await prisma.devis.findFirst({ where: { id: devis.id, userId }, select: { status: true } });
+  const closed = CLOSED_QUOTE_MESSAGES[current?.status ?? devis.status];
+  if (closed) throw new SendDocumentError(closed, 409);
   const user = await prisma.user.findUnique({ where: { id: userId } });
   await dateQuoteForSending(prisma, userId, devis.id, new Date());
   // Peut lever PdfServiceError : à l'appelant de la traduire.
@@ -117,7 +128,7 @@ export async function deliverQuoteEmail(
 export async function deliverInvoiceEmail(
   deps: { prisma: any; mailer: Mailer },
   userId: string,
-  facture: Doc & { issuedAt: Date | null },
+  facture: Doc & { issuedAt: Date | null; kind?: string | null; relatedFactureId?: string | null },
   idempotencyKey: string,
   body?: SendBody,
 ) {
@@ -130,10 +141,17 @@ export async function deliverInvoiceEmail(
   const pdf = Buffer.from(artifact.pdf);
   const user = await prisma.user.findUnique({ where: { id: userId } });
   const publicToken = derivePublicToken(config.publicLinkSecret, { userId, docType: "facture", docId: facture.id, idempotencyKey });
+  // Un avoir nomme la facture qu'il corrige dans son e-mail.
+  const related = facture.kind === "CREDIT_NOTE" && facture.relatedFactureId
+    ? await prisma.facture.findFirst({ where: { id: facture.relatedFactureId, userId }, select: { number: true } })
+    : null;
 
   const { record, sent } = await sendDocumentEmail(prisma, userId, deps.mailer, {
     docType: "facture",
-    doc: { id: facture.id, number: facture.number ?? "", amountCts: facture.amountCts, currency: facture.currency, payment: facture.payment },
+    doc: {
+      id: facture.id, number: facture.number ?? "", amountCts: facture.amountCts, currency: facture.currency, payment: facture.payment,
+      kind: facture.kind ?? null, relatedNumber: related?.number ?? null,
+    },
     emitter: user ?? {},
     client: facture.client ?? {},
     pdf,

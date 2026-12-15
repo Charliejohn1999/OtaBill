@@ -111,6 +111,10 @@ brouillon → envoyé → accepté
 - Seul un devis en statut **`ACCEPTED`** peut être converti en facture.
 - `ACCEPTED`, `REFUSED` et `CANCELLED` sont terminaux : aucune route normale ne
   peut les ramener à un état antérieur.
+- Un devis `REFUSED` ou `CANCELLED` ne s'envoie plus (409, `deliverQuoteEmail`) :
+  le renvoyer le présenterait au client comme une offre en cours. Pour une
+  nouvelle proposition, on le duplique. Un devis accepté peut encore être
+  renvoyé (copie demandée par le client).
 - Un devis ne peut produire qu'**une seule** facture (contrainte `devisId`
   unique sur `Facture`).
 - Toute transition passe par `backend/src/domain/status.ts` et
@@ -174,6 +178,11 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 - Quand le cumul des avoirs émis atteint exactement le total, la facture
   originale devient `CANCELLED` et un `STATUS_CHANGED` est écrit atomiquement.
   Un éventuel historique de règlement reste conservé.
+- Un avoir part avec son propre e-mail (« Avoir A-… », montant sans signe,
+  facture d'origine nommée, « n'appelle aucun règlement »), jamais avec le
+  texte d'une facture. Le texte vit en miroir dans
+  `backend/src/domain/documentEmail.ts` et `src/utils/documentEmail.js` ; l'API
+  expose `relatedFactureNumber` sur l'avoir.
 
 ### Conversion devis → facture
 

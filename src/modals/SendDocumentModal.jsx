@@ -38,7 +38,7 @@ export function SendDocumentModal({ docType, doc, client, emitter, warning, onCl
     idempotencyKey.current = newIntentKey();
   }, [to, subject, message, ccSelf]);
 
-  const label = docType === "devis" ? "le devis" : "la facture";
+  const label = docType === "devis" ? "le devis" : doc?.kind === "CREDIT_NOTE" ? "l'avoir" : "la facture";
   const inputStyle = { background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" };
 
   const submit = async () => {

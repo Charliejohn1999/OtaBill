@@ -1183,3 +1183,63 @@ test("FE-01 on a 200-quote account, accepted quotes and their invoice link are s
   assert.equal(seen.size, 95);
   assert.equal(rounds, 2);
 });
+
+// MAIL-03 : un avoir partait avec le texte d'une facture (« merci de son
+// règlement »), et un devis refusé ou annulé pouvait être renvoyé au client.
+test("MAIL-03 a credit note is sent with its own text, and a refused or cancelled quote is not sent", { skip: !enabled }, async (t) => {
+  pdfPayloads(t);
+  const draft = await invoiceFor(clientId);
+  const issued = await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` });
+  assert.equal(issued.statusCode, 200, issued.body);
+  const created = await inject({ method: "POST", url: `/api/factures/${draft.id}/avoir`, headers: { "idempotency-key": `mail03-credit-${runId}` }, payload: {} });
+  assert.equal(created.statusCode, 201, created.body);
+  const credit = created.json().avoir;
+  assert.match(credit.number, /^A-/);
+  assert.equal(credit.relatedFactureNumber, issued.json().number);
+
+  // L'avoir sait quelle facture il corrige : l'écran d'envoi en a besoin.
+  const read = await inject({ method: "GET", url: `/api/factures/${credit.id}` });
+  assert.equal(read.json().relatedFactureNumber, issued.json().number);
+  assert.equal((await inject({ method: "GET", url: `/api/factures/${draft.id}` })).json().relatedFactureNumber, null);
+
+  // Envoyé sans texte saisi : le serveur écrit celui de l'avoir.
+  const sent = await inject({
+    method: "POST", url: `/api/factures/${credit.id}/send`, headers: { "idempotency-key": `mail03-send-${runId}` },
+    payload: { to: "client@example.test" },
+  });
+  assert.equal(sent.statusCode, 200, sent.body);
+  assert.equal(sent.json().email.status, "sent");
+  const mail = await prisma.emailMessage.findFirstOrThrow({ where: { factureId: credit.id }, select: { subject: true, bodyText: true } });
+  assert.match(mail.subject, new RegExp(`^Avoir ${credit.number}`));
+  assert.match(mail.bodyText, new RegExp(`l'avoir ${credit.number} d'un montant de 500\\.00\\sCHF, établi sur la facture ${issued.json().number}\\.`));
+  assert.match(mail.bodyText, /n'appelle aucun règlement de votre part/);
+  assert.doesNotMatch(mail.bodyText, /remercie par avance|ci-joint la facture/);
+
+  // Devis refusé, puis devis annulé : l'envoi est refusé, rien ne part.
+  const line = { label: "Prestation", quantity: 1, unitPrice: 500 };
+  for (const [status, word] of [["refusé", "refusé"], ["annulé", "annulé"]] as const) {
+    const quote = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line]) })).json();
+    const closed = await inject({ method: "PATCH", url: "/api/devis/bulk/status", payload: { ids: [quote.id], status } });
+    assert.equal(closed.statusCode, 200, closed.body);
+    const refused = await inject({
+      method: "POST", url: `/api/devis/${quote.id}/send`, headers: { "idempotency-key": `mail03-${status === "refusé" ? "refused" : "cancelled"}-${runId}` },
+      payload: { to: "client@example.test" },
+    });
+    assert.equal(refused.statusCode, 409, refused.body);
+    assert.match(refused.json().error, new RegExp(`^Ce devis (a été|est) ${word}`));
+    assert.equal(await prisma.emailMessage.count({ where: { devisId: quote.id } }), 0);
+    assert.equal(await prisma.publicDocumentAccess.count({ where: { devisId: quote.id } }), 0);
+    assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: quote.id } })).status, status === "refusé" ? "REFUSED" : "CANCELLED");
+  }
+
+  // Un devis accepté peut encore être renvoyé (copie demandée par le client).
+  const accepted = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([line]) })).json();
+  await sendQuote(accepted.id, `mail03-first-${runId}`);
+  const accept = await inject({ method: "PATCH", url: "/api/devis/bulk/status", payload: { ids: [accepted.id], status: "accepté" } });
+  assert.equal(accept.statusCode, 200, accept.body);
+  const copy = await inject({
+    method: "POST", url: `/api/devis/${accepted.id}/send`, headers: { "idempotency-key": `mail03-copy-${runId}` },
+    payload: { to: "client@example.test" },
+  });
+  assert.equal(copy.statusCode, 200, copy.body);
+});

@@ -251,6 +251,7 @@ function mapFacture(f) {
     kind: f.kind || "INVOICE",
     issuedAt: f.issuedAt || null,
     relatedFactureId: f.relatedFactureId || null,
+    relatedFactureNumber: f.relatedFactureNumber || null,
     clientId: f.clientId,
     fromDevis: f.devisId || null,
     fromDevisNumber: f.devis?.number || "",
