@@ -3,7 +3,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
-import { fromCents, fromMilli } from "../domain/money.js";
+import { fromCents, fromMilli, lineTotalCents } from "../domain/money.js";
 import { countryName, documentIdLabelFor, documentVatMention, packFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
@@ -175,22 +175,34 @@ function normalizePdfTheme(_theme?: string | null) {
 // Lignes d'aperçu : déjà en unités, simple assainissement numérique.
 // L'unité est envoyée au PDF sous son LIBELLÉ (le microservice n'affiche que
 // du texte) ; le code métier reste la source de vérité côté app/DB.
+//
+// `amount` : montant de la ligne, calculé ici en entiers avec l'arrondi
+// commercial du domaine (`lineTotalCents`). Le PDF l'imprime tel quel au lieu
+// de refaire la multiplication en nombres à virgule : la colonne « Montant »
+// et le total ne peuvent plus différer d'un centime (audit de décembre 2026,
+// PDF-03). L'aperçu passe par les mêmes entiers que l'enregistrement.
 export function serializePreviewLines(lines: PreviewLine[]) {
-  return lines.map((l) => ({
-    label: l.label,
-    description: l.description ?? null,
-    quantity: Number(l.quantity) || 0,
-    unitPrice: Number(l.unitPrice) || 0,
-    unit: unitLabel(l.unit),
-  }));
+  return lines.map((l) => {
+    const quantity = Number(l.quantity) || 0;
+    const unitPrice = Number(l.unitPrice) || 0;
+    return {
+      label: l.label,
+      description: l.description ?? null,
+      quantity,
+      unitPrice,
+      amount: fromCents(lineTotalCents(toMilli(quantity), toCents(unitPrice))),
+      unit: unitLabel(l.unit),
+    };
+  });
 }
 
-function serializeLines(lines: RawLine[]) {
+export function serializeLines(lines: RawLine[]) {
   return lines.map((l) => ({
     label: l.label,
     description: l.description ?? null,
     quantity: fromMilli(l.quantityMilli),
     unitPrice: fromCents(l.unitPriceCts),
+    amount: fromCents(lineTotalCents(l.quantityMilli, l.unitPriceCts)),
     unit: unitLabel(l.unit),
   }));
 }

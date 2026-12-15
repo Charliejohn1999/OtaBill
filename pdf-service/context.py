@@ -11,7 +11,7 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
   "document": { number, date, amount, payment, legal, subtitle, showSubtitle,
                 clientReference? (devis),
                 dueDate?, due?, validityDays?, validityMonths?, sourceQuote?,
-                lines: [{ label, description, quantity, unitPrice, unit? }] },
+                lines: [{ label, description, quantity, unitPrice, amount, unit? }] },
   "client":  { name, contact?, email?, phone?, address?, postalCode?, city?,
                country?, siret?, vatNumber?, addressLines? },
   "emitter": { name, company?, contact?, email?, phone?, address?, postalCode?,
@@ -22,7 +22,9 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
 }
 """
 
-from format_fr import format_date, format_money, format_qty, add_days, add_months
+from decimal import Decimal
+
+from format_fr import format_date, format_money, format_qty, add_days, add_months, round_money, to_decimal
 from qr_section import qr_bill_svg
 
 DEFAULT_VALIDITY_MONTHS = 1
@@ -119,13 +121,29 @@ def _parse_description(description) -> tuple:
     return lines, None
 
 
+def _line_amount(line: dict, qty: Decimal, unit_price: Decimal) -> Decimal:
+    """Montant d'une ligne, au centime.
+
+    Le backend l'envoie déjà calculé (`amount`, en entiers avec son arrondi
+    commercial) : on l'imprime tel quel, sans refaire la multiplication, pour
+    que la colonne « Montant » et le total ne diffèrent jamais d'un centime
+    (audit de décembre 2026, PDF-03). Sans `amount` (ancien appelant), le
+    produit est calculé en décimal exact et arrondi au demi-centime supérieur,
+    comme le backend, jamais « au pair ».
+    """
+    provided = line.get("amount")
+    if provided is not None:
+        return round_money(provided)
+    return round_money(qty * unit_price)
+
+
 def _items_block(lines: list, currency: str) -> tuple:
     items = []
-    total = 0.0
+    total = Decimal(0)
     for idx, line in enumerate(lines or [], start=1):
-        qty = float(line.get("quantity") or 0)
-        unit_price = float(line.get("unitPrice") or 0)
-        amount = qty * unit_price
+        qty = to_decimal(line.get("quantity") or 0)
+        unit_price = to_decimal(line.get("unitPrice") or 0)
+        amount = _line_amount(line, qty, unit_price)
         total += amount
         bullets, note = _parse_description(line.get("description"))
         items.append({

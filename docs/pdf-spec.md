@@ -70,7 +70,7 @@ Colonnes dans cet ordre :
 | 3 | Unite | Libelle d'unite fourni par le backend | 9 % |
 | 4 | Quantite | `line.quantity` formatee FR | 9 % |
 | 5 | Prix unitaire | `line.unitPrice` formatte FR | 14 % |
-| 6 | Montant HT | `quantity * unitPrice` | 15 % |
+| 6 | Montant HT | `line.amount`, calcule par le backend en entiers (arrondi commercial) ; jamais recalcule en nombres a virgule par le template | 15 % |
 
 Les largeurs sont portees par le `<colgroup>` du tableau : avec
 `table-layout:fixed`, une largeur posee sur les cellules du corps est ignoree.
@@ -170,7 +170,7 @@ Le payload PDF consomme :
   travail comme pour l'aperçu de l'éditeur, et sa QR-facture d'aperçu est
   construite avec le numéro factice `F-0000-0000`. Le PDF émis porte le
   numéro définitif.
-- **Lignes** : label, description, quantity, unitPrice, unit, vatRateCode.
+- **Lignes** : label, description, quantity, unitPrice, amount, unit, vatRateCode.
 - **DocumentSettings** : toggles de visibilite, couleur, logo, footer, RIB, mentions.
 - **pdfSettings** par document : overrides locaux supportes.
 - **paymentSection** : spec QR suisse construite par le country pack.
