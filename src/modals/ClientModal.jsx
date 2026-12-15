@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Building2, Check, Loader2, Search, UserPlus, X } from "lucide-react";
-import { Btn, InputField, selStyle } from "../components/primitives";
+import { Btn, InputField, selStyle, Switch } from "../components/primitives";
 import { DialogShell } from "../components/DialogShell";
 import { uid } from "../utils";
 import { api } from "../utils/api";
@@ -32,6 +32,8 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
   const [siret, setSiret] = useState(initial?.siret || "");
   const [vatNumber, setVatNumber] = useState(initial?.vatNumber || "");
   const [type, setType] = useState(initial?.type || "");
+  // Personne privée : OtaBill ne cherche ni son site ni son logo sur le web.
+  const [isIndividual, setIsIndividual] = useState(Boolean(initial?.isIndividual));
   const [companyName, setCompanyName] = useState(initial?.companyName || initial?.name || "");
   const [addressLine1, setAddressLine1] = useState(initial?.addressLine1 || initial?.address || "");
   const [addressLine2, setAddressLine2] = useState(initial?.addressLine2 || "");
@@ -101,7 +103,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
   useEffect(() => {
     const query = name.trim();
     setSiteHint(null);
-    if (website.trim() || query.length < 3) { setSiteSearching(false); return undefined; }
+    if (isIndividual || website.trim() || query.length < 3) { setSiteSearching(false); return undefined; }
     const show = (found) => { if (found?.domain && !dismissedSites.current.has(found.domain)) setSiteHint(found); };
     // Déjà cherché pendant cette saisie : réponse immédiate.
     const key = [query.toLowerCase(), email.trim().toLowerCase(), country.trim() || defaultCountry].join("|");
@@ -115,7 +117,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
         .finally(() => { if (!controller.signal.aborted) setSiteSearching(false); });
     }, 450);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [name, email, country, website, defaultCountry]);
+  }, [name, email, country, website, defaultCountry, isIndividual]);
 
   const applyCompany = async (result) => {
     abortRef.current?.abort();
@@ -182,6 +184,7 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
       vatNumber: vatNumber.trim(), legalForm: legalForm.trim(),
       registrySource: registrySource.trim(), registryExternalId: registryExternalId.trim(),
       registryFetchedAt: registryFetchedAt || null, type: type.trim(),
+      isIndividual,
       color: initial?.color || null,
     });
   };
@@ -289,7 +292,16 @@ export function ClientModal({ onClose, onSave, initial, saving = false, defaultC
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="sm:col-span-2"><InputField label="Nom de l'entreprise" maxLength={TEXT_LIMITS.name} value={name} onChange={(value) => { setName(value); setCompanyName(value); }} placeholder="Nom du client" /></div>
+        {/* Avant le nom : une fois « Particulier » coché, le nom saisi ne part
+            plus vers la recherche de site (audit de décembre 2026, SEC-04). */}
+        <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl px-3 py-2.5" style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}>
+          <label htmlFor="otb-client-individual" className="flex flex-col gap-0.5 cursor-pointer">
+            <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>Particulier</span>
+            <span className="text-[12px]" style={{ color: "var(--muted)" }}>Personne privée : OtaBill ne cherche ni son site ni son logo sur le web.</span>
+          </label>
+          <Switch id="otb-client-individual" checked={isIndividual} onChange={setIsIndividual} />
+        </div>
+        <div className="sm:col-span-2"><InputField label={isIndividual ? "Nom" : "Nom de l'entreprise"} maxLength={TEXT_LIMITS.name} value={name} onChange={(value) => { setName(value); setCompanyName(value); }} placeholder="Nom du client" /></div>
         <InputField label="Contact" maxLength={TEXT_LIMITS.contact} value={contact} onChange={setContact} placeholder="Nom du contact" />
         <InputField label="Téléphone" maxLength={TEXT_LIMITS.phone} value={phone} onChange={setPhone} placeholder="Téléphone du client" />
         <div className="sm:col-span-2"><InputField label="Email" maxLength={TEXT_LIMITS.email} value={email} onChange={setEmail} placeholder="Adresse e-mail du client" type="email" /></div>

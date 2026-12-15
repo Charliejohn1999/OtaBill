@@ -32,6 +32,12 @@ Avant toute production, définir au minimum :
   construction s'il manque, et le backend refuse de démarrer sans lui
   ([email-provider-setup.md](email-provider-setup.md)) ;
 - `RESEND_API_KEY` ou `POSTMARK_SERVER_TOKEN` ;
+- Otarie IA : `ANTHROPIC_API_KEY` pour l'activer. Si le fournisseur effectif
+  est DeepSeek (`AI_CHAT_PROVIDER=deepseek`, ou seule `DEEPSEEK_API_KEY`
+  renseignée), le déploiement s'arrête avant toute construction tant que
+  `AI_CHAT_DEEPSEEK_PRODUCTION=1` n'est pas écrit : ce fournisseur traite les
+  données en Chine et reste réservé aux essais
+  ([ai-safety.md](ai-safety.md), « Frontière de données ») ;
 - `REGISTRATION_MODE=closed`, sauf lancement produit explicitement validé ;
 - `MCP_ENABLED=false` par défaut ; `true` seulement après la procédure
   d'activation de [mcp.md](mcp.md) ;

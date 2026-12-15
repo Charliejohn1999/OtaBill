@@ -264,6 +264,7 @@ const createClient: McpOwnTool = {
     type: "object",
     properties: {
       name: { type: "string", description: "Nom affiché du client (personne ou entreprise)" },
+      individual: { type: "boolean", description: "À true si le client est une personne privée et non une entreprise" },
       companyName: { type: "string", description: "Raison sociale, si différente du nom" },
       contact: { type: "string", description: "Personne de contact" },
       email: { type: "string" },
@@ -280,6 +281,7 @@ const createClient: McpOwnTool = {
   },
   input: z.object({
     name: z.string().trim().min(1).max(160),
+    individual: z.boolean().optional(),
     companyName: text(160),
     contact: text(160),
     email: z.string().trim().max(254).email().optional(),
@@ -315,6 +317,8 @@ const createClient: McpOwnTool = {
         city: input.city || null,
         country: storedCountry(input.country),
         vatNumber: input.vatNumber || null,
+        // Personne privée : jamais de recherche de site ou de logo (SEC-04).
+        isIndividual: Boolean(input.individual),
         // À vérifier par l'utilisateur dans OtaBill avant tout envoi depuis
         // une connexion (IA-01).
         assistantCreatedAt: ctx.now,

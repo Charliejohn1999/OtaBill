@@ -345,3 +345,37 @@ test("a silent site does not hold back a valid one, and a repeated suggestion is
   assert.equal(again.json().domain, "atelier-lumen.ch");
   assert.equal(calls, before);
 });
+
+// Audit de décembre 2026, SEC-04 : le nom d'une personne privée ne quitte
+// pas OtaBill.
+test("SEC-04 an individual is never looked up on the web: no guessed site, no search engine, no logo fetch", async (t) => {
+  const asked = fakeWeb({
+    "https://marie-dupont.ch/": page("Marie Dupont, photographe"),
+    "https://marie-dupont.ch/apple-touch-icon.png": PNG,
+  });
+  let searches = 0;
+  overrideSiteSearch(async () => { searches += 1; return []; });
+  t.after(() => { overrideLogoHttp(null); overrideSiteSearch(null); });
+  const clients: Record<string, any> = {
+    p1: { id: "p1", userId: "user-a", name: "Marie Dupont", country: "CH", website: null, logoSource: null, isIndividual: true },
+    e1: { id: "e1", userId: "user-a", name: "Marie Dupont", country: "CH", website: null, logoSource: null, isIndividual: false },
+  };
+  const prisma = fakePrisma(clients);
+  const app = await buildApp(prisma);
+  t.after(() => app.close());
+
+  const suggested = await app.inject({ method: "POST", url: "/api/clients/site-suggestion", payload: { name: "Marie Dupont", country: "CH", isIndividual: true } });
+  assert.deepEqual(suggested.json(), { domain: null });
+  const fetched = (await app.inject({ method: "POST", url: "/api/clients/p1/logo/fetch" })).json();
+  assert.equal(fetched.logoSource, null);
+  assert.equal(fetched.website, null);
+  assert.deepEqual(asked, [], "aucune page chargée pour une personne privée");
+  assert.equal(searches, 0);
+  // Rien n'est compté non plus : aucune recherche n'a eu lieu.
+  assert.equal(prisma.usageCounter.total("site_lookup"), 0);
+
+  // La même fiche en entreprise est cherchée comme avant.
+  const company = (await app.inject({ method: "POST", url: "/api/clients/e1/logo/fetch" })).json();
+  assert.equal(company.logoSource, "site");
+  assert.ok(asked.length > 0);
+});

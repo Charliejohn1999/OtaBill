@@ -9,6 +9,8 @@ export OTABILL_IMAGE_TAG="${OTABILL_IMAGE_TAG:-$(git rev-parse --short=12 HEAD)}
 : "${PUBLIC_LINK_SECRET:?PUBLIC_LINK_SECRET est requis}"
 # Avant toute construction : sans expéditeur valide, le backend ne démarrerait pas.
 sh "$(dirname "$0")/check-email-sender.sh"
+# Otarie IA : DeepSeek n'entre pas en production sans accord écrit dans .env.
+sh "$(dirname "$0")/check-ai-provider.sh"
 
 docker compose -f "$COMPOSE_FILE" config --quiet
 set -- postgres-backup ollama pdf-service backend frontend

@@ -8,6 +8,7 @@ import { overrideOtarieModelTurn } from "../routes/aiChat.js";
 import { deliverQuoteEmail } from "../services/documentDelivery.js";
 import { overrideLogoHttp, overrideSiteSearch } from "../services/clientLogo.js";
 import type { Mail } from "../services/mailer.js";
+import { AI_CONVERSATION_PURGE_DAYS, runMaintenance } from "../services/maintenance.js";
 import { handleMcpMessage, MCP_WRITE_LIMIT, type McpContext } from "../services/mcp/server.js";
 import { hashSessionToken } from "../services/sessions.js";
 import { dayPeriod, monthPeriod, shortPeriod, takeUsage, usageCount } from "../services/usage.js";
@@ -322,4 +323,127 @@ test("IA-01 a client created by an assistant gets no e-mail from the preview unt
   assert.ok((await prisma.client.findUniqueOrThrow({ where: { id: second.id } })).assistantReviewedAt);
   // Une fiche créée dans OtaBill n'est jamais marquée.
   assert.equal((await prisma.client.findUniqueOrThrow({ where: { id: clientId } })).assistantCreatedAt, null);
+});
+
+// --- Confidentialité ------------------------------------------------------
+
+// SEC-04 : le nom d'une personne privée ne sort pas d'OtaBill.
+test("SEC-04 an individual client is never looked up on the web: no page loaded, no search sent, no counter moved", { skip: !enabled }, async (t) => {
+  withConfig(t, "webSearchDailyLimit", 50);
+  withConfig(t, "siteLookupDailyLimit", 50);
+  let pages = 0, searches = 0;
+  overrideLogoHttp(async () => { pages += 1; return null; });
+  overrideSiteSearch(async () => { searches += 1; return []; });
+  t.after(() => { overrideSiteSearch(null); overrideLogoHttp(null); });
+  const now = new Date();
+  const lookups = () => usageCount(prisma, { userId, kind: "site_lookup", period: dayPeriod(now) });
+  const paid = () => usageCount(prisma, { userId, kind: "web_search", period: dayPeriod(now) });
+  const [lookupsBefore, paidBefore] = [await lookups(), await paid()];
+
+  const name = `Camille Particulier ${runId.slice(0, 6)}`;
+  const created = await inject({ method: "POST", url: "/api/clients", payload: { name, email: "camille@boite-perso.test", isIndividual: true } });
+  assert.equal(created.statusCode, 201, created.body);
+  assert.equal(created.json().isIndividual, true);
+  const id = created.json().id as string;
+
+  // La recherche d'office du logo et celle du menu passent par cette route.
+  const fetched = await inject({ method: "POST", url: `/api/clients/${id}/logo/fetch` });
+  assert.equal(fetched.statusCode, 200);
+  assert.equal(fetched.json().logoSource, null, "nothing is searched, so nothing is noted either");
+  // La proposition de site pendant la saisie.
+  const suggestion = await inject({ method: "POST", url: "/api/clients/site-suggestion", payload: { name, country: "CH", isIndividual: true } });
+  assert.deepEqual(suggestion.json(), { domain: null });
+  assert.deepEqual([pages, searches], [0, 0]);
+  assert.deepEqual([await lookups(), await paid()], [lookupsBefore, paidBefore]);
+
+  // Une modification partielle de la fiche ne retire pas la marque.
+  const renamed = await inject({ method: "PUT", url: `/api/clients/${id}`, payload: { name: `${name} bis` } });
+  assert.equal(renamed.statusCode, 200);
+  assert.equal(renamed.json().isIndividual, true);
+  assert.equal((await inject({ method: "POST", url: `/api/clients/${id}/logo/fetch` })).json().logoSource, null);
+  assert.deepEqual([pages, searches], [0, 0]);
+
+  // Une entreprise, elle, est toujours cherchée : la garde ne coupe que les
+  // personnes privées.
+  const company = await inject({ method: "POST", url: "/api/clients", payload: { name: `Atelier Introuvable ${runId.slice(0, 6)}` } });
+  assert.equal(company.json().isIndividual, false);
+  await inject({ method: "POST", url: `/api/clients/${company.json().id}/logo/fetch` });
+  assert.ok(pages > 0);
+  assert.equal(searches, 1);
+
+  // Un assistant connecté peut marquer la fiche qu'il crée.
+  const viaMcp = await mcp("create_client", { name: `Dominique Privé ${runId.slice(0, 6)}`, individual: true }, { grantId: `lot4-priv-${runId}` });
+  assert.notEqual(viaMcp.isError, true, mcpText(viaMcp));
+  assert.equal((await prisma.client.findFirstOrThrow({ where: { userId, name: { startsWith: "Dominique Privé" } } })).isIndividual, true);
+});
+
+// SEC-04 : DeepSeek est réservé aux essais.
+test("SEC-04 in production DeepSeek stays off until it is explicitly accepted: Otarie answers as not configured and no request leaves", { skip: !enabled }, async (t) => {
+  overrideOtarieModelTurn(null);
+  withConfig(t, "aiChatProvider", "deepseek");
+  withConfig(t, "deepseekApiKey", "sk-test-not-a-real-key");
+  // Adresse fermée : un appel qui partirait malgré tout échouerait aussitôt.
+  withConfig(t, "deepseekBaseUrl", "http://127.0.0.1:9");
+  withConfig(t, "deepseekAllowed", false);
+  withConfig(t, "aiChatDailyLimit", 0);
+  withConfig(t, "aiChatMonthlyLimit", 0);
+  withConfig(t, "aiChatMonthlyBudgetUsd", 0);
+
+  const status = await inject({ method: "GET", url: "/api/ai/chat/status" });
+  assert.deepEqual(status.json(), { enabled: false });
+  const conversationsBefore = await prisma.aiConversation.count({ where: { userId } });
+  const refused = await inject({ method: "POST", url: "/api/ai/chat", payload: { message: "Combien m'a rapporté Client lot 4 ?" } });
+  assert.equal(refused.statusCode, 503);
+  assert.match(refused.json().error, /pas encore activée/);
+  assert.equal(await prisma.aiConversation.count({ where: { userId } }), conversationsBefore);
+
+  // Accord donné (AI_CHAT_DEEPSEEK_PRODUCTION=1) : le fournisseur est servi.
+  config.deepseekAllowed = true;
+  assert.deepEqual((await inject({ method: "GET", url: "/api/ai/chat/status" })).json(), { enabled: true });
+});
+
+// IA-07 : une conversation supprimée est effacée pour de bon après le délai
+// annoncé à l'utilisateur.
+test("IA-07 a deleted conversation is purged with its messages after 30 days, a recent deletion and a live conversation stay", { skip: !enabled }, async () => {
+  assert.equal(AI_CONVERSATION_PURGE_DAYS, 30);
+  const now = new Date();
+  const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const conversation = (title: string, deletedAt: Date | null) => prisma.aiConversation.create({
+    data: { userId, title, deletedAt, messages: { create: [
+      { seq: 0, role: "user", content: [{ type: "text", text: "Chiffre confidentiel" }] },
+      { seq: 1, role: "assistant", content: [{ type: "text", text: "Réponse" }] },
+    ] } },
+  });
+  const old = await conversation(`Purge ancienne ${runId}`, daysAgo(31));
+  const recent = await conversation(`Purge récente ${runId}`, daysAgo(29));
+  const live = await conversation(`Purge vivante ${runId}`, null);
+  const stale = await prisma.usageCounter.create({ data: { userId, kind: "mcp_write", scope: `purge-${runId}`, period: "w:1", count: 1 } });
+  await prisma.$executeRaw`UPDATE "UsageCounter" SET "updatedAt" = ${daysAgo(3)} WHERE "id" = ${stale.id}`;
+  const dayCounter = await prisma.usageCounter.create({ data: { userId, kind: "mcp_write", scope: `purge-${runId}`, period: "d:2026-01-01", count: 1 } });
+  await prisma.$executeRaw`UPDATE "UsageCounter" SET "updatedAt" = ${daysAgo(3)} WHERE "id" = ${dayCounter.id}`;
+
+  // Supprimée par l'utilisateur aujourd'hui : masquée tout de suite, gardée.
+  const removed = await inject({ method: "DELETE", url: `/api/ai/conversations/${live.id}` });
+  assert.ok(removed.statusCode < 300, removed.body);
+  const listed = await inject({ method: "GET", url: "/api/ai/conversations" });
+  assert.equal(listed.json().some((row: { id: string }) => row.id === live.id), false);
+
+  const report = await runMaintenance(prisma, now);
+  assert.ok(report.conversations >= 1);
+  assert.equal(await prisma.aiConversation.count({ where: { id: old.id } }), 0);
+  assert.equal(await prisma.aiMessage.count({ where: { conversationId: old.id } }), 0);
+  assert.equal(await prisma.aiMessage.count({ where: { conversationId: recent.id } }), 2);
+  assert.equal(await prisma.aiMessage.count({ where: { conversationId: live.id } }), 2);
+  // Les compteurs à fenêtre courte périmés partent aussi, pas ceux du jour.
+  assert.equal(await prisma.usageCounter.count({ where: { id: stale.id } }), 0);
+  assert.equal(await prisma.usageCounter.count({ where: { id: dayCounter.id } }), 1);
+
+  // Le délai passé, la suppression d'aujourd'hui est purgée à son tour (les
+  // dates sont reculées plutôt que l'horloge avancée : la base est partagée
+  // avec les autres suites). Rejouer le ménage ne casse rien.
+  await prisma.aiConversation.updateMany({ where: { id: { in: [recent.id, live.id] } }, data: { deletedAt: daysAgo(31) } });
+  assert.equal((await runMaintenance(prisma, now)).conversations, 2);
+  assert.equal(await prisma.aiConversation.count({ where: { id: { in: [recent.id, live.id] } } }), 0);
+  assert.equal(await prisma.aiMessage.count({ where: { conversationId: { in: [recent.id, live.id] } } }), 0);
+  assert.equal((await runMaintenance(prisma, now)).conversations, 0);
 });

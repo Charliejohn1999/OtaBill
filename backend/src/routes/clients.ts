@@ -35,6 +35,7 @@ type ClientBody = {
   registryFetchedAt?: string | Date | null;
   color?: string | null;
   website?: string | null;
+  isIndividual?: boolean;
 };
 
 const clientBodySchema = {
@@ -222,6 +223,9 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
     if (!existing) return notFound(reply, "Client");
     // Un logo déposé à la main n'est jamais remplacé par une recherche.
     if (existing.logoSource === "upload") return existing;
+    // Personne privée : son nom ne part ni vers des sites devinés ni vers le
+    // moteur de recherche (audit de décembre 2026, SEC-04).
+    if (existing.isIndividual) return existing;
     // Plafond du jour atteint : rien n'est cherché ni noté, la fiche reste
     // telle quelle et la recherche reprendra demain.
     if (!(await lookupAllowed(userId, request.log))) return existing;
@@ -234,7 +238,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
 
   // Suggestion pendant la saisie d'un client : le site (et son logo) que le
   // serveur trouve pour ce nom. Rien n'est enregistré, l'utilisateur confirme.
-  app.post<{ Body: { name: string; email?: string | null; country?: string | null } }>("/site-suggestion", {
+  app.post<{ Body: { name: string; email?: string | null; country?: string | null; isIndividual?: boolean } }>("/site-suggestion", {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
     schema: { body: {
       type: "object", required: ["name"], additionalProperties: false,
@@ -242,9 +246,12 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
         name: { type: "string", minLength: 3, maxLength: 200 },
         email: { type: ["string", "null"], maxLength: 200 },
         country: { type: ["string", "null"], maxLength: 100 },
+        isIndividual: { type: "boolean" },
       },
     } },
   }, async (request) => {
+    // Personne privée : aucune recherche, donc rien ne sort d'OtaBill (SEC-04).
+    if (request.body.isIndividual) return { domain: null };
     // Mémoire courte par compte : retaper ou corriger un nom ne relance rien.
     const { name, email, country } = request.body;
     const key = [request.user.userId, name.trim().toLowerCase(), (country ?? "").trim().toLowerCase(), (email ?? "").trim().toLowerCase().split("@")[1] ?? ""].join("|");

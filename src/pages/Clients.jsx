@@ -349,7 +349,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
           <div className="flex-1 min-w-0">
             <div className="otb-client-profile__name">{c.name}</div>
             <div className="otb-client-meta">
-              {[c.type, c.city].filter(Boolean).join(" · ") || "Client"}
+              {[c.isIndividual && "Particulier", c.type, c.city].filter(Boolean).join(" · ") || "Client"}
             </div>
             {c.logoSource === "site" && c.logoDomain && (
               <div className="otb-client-meta otb-client-meta--logo">Logo trouvé sur {c.logoDomain}</div>
@@ -360,7 +360,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
             <Button variant="secondary" iconLeft={<ReceiptText />} onClick={() => go("facture-new", null, { clientId: c.id })}>Nouvelle facture</Button>
             <RowActionsMenu label={`Actions pour ${c.name}`} actions={[
               { label: "Modifier le client", icon: Pencil, onSelect: () => setEditing(true) },
-              { label: "Chercher le logo", icon: Search, onSelect: searchLogo },
+              ...(c.isIndividual ? [] : [{ label: "Chercher le logo", icon: Search, onSelect: searchLogo }]),
               { label: "Importer un logo", icon: Upload, onSelect: () => logoInput.current?.click() },
               ...(c.logoUrl ? [{ label: "Retirer le logo", icon: ImageOff, onSelect: removeLogo }] : []),
               { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) },

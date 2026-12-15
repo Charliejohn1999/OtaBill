@@ -61,6 +61,7 @@ export const clientFieldProperties = {
   registryFetchedAt: text(TEXT_LIMITS.dateText),
   color: text(TEXT_LIMITS.shortCode),
   website: text(TEXT_LIMITS.website),
+  isIndividual: { type: "boolean" },
 };
 
 // Textes libres des réglages d'un document.

@@ -39,7 +39,8 @@ export function overrideOtarieModelTurn(turn: ModelTurn | null) {
 function modelTurn(): ModelTurn | null {
   if (turnOverride) return turnOverride;
   if (config.aiChatProvider === "deepseek") {
-    if (!config.deepseekApiKey) return null;
+    // Réservé aux essais : en production il faut l'avoir accepté (SEC-04).
+    if (!config.deepseekApiKey || !config.deepseekAllowed) return null;
     defaultTurn ??= deepseekTurn({ apiKey: config.deepseekApiKey, baseUrl: config.deepseekBaseUrl });
     return defaultTurn;
   }

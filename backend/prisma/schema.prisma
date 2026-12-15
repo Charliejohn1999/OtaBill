@@ -386,6 +386,9 @@ model Client {
   // Domaine où le logo a été trouvé, montré sur la fiche pour repérer un homonyme.
   logoDomain          String?
   website             String?
+  // Personne privée : son nom n'est jamais cherché sur le web (site, logo,
+  // moteur de recherche). Audit de décembre 2026, SEC-04.
+  isIndividual        Boolean   @default(false)
   // Fiche créée par un assistant connecté (MCP). Tant que l'utilisateur ne
   // l'a pas vérifiée dans OtaBill, aucun envoi ne part vers elle depuis une
   // connexion (audit de décembre 2026, IA-01).

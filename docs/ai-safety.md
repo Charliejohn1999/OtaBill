@@ -33,7 +33,11 @@ Routes de la conversation (`backend/src/routes/aiChat.ts`) :
 - `GET /api/ai/chat/status` : `{ enabled }` ;
 - `POST /api/ai/chat` : un message, réponse en Server-Sent Events ;
 - `GET /api/ai/conversations`, `GET /api/ai/conversations/:id`,
-  `DELETE /api/ai/conversations/:id` (suppression logique).
+  `DELETE /api/ai/conversations/:id` : la conversation disparaît tout de
+  suite de la liste, puis elle est effacée de la base avec ses messages
+  30 jours plus tard par le ménage périodique
+  (`backend/src/services/maintenance.ts`, un passage par heure). L'écran de
+  confirmation annonce ce délai (audit de décembre 2026, IA-07).
 
 ## Frontière de données (à valider avant production)
 
@@ -56,6 +60,22 @@ documents y seraient envoyés. Choix assumé par le propriétaire du produit pou
 la phase de test ; une analyse juridique (clauses contractuelles types,
 analyse d'impact du transfert, information des utilisateurs) est requise avant
 toute utilisation avec des comptes clients réels.
+
+DeepSeek est donc **réservé aux essais** (audit de décembre 2026, SEC-04) :
+
+- hors production, il fonctionne dès que sa clé est présente ;
+- en production (`NODE_ENV=production`), Otarie reste éteinte avec ce
+  fournisseur (`GET /api/ai/chat/status` répond `enabled: false`, le chat
+  répond 503 et aucune requête ne part) tant que `.env` ne porte pas
+  `AI_CHAT_DEEPSEEK_PRODUCTION=1` ;
+- `make update`, `make deploy` et `make rebuild` s'arrêtent avant toute
+  construction quand DeepSeek est le fournisseur effectif sans cet accord
+  (`scripts/check-ai-provider.sh`) : la version en service continue de
+  tourner et le message donne les deux issues (passer à Anthropic, ou écrire
+  l'accord).
+
+L'inventaire de tout ce qui sort d'OtaBill, fournisseur par fournisseur, est
+dans [privacy-subprocessors.md](privacy-subprocessors.md).
 
 Minimisation appliquée :
 

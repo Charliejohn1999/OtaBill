@@ -63,6 +63,7 @@ pytest tests/test_context.py
 | `docs/business-rules.md` | Numerotation, TVA, echeances, mentions |
 | `docs/authentication-and-tenancy.md` | Auth, inscription fermee, frontiere tenant V1 |
 | `docs/ai-safety.md` | Perimetre, frontiere de donnees et garde-fous d'Otarie IA |
+| `docs/privacy-subprocessors.md` | Donnees envoyees a des tiers (registre), clients particuliers, texte pour la politique de confidentialite |
 | `docs/mcp.md` | Connexion MCP : serveur, OAuth, outils exposés, activation |
 | `docs/storage.md` | Pieces jointes : validation, quotas, plan R2 |
 | `docs/email-provider-setup.md` | Provider email, webhooks signes, identite d'envoi |

@@ -140,7 +140,12 @@ export function resolveAiLimits(env: NodeJS.ProcessEnv = process.env) {
 // Otarie conversationnelle : fournisseur hébergé (Anthropic ou DeepSeek). Sans
 // clé, le chat répond « non configuré » au lieu d'échouer au démarrage. Sans
 // AI_CHAT_PROVIDER explicite, le fournisseur dont la clé est présente est pris.
-export function resolveAiChat(env: NodeJS.ProcessEnv = process.env) {
+//
+// DeepSeek traite et stocke les données en Chine : il est réservé aux essais
+// (audit de décembre 2026, SEC-04). En production il ne sert qu'avec un
+// accord explicite, AI_CHAT_DEEPSEEK_PRODUCTION=1 ; sinon Otarie reste
+// éteinte et le déploiement s'arrête avant (scripts/check-ai-provider.sh).
+export function resolveAiChat(env: NodeJS.ProcessEnv = process.env, environment = nodeEnv) {
   const effort = env.AI_CHAT_EFFORT?.trim().toLowerCase();
   const anthropicApiKey = env.ANTHROPIC_API_KEY?.trim() || "";
   const deepseekApiKey = env.DEEPSEEK_API_KEY?.trim() || "";
@@ -153,6 +158,7 @@ export function resolveAiChat(env: NodeJS.ProcessEnv = process.env) {
     anthropicApiKey,
     deepseekApiKey,
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL?.trim().replace(/\/$/, "") || "https://api.deepseek.com",
+    deepseekAllowed: environment !== "production" || env.AI_CHAT_DEEPSEEK_PRODUCTION?.trim() === "1",
     aiChatModel: env.AI_CHAT_MODEL?.trim() || (aiChatProvider === "deepseek" ? "deepseek-chat" : "claude-opus-5-5"),
     aiChatEffort: (["low", "medium", "high"].includes(effort ?? "") ? effort : "medium") as "low" | "medium" | "high",
   };

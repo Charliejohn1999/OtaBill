@@ -96,9 +96,9 @@ test("AI timeout, output tokens and rate limits are bounded", () => {
 
 test("the conversational assistant is off without a key and defaults to a bounded effort", async () => {
   const { resolveAiChat } = await import("./config.js");
-  assert.deepEqual(resolveAiChat({}), {
+  assert.deepEqual(resolveAiChat({}, "test"), {
     aiChatProvider: "anthropic", anthropicApiKey: "", deepseekApiKey: "", deepseekBaseUrl: "https://api.deepseek.com",
-    aiChatModel: "claude-opus-5-5", aiChatEffort: "medium",
+    deepseekAllowed: true, aiChatModel: "claude-opus-5-5", aiChatEffort: "medium",
   });
   assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "max" }).aiChatEffort, "medium");
   assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "LOW", ANTHROPIC_API_KEY: " k " }).anthropicApiKey, "k");
@@ -112,6 +112,14 @@ test("the chat provider follows the configured key unless set explicitly", async
   assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a" }).aiChatProvider, "anthropic");
   assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a", AI_CHAT_PROVIDER: "deepseek" }).aiChatProvider, "deepseek");
   assert.equal(resolveAiChat({ DEEPSEEK_BASE_URL: "https://proxy.test/" }).deepseekBaseUrl, "https://proxy.test");
+});
+
+test("SEC-04 DeepSeek stays a test provider: production needs a written opt-in", async () => {
+  const { resolveAiChat } = await import("./config.js");
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d" }, "development").deepseekAllowed, true);
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d" }, "production").deepseekAllowed, false);
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", AI_CHAT_DEEPSEEK_PRODUCTION: "true" }, "production").deepseekAllowed, false);
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", AI_CHAT_DEEPSEEK_PRODUCTION: " 1 " }, "production").deepseekAllowed, true);
 });
 
 // MAIL-04 (audit de décembre 2026) : l'expéditeur par défaut de Docker Compose

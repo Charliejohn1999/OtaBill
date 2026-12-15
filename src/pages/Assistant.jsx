@@ -384,7 +384,7 @@ function OtarieChat({ go, user, prefill }) {
       {confirmDelete && (
         <ConfirmModal
           title="Supprimer la conversation"
-          message={`« ${confirmDelete.title} » sera retirée de ta liste.`}
+          message={`« ${confirmDelete.title} » sera retirée de ta liste tout de suite, puis effacée définitivement sous 30 jours.`}
           onCancel={() => setConfirmDelete(null)}
           onConfirm={removeConversation}
         />

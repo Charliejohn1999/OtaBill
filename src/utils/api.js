@@ -146,6 +146,8 @@ function mapClient(c) {
     // Logo : "site" ou "upload" quand OtaBill en a un, sinon tuile générique.
     logoSource: c.logoSource || null,
     logoDomain: c.logoDomain || "",
+    // Personne privée : jamais de recherche de site ou de logo sur le web.
+    isIndividual: Boolean(c.isIndividual),
     // Fiche créée par un assistant connecté, à vérifier avant tout envoi
     // depuis une connexion.
     assistantCreatedAt: c.assistantCreatedAt || null,
@@ -182,6 +184,8 @@ function toApiClient(c) {
     registryExternalId: c.registryExternalId || null,
     registryFetchedAt: c.registryFetchedAt || null,
     color: c.color || null,
+    // Absent d'un objet partiel : la fiche garde sa valeur.
+    ...(typeof c.isIndividual === "boolean" ? { isIndividual: c.isIndividual } : {}),
   };
 }
 

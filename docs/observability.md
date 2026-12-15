@@ -84,6 +84,16 @@ Zéro retire un plafond ; le compteur continue de compter.
 - **Suivi.** L'administration affiche, par compte, les e-mails du jour et les
   messages d'Otarie du mois avec leur coût estimé.
 
+## Ménage périodique
+
+Le backend lance un passage de ménage une minute après son démarrage, puis un
+par heure (`backend/src/services/maintenance.ts`) : conversations Otarie
+supprimées depuis plus de 30 jours, compteurs d'usage périmés. Un passage qui
+a retiré quelque chose écrit `Maintenance done` avec le nombre de lignes par
+catégorie ; un échec écrit `Maintenance failed` au niveau erreur et le passage
+suivant reprend le travail. Aucune alerte n'est nécessaire pour un échec
+isolé ; une série d'échecs signale une base en difficulté.
+
 ## Logs et erreurs
 
 Chaque réponse porte `X-Request-Id`; les erreurs 5xx retournent ce même ID sans

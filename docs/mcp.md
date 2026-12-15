@@ -52,7 +52,7 @@ d'adresse postale, d'IBAN ni de numéro d'identification de client.
 | `propose_invoice_reminder` | `otabill:propose` | Lien vers la relance pré-remplie |
 | `propose_invoice_from_quote` | `otabill:propose` | Lien vers la facture pré-remplie |
 | `get_account_review` | `otabill:read` | Bilan : douze mois facturés et encaissés, encours par ancienneté, délais de paiement, conversion des devis, poids des clients, points d'attention |
-| `create_client` | `otabill:write` | Crée une fiche client (doublon de nom refusé sauf confirmation) |
+| `create_client` | `otabill:write` | Crée une fiche client (doublon de nom refusé sauf confirmation). `individual: true` marque une personne privée : OtaBill ne cherchera ni son site ni son logo sur le web |
 | `create_quote` | `otabill:write` | Crée un devis en brouillon |
 | `create_invoice` | `otabill:write` | Crée une facture en brouillon, libre ou depuis un devis accepté |
 | `update_draft` | `otabill:write`, vue seulement | Remplace le titre et les lignes d'un brouillon, depuis l'aperçu |

@@ -49,6 +49,8 @@ proportionnalité : [Code des obligations, art. 958f](https://www.fedlex.admin.c
 | Devis accepté et artefact signé | conserver selon contrat/contentieux et politique du tenant ; revue manuelle |
 | Brouillon, devis refusé/expiré, pièce jointe non comptable | supprimer quand la finalité cesse, selon politique publiée du tenant |
 | Session, reset et vérification expirés | purge technique périodique à ajouter avant lancement public à volume |
+| Conversation Otarie supprimée par l'utilisateur | masquée tout de suite, effacée avec ses messages 30 jours plus tard (ménage périodique) |
+| Compteurs d'usage par compte | 2 jours pour les fenêtres courtes, 400 jours pour les jours et les mois (ménage périodique) |
 | Logs/Sentry/SBOM | durée minimale définie chez chaque fournisseur ; aucun corps, token ou PII par défaut |
 | Backup | la suppression logique n'est définitive qu'après expiration des sauvegardes documentée dans la notice |
 
@@ -73,3 +75,11 @@ Il n'existe volontairement pas de job de purge générique : appliquer un délai
 unique à toutes les catégories serait moins sûr que cette clôture bloquée et
 auditée. Tout futur job doit être dry-run par défaut, paginé, idempotent,
 tenant-scoped et testé sur restauration.
+
+Le ménage périodique (`backend/src/services/maintenance.ts`, un passage par
+heure dans le backend) n'est pas un tel job : il ne touche à aucun document ni
+à aucune donnée vivante d'un tenant. Il termine seulement ce que l'utilisateur
+a lui-même supprimé (une conversation Otarie, après le délai annoncé à
+l'écran) et retire des lignes techniques périmées (compteurs d'usage). Chaque
+tâche est une suppression bornée par une date, sans effet quand elle est
+rejouée.
