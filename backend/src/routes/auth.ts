@@ -8,6 +8,7 @@ import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type Goog
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { revokeAllUserGrantsOp } from "../services/oauth.js";
 import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
+import { clearLoginFailures, loginLockRemainingMs, recordLoginFailure } from "../services/loginThrottle.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
 
 type LoginBody = { email: string; password: string };
@@ -129,13 +130,15 @@ async function sendEmailVerification(app: any, mailer: Mailer, user: { id: strin
   }
 }
 
+// Longueurs maximales : une adresse e-mail fait au plus 320 caractères, et un
+// mot de passe de plusieurs mégaoctets ne doit jamais atteindre bcrypt.
 const loginSchema = {
   type: "object",
   required: ["email", "password"],
   additionalProperties: false,
   properties: {
-    email: { type: "string", minLength: 1 },
-    password: { type: "string", minLength: 1 },
+    email: { type: "string", minLength: 1, maxLength: 320 },
+    password: { type: "string", minLength: 1, maxLength: 200 },
   },
 };
 
@@ -144,18 +147,29 @@ const registerSchema = {
   required: ["email", "password", "name", "initials"],
   additionalProperties: false,
   properties: {
-    email: { type: "string", format: "email" },
-    password: { type: "string", minLength: 8 },
-    name: { type: "string", minLength: 1 },
+    email: { type: "string", format: "email", maxLength: 320 },
+    password: { type: "string", minLength: 8, maxLength: 200 },
+    name: { type: "string", minLength: 1, maxLength: 200 },
     initials: { type: "string", minLength: 1, maxLength: 4 },
-    company: { type: "string" },
-    address: { type: "string" },
-    phone: { type: "string" },
-    bankName: { type: "string" },
-    iban: { type: "string" },
-    bic: { type: "string" },
+    company: { type: "string", maxLength: 200 },
+    address: { type: "string", maxLength: 500 },
+    phone: { type: "string", maxLength: 50 },
+    bankName: { type: "string", maxLength: 200 },
+    iban: { type: "string", maxLength: 50 },
+    bic: { type: "string", maxLength: 20 },
   },
 };
+
+const INVALID_CREDENTIALS = "Email ou mot de passe incorrect.";
+
+// Empreinte factice, calculée une fois : quand le compte n'existe pas, le mot
+// de passe est comparé contre elle pour que la réponse prenne le même temps
+// que pour un compte réel (sinon le délai révèle quelles adresses existent).
+let dummyPasswordHash: Promise<string> | null = null;
+function dummyHash() {
+  dummyPasswordHash ??= bcrypt.hash(randomBytes(32).toString("base64url"), 12);
+  return dummyPasswordHash;
+}
 
 const profileSchema = {
   type: "object",
@@ -400,15 +414,25 @@ export function makeAuthRoutes(
     const { email: rawEmail, password } = request.body;
     const email = rawEmail.toLowerCase().trim();
 
-    const user = await app.prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return reply.code(401).send({ error: "Email ou mot de passe incorrect." });
+    // Verrou par adresse e-mail, identique que le compte existe ou non.
+    const lockedMs = await loginLockRemainingMs(app.prisma, email);
+    if (lockedMs > 0) {
+      const seconds = Math.ceil(lockedMs / 1000);
+      return reply.header("Retry-After", String(seconds)).code(429).send({
+        error: `Trop de tentatives sur cette adresse. Réessaie dans ${seconds >= 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`}, ou réinitialise ton mot de passe.`,
+        code: "LOGIN_LOCKED",
+      });
     }
 
-    const valid = await bcrypt.compare(password, user.passwordHash);
-    if (!valid) {
-      return reply.code(401).send({ error: "Email ou mot de passe incorrect." });
+    const user = await app.prisma.user.findUnique({ where: { email } });
+    // La comparaison a toujours lieu, contre une empreinte factice si le
+    // compte n'existe pas : même durée de réponse dans les deux cas.
+    const valid = await bcrypt.compare(password, user?.passwordHash ?? await dummyHash());
+    if (!user || !valid) {
+      await recordLoginFailure(app.prisma, email);
+      return reply.code(401).send({ error: INVALID_CREDENTIALS });
     }
+    await clearLoginFailures(app.prisma, email);
 
     if (user.status === "SUSPENDED") {
       return reply.code(403).send({ error: "Ce compte a été suspendu. Contacte le support pour le réactiver." });
@@ -493,12 +517,32 @@ export function makeAuthRoutes(
     const { email: rawEmail, password, name, initials, company, address, phone, bankName, iban, bic } = request.body;
     const email = rawEmail.toLowerCase().trim();
 
+    // Même réponse que l'adresse soit libre ou déjà prise : l'inscription ne
+    // sert pas à tester l'existence d'un compte. Le titulaire est prévenu par
+    // e-mail, et l'empreinte est calculée dans les deux cas (même durée).
+    const passwordHash = await bcrypt.hash(password, 12);
     const existing = await app.prisma.user.findUnique({ where: { email } });
     if (existing) {
-      return reply.code(409).send({ error: "Cet email est déjà utilisé." });
+      try {
+        await mailer.send({
+          to: existing.email,
+          subject: "Vous avez déjà un compte OtaBill",
+          text: [
+            `Bonjour ${existing.name},`,
+            "",
+            "Quelqu'un (vous, normalement) a tenté de créer un compte OtaBill avec cette adresse, qui en possède déjà un.",
+            "Pour y accéder, connectez-vous ou réinitialisez votre mot de passe :",
+            "",
+            frontendRedirect("/"),
+            "",
+            "Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre compte reste inchangé.",
+          ].join("\n"),
+        });
+      } catch (error) {
+        request.log.error({ err: error }, "Failed to send existing-account notice");
+      }
+      return reply.code(201).send({ verificationRequired: true });
     }
-
-    const passwordHash = await bcrypt.hash(password, 12);
 
     const user = await app.prisma.user.create({
       data: { email, passwordHash, name, initials, company, address, phone, bankName, iban, bic },

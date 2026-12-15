@@ -142,6 +142,19 @@ model Session {
   @@index([expiresAt])
 }
 
+// Échecs de connexion par adresse e-mail (audit de décembre 2026, SEC-02).
+// La clé est le SHA-256 de l'adresse normalisée, que le compte existe ou non :
+// le verrou ne révèle donc pas l'existence d'un compte. Une ligne disparaît à
+// la première connexion réussie, ou par ménage après 24 heures.
+model LoginThrottle {
+  emailHash   String    @id
+  failures    Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
+}
+
 // Jeton de vérification d'adresse email (envoyé à l'inscription).
 model EmailVerificationToken {
   id        String    @id @default(cuid())

@@ -11,7 +11,7 @@ import { isAllowedRequestOrigin, isStateChangingMethod } from "./utils/originGua
 import { createPdfRateLimiter } from "./utils/pdfRateLimit.js";
 import { buildLoggerOptions, handleRequestError, requestIdFromRequest, setRequestIdHeader } from "./utils/requestContext.js";
 import { setSensitiveResponseHeaders } from "./utils/sensitiveHeaders.js";
-import { trustInternalProxyHop } from "./utils/trustedProxy.js";
+import { isInternalAddress, trustInternalProxyHop } from "./utils/trustedProxy.js";
 import { RuntimeMetrics } from "./services/runtimeMetrics.js";
 import { checkDatabaseReadiness } from "./services/readiness.js";
 
@@ -126,17 +126,20 @@ export function buildApp() {
   app.register(oauthRoutes);
   app.register(mcpRoutes);
 
-  app.get("/health", async () => ({
-    status: "ok",
-    version: config.appVersion,
-    uptimeSeconds: Math.floor(process.uptime()),
-  }));
+  // Le détail (version, durée de fonctionnement, état des dépendances, nombre
+  // de migrations) n'est donné qu'aux appels venus du serveur lui-même ou du
+  // réseau interne. Depuis Internet, /health et /ready ne répondent que par
+  // leur statut : assez pour une sonde de disponibilité, rien pour un curieux
+  // (audit de décembre 2026, SEC-10).
+  app.get("/health", async (request) => (isInternalAddress(request.ip)
+    ? { status: "ok", version: config.appVersion, uptimeSeconds: Math.floor(process.uptime()) }
+    : { status: "ok" }));
 
   app.get("/metrics", async (_request, reply) => reply
     .type("text/plain; version=0.0.4; charset=utf-8")
     .send(runtimeMetrics.render()));
 
-  app.get("/ready", async (_request, reply) => {
+  app.get("/ready", async (request, reply) => {
     const checks: Record<string, string | number> = {
       database: "error",
       migrations: "error",
@@ -171,7 +174,8 @@ export function buildApp() {
     if (backup) checks.pdfBackup = backup;
     const ready = checks.database === "ok" && checks.migrations === "ok" && (primary === "ok" || backup === "ok")
       && (config.nodeEnv !== "production" || checks.email === "configured");
-    return reply.code(ready ? 200 : 503).send({ status: ready ? "ready" : "not-ready", checks });
+    const status = ready ? "ready" : "not-ready";
+    return reply.code(ready ? 200 : 503).send(isInternalAddress(request.ip) ? { status, checks } : { status });
   });
 
   return app;

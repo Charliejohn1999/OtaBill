@@ -9,8 +9,8 @@ email, tenant, IP, URL concrète, query string ou token public.
 | Service | Endpoint | Rôle | Exposition prévue |
 |---|---|---|---|
 | Frontend Nginx | `/healthz` | processus Nginx vivant | public, pour load balancer |
-| Backend | `/health` | processus Fastify vivant, version, uptime | proxy public possible |
-| Backend | `/ready` | DB, migrations, PDF et provider email | monitoring opérateur |
+| Backend | `/health` | processus Fastify vivant ; version et uptime en interne seulement | public : `{"status":"ok"}` |
+| Backend | `/ready` | DB, migrations, PDF et provider email ; détail en interne seulement | public : statut et code HTTP |
 | Backend | `/metrics` | HTTP RED Prometheus | port backend loopback uniquement |
 | PDF | `/health` | processus, thèmes, slots | réseau Docker interne |
 | PDF | `/metrics` | rendus, échecs, durée, concurrence | réseau Docker interne |

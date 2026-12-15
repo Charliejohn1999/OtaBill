@@ -36,9 +36,27 @@ async function buildAdminApp(prisma: any, userId = "admin-1") {
   return app;
 }
 
+// Table LoginThrottle en mémoire (frein par adresse e-mail sur la connexion).
+function fakeLoginThrottle() {
+  const rows = new Map<string, any>();
+  return {
+    rows,
+    findUnique: async ({ where }: any) => rows.get(where.emailHash) ?? null,
+    upsert: async ({ where, create, update }: any) => {
+      const row = { ...(rows.get(where.emailHash) ?? create), ...update, updatedAt: new Date() };
+      rows.set(where.emailHash, row);
+      return row;
+    },
+    deleteMany: async ({ where }: any) => {
+      if (where?.emailHash) rows.delete(where.emailHash);
+      return { count: 0 };
+    },
+  };
+}
+
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", { loginThrottle: fakeLoginThrottle(), ...prisma });
   app.decorate("authenticate", async function () {});
   await app.register(authRoutes, { prefix: "/api/auth" });
   return app;

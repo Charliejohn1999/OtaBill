@@ -31,8 +31,10 @@ On the backend runtime, confirm:
   migration R2 aient été réellement validés ; les quatre quotas attachment sont
   définis selon la capacité du VPS ;
 - TLS is enabled on the public frontend/API entrypoints
-- `OTABILL_IMAGE_TAG` correspond au commit revu et apparaît dans `/health` et
-  dans les événements Sentry ; aucune image `latest` n'est utilisée ;
+- `OTABILL_IMAGE_TAG` correspond au commit revu et apparaît dans `/health`
+  appelé depuis le VPS (`curl http://127.0.0.1:${BACKEND_PORT:-3001}/health` ;
+  la version n'est plus publiée sur le domaine public) et dans les événements
+  Sentry ; aucune image `latest` n'est utilisée ;
 - `node scripts/check-compose-environment.mjs` et `docker compose config
   --quiet` réussissent avec l'environnement de production ;
 
@@ -199,7 +201,8 @@ Puis suivre [le runbook observabilité](observability.md) :
 
 - `/health` reste vert pendant une panne simulée du PDF mais `/ready` devient
   rouge, puis redevient vert à la reprise ;
-- `/ready` annonce exactement le nombre de migrations du commit ;
+- `/ready` appelé depuis le VPS (`make status`) annonce exactement le nombre de
+  migrations du commit ; depuis le domaine public il ne renvoie que son statut ;
 - `/metrics` n'est pas exposé par le domaine public et ses labels ne contiennent
   ni ID, URL concrète, email, IP, query ni token ;
 - les dashboards/alertes 5xx, PDF, disque et backup ont un propriétaire ;
