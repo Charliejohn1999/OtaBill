@@ -55,3 +55,15 @@ export async function fetchWithTimeout(url, options = {}, { timeoutMs = DEFAULT_
     outer?.removeEventListener("abort", forward);
   }
 }
+
+// Lit jusqu'au bout le corps d'une réponse dont l'écran ne fait rien (session
+// expirée). Laissé en suspens, il garde sa connexion ouverte : la page ne
+// finit jamais de charger, et plusieurs réponses ainsi abandonnées bloquent
+// les suivantes.
+export async function discardBody(response) {
+  try {
+    await response.arrayBuffer();
+  } catch {
+    // Corps déjà lu ou connexion coupée : rien à libérer.
+  }
+}

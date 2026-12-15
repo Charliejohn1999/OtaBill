@@ -1,7 +1,7 @@
 import { normalizeDocumentSettings } from "./documentSettings";
 import { normalizeUnit } from "./units";
 import { streamChat } from "./sseChat";
-import { ASSISTANT_TIMEOUT_MS, SLOW_TIMEOUT_MS, fetchWithTimeout } from "./fetchWithTimeout";
+import { ASSISTANT_TIMEOUT_MS, SLOW_TIMEOUT_MS, discardBody, fetchWithTimeout } from "./fetchWithTimeout";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -50,7 +50,16 @@ async function request(path, options = {}) {
   const { res, text } = await fetchWithTimeout(
     API + path,
     { ...fetchOptions, headers, credentials: "include" },
-    { timeoutMs, handle: async (response) => ({ res: response, text: response.status === 204 || response.status === 401 ? "" : await response.text() }) },
+    { timeoutMs, handle: async (response) => {
+      // Le corps d'un 401 ne sert pas, mais il est lu jusqu'au bout : laissé
+      // en suspens, il garde sa connexion ouverte et la page ne finit jamais
+      // de charger.
+      if (response.status === 401) {
+        await discardBody(response);
+        return { res: response, text: "" };
+      }
+      return { res: response, text: response.status === 204 ? "" : await response.text() };
+    } },
   );
 
   if (res.status === 401) {

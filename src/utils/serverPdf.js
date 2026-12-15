@@ -3,7 +3,7 @@
 // GET /api/devis/:id/pdf, GET /api/factures/:id/pdf et POST /preview-pdf.
 
 import { documentPdfFilename } from "./documentFile";
-import { fetchWithTimeout, timeoutMessage } from "./fetchWithTimeout";
+import { discardBody, fetchWithTimeout, timeoutMessage } from "./fetchWithTimeout";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -16,7 +16,10 @@ export async function fetchDocumentPdfBlob(kind, id, { theme } = {}) {
 
 // Lit la réponse d'un rendu : le PDF, ou le message d'erreur du serveur.
 async function readPdfResponse(res) {
-  if (res.status === 401) throw new Error("Session expirée.");
+  if (res.status === 401) {
+    await discardBody(res);
+    throw new Error("Session expirée.");
+  }
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     try {

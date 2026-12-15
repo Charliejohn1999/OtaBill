@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_TIMEOUT_MS, NETWORK_MESSAGE, fetchWithTimeout, timeoutMessage } from "./fetchWithTimeout.js";
+import { DEFAULT_TIMEOUT_MS, NETWORK_MESSAGE, discardBody, fetchWithTimeout, timeoutMessage } from "./fetchWithTimeout.js";
 
 // Serveur qui ne répond jamais : la promesse ne se termine que si la requête est annulée.
 function silentServer() {
@@ -73,5 +73,18 @@ describe("délai des appels au serveur (FE-03)", () => {
     const error = await fetchWithTimeout("/api/devis", {}, { fetcher }).catch((e) => e);
     expect(error.code).toBe("NETWORK");
     expect(error.message).toBe(NETWORK_MESSAGE);
+  });
+});
+
+describe("discardBody", () => {
+  it("lit jusqu'au bout le corps d'une réponse dont l'écran ne fait rien", async () => {
+    const arrayBuffer = vi.fn(() => Promise.resolve(new ArrayBuffer(29)));
+    await discardBody({ status: 401, arrayBuffer });
+    expect(arrayBuffer).toHaveBeenCalledTimes(1);
+  });
+
+  it("ne casse rien quand le corps est déjà lu ou la connexion coupée", async () => {
+    await expect(discardBody({ status: 401, arrayBuffer: () => Promise.reject(new TypeError("body used already")) })).resolves.toBeUndefined();
+    await expect(discardBody({ status: 401 })).resolves.toBeUndefined();
   });
 });
