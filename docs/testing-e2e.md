@@ -15,6 +15,12 @@ lien public dans un navigateur Chromium, isolation inter-tenant, avoir et
 également couvertes au niveau du service Python ; l'E2E prouve le pipeline
 complet jusqu'au PDF réel.
 
+`e2e/currency-confirmation.spec.js` rejoue la confirmation de la devise
+(audit de décembre 2026, MET-04) avec un troisième compte de la fixture, suisse
+et resté en euros : la fenêtre s'ouvre à la connexion, la devise choisie est
+enregistrée, la fenêtre ne revient pas, puis le brouillon créé avant passe en
+CHF depuis l'éditeur sans conversion du montant.
+
 ## Garde de sécurité de la fixture
 
 `backend/src/integration/e2eFixture.ts` refuse de s'exécuter sauf si :

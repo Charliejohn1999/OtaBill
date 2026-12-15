@@ -57,10 +57,25 @@ try {
       iban: "CH0000000000000000000",
     },
   });
+  // Compte suisse resté en euros par l'ancien défaut, jamais interrogé sur sa
+  // devise : c'est lui qui voit la fenêtre de confirmation.
+  const newcomer = await prisma.user.create({
+    data: {
+      ...common,
+      email: `newcomer-${runId}@e2e.test`,
+      name: "Nouveau compte E2E",
+      initials: "NE",
+      company: "Compte en euros E2E",
+      iban: "CH9300762011623852957",
+      defaultCurrency: "EUR",
+      currencyConfirmedAt: null,
+    },
+  });
 
   console.log(JSON.stringify({
     owner: { id: owner.id, email: owner.email },
     outsider: { id: outsider.id, email: outsider.email },
+    newcomer: { id: newcomer.id, email: newcomer.email },
   }));
 } finally {
   await prisma.$disconnect();
