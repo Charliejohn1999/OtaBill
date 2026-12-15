@@ -628,7 +628,9 @@ model DevisLine {
 
 model Facture {
   id                    String                 @id @default(cuid())
-  number                String
+  // Attribué à l'émission, dans la transaction qui fige la facture : un
+  // brouillon n'a pas de numéro (contrainte SQL Facture_number_issued_check).
+  number                String?
   kind                  DocKind                @default(INVOICE)
   status                DocStatus              @default(DRAFT)
   version               Int                    @default(0)

@@ -18,11 +18,11 @@ test("concurrent reminder recovery after payment commits one event and never res
   t.after(async () => deleteIntegrationTenants(db, [user.id]));
   const client = await db.client.create({ data: { userId: user.id, name: "Test", email: "test@example.test" } });
   const draft = await db.facture.create({ data: {
-    userId: user.id, clientId: client.id, number: "F-TEST", amountCts: 12000, status: "DRAFT",
+    userId: user.id, clientId: client.id, amountCts: 12000, status: "DRAFT",
   } });
   const facture = await db.facture.update({
     where: { id: draft.id }, include: { client: true },
-    data: { status: "SENT", issuedAt: new Date(), dueDate: new Date(Date.now() - 7 * 86400000) },
+    data: { status: "SENT", number: "F-TEST", issuedAt: new Date(), dueDate: new Date(Date.now() - 7 * 86400000) },
   });
   const params = { user, facture, stage: 2, tone: "NEUTRAL" as const, daysOverdue: 7, now: new Date() };
   let calls = 0;

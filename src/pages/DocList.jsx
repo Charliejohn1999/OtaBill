@@ -8,7 +8,7 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { BulkConfirmModal } from "../modals/BulkConfirmModal";
 import { PaymentModal } from "../modals/PaymentModal";
-import { money } from "../utils";
+import { documentNumber, money } from "../utils";
 import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../utils/invoiceActions";
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
@@ -33,7 +33,7 @@ function DocTitle({ doc, client, onOpen }) {
         {more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
       </button>
       <span className="otb-doc-title__meta otb-doc-truncate">
-        {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{doc.number}</span>
+        {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{documentNumber(doc)}</span>
       </span>
     </span>
     </span>
@@ -500,7 +500,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         data-cursor={cursorId === d.id ? "true" : undefined}
         onClick={() => open(d)}
       >
-        <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+        <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${documentNumber(d)}`}>
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
         <DocTitle doc={d} client={clientName(d.clientId)} onOpen={(e) => { stop(e); open(d); }} />
@@ -518,7 +518,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
           )}
         </span>
         <span className="flex justify-end">
-          <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
+          <RowActionsMenu label={`Actions pour ${documentNumber(d)}`} actions={rowActions(d)} />
         </span>
       </div>
     );
@@ -532,11 +532,11 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     return (
       <Card key={d.id} className="otb-doc-mobile-card" data-selected={isSelected ? "true" : undefined}>
         <div className="otb-doc-mobile-card__top">
-          <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+          <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${documentNumber(d)}`}>
             <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
           </button>
           <DocTitle doc={d} client={clientName(d.clientId)} onOpen={() => open(d)} />
-          <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
+          <RowActionsMenu label={`Actions pour ${documentNumber(d)}`} actions={rowActions(d)} />
         </div>
         <div className="otb-doc-mobile-card__meta">
           <div className="min-w-0 grid gap-1">

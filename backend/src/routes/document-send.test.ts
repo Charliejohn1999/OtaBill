@@ -394,7 +394,8 @@ const factureLines = [
 function facture(overrides: Record<string, unknown> = {}) {
   return {
     id: "fact-1",
-    number: "F-2026-0001",
+    // Un brouillon n'a pas de numéro : il est attribué à l'émission.
+    number: null,
     kind: "INVOICE",
     status: "DRAFT",
     amountCts: 35000,
@@ -491,6 +492,8 @@ test("a non-conforming facture is refused with 422 and never emailed", async () 
     documentSettings: { findUnique: mockFn(async () => null) },
     emailMessage: { create: emailCreate },
     documentEvent: { create: async () => ({}) },
+    // Compteur de numéros vide : l'émission prévoit le premier numéro.
+    $queryRaw: async () => [],
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   };
   const app = await buildFactureApp(prisma, mailer);

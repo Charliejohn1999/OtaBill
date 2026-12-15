@@ -11,7 +11,7 @@ import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
-import { money } from "../utils";
+import { documentNumber, money } from "../utils";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 import { documentTitle } from "../utils/documentTitle";
 import { documentDeadline, formatListDate } from "../utils/documentDeadline";
@@ -231,7 +231,7 @@ function HistoryRow({ kind, doc, factures, onOpen }) {
           {title}{more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
         </div>
         <div className="otb-history-row__meta">
-          <span className="otb-doc-title__number">{doc.number}</span> · {formatListDate(doc.date)} · <span className="otb-doc-deadline" data-tone={tone}>{label}</span>
+          <span className="otb-doc-title__number">{documentNumber(doc)}</span> · {formatListDate(doc.date)} · <span className="otb-doc-deadline" data-tone={tone}>{label}</span>
         </div>
       </div>
       <Money>{money(doc.amount, doc.currency)}</Money>

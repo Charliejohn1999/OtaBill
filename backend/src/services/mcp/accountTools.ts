@@ -213,8 +213,9 @@ function createdOutcome(view: DocumentView): McpToolOutcome {
   const vat = view.vat.reduce((sum, entry) => sum + entry.amount, 0);
   return {
     content: [
-      `Brouillon de ${view.type === "quote" ? "devis" : "facture"} ${view.number} créé pour ${view.client.name} : ${view.lines.length} ligne(s), total ${view.total} ${view.currency}${vat ? ` (dont ${Math.round(vat * 100) / 100} de TVA)` : ""}.`,
+      `Brouillon de ${view.type === "quote" ? "devis" : "facture"}${view.number ? ` ${view.number}` : ""} créé pour ${view.client.name} : ${view.lines.length} ligne(s), total ${view.total} ${view.currency}${vat ? ` (dont ${Math.round(vat * 100) / 100} de TVA)` : ""}.`,
       "C'est un brouillon : rien n'est émis ni envoyé, et l'utilisateur peut encore tout modifier ou le supprimer.",
+      ...(view.type === "invoice" ? ["Une facture n'a pas de numéro tant qu'elle est en brouillon : il est attribué quand l'utilisateur l'émet."] : []),
       `Lien à lui donner pour le relire${view.type === "quote" ? " et l'envoyer" : ", l'émettre et l'envoyer"} dans OtaBill : ${view.url}`,
       `Identifiant : ${view.id}.`,
     ].join(" "),
@@ -415,7 +416,7 @@ const updateDraft: McpOwnTool = {
     const id = await updateDraftDocument(ctx, input);
     const view = await documentView(ctx.prisma, ctx.userId, input.type, { id }, ctx.frontendUrl);
     if (!view) return fail("Le brouillon a été enregistré mais n'a pas pu être relu.");
-    return viewOutcome(view, ctx, `Brouillon ${view.number} corrigé par l'utilisateur depuis l'aperçu : ${view.lines.length} ligne(s), total ${view.total} ${view.currency}.`);
+    return viewOutcome(view, ctx, `Brouillon${view.number ? ` ${view.number}` : ""} corrigé par l'utilisateur depuis l'aperçu : ${view.lines.length} ligne(s), total ${view.total} ${view.currency}.`);
   }),
 };
 
@@ -451,7 +452,7 @@ const confirmDocument: McpOwnTool = {
         (await generateDocumentPdf(prisma, { userId, docType: "facture", docId: factureId, issuanceSource })).buffer);
       const issued = await issueFactureIfNeeded(ctx.prisma, ctx.userId, id, (snapshot) => render(ctx.prisma, ctx.userId, id, snapshot), "user");
       if (!issued) return fail("Document introuvable sur ce compte.");
-      done = `Facture ${before.number} émise par l'utilisateur depuis l'aperçu. Elle n'est pas encore envoyée.`;
+      done = `Facture ${issued.number} émise par l'utilisateur depuis l'aperçu. Elle n'est pas encore envoyée.`;
     } else {
       const mailer = ctx.mailer ?? createMailer();
       // Clé stable par version : un double clic n'envoie pas deux emails.

@@ -5,7 +5,7 @@ import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
-import { createWithDocumentNumber, DocumentNumberCollisionError, uniqueConstraintFields } from "../utils/documentNumbers.js";
+import { uniqueConstraintFields } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
 import { ConcurrentDocumentUpdateError, transitionDocumentStatus, transitionManyDocumentStatuses } from "../domain/statusCommands.js";
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
@@ -288,40 +288,36 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
 
     const factureIssueDate = new Date();
     try {
-      const facture = await createWithDocumentNumber({
-        prisma: app.prisma,
-        userId,
-        prefix: "F",
-        log: request.log,
-        create: (tx, number) => tx.facture.create({
-          data: {
-            number,
-            // Invariant absolu : création et autosave restent des brouillons.
-            // L'émission passe exclusivement par POST /:id/issue.
-            status: "DRAFT",
-            amountCts,
-            currency: sourceDevis?.currency ?? profileCurrency,
-            // La date d'une facture est posée par le serveur, jamais par le
-            // navigateur : le jour de travail pour un brouillon, puis le
-            // jour d'émission (issuance.ts). `date` en est l'écriture affichée.
-            date: formatDocumentDate(factureIssueDate),
-            issueDate: factureIssueDate,
-            // Échéance provisoire, recalculée à l'émission.
-            ...resolveDueFields(body, factureIssueDate),
-            paidAt: null,
-            paymentMethod: null,
-            payment: body.payment,
-            legal: body.legal,
-            subtitle: body.subtitle ?? null,
-            showSubtitle: body.showSubtitle ?? false,
-            clientId: body.clientId,
-            devisId: body.devisId,
-            userId,
-            pdfSettings: body.pdfSettings ?? null,
-            lines: { create: lines },
-          },
-          include: includeRelations,
-        }),
+      const facture = await app.prisma.facture.create({
+        data: {
+          // Un brouillon n'a pas de numéro : il est attribué à l'émission,
+          // dans la transaction qui fige la facture (issuance.ts, MET-03).
+          number: null,
+          // Invariant absolu : création et autosave restent des brouillons.
+          // L'émission passe exclusivement par POST /:id/issue.
+          status: "DRAFT",
+          amountCts,
+          currency: sourceDevis?.currency ?? profileCurrency,
+          // La date d'une facture est posée par le serveur, jamais par le
+          // navigateur : le jour de travail pour un brouillon, puis le
+          // jour d'émission (issuance.ts). `date` en est l'écriture affichée.
+          date: formatDocumentDate(factureIssueDate),
+          issueDate: factureIssueDate,
+          // Échéance provisoire, recalculée à l'émission.
+          ...resolveDueFields(body, factureIssueDate),
+          paidAt: null,
+          paymentMethod: null,
+          payment: body.payment,
+          legal: body.legal,
+          subtitle: body.subtitle ?? null,
+          showSubtitle: body.showSubtitle ?? false,
+          clientId: body.clientId,
+          devisId: body.devisId,
+          userId,
+          pdfSettings: body.pdfSettings ?? null,
+          lines: { create: lines },
+        },
+        include: includeRelations,
       });
       await recordDocumentEvent(app.prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
       return created(reply, serializeFactureWithRelations(facture));
@@ -329,17 +325,11 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
       if (error instanceof IssueValidationError) {
         return reply.code(422).send({ error: error.message, issues: error.issues });
       }
-      if (error instanceof DocumentNumberCollisionError) {
-        return reply.code(409).send({ error: "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie." });
-      }
       if (uniqueConstraintFields(error).includes("devisId")) {
         request.log.warn({ err: error, code: "P2002", target: uniqueConstraintFields(error) }, "Prisma unique constraint violation");
         return reply.code(409).send({ error: "Ce devis a déjà été converti en facture." });
       }
-      return prismaError(reply, error, {
-        log: request.log,
-        uniqueMessage: "Impossible d’enregistrer la facture. Un numéro existe déjà, réessaie.",
-      });
+      return prismaError(reply, error, { log: request.log });
     }
   });
 
@@ -746,9 +736,6 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     } catch (error) {
       if (error instanceof IssueValidationError) {
         return reply.code(422).send({ error: error.message, issues: error.issues });
-      }
-      if (error instanceof DocumentNumberCollisionError) {
-        return reply.code(409).send({ error: "Impossible de créer l'avoir. Un numéro existe déjà, réessaie." });
       }
       if (error instanceof PdfServiceError) {
         request.log.error({ err: error }, "Avoir : rendu PDF en échec");

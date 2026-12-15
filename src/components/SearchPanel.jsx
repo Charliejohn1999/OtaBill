@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Search, User, FileText, Receipt, Plus, Sparkles, X, Loader2 } from "lucide-react";
 import { api } from "../utils/api";
-import { money } from "../utils";
+import { documentNumber, money } from "../utils";
 import { Badge } from "./primitives";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 
@@ -157,7 +157,7 @@ export function SearchPanel({ go, onClose }) {
                   <button key={f.id} className="otb-search-panel__item" onClick={() => navigate("facture-edit", f.id)}>
                     <span className="otb-search-panel__item-icon" data-kind="facture"><Receipt size={14} /></span>
                     <div className="otb-search-panel__item-content">
-                      <span className="otb-search-panel__item-number">{f.number}</span>
+                      <span className="otb-search-panel__item-number">{documentNumber(f)}</span>
                       <span className="otb-search-panel__item-text">{f.client?.name || "—"}</span>
                     </div>
                     <span className="otb-search-panel__item-amount">{money(f.amount, f.currency)}</span>

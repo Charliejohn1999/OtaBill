@@ -52,6 +52,9 @@ describe("quote deadline", () => {
     expect(documentDeadline("devis", devis, { now })).toEqual({ label: "À facturer", tone: "warning" });
     expect(documentDeadline("devis", devis, { now, factures: [{ fromDevis: "d1", number: "F-2026-0004" }] }))
       .toEqual({ label: "Facturé F-2026-0004", tone: "success" });
+    // La facture créée depuis le devis n'a pas de numéro tant qu'elle n'est pas émise.
+    expect(documentDeadline("devis", devis, { now, factures: [{ fromDevis: "d1", number: "" }] }))
+      .toEqual({ label: "Facture en brouillon", tone: "warning" });
     expect(documentDeadline("devis", { status: "refusé" }, { now })).toEqual({ label: "—", tone: "muted" });
   });
 });

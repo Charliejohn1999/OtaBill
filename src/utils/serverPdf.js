@@ -40,7 +40,7 @@ export function triggerDownload(blob, filename) {
 // doc: objet mappé avec { id, number }
 export async function downloadDocumentPdf(kind, doc, { theme } = {}) {
   const blob = await fetchDocumentPdfBlob(kind, doc.id, { theme });
-  triggerDownload(blob, `${doc.number || "document"}.pdf`);
+  triggerDownload(blob, `${doc.number || (kind === "devis" ? "devis" : "facture-brouillon")}.pdf`);
 }
 
 // Réglages par-document transmis à l'aperçu (le reste vient des réglages enregistrés).

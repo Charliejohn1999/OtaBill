@@ -7,9 +7,13 @@ export async function downloadBulkPdf(docs, _clients, kind) {
   const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
 
+  // Une facture en brouillon n'a pas encore de numéro : son PDF de travail
+  // est nommé à part, avec un rang pour ne pas écraser le précédent.
+  let drafts = 0;
   for (const doc of docs) {
     const blob = await getDocumentPdfBlob(apiKind, doc);
-    zip.file(doc.number + ".pdf", blob);
+    const name = doc.number || `facture-brouillon-${++drafts}`;
+    zip.file(name + ".pdf", blob);
   }
 
   const now = new Date();

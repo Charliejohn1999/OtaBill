@@ -273,7 +273,7 @@ function makeMovements({ devis, factures, clients, now, displayCurrency }) {
     .map(({ doc, kind }) => ({
       id: doc?.id,
       kind,
-      number: safeText(doc?.number),
+      number: safeText(doc?.number, kind === "Facture" ? "Brouillon" : "—"),
       client: findClientName(clients, doc?.clientId),
       amount: formatMoney(doc?.amount, doc?.currency || displayCurrency),
       currency: doc?.currency || displayCurrency,

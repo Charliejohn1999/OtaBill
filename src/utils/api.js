@@ -237,7 +237,8 @@ function mapFacture(f) {
     id: f.id,
     version: f.version ?? 0,
     createdAt: f.createdAt || null,
-    number: f.number,
+    // Vide tant que la facture est un brouillon (numéro attribué à l'émission).
+    number: f.number || "",
     kind: f.kind || "INVOICE",
     issuedAt: f.issuedAt || null,
     relatedFactureId: f.relatedFactureId || null,

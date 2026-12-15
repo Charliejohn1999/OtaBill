@@ -19,7 +19,8 @@ export class InvoiceArtifactMissingError extends Error {
   constructor() { super("L'artefact PDF émis est introuvable. Contactez le support."); }
 }
 
-type Doc = { id: string; number: string; amountCts: number; currency: string; payment: string | null; status: string; client?: any };
+// `number` est absent d'une facture en brouillon, que l'envoi refuse.
+type Doc = { id: string; number: string | null; amountCts: number; currency: string; payment: string | null; status: string; client?: any };
 
 // Un devis part daté du jour de son envoi (audit de décembre 2026, MET-07).
 // Un brouillon créé lundi et envoyé mercredi gardait sa date de lundi : sa
@@ -81,7 +82,7 @@ export async function deliverQuoteEmail(
 
   const { record, sent } = await sendDocumentEmail(prisma, userId, deps.mailer, {
     docType: "devis",
-    doc: { id: devis.id, number: devis.number, amountCts: devis.amountCts, currency: devis.currency, payment: devis.payment },
+    doc: { id: devis.id, number: devis.number ?? "", amountCts: devis.amountCts, currency: devis.currency, payment: devis.payment },
     emitter: user ?? {},
     client: devis.client ?? {},
     pdf,
@@ -132,7 +133,7 @@ export async function deliverInvoiceEmail(
 
   const { record, sent } = await sendDocumentEmail(prisma, userId, deps.mailer, {
     docType: "facture",
-    doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, currency: facture.currency, payment: facture.payment },
+    doc: { id: facture.id, number: facture.number ?? "", amountCts: facture.amountCts, currency: facture.currency, payment: facture.payment },
     emitter: user ?? {},
     client: facture.client ?? {},
     pdf,

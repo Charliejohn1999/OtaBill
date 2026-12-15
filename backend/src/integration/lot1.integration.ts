@@ -75,13 +75,15 @@ integration("migrations expose DocumentEvent and the append-only event can be in
   assert.equal(await prisma.documentEvent.count({ where: { devisId: devis.id } }), 1);
 });
 
+// Les devis prennent leur numéro à la création ; les factures à l'émission
+// (voir « MET-03 » dans audit2026.integration.ts).
 integration("transactional counters allocate unique sequential numbers under concurrency", async () => {
   const created = await Promise.all(Array.from({ length: 12 }, () => createWithDocumentNumber({
     prisma,
     userId,
-    prefix: "F",
+    prefix: "D",
     now: new Date("2027-01-02T00:00:00Z"),
-    create: (tx, number) => tx.facture.create({
+    create: (tx, number) => tx.devis.create({
       data: {
         userId,
         clientId,
@@ -94,26 +96,19 @@ integration("transactional counters allocate unique sequential numbers under con
   })));
   const numbers = created.map((doc) => doc.number).sort();
   assert.equal(new Set(numbers).size, 12);
-  assert.deepEqual(numbers, Array.from({ length: 12 }, (_, index) => `F-2027-${String(index + 1).padStart(4, "0")}`));
+  assert.deepEqual(numbers, Array.from({ length: 12 }, (_, index) => `D-2027-${String(index + 1).padStart(4, "0")}`));
 });
 
 integration("concurrent emission renders once, freezes an artifact, and is idempotent afterwards", async () => {
-  const facture = await createWithDocumentNumber({
-    prisma,
-    userId,
-    prefix: "F",
-    now: new Date("2028-01-02T00:00:00Z"),
-    create: (tx, number) => tx.facture.create({
-      data: {
-        userId,
-        clientId,
-        number,
-        amountCts: 25000,
-        status: "DRAFT",
-        issueDate: new Date("2028-01-02T00:00:00Z"),
-        lines: { create: [{ label: "Audit", unit: "hour", quantityMilli: 1000, unitPriceCts: 25000 }] },
-      },
-    }),
+  const facture = await prisma.facture.create({
+    data: {
+      userId,
+      clientId,
+      amountCts: 25000,
+      status: "DRAFT",
+      issueDate: new Date("2028-01-02T00:00:00Z"),
+      lines: { create: [{ label: "Audit", unit: "hour", quantityMilli: 1000, unitPriceCts: 25000 }] },
+    },
   });
 
   let renders = 0;

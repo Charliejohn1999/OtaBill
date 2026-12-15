@@ -15,6 +15,12 @@ export const money = (n, currency) => {
   return `${value} ${CURRENCY_SYMBOLS[code] || code}`;
 };
 
+// Une facture en brouillon n'a pas encore de numéro : il est attribué à
+// l'émission (voir docs/business-rules.md). Les écrans écrivent « Brouillon »
+// à sa place.
+export const DRAFT_NUMBER_LABEL = "Brouillon";
+export const documentNumber = (doc) => (doc?.number ? String(doc.number) : DRAFT_NUMBER_LABEL);
+
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 // Date du jour en heure suisse, dans l'écriture des dates de facture

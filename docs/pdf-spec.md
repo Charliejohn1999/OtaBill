@@ -165,6 +165,11 @@ Le payload PDF consomme :
 - **Client** : name, contact, email, phone, address, postalCode, city, country, siret, vatNumber.
 - **Contrat** : `contractVersion: 2`, `currency` obligatoire.
 - **Document** : number, date, status/kind, amount, payment, legal, clientReference (devis, optionnel), subtitle, showSubtitle, dueDate/due ou validityDays/validityMonths/validityDate.
+  Une facture ou un avoir en brouillon n'a pas encore de numéro (il est
+  attribué à l'émission) : `number` vaut alors « Brouillon », pour le PDF de
+  travail comme pour l'aperçu de l'éditeur, et sa QR-facture d'aperçu est
+  construite avec le numéro factice `F-0000-0000`. Le PDF émis porte le
+  numéro définitif.
 - **Lignes** : label, description, quantity, unitPrice, unit, vatRateCode.
 - **DocumentSettings** : toggles de visibilite, couleur, logo, footer, RIB, mentions.
 - **pdfSettings** par document : overrides locaux supportes.

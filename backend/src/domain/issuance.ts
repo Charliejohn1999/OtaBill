@@ -4,16 +4,57 @@ import { businessDay, formatDay, parseDateOnly } from "./calendar.js";
 import { formatDocumentDate } from "./documentDate.js";
 import { isDueMode, parseDueMode, resolveDue } from "./dueTerms.js";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
+import { isNumberUniqueConstraint, peekNextDocumentNumber, reserveDocumentNumber } from "../utils/documentNumbers.js";
 
 // Émission d'une facture : le moment où elle devient un document légal.
 // Création/autosave et émission sont deux commandes distinctes. Une réservation
 // courte empêche deux rendus concurrents ; un worker mort ne bloque pas la
 // facture définitivement car la réservation expire.
+//
+// C'est aussi le moment où la facture reçoit son numéro (audit de décembre
+// 2026, MET-03). Un brouillon n'en a pas : le numéro est pris au compteur dans
+// la transaction qui fige la facture, donc une émission qui échoue ou un
+// brouillon supprimé ne consomment rien, et la suite des numéros n'a pas de
+// trou. Le PDF doit pourtant porter ce numéro avant la transaction : on le
+// prévoit, on rend le PDF, puis la transaction vérifie que le compteur donne
+// bien ce numéro. Si une autre émission du même compte l'a pris entre-temps,
+// rien n'est écrit et l'émission recommence avec le numéro suivant.
 
 export type IssuanceSource = { facture: any; user: any; settings: any };
 export type RenderPdf = (source: IssuanceSource) => Promise<Buffer>;
 
 const ISSUANCE_RESERVATION_TTL_MS = 2 * 60 * 1000;
+// Nombre de rendus tentés quand des émissions concurrentes du même compte se
+// disputent le numéro suivant. Au-delà, l'appelant reçoit un conflit
+// temporaire et réessaie.
+const MAX_NUMBER_ATTEMPTS = 4;
+
+// File d'attente par compte, dans ce processus : les émissions d'un même
+// compte se suivent au lieu de prévoir toutes le même numéro et de rendre
+// leur PDF pour rien. Ce n'est qu'une politesse : la garantie reste la
+// vérification du numéro dans la transaction, qui tient aussi entre deux
+// processus (API et tâche de fond, ou plusieurs instances).
+const issuanceQueues = new Map<string, Promise<unknown>>();
+
+async function inIssuanceQueue<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  const previous = issuanceQueues.get(userId) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(run);
+  const settled = current.catch(() => undefined);
+  issuanceQueues.set(userId, settled);
+  try {
+    return await current;
+  } finally {
+    if (issuanceQueues.get(userId) === settled) issuanceQueues.delete(userId);
+  }
+}
+
+// Le numéro prévu pour le PDF a été attribué à un autre document.
+class NumberTakenError extends Error {
+  constructor() {
+    super("Le numéro prévu a été attribué à un autre document.");
+    this.name = "NumberTakenError";
+  }
+}
 
 export class IssueValidationError extends Error {
   constructor(public readonly issues: string[]) {
@@ -177,6 +218,117 @@ async function clearReservation(prisma: any, factureId: string, userId: string, 
   });
 }
 
+// Une tentative d'émission, réservation déjà posée : prévoit le numéro, rend
+// le PDF, puis écrit tout dans une transaction qui attribue ce numéro.
+async function issueReserved(
+  prisma: any,
+  userId: string,
+  factureId: string,
+  token: string,
+  renderPdf: RenderPdf,
+  source: "user" | "system",
+) {
+  const draft = await prisma.facture.findFirst({
+    where: { id: factureId, userId, issuanceToken: token },
+    include: factureInclude,
+  });
+  if (!draft) throw new IssueInProgressError();
+  // La facture telle qu'elle sera émise : datée d'aujourd'hui, échéance
+  // recalculée, numéro suivant du compteur. C'est elle qui est contrôlée,
+  // rendue en PDF et figée.
+  const issuedAt = new Date();
+  const dates = issueDatesFor(draft, issuedAt);
+  const prefix = draft.kind === "CREDIT_NOTE" ? "A" : "F";
+  const number = await peekNextDocumentNumber(prisma, userId, prefix, issuedAt);
+  const facture = { ...draft, ...dates, number };
+  assertStatusTransition(
+    facture.kind === "CREDIT_NOTE" ? "avoir" : "facture",
+    facture.status as DocStatusValue,
+    "ISSUED",
+  );
+
+  const [user, settings] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId } }),
+    prisma.documentSettings.findUnique({ where: { userId } }),
+  ]);
+
+  if (user) {
+    const pack = packFor(user.countryCode ?? "CH");
+    const issues = pack.validateForIssue({
+      emitter: { ...user, vatRegime: user.vatRegime },
+      client: facture.client,
+      lines: facture.lines,
+      document: {
+        number: facture.number,
+        kind: facture.kind,
+        amountCts: facture.amountCts,
+        currency: facture.currency,
+      },
+    });
+    if (issues.length > 0) throw new IssueValidationError(issues);
+  }
+
+  const pdf = await renderPdf({ facture, user, settings });
+  const sha256 = createHash("sha256").update(pdf).digest("hex");
+  const snapshot = buildSnapshot(facture, user, settings, issuedAt);
+
+  return prisma.$transaction(async (tx: any) => {
+    const ownedReservation = await tx.facture.findFirst({
+      where: { id: facture.id, userId, issuedAt: null, issuanceToken: token, version: facture.version },
+      select: { id: true },
+    });
+    if (!ownedReservation) {
+      const current = await tx.facture.findFirst({
+        where: { id: facture.id, userId },
+        include: factureInclude,
+      });
+      if (current?.issuedAt) return current;
+      throw new IssueInProgressError();
+    }
+
+    // Attribution réelle du numéro : la ligne du compteur est verrouillée
+    // jusqu'à la fin de la transaction. Si elle ne donne pas le numéro imprimé
+    // sur le PDF, la transaction est annulée et le compteur ne bouge pas.
+    const reserved = await reserveDocumentNumber(tx, userId, prefix, issuedAt);
+    if (reserved !== number) throw new NumberTakenError();
+
+    await tx.factureArtifact.create({
+      data: {
+        factureId: facture.id,
+        pdf: new Uint8Array(pdf),
+        sha256,
+        sizeBytes: pdf.length,
+      },
+    });
+    const updated = await tx.facture.update({
+      where: { id: facture.id, issuedAt: null, issuanceToken: token, version: facture.version },
+      data: {
+        status: "ISSUED",
+        version: { increment: 1 },
+        number,
+        issuedAt,
+        ...dates,
+        snapshot,
+        issuanceToken: null,
+        issuanceStartedAt: null,
+      },
+      include: factureInclude,
+    });
+    await tx.documentEvent.create({
+      data: {
+        userId,
+        docType: "facture",
+        factureId: facture.id,
+        type: "ISSUED",
+        source,
+        dedupeKey: `ISSUED:${facture.id}`,
+        occurredAt: issuedAt,
+      },
+    });
+    return updated;
+  });
+}
+
 // Émet explicitement la facture. Appeler plusieurs fois après succès renvoie le
 // même document sans nouveau rendu ; un appel concurrent reçoit un état 409
 // contrôlé au lieu de créer un second artefact.
@@ -222,94 +374,18 @@ export async function issueFactureIfNeeded(
   }
 
   try {
-    const draft = await prisma.facture.findFirst({
-      where: { id: factureId, userId, issuanceToken: token },
-      include: factureInclude,
-    });
-    if (!draft) throw new IssueInProgressError();
-    // La facture telle qu'elle sera émise : datée d'aujourd'hui, échéance
-    // recalculée. C'est elle qui est contrôlée, rendue en PDF et figée.
-    const issuedAt = new Date();
-    const dates = issueDatesFor(draft, issuedAt);
-    const facture = { ...draft, ...dates };
-    assertStatusTransition(
-      facture.kind === "CREDIT_NOTE" ? "avoir" : "facture",
-      facture.status as DocStatusValue,
-      "ISSUED",
-    );
-
-    const [user, settings] = await Promise.all([
-      prisma.user.findUnique({ where: { id: userId } }),
-      prisma.documentSettings.findUnique({ where: { userId } }),
-    ]);
-
-    if (user) {
-      const pack = packFor(user.countryCode ?? "CH");
-      const issues = pack.validateForIssue({
-        emitter: { ...user, vatRegime: user.vatRegime },
-        client: facture.client,
-        lines: facture.lines,
-        document: {
-          number: facture.number,
-          kind: facture.kind,
-          amountCts: facture.amountCts,
-          currency: facture.currency,
-        },
-      });
-      if (issues.length > 0) throw new IssueValidationError(issues);
-    }
-
-    const pdf = await renderPdf({ facture, user, settings });
-    const sha256 = createHash("sha256").update(pdf).digest("hex");
-    const snapshot = buildSnapshot(facture, user, settings, issuedAt);
-
-    return await prisma.$transaction(async (tx: any) => {
-      const ownedReservation = await tx.facture.findFirst({
-        where: { id: facture.id, userId, issuedAt: null, issuanceToken: token, version: facture.version },
-        select: { id: true },
-      });
-      if (!ownedReservation) {
-        const current = await tx.facture.findFirst({
-          where: { id: facture.id, userId },
-          include: factureInclude,
-        });
-        if (current?.issuedAt) return current;
-        throw new IssueInProgressError();
+    return await inIssuanceQueue(userId, async () => {
+      for (let attempt = 1; attempt <= MAX_NUMBER_ATTEMPTS; attempt += 1) {
+        try {
+          return await issueReserved(prisma, userId, factureId, token, renderPdf, source);
+        } catch (error) {
+          // Numéro pris par une émission concurrente : rien n'a été écrit, on
+          // recommence avec le numéro suivant (nouveau rendu).
+          if (error instanceof NumberTakenError || isNumberUniqueConstraint(error)) continue;
+          throw error;
+        }
       }
-
-      await tx.factureArtifact.create({
-        data: {
-          factureId: facture.id,
-          pdf: new Uint8Array(pdf),
-          sha256,
-          sizeBytes: pdf.length,
-        },
-      });
-      const updated = await tx.facture.update({
-        where: { id: facture.id, issuedAt: null, issuanceToken: token, version: facture.version },
-        data: {
-          status: "ISSUED",
-          version: { increment: 1 },
-          issuedAt,
-          ...dates,
-          snapshot,
-          issuanceToken: null,
-          issuanceStartedAt: null,
-        },
-        include: factureInclude,
-      });
-      await tx.documentEvent.create({
-        data: {
-          userId,
-          docType: "facture",
-          factureId: facture.id,
-          type: "ISSUED",
-          source,
-          dedupeKey: `ISSUED:${facture.id}`,
-          occurredAt: issuedAt,
-        },
-      });
-      return updated;
+      throw new IssueInProgressError();
     });
   } catch (error) {
     try {

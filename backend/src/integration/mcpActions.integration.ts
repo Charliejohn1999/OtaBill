@@ -49,7 +49,7 @@ before(async () => {
   clientNoEmail = (await prisma.client.create({ data: { userId: userA, name: `Sans email ${runId}` } })).id;
   const clientB = await prisma.client.create({ data: { userId: userB, name: `Secret ${runId}`, email: "secret@integration.test" } });
   invoiceB = (await prisma.facture.create({
-    data: { userId: userB, clientId: clientB.id, number: `F-9-${runId}`, status: "DRAFT", amountCts: 1000, currency: "CHF", lines: { create: [{ label: "Secret", quantityMilli: 1000, unitPriceCts: 1000, unit: "flat" }] } },
+    data: { userId: userB, clientId: clientB.id, status: "DRAFT", amountCts: 1000, currency: "CHF", lines: { create: [{ label: "Secret", quantityMilli: 1000, unitPriceCts: 1000, unit: "flat" }] } },
   })).id;
 });
 

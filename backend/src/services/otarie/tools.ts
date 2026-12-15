@@ -498,13 +498,13 @@ const proposeReminder: ToolDefinition = {
     });
     if (!invoice) return fail("Facture introuvable sur ce compte.");
     if (invoice.kind !== "INVOICE" || !["ISSUED", "SENT", "OVERDUE"].includes(invoice.status)) {
-      return fail(`La facture ${invoice.number} est ${statusLabel("facture", invoice.status)} : elle ne se relance pas.`);
+      return fail(`${invoice.number ? `La facture ${invoice.number}` : "Cette facture"} est ${statusLabel("facture", invoice.status)} : elle ne se relance pas.`);
     }
     if (invoiceBalance(invoice).outstandingCts <= 0) return fail("Cette facture ne présente plus de solde à relancer.");
     const proposal: ReminderProposal = {
       kind: "reminder",
       invoiceId: invoice.id,
-      number: invoice.number,
+      number: invoice.number ?? "",
       clientName: invoice.client.name,
       amount: fromCents(invoiceBalance(invoice).outstandingCts),
       currency: invoice.currency,

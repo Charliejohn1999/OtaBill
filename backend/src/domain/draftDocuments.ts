@@ -136,34 +136,32 @@ export async function createDraftInvoice({ prisma, userId, log, now = new Date()
   if (dueMode === "CUSTOM") throw new DraftDocumentError("L'échéance personnalisée se règle dans l'éditeur OtaBill.");
   const due = resolveDue(dueMode, now);
   const title = (input.title?.trim() || quote?.subtitle?.trim()) || null;
-  const facture = await createWithDocumentNumber<{ id: string }>({
-    prisma, userId, prefix: "F", log, now,
-    create: (tx, number) => tx.facture.create({
-      data: {
-        number,
-        // Invariant absolu : un brouillon. L'émission passe par POST /:id/issue.
-        status: "DRAFT",
-        amountCts: totals.totalCts,
-        currency: quote?.currency ?? currency,
-        date: formatDocumentDate(now),
-        issueDate: now,
-        dueMode: due.dueMode,
-        dueDays: due.dueDays,
-        dueDate: due.dueDate,
-        due: due.due,
-        paidAt: null,
-        paymentMethod: null,
-        payment: quote?.payment ?? defaults.payment,
-        legal: quote?.legal ?? defaults.legal,
-        subtitle: title,
-        showSubtitle: Boolean(title),
-        clientId,
-        devisId: quote?.id ?? null,
-        userId,
-        lines: { create: lines },
-      },
-      select: { id: true },
-    }),
+  const facture: { id: string } = await prisma.facture.create({
+    data: {
+      // Brouillon sans numéro : il est attribué à l'émission (MET-03).
+      number: null,
+      // Invariant absolu : un brouillon. L'émission passe par POST /:id/issue.
+      status: "DRAFT",
+      amountCts: totals.totalCts,
+      currency: quote?.currency ?? currency,
+      date: formatDocumentDate(now),
+      issueDate: now,
+      dueMode: due.dueMode,
+      dueDays: due.dueDays,
+      dueDate: due.dueDate,
+      due: due.due,
+      paidAt: null,
+      paymentMethod: null,
+      payment: quote?.payment ?? defaults.payment,
+      legal: quote?.legal ?? defaults.legal,
+      subtitle: title,
+      showSubtitle: Boolean(title),
+      clientId,
+      devisId: quote?.id ?? null,
+      userId,
+      lines: { create: lines },
+    },
+    select: { id: true },
   });
   await recordDocumentEvent(prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
   return facture.id;

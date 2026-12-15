@@ -22,7 +22,7 @@ export async function getDocumentPdfBlob(kind, doc) {
 // Télécharge le PDF d'un document enregistré (rendu serveur unique).
 export async function downloadDocumentPdfRouted(kind, doc) {
   const blob = await getDocumentPdfBlob(kind, doc);
-  triggerDownload(blob, `${doc.number || "document"}.pdf`);
+  triggerDownload(blob, `${doc.number || (kind === "devis" ? "devis" : "facture-brouillon")}.pdf`);
 }
 
 // Aperçu de l'éditeur (état non enregistré) -> Blob PDF, rendu serveur.

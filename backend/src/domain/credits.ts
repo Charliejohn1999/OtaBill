@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { reserveDocumentNumber } from "../utils/documentNumbers.js";
 import { formatDocumentDate } from "./documentDate.js";
 import { FinancialCommandError } from "./payments.js";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
@@ -59,10 +58,11 @@ export async function reserveCreditNote(prisma: any, args: {
       );
     }
 
-    const number = await reserveDocumentNumber(tx, args.userId, "A");
     const credit = await tx.facture.create({
       data: {
-        number,
+        // Comme une facture, l'avoir reçoit son numéro (A-…) à l'émission,
+        // qui suit immédiatement cette réservation (MET-03).
+        number: null,
         kind: "CREDIT_NOTE",
         status: "DRAFT",
         amountCts: args.amountCts,

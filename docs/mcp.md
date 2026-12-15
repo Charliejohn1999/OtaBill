@@ -71,8 +71,9 @@ Les outils `create_*` écrivent dans le compte, avec ces limites :
   que si la décision le nomme explicitement ;
 - le statut `DRAFT` est imposé par le serveur
   (`backend/src/domain/draftDocuments.ts`, mêmes règles que `POST /api/devis`
-  et `POST /api/factures` : TVA du Country Pack, numéro réservé en
-  transaction, montant strictement positif). Aucun outil de l'assistant
+  et `POST /api/factures` : TVA du Country Pack, numéro du devis réservé en
+  transaction, montant strictement positif ; un brouillon de facture n'a pas
+  de numéro, il le reçoit à l'émission). Aucun outil de l'assistant
   n'émet, n'envoie, n'accepte, ne modifie, ne supprime ni n'encaisse :
   l'émission reste un geste de l'utilisateur, dans OtaBill ou dans l'aperçu ;
 - le client, et le devis source d'une facture, doivent appartenir au compte ;

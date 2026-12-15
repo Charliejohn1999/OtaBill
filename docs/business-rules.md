@@ -6,15 +6,37 @@
 
 - **Devis** : `D-{ANNEE}-{NNNN}` — ex : `D-2026-0001`
 - **Facture** : `F-{ANNEE}-{NNNN}` — ex : `F-2026-0042`
+- **Avoir** : `A-{ANNEE}-{NNNN}` — ex : `A-2026-0003`
 
 ### Regles
 
 - Séquence atomique par utilisateur, type et année via `DocumentCounter`
 - Padding sur 4 chiffres (0001 → 9999)
 - Contrainte d'unicite : `(userId, number)` en base
-- Réservation du compteur et création du document dans la même transaction
+- **Un devis** reçoit son numéro à la création (compteur et création dans la
+  même transaction). Un devis supprimé peut donc laisser un trou : un devis
+  n'est pas une pièce comptable.
+- **Une facture ou un avoir reçoit son numéro à l'émission**, jamais avant
+  (audit de décembre 2026, MET-03). Un brouillon n'a pas de numéro : les
+  écrans et son PDF de travail écrivent « Brouillon ». Le numéro est pris au
+  compteur dans la transaction qui fige la facture (`issuance.ts`) : une
+  émission qui échoue ou un brouillon supprimé ne consomment rien. La suite
+  des factures émises n'a donc **pas de trou** et suit l'ordre des dates
+  d'émission.
+- Le PDF porte le numéro avant cette transaction : l'émission le prévoit
+  (`peekNextDocumentNumber`), rend le PDF, puis la transaction vérifie que le
+  compteur donne bien ce numéro. Si une autre émission du même compte l'a pris
+  entre-temps, rien n'est écrit et l'émission recommence avec le suivant
+  (quatre rendus au plus, puis conflit temporaire 409). Dans un même
+  processus, les émissions d'un compte se suivent en file d'attente.
+- Invariant en base (`Facture_number_issued_check`) : pas de numéro sans
+  `issuedAt`, pas d'`issuedAt` sans numéro.
+- La migration `20261215140000_invoice_number_at_issue` a retiré leur numéro
+  provisoire aux brouillons existants et recalé les compteurs F et A sur le
+  dernier numéro réellement émis. Les trous d'avant cette date restent (un
+  numéro émis ne change jamais).
 - Amorçage sûr depuis le plus grand numéro historique ; cinq retries défensifs
-  restent présents pour une collision externe au compteur
+  restent présents pour une collision externe au compteur (devis)
 - L'année d'un numéro est celle de la Suisse (`businessYear`) : un document
   créé le 1er janvier à 0 h 30, heure suisse, porte la nouvelle année.
 - Code : `backend/src/utils/documentNumbers.ts`
@@ -99,9 +121,9 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 
 - Une création, une conversion ou un autosave produit **toujours `DRAFT`**.
 - Modifier le champ `status` ne peut jamais émettre une facture.
-- L'émission explicite date la facture du jour et recalcule son échéance,
-  valide le document, réserve l'opération, rend un seul PDF, stocke l'artefact
-  et un snapshot versionné, puis pose `issuedAt`. Une échéance personnalisée
+- L'émission explicite date la facture du jour, recalcule son échéance et lui
+  attribue son numéro, valide le document, réserve l'opération, rend un seul
+  PDF, stocke l'artefact et un snapshot versionné, puis pose `issuedAt`. Une échéance personnalisée
   absente ou antérieure au jour d'émission bloque l'émission (422).
 - Deux émissions concurrentes ne rendent pas deux PDF : la seconde reçoit un
   conflit temporaire contrôlé ; tout appel après succès réutilise l'artefact.
@@ -134,8 +156,8 @@ brouillon --[POST /api/factures/:id/issue]--> émise
 - `POST /api/factures/:id/avoir` exige un `Idempotency-Key` stable par
   intention.
 - Un avoir ne peut viser qu'une facture émise et porte un montant négatif dans
-  la même devise. Il est d'abord réservé en brouillon puis émis par le pipeline
-  légal commun.
+  la même devise. Il est d'abord réservé en brouillon (sans numéro) puis émis
+  par le pipeline légal commun, qui lui attribue son numéro `A-…`.
 - La réservation verrouille la facture originale et somme **tous** les avoirs
   déjà réservés dans une transaction sérialisable. Deux commandes concurrentes
   ne peuvent donc jamais dépasser le montant original.

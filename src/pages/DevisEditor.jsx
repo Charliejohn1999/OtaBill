@@ -478,7 +478,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 )}
               >
                 {invoice
-                  ? <>son contenu est figé. Il est facturé par {invoice.number}.</>
+                  ? <>son contenu est figé. {invoice.number ? `Il est facturé par ${invoice.number}.` : "Sa facture est en brouillon."}</>
                   : <>son contenu est figé. Prochaine étape : créer la facture, pré-remplie avec ses lignes.</>}
               </EditorNotice>
             )}

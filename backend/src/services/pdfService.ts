@@ -14,6 +14,11 @@ import { DEFAULT_VALIDITY_MODE, parseValidityMode, quoteValidityDay, resolveVali
 import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
 import { safeLogoDataUri } from "../domain/pdfAssets.js";
 import { PdfPreviewCache } from "./pdfPreviewCache.js";
+import { DRAFT_NUMBER_LABEL } from "../utils/documentNumbers.js";
+
+// Numéro factice qui alimente la QR-facture d'un aperçu ou d'un brouillon,
+// tant que la facture n'a pas reçu son numéro.
+const PREVIEW_INVOICE_NUMBER = "F-0000-0000";
 
 export type DocType = "devis" | "facture";
 
@@ -426,7 +431,7 @@ export async function generateDocumentPdf(
   let document: Record<string, unknown>;
   let client: ClientInput;
   let docPdfSettings: Record<string, any> = {};
-  let loadedFacture: { number: string; kind: string; amountCts: number; client: any } | null = null;
+  let loadedFacture: { number: string | null; kind: string; amountCts: number; client: any } | null = null;
   let documentCurrency: DocumentCurrency;
   let rawVatLines: VatLine[] = [];
 
@@ -466,7 +471,9 @@ export async function generateDocumentPdf(
     documentCurrency = resolveDocumentCurrency(facture.currency, (user as any)?.defaultCurrency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (facture.pdfSettings as Record<string, any>) ?? {};
     document = {
-      number: facture.number,
+      // Un brouillon n'a pas encore de numéro (attribué à l'émission) : son
+      // PDF de travail le dit à cet endroit.
+      number: facture.number ?? DRAFT_NUMBER_LABEL,
       kind: facture.kind,
       date: documentDay(facture.date, facture.issueDate ?? facture.createdAt),
       amount: fromCents(facture.amountCts),
@@ -490,7 +497,7 @@ export async function generateDocumentPdf(
     ? packFor((user as any).countryCode ?? "CH").paymentSection({
         emitter: user as any,
         client: loadedFacture.client,
-        document: { number: loadedFacture.number, amountCts: loadedFacture.amountCts, currency: documentCurrency },
+        document: { number: loadedFacture.number || PREVIEW_INVOICE_NUMBER, amountCts: loadedFacture.amountCts, currency: documentCurrency },
       })
     : null;
 
@@ -520,7 +527,8 @@ export async function generateDocumentPdf(
   });
 
   const buffer = await renderPayload(payload);
-  return { buffer, filename: `${document.number ?? docType}.pdf` };
+  const fileBase = loadedFacture && !loadedFacture.number ? "facture-brouillon" : document.number || docType;
+  return { buffer, filename: `${fileBase}.pdf` };
 }
 
 /**
@@ -538,7 +546,7 @@ export async function generateDocumentPdfPreview(
   const documentCurrency = resolveDocumentCurrency(input.currency, (user as any)?.defaultCurrency, previewPack.currency);
 
   const document: Record<string, unknown> = {
-    number: input.number ?? "",
+    number: input.number?.trim() || (docType === "facture" ? DRAFT_NUMBER_LABEL : ""),
     date: documentDay(input.date, new Date()),
     amount: input.amount ?? 0,
     payment: input.payment ?? null,
@@ -579,7 +587,7 @@ export async function generateDocumentPdfPreview(
     ? packFor((user as any).countryCode ?? "CH").paymentSection({
         emitter: user as any,
         client: (input.client as any) ?? null,
-        document: { number: input.number || "F-0000-0000", amountCts: previewAmountCts, currency: documentCurrency },
+        document: { number: input.number || PREVIEW_INVOICE_NUMBER, amountCts: previewAmountCts, currency: documentCurrency },
       })
     : null;
 

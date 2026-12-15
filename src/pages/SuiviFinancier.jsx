@@ -7,6 +7,7 @@ import { StatusBadge } from "../components/ListFoundations";
 import { PaymentModal } from "../modals/PaymentModal";
 import { DocPreview } from "../modals/DocPreview";
 import { documentTitle } from "../utils/documentTitle";
+import { documentNumber } from "../utils";
 import {
   formatMoney,
   toMoneyNumber,
@@ -178,7 +179,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
       draggable={draggable}
       role="button"
       tabIndex={0}
-      aria-label={`${docType === "devis" ? "Devis" : "Facture"} ${safeText(doc.number)}, ouvrir l'aperçu`}
+      aria-label={`${docType === "devis" ? "Devis" : "Facture"} ${documentNumber(doc)}, ouvrir l'aperçu`}
       onDragStart={(e) => onDragStart(e, doc, colKey)}
       onDragEnd={onDragEnd}
       onClick={() => onOpen(doc)}
@@ -192,7 +193,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
       <div className="kb__card-top">
         <div className="kb__av" style={{ background: accent }}>{getInitials(name)}</div>
         <div className="kb__card-id">
-          <span className="kb__card-num">{safeText(doc.number)}</span>
+          <span className="kb__card-num">{documentNumber(doc)}</span>
           <span className="kb__card-client">{name}</span>
         </div>
         <span className="kb__card-amt">{formatMoney(doc.amount, doc.currency)}</span>

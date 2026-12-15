@@ -189,7 +189,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       setLastSaved(new Date());
       setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
 
-      if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
+      if (navigate) { toast(existing ? "Facture mise à jour" : "Brouillon de facture enregistré"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
@@ -488,7 +488,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Numéro</label>
                     <div className="px-3 py-2 rounded-xl text-sm font-mono" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {existing?.number || "Attribué automatiquement"}
+                      {existing?.number || "Attribué à l'émission"}
                     </div>
                   </div>
                   <div>
@@ -683,7 +683,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
         </DialogShell>
       )}
       {paying && existing && <PaymentModal invoice={existing} onSave={handlePayment} onCancel={() => setPaying(false)} />}
-      {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
+      {confirm && <ConfirmModal title="Supprimer la facture" message={existing?.number ? `Supprimer "${existing.number}" ?` : "Supprimer ce brouillon de facture ?"} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       {sendDoc && (

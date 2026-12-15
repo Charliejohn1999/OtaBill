@@ -56,12 +56,13 @@ before(async () => {
     prisma.client.create({ data: { userId: userA, name: `Atelier Alpha ${runId}`, email: "alpha@integration.test" } }),
     prisma.client.create({ data: { userId: userB, name: `Bureau Secret ${runId}`, email: "secret@integration.test" } }),
   ]);
-  // Une facture naît en brouillon : ses lignes sont inaltérables une fois émise.
+  // Une facture naît en brouillon, sans numéro : il arrive avec l'émission,
+  // et ses lignes sont inaltérables une fois émise.
   const issue = async (userId: string, clientId: string, number: string, amountCts: number, label: string, dueDate?: Date) => {
     const draft = await prisma.facture.create({
-      data: { userId, clientId, number, status: "DRAFT", amountCts, currency: "CHF", lines: { create: [{ label, quantityMilli: 1000, unitPriceCts: amountCts, unit: "flat" }] } },
+      data: { userId, clientId, status: "DRAFT", amountCts, currency: "CHF", lines: { create: [{ label, quantityMilli: 1000, unitPriceCts: amountCts, unit: "flat" }] } },
     });
-    await prisma.facture.update({ where: { id: draft.id }, data: { status: "SENT", issuedAt: new Date(), ...(dueDate ? { dueDate } : {}) } });
+    await prisma.facture.update({ where: { id: draft.id }, data: { status: "SENT", number, issuedAt: new Date(), ...(dueDate ? { dueDate } : {}) } });
     return draft.id;
   };
   clientAId = clientA.id;

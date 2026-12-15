@@ -7,6 +7,7 @@ import { AttachmentsPanel } from "../components/AttachmentsPanel";
 import { getDocumentPdfBlob } from "../utils/pdfRender";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 import { formatMoney } from "../utils/dashboardStats";
+import { documentNumber } from "../utils";
 
 const DP_CSS = `
 .dp__meta{display:flex; align-items:center; gap:12px; margin:-4px 0 14px; flex-wrap:wrap}
@@ -52,7 +53,7 @@ export function DocPreview({ kind, doc, client, go, onClose, onUploadAttachment,
     if (!blobUrl) return;
     const a = document.createElement("a");
     a.href = blobUrl;
-    a.download = `${doc.number || "document"}.pdf`;
+    a.download = `${doc.number || (isDevis ? "devis" : "facture-brouillon")}.pdf`;
     a.click();
   };
 
@@ -61,7 +62,7 @@ export function DocPreview({ kind, doc, client, go, onClose, onUploadAttachment,
       open
       onClose={onClose}
       title={`Aperçu ${isDevis ? "du devis" : "de la facture"}`}
-      description={doc.number}
+      description={documentNumber(doc)}
       width={960}
       footer={
         <>
@@ -74,7 +75,7 @@ export function DocPreview({ kind, doc, client, go, onClose, onUploadAttachment,
       }
     >
       <div className="dp__meta">
-        <span className="dp__meta-num">{doc.number}</span>
+        <span className="dp__meta-num">{documentNumber(doc)}</span>
         <StatusBadge status={status} />
         <span className="dp__meta-client">{client?.name || "—"}</span>
         <span className="dp__meta-amt">{formatMoney(doc.amount, doc.currency)}</span>

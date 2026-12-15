@@ -182,5 +182,12 @@ describe("document editors render", () => {
     );
     expect(invoiced).toContain("Voir la facture");
     expect(invoiced).toMatch(/facturé par (<!-- -->)?F-2026-0001/);
+
+    // Tant que la facture est un brouillon, elle n'a pas de numéro à citer.
+    const drafted = renderToString(
+      <DevisEditor go={vi.fn()} toast={vi.fn()} id="devis-1" clients={clients} devis={[accepted]} factures={[{ ...invoice, number: "", status: "brouillon", issuedAt: null, fromDevis: "devis-1" }]} onSave={vi.fn()} />,
+    );
+    expect(drafted).toContain("Sa facture est en brouillon.");
+    expect(drafted).not.toContain("facturé par");
   });
 });

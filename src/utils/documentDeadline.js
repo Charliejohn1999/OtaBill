@@ -78,7 +78,7 @@ function devisDeadline(devis, factures, today) {
   if (status === "accepté") {
     const invoice = factures.find((f) => f.fromDevis === devis.id);
     return invoice
-      ? { label: `Facturé ${invoice.number}`, tone: "success" }
+      ? { label: invoice.number ? `Facturé ${invoice.number}` : "Facture en brouillon", tone: invoice.number ? "success" : "warning" }
       : { label: "À facturer", tone: "warning" };
   }
   if (status === "refusé" || status === "annulé") return { label: "—", tone: "muted" };

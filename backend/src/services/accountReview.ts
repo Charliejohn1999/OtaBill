@@ -130,7 +130,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
       outstandingCts += balance.outstandingCts;
       if (late > 0) {
         overdueCts += balance.outstandingCts;
-        oldestUnpaid.push({ id: invoice.id, number: invoice.number, client: invoice.client.name, amountCts: balance.outstandingCts, daysLate: late });
+        oldestUnpaid.push({ id: invoice.id, number: invoice.number ?? "", client: invoice.client.name, amountCts: balance.outstandingCts, daysLate: late });
       }
     }
   }

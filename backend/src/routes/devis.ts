@@ -527,49 +527,44 @@ export function makeDevisRoutes(
         // Une facture est datée du jour où elle est créée, comme dans
         // l'éditeur, jamais de la date du devis source.
         const factureIssueDate = new Date();
-        const facture = await createWithDocumentNumber({
-          prisma: app.prisma,
-          userId,
-          prefix: "F",
-          log: request.log,
-          create: (tx, number) => tx.facture.create({
-            data: {
-              number,
-              status: "DRAFT",
-              amountCts: d.amountCts,
-              currency: d.currency,
-              date: formatDocumentDate(factureIssueDate),
-              issueDate: factureIssueDate,
-              // Échéance par défaut, comme dans l'éditeur ; recalculée à l'émission.
-              ...convertedDue(factureIssueDate),
-              payment: d.payment,
-              legal: d.legal,
-              subtitle: d.subtitle ?? null,
-              showSubtitle: d.showSubtitle ?? false,
-              clientId: d.clientId,
-              devisId: d.id,
-              userId,
-              pdfSettings: (d.pdfSettings as any) ?? null,
-              lines: d.lines?.length
-                ? {
-                    create: d.lines.map((l) => ({
-                      label: l.label,
-                      description: l.description,
-                      quantityMilli: l.quantityMilli,
-                      unitPriceCts: l.unitPriceCts,
-                      unit: l.unit,
-                      vatRateCode: l.vatRateCode,
-                      vatRatePpm: l.vatRatePpm,
-                    })),
-                  }
-                : undefined,
-            },
-            include: {
-              client: true,
-              lines: { orderBy: { id: "asc" as const } },
-              devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
-            },
-          }),
+        const facture = await app.prisma.facture.create({
+          data: {
+            // Brouillon sans numéro : il est attribué à l'émission (MET-03).
+            number: null,
+            status: "DRAFT",
+            amountCts: d.amountCts,
+            currency: d.currency,
+            date: formatDocumentDate(factureIssueDate),
+            issueDate: factureIssueDate,
+            // Échéance par défaut, comme dans l'éditeur ; recalculée à l'émission.
+            ...convertedDue(factureIssueDate),
+            payment: d.payment,
+            legal: d.legal,
+            subtitle: d.subtitle ?? null,
+            showSubtitle: d.showSubtitle ?? false,
+            clientId: d.clientId,
+            devisId: d.id,
+            userId,
+            pdfSettings: (d.pdfSettings as any) ?? null,
+            lines: d.lines?.length
+              ? {
+                  create: d.lines.map((l) => ({
+                    label: l.label,
+                    description: l.description,
+                    quantityMilli: l.quantityMilli,
+                    unitPriceCts: l.unitPriceCts,
+                    unit: l.unit,
+                    vatRateCode: l.vatRateCode,
+                    vatRatePpm: l.vatRatePpm,
+                  })),
+                }
+              : undefined,
+          },
+          include: {
+            client: true,
+            lines: { orderBy: { id: "asc" as const } },
+            devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
+          },
         });
 
         await recordDocumentEvent(app.prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
@@ -587,13 +582,11 @@ export function makeDevisRoutes(
           devisId: d.id,
           devisNumber: d.number,
           success: false,
-          error: error instanceof DocumentNumberCollisionError
-            ? "Impossible de créer la facture. Un numéro existe déjà, réessaie."
-            // Conversion concurrente du même devis : la contrainte unique
-            // `devisId` garantit une seule facture.
-            : uniqueConstraintFields(error).includes("devisId")
-              ? "Ce devis est déjà lié à une facture"
-              : error.message || "Erreur inconnue",
+          // Conversion concurrente du même devis : la contrainte unique
+          // `devisId` garantit une seule facture.
+          error: uniqueConstraintFields(error).includes("devisId")
+            ? "Ce devis est déjà lié à une facture"
+            : error.message || "Erreur inconnue",
         });
       }
     }

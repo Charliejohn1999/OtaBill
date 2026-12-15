@@ -10,7 +10,8 @@ import { loginThrottleKey } from "../services/loginThrottle.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
 import { derivePublicToken } from "../domain/publicToken.js";
-import { addDays, businessDay, endOfBusinessDay, formatDay } from "../domain/calendar.js";
+import { addDays, businessDay, businessYear, endOfBusinessDay, formatDay } from "../domain/calendar.js";
+import { issueFactureIfNeeded } from "../domain/issuance.js";
 import { formatDocumentDate } from "../domain/documentDate.js";
 import { overdueInvoiceWhere } from "../domain/followUp.js";
 import { evaluateReminder } from "../domain/reminderPolicy.js";
@@ -598,4 +599,145 @@ test("MET-15 a document created on 1 January at 00:30 Swiss time takes the new y
   assert.match(number, /^D-2031-/);
   const sameYear = await prisma.$transaction((tx) => reserveDocumentNumber(tx as any, userId, "D", new Date("2030-12-31T22:30:00.000Z")));
   assert.match(sameYear, /^D-2030-/);
+});
+
+// MET-03 : le numéro d'une facture était réservé dès le brouillon. Deux
+// brouillons recevaient 0001 et 0002 ; le premier supprimé, le 0001 n'existait
+// jamais. Le numéro est maintenant attribué à l'émission, dans la transaction
+// qui fige la facture : la suite n'a pas de trou et suit l'ordre d'émission.
+test("MET-03 invoice numbers are given at issuance, in issue order, with no gap", { skip: !enabled }, async (t) => {
+  // Compte neuf : la suite des numéros part de 0001.
+  const session = randomBytes(32).toString("base64url");
+  const tenant = await prisma.user.create({ data: {
+    email: `met03-${runId}@example.test`, passwordHash: "unused", emailVerified: true,
+    name: "Numéros", initials: "NU", company: "Numéros SA", address: "Rue du Test 1", postalCode: "1000",
+    city: "Lausanne", country: "CH", countryCode: "CH", vatRegime: "FRANCHISE", defaultCurrency: "CHF",
+    iban: "CH9300762011623852957",
+  } });
+  t.after(() => deleteIntegrationTenants(prisma, [tenant.id]));
+  const customer = await prisma.client.create({ data: { userId: tenant.id, name: "Client numéros", addressLine1: "Rue du Test 2", postalCode: "1200", city: "Genève", country: "CH" } });
+  await prisma.session.create({ data: { userId: tenant.id, tokenHash: hashSessionToken(session), expiresAt: new Date(Date.now() + 3_600_000) } });
+  const call = (options: any) => app.inject({ ...options, headers: { cookie: `otabill_session=${session}`, ...options.headers } });
+  const draft = async () => {
+    const created = await call({ method: "POST", url: "/api/factures", payload: {
+      status: "brouillon", amount: 0, clientId: customer.id, dueMode: "NET_30",
+      lines: [{ label: "Prestation", quantity: 1, unitPrice: 500 }],
+    } });
+    assert.equal(created.statusCode, 201, created.body);
+    return created.json();
+  };
+  const issue = (id: string) => call({ method: "POST", url: `/api/factures/${id}/issue` });
+  const year = businessYear(new Date());
+  const numbered = (value: number) => `F-${year}-${String(value).padStart(4, "0")}`;
+
+  let pdfOutage = false;
+  const payloads: any[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: string, options: RequestInit) => {
+    if (pdfOutage) return new Response("panne", { status: 500 });
+    payloads.push(JSON.parse(String(options.body)));
+    return new Response("%PDF-1.7 test");
+  });
+
+  // Le parcours de l'audit : deux brouillons, le premier supprimé, un troisième.
+  const first = await draft();
+  const second = await draft();
+  assert.equal(first.number, null);
+  assert.equal(second.number, null);
+  assert.equal(await prisma.documentCounter.count({ where: { userId: tenant.id, documentType: "F" } }), 0);
+  assert.equal((await call({ method: "DELETE", url: `/api/factures/${first.id}` })).statusCode, 204);
+  const third = await draft();
+  assert.equal(third.number, null);
+
+  // Le PDF de travail d'un brouillon dit « Brouillon » à la place du numéro.
+  const working = await call({ method: "GET", url: `/api/factures/${third.id}/pdf` });
+  assert.equal(working.statusCode, 200, working.body);
+  assert.equal(payloads.at(-1).document.number, "Brouillon");
+  assert.match(String(working.headers["content-disposition"]), /facture-brouillon\.pdf/);
+
+  // La base elle-même refuse un numéro sur un brouillon.
+  await assert.rejects(prisma.facture.update({ where: { id: third.id }, data: { number: numbered(99) } }));
+
+  // Le numéro suit l'ordre d'émission, pas l'ordre de création, et le
+  // brouillon supprimé n'a rien consommé.
+  const issuedThird = await issue(third.id);
+  assert.equal(issuedThird.statusCode, 200, issuedThird.body);
+  assert.equal(issuedThird.json().number, numbered(1));
+  // Le PDF figé et la photographie légale portent ce même numéro.
+  assert.equal(payloads.at(-1).document.number, numbered(1));
+  const storedThird = await prisma.facture.findUniqueOrThrow({ where: { id: third.id } });
+  assert.equal((storedThird.snapshot as { number: string }).number, numbered(1));
+  const issuedSecond = await issue(second.id);
+  assert.equal(issuedSecond.json().number, numbered(2));
+  // Rejouer l'émission ne change pas le numéro et n'en consomme pas.
+  assert.equal((await issue(second.id)).json().number, numbered(2));
+
+  // Une émission qui échoue ne consomme pas de numéro : panne du service PDF,
+  // puis facture non conforme (client sans adresse).
+  const unlucky = await draft();
+  pdfOutage = true;
+  assert.equal((await issue(unlucky.id)).statusCode, 502);
+  pdfOutage = false;
+  const incomplete = await prisma.client.create({ data: { userId: tenant.id, name: "Client sans adresse" } });
+  const invalid = await call({ method: "POST", url: "/api/factures", payload: {
+    status: "brouillon", amount: 0, clientId: incomplete.id, lines: [{ label: "Prestation", quantity: 1, unitPrice: 100 }],
+  } });
+  assert.equal((await issue(invalid.json().id)).statusCode, 422);
+  const counter = await prisma.documentCounter.findUniqueOrThrow({ where: { userId_documentType_year: { userId: tenant.id, documentType: "F", year } } });
+  assert.equal(counter.lastValue, 2);
+  for (const id of [unlucky.id, invalid.json().id]) {
+    const kept = await prisma.facture.findUniqueOrThrow({ where: { id } });
+    assert.equal(kept.number, null);
+    assert.equal(kept.status, "DRAFT");
+  }
+  assert.equal((await issue(unlucky.id)).json().number, numbered(3));
+
+  // Huit émissions simultanées : huit numéros qui se suivent, aucun doublon.
+  const batch = await Promise.all(Array.from({ length: 8 }, () => draft()));
+  const issuedBatch = await Promise.all(batch.map((doc) => issue(doc.id)));
+  assert.deepEqual(issuedBatch.map((response) => response.statusCode), Array(8).fill(200));
+  assert.deepEqual(
+    issuedBatch.map((response) => response.json().number).sort(),
+    Array.from({ length: 8 }, (_, index) => numbered(4 + index)),
+  );
+
+  // Deux processus (ici deux transactions hors file d'attente) qui visent le
+  // même numéro : un seul l'obtient, l'autre recommence avec le suivant.
+  const [raceA, raceB] = [await draft(), await draft()];
+  let renders = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const slow = issueFactureIfNeeded(prisma, tenant.id, raceA.id, async () => {
+    renders += 1;
+    if (renders === 1) await gate; // le premier rendu attend que l'autre processus émette
+    return Buffer.from("%PDF-race");
+  });
+  while (renders === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+  // L'« autre processus » : même numéro prévu, il passe en premier.
+  const fast = await prisma.$transaction(async (tx) => {
+    const number = await reserveDocumentNumber(tx as any, tenant.id, "F");
+    return tx.facture.update({ where: { id: raceB.id }, data: { number, status: "ISSUED", issuedAt: new Date() } });
+  });
+  assert.equal(fast.number, numbered(12));
+  release();
+  const retried = await slow;
+  assert.equal(retried.number, numbered(13));
+  assert.equal(renders, 2, "le PDF a été rendu une seconde fois avec le numéro suivant");
+  assert.equal((retried.snapshot as { number: string }).number, numbered(13));
+
+  // Un avoir reçoit lui aussi son numéro (A-…) à l'émission ; la suite des
+  // factures n'en est pas affectée.
+  const credit = await call({ method: "POST", url: `/api/factures/${third.id}/avoir`, headers: { "idempotency-key": `met03-${runId}` }, payload: {} });
+  assert.equal(credit.statusCode, 201, credit.body);
+  assert.equal(credit.json().avoir.number, `A-${year}-0001`);
+
+  // Bilan : treize factures émises, numérotées de 1 à 13 sans trou, dans
+  // l'ordre de leur émission ; aucun brouillon ne porte de numéro.
+  const issued = await prisma.facture.findMany({
+    where: { userId: tenant.id, kind: "INVOICE", issuedAt: { not: null } }, orderBy: { number: "asc" }, select: { number: true, issuedAt: true },
+  });
+  assert.deepEqual(issued.map((row) => row.number), Array.from({ length: 13 }, (_, index) => numbered(1 + index)));
+  for (let index = 1; index < issued.length; index += 1) {
+    assert.ok(issued[index].issuedAt! >= issued[index - 1].issuedAt!, `${issued[index].number} émise avant ${issued[index - 1].number}`);
+  }
+  assert.equal(await prisma.facture.count({ where: { userId: tenant.id, issuedAt: null, number: { not: null } } }), 0);
 });

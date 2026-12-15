@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { money } from "./index";
+import { documentNumber, money } from "./index";
 
 // Le séparateur de milliers fr-FR dépend de la version ICU (espace fine
 // insécable ou insécable) : on compare au même formateur que le helper.
@@ -29,5 +29,15 @@ describe("money", () => {
   it("assainit les montants non numériques", () => {
     expect(money(NaN, "CHF")).toBe("0 CHF");
     expect(money(undefined, "CHF")).toBe("0 CHF");
+  });
+});
+
+// Le numéro d'une facture est attribué à l'émission : un brouillon n'en a pas.
+describe("documentNumber", () => {
+  it("écrit « Brouillon » tant que la facture n'a pas de numéro", () => {
+    expect(documentNumber({ number: "F-2026-0007" })).toBe("F-2026-0007");
+    expect(documentNumber({ number: "" })).toBe("Brouillon");
+    expect(documentNumber({ number: null })).toBe("Brouillon");
+    expect(documentNumber(undefined)).toBe("Brouillon");
   });
 });
