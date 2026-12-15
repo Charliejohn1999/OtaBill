@@ -6,6 +6,7 @@ import { config } from "../../config.js";
 import { createDraftInvoice, createDraftQuote, DRAFT_DUE_MODES, DraftDocumentError, updateDraftDocument } from "../../domain/draftDocuments.js";
 import { IssueInProgressError, IssueValidationError, issueFactureIfNeeded } from "../../domain/issuance.js";
 import { SendDocumentError } from "../../domain/sendDocument.js";
+import { notifyAssistantAction } from "../../domain/assistantActionEmails.js";
 import { deliverInvoiceEmail, deliverQuoteEmail, InvoiceArtifactMissingError } from "../documentDelivery.js";
 import { createMailer, type Mailer } from "../mailer.js";
 import { generateDocumentPdf, PDF_DATA_REJECTED_MESSAGE, PdfDataRejectedError, PdfServiceError } from "../pdfService.js";
@@ -44,6 +45,8 @@ export type McpToolContext = {
   scopes?: readonly OAuthScope[];
   // Identité de la connexion : lie les tickets d'action à leur émetteur.
   grantId?: string;
+  // Nom que l'application connectée a déclaré (affiché, jamais vérifié).
+  clientName?: string;
   // Le client a déclaré savoir afficher les aperçus (MCP Apps).
   appsUi?: boolean;
   // Remplaçables dans les tests.
@@ -165,6 +168,13 @@ export function checkActionTicket(ctx: McpToolContext, ticket: string, type: str
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+// Fiche créée par un assistant connecté et pas encore vérifiée par
+// l'utilisateur dans OtaBill (audit de décembre 2026, IA-01).
+export const clientNeedsReview = (client: { assistantCreatedAt?: Date | null; assistantReviewedAt?: Date | null } | null | undefined) =>
+  Boolean(client?.assistantCreatedAt && !client.assistantReviewedAt);
+const clientUrl = (frontendUrl: string, id: string) => `${baseUrl(frontendUrl)}/clients/${encodeURIComponent(id)}`;
+const REVIEW_FIRST = (url: string) => `Ce client a été créé par l'assistant et sa fiche n'a pas encore été vérifiée. Ouvre-la dans OtaBill, vérifie son adresse e-mail et confirme la fiche, puis recharge l'aperçu : ${url}`;
+
 const maskEmail = (email: string | null | undefined) => {
   const [local, domain] = (email ?? "").trim().split("@");
   return local && domain ? `${local.slice(0, 1)}•••@${domain}` : null;
@@ -184,11 +194,14 @@ async function viewMeta(view: DocumentView, ctx: McpToolContext) {
   }
   if (!canEdit && !actions.length) return undefined;
   let recipient: string | null = null;
+  let review: { clientUrl: string } | null = null;
   if (actions.length) {
+    const client = { select: { id: true, email: true, assistantCreatedAt: true, assistantReviewedAt: true } };
     const owner = view.type === "quote"
-      ? await ctx.prisma.devis.findFirst({ where: { id: view.id, userId: ctx.userId }, select: { client: { select: { email: true } } } })
-      : await ctx.prisma.facture.findFirst({ where: { id: view.id, userId: ctx.userId }, select: { client: { select: { email: true } } } });
+      ? await ctx.prisma.devis.findFirst({ where: { id: view.id, userId: ctx.userId }, select: { client } })
+      : await ctx.prisma.facture.findFirst({ where: { id: view.id, userId: ctx.userId }, select: { client } });
     recipient = maskEmail(owner?.client.email);
+    if (owner && clientNeedsReview(owner.client)) review = { clientUrl: clientUrl(ctx.frontendUrl, owner.client.id) };
   }
   return {
     otabill: {
@@ -196,6 +209,9 @@ async function viewMeta(view: DocumentView, ctx: McpToolContext) {
       actions,
       // Adresse masquée : la vue confirme le destinataire sans l'exposer.
       recipient,
+      // Fiche créée par un assistant, pas encore vérifiée : la vue renvoie
+      // vers OtaBill au lieu de proposer l'envoi.
+      ...(review ? { review: true, clientUrl: review.clientUrl } : {}),
       ...(actions.length ? { ticket: mintActionTicket(ctx, view.type, view.id, view.version) } : {}),
     },
   };
@@ -299,11 +315,15 @@ const createClient: McpOwnTool = {
         city: input.city || null,
         country: storedCountry(input.country),
         vatNumber: input.vatNumber || null,
+        // À vérifier par l'utilisateur dans OtaBill avant tout envoi depuis
+        // une connexion (IA-01).
+        assistantCreatedAt: ctx.now,
+        assistantName: (ctx.clientName ?? "").replace(/\s+/g, " ").trim().slice(0, 80) || null,
       },
       select: { id: true, name: true, city: true, country: true },
     });
-    const url = `${baseUrl(ctx.frontendUrl)}/clients/${encodeURIComponent(client.id)}`;
-    return { content: `Client « ${client.name} » créé, identifiant ${client.id}. Fiche à compléter ou corriger dans OtaBill : ${url}` };
+    const url = clientUrl(ctx.frontendUrl, client.id);
+    return { content: `Client « ${client.name} » créé, identifiant ${client.id}. L'utilisateur doit vérifier cette fiche dans OtaBill (adresse e-mail comprise) avant qu'un document puisse lui être envoyé depuis l'aperçu : ${url}` };
   },
 };
 
@@ -462,6 +482,7 @@ const confirmDocument: McpOwnTool = {
         if (before.state !== "DRAFT") return fail("Ce devis a déjà été envoyé. Les renvois se font dans OtaBill.");
         const devis = await ctx.prisma.devis.findFirst({ where: { id, userId: ctx.userId }, include: { client: true } });
         if (!devis) return fail("Document introuvable sur ce compte.");
+        if (clientNeedsReview(devis.client)) return fail(REVIEW_FIRST(clientUrl(ctx.frontendUrl, devis.client.id)));
         const renderPdf = ctx.renderQuotePdf ?? (async (prisma: any, userId: string, devisId: string) =>
           (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
         const { record, sent } = await deliverQuoteEmail({ prisma: ctx.prisma, mailer, renderPdf }, ctx.userId, devis, idempotencyKey);
@@ -471,11 +492,18 @@ const confirmDocument: McpOwnTool = {
         if (before.state !== "ISSUED") return fail("Seule une facture émise et pas encore envoyée peut être envoyée ici.");
         const facture = await ctx.prisma.facture.findFirst({ where: { id, userId: ctx.userId }, include: { client: true } });
         if (!facture) return fail("Document introuvable sur ce compte.");
+        if (clientNeedsReview(facture.client)) return fail(REVIEW_FIRST(clientUrl(ctx.frontendUrl, facture.client.id)));
         const { record, sent } = await deliverInvoiceEmail({ prisma: ctx.prisma, mailer }, ctx.userId, facture, idempotencyKey);
         if (!sent) return fail(undelivered(record, "La facture reste émise, non envoyée."));
         done = `Facture ${before.number} envoyée au client par l'utilisateur depuis l'aperçu.`;
       }
     }
+    // Le titulaire du compte est prévenu dans sa boîte, hors de l'hôte : si
+    // ce geste n'est pas le sien, il l'apprend tout de suite (IA-01).
+    await notifyAssistantAction(
+      { prisma: ctx.prisma, mailer: ctx.mailer ?? createMailer(), frontendUrl: ctx.frontendUrl, log: ctx.log },
+      { userId: ctx.userId, action, docType: type, docId: id, version, appName: ctx.clientName ?? "", at: ctx.now },
+    );
     const view = await documentView(ctx.prisma, ctx.userId, type, { id }, ctx.frontendUrl);
     return view ? viewOutcome(view, ctx, done) : { content: done };
   }),

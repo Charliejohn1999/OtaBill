@@ -1,4 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
+import { config } from "../../config.js";
+import { noteQuotaReached, releaseUsage, shortPeriod, takeQuota, takeUsage, type UsageKey } from "../usage.js";
 import { accountCurrency } from "../../countries/index.js";
 import type { OAuthScope } from "../oauth.js";
 import type { FastifyBaseLogger } from "fastify";
@@ -25,7 +27,7 @@ export type McpContext = {
   clientName: string;
   frontendUrl: string;
   serverVersion: string;
-  // Identifie la connexion pour le plafond de créations ; à défaut, le compte.
+  // Identifie la connexion pour les plafonds d'écriture ; à défaut, le compte.
   grantId?: string;
   // Le client a déclaré les aperçus (MCP Apps) à son dernier `initialize` :
   // condition des outils réservés à la vue.
@@ -108,19 +110,35 @@ const MCP_TOOLS: McpTool[] = [
   }),
 ];
 
-// Plafond de créations par connexion : un assistant qui s'emballe ne remplit
-// pas le compte de brouillons. En mémoire, par processus (docs/mcp.md).
+// Plafonds d'écriture par connexion : un assistant qui s'emballe ne remplit
+// pas le compte de brouillons. Ils sont tenus en base (audit de décembre
+// 2026, IA-03) : ils survivent à un redémarrage et valent pour toutes les
+// instances. Une fenêtre courte de dix minutes arrête l'emballement, un
+// plafond du jour l'usage au long cours ; les gestes confirmés depuis
+// l'aperçu (émettre, envoyer) ont en plus leur propre plafond du jour (IA-01).
 export const MCP_WRITE_LIMIT = { max: 30, windowMs: 10 * 60_000 };
-const writeLog = new Map<string, number[]>();
-function takeWriteSlot(key: string, now: number) {
-  const recent = (writeLog.get(key) ?? []).filter((at) => now - at < MCP_WRITE_LIMIT.windowMs);
-  if (recent.length >= MCP_WRITE_LIMIT.max) { writeLog.set(key, recent); return false; }
-  recent.push(now);
-  writeLog.set(key, recent);
-  if (writeLog.size > 5000) for (const [entry, times] of writeLog) if (!times.some((at) => now - at < MCP_WRITE_LIMIT.windowMs)) writeLog.delete(entry);
-  return true;
+
+// Renvoie le message de refus, ou null quand l'écriture peut avoir lieu.
+async function takeMcpSlot(ctx: McpContext, act: boolean, now: Date): Promise<string | null> {
+  const subject = { userId: ctx.userId, scope: ctx.grantId ?? "" };
+  const short: UsageKey = { ...subject, kind: "mcp_write", period: shortPeriod(now, MCP_WRITE_LIMIT.windowMs) };
+  if (!(await takeUsage(ctx.prisma, short, MCP_WRITE_LIMIT.max))) {
+    await noteQuotaReached(ctx.prisma, short, MCP_WRITE_LIMIT.max, ctx.log);
+    return `Plafond atteint : ${MCP_WRITE_LIMIT.max} écritures en ${MCP_WRITE_LIMIT.windowMs / 60_000} minutes pour cette connexion. Arrête et préviens l'utilisateur.`;
+  }
+  const day = await takeQuota(ctx.prisma, { ...subject, kind: "mcp_write" }, { day: config.mcpWriteDailyLimit }, now, ctx.log);
+  if (!day.allowed) {
+    await releaseUsage(ctx.prisma, short);
+    return `Plafond atteint : ${day.limit} écritures par jour pour cette connexion. Arrête et préviens l'utilisateur : la limite repart demain.`;
+  }
+  if (act) {
+    const acts = await takeQuota(ctx.prisma, { ...subject, kind: "mcp_act" }, { day: config.mcpActDailyLimit }, now, ctx.log);
+    if (!acts.allowed) {
+      return `Plafond atteint : ${acts.limit} émissions et envois par jour depuis cette connexion. La suite se fait dans OtaBill ; la limite repart demain.`;
+    }
+  }
+  return null;
 }
-export function resetMcpWriteLimit() { writeLog.clear(); }
 
 const INSTRUCTIONS = [
   "OtaBill est le logiciel de devis et de facturation de l'utilisateur. Ces outils lisent son compte.",
@@ -181,15 +199,16 @@ async function callTool(params: unknown, ctx: McpContext): Promise<ToolResult | 
   }
   const now = ctx.now ?? new Date();
   const toolCtx: McpToolContext = {
-    prisma: ctx.prisma, userId: ctx.userId, frontendUrl: ctx.frontendUrl, now, log: ctx.log, scopes: ctx.scopes, grantId: ctx.grantId,
+    prisma: ctx.prisma, userId: ctx.userId, frontendUrl: ctx.frontendUrl, now, log: ctx.log, scopes: ctx.scopes, grantId: ctx.grantId, clientName: ctx.clientName,
     appsUi: Boolean(ctx.appsUi), mailer: ctx.mailer, renderQuotePdf: ctx.renderQuotePdf, renderInvoicePdf: ctx.renderInvoicePdf,
   };
   if (tool.own) {
     if (tool.own.appOnly && !ctx.appsUi) {
       return text("Cet outil est réservé à l'aperçu OtaBill affiché par l'application. L'utilisateur fait ce geste lui-même, dans l'aperçu ou dans OtaBill.", true);
     }
-    if (tool.scope !== "otabill:read" && !takeWriteSlot(ctx.grantId ?? ctx.userId, now.getTime())) {
-      return text(`Plafond atteint : ${MCP_WRITE_LIMIT.max} écritures en ${MCP_WRITE_LIMIT.windowMs / 60_000} minutes pour cette connexion. Arrête et préviens l'utilisateur.`, true);
+    if (tool.scope !== "otabill:read") {
+      const refused = await takeMcpSlot(ctx, tool.scope === "otabill:act", now);
+      if (refused) return text(refused, true);
     }
     const outcome = await runOwnTool(tool.own, input.arguments ?? {}, toolCtx);
     return text(outcome.content, Boolean(outcome.isError), outcome.structured, outcome.meta);

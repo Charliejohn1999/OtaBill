@@ -62,6 +62,8 @@ simultanées ne le dépassent pas, un redémarrage ne le remet pas à zéro.
 | Coût estimé d'Otarie IA | 50 dollars par mois | `AI_CHAT_MONTHLY_BUDGET_USD` | « Le budget mensuel d'Otarie est atteint pour ce compte. » (429, `AI_MONTHLY_BUDGET`) |
 | Recherches web payantes (Brave Search) | 60 par jour, 600 par mois | `WEB_SEARCH_DAILY_LIMIT`, `WEB_SEARCH_MONTHLY_LIMIT` | Rien : la recherche du site continue sans le moteur |
 | Recherches de site ou de logo | 300 par jour | `SITE_LOOKUP_DAILY_LIMIT` | Rien : aucune proposition de site, le logo sera cherché le lendemain |
+| Écritures d'une connexion MCP (brouillons, corrections) | 30 par 10 minutes, 300 par jour, par connexion | `MCP_WRITE_DAILY_LIMIT` (la fenêtre courte est fixe) | L'outil répond « Plafond atteint » à l'assistant, qui prévient l'utilisateur |
+| Émissions et envois confirmés depuis un aperçu MCP | 50 par jour, par connexion | `MCP_ACT_DAILY_LIMIT` | « Plafond atteint : 50 émissions et envois par jour depuis cette connexion. La suite se fait dans OtaBill » |
 
 Zéro retire un plafond ; le compteur continue de compter.
 

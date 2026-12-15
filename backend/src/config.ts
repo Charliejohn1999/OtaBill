@@ -186,6 +186,10 @@ export function resolveUsageLimits(env: NodeJS.ProcessEnv = process.env) {
     webSearchMonthlyLimit: whole("WEB_SEARCH_MONTHLY_LIMIT", 600),
     // Recherches de site ou de logo (pages chargées par le serveur).
     siteLookupDailyLimit: whole("SITE_LOOKUP_DAILY_LIMIT", 300),
+    // Connexion MCP, par connexion et par jour : écritures (brouillons,
+    // corrections), puis émissions et envois confirmés depuis l'aperçu.
+    mcpWriteDailyLimit: whole("MCP_WRITE_DAILY_LIMIT", 300),
+    mcpActDailyLimit: whole("MCP_ACT_DAILY_LIMIT", 50),
   };
 }
 

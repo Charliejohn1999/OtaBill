@@ -150,14 +150,28 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       const identityChanged = data.name !== existing.name || (data.email ?? null) !== existing.email || (data.website ?? null) !== existing.website;
       const resetLogo = identityChanged && existing.logoSource !== "upload" && existing.logoSource !== "off" && existing.logoSource !== null;
       if (resetLogo) await app.prisma.clientLogo.deleteMany({ where: { clientId: existing.id } });
+      // Fiche créée par un assistant connecté : l'utilisateur qui la corrige
+      // dans OtaBill l'a vérifiée (audit de décembre 2026, IA-01).
+      const reviewed = existing.assistantCreatedAt && !existing.assistantReviewedAt ? { assistantReviewedAt: new Date() } : {};
       const client = await app.prisma.client.update({
         where: { id: existing.id },
-        data: resetLogo ? { ...data, logoSource: null, logoDomain: null, logoUpdatedAt: null } : data,
+        data: { ...data, ...reviewed, ...(resetLogo ? { logoSource: null, logoDomain: null, logoUpdatedAt: null } : {}) },
       });
       return client;
     } catch (error) {
       return prismaError(reply, error);
     }
+  });
+
+  // Fiche créée par un assistant connecté : l'utilisateur confirme qu'il l'a
+  // vérifiée (audit de décembre 2026, IA-01). Seule une session OtaBill
+  // atteint cette route : une connexion MCP ne lève pas sa propre garde.
+  app.post<{ Params: IdParams }>("/:id/review", async (request, reply) => {
+    const { userId } = request.user;
+    const existing = await app.prisma.client.findFirst({ where: { id: request.params.id, userId } });
+    if (!existing) return notFound(reply, "Client");
+    if (!existing.assistantCreatedAt || existing.assistantReviewedAt) return existing;
+    return app.prisma.client.update({ where: { id: existing.id }, data: { assistantReviewedAt: new Date() } });
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {

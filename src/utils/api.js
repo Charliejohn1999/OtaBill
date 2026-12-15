@@ -146,6 +146,11 @@ function mapClient(c) {
     // Logo : "site" ou "upload" quand OtaBill en a un, sinon tuile générique.
     logoSource: c.logoSource || null,
     logoDomain: c.logoDomain || "",
+    // Fiche créée par un assistant connecté, à vérifier avant tout envoi
+    // depuis une connexion.
+    assistantCreatedAt: c.assistantCreatedAt || null,
+    assistantReviewedAt: c.assistantReviewedAt || null,
+    assistantName: c.assistantName || "",
     logoUpdatedAt: c.logoUpdatedAt || null,
     logoUrl: c.logoSource === "site" || c.logoSource === "upload"
       ? `${API}/clients/${c.id}/logo?v=${encodeURIComponent(c.logoUpdatedAt || "")}`
@@ -344,6 +349,7 @@ export const api = {
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
+    review: (id) => request(`/clients/${id}/review`, { method: "POST" }).then(mapClient),
     suggestSite: ({ name, email, country, signal }) =>
       request("/clients/site-suggestion", { method: "POST", signal, body: JSON.stringify({ name, email: email || null, country: country || null }) }),
     fetchLogo: (id) => request(`/clients/${id}/logo/fetch`, { method: "POST" }).then(mapClient),

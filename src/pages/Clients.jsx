@@ -3,7 +3,7 @@ import { api } from "../utils/api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
-  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff, Globe,
+  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff, Globe, AlertTriangle,
 } from "lucide-react";
 import { Button, Card, Input, Select } from "../design-system";
 import { ClientLogo } from "../components/ClientLogo";
@@ -17,6 +17,7 @@ import { documentTitle } from "../utils/documentTitle";
 import { documentDeadline, formatListDate } from "../utils/documentDeadline";
 import { CLIENT_SORTS, clientStats, formatAmounts, hasAmount, matchesClientSearch, plural } from "../utils/clientStats";
 import { countryName } from "../data/countries";
+import { clientReviewNotice } from "../utils/clientReview";
 
 const SORT_OPTIONS = [
   ["priority", "Priorité : retards d'abord"],
@@ -311,6 +312,10 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   };
   const removeLogo = () => changeLogo(() => api.clients.removeLogo(c.id), "Logo retiré");
 
+  // Fiche créée par un assistant connecté : l'utilisateur la confirme ici.
+  const reviewNotice = clientReviewNotice(c);
+  const confirmReview = () => changeLogo(() => api.clients.review(c.id), "Fiche vérifiée");
+
   const handleDelete = async () => {
     await onDelete(c.id);
     go("clients");
@@ -322,6 +327,20 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
       <div className="otb-page__toolbar">
         <Button variant="ghost" iconLeft={<ChevronLeft />} onClick={() => go("clients")}>Clients</Button>
       </div>
+
+      {reviewNotice && (
+        <div role="status" className="rounded-xl px-4 py-3 text-[13px] flex flex-wrap items-center gap-3 mb-4"
+          style={{ background: "var(--amber-soft)", color: "var(--text-body)" }}>
+          <AlertTriangle size={16} style={{ flexShrink: 0, color: "var(--amber)" }} />
+          <span style={{ flex: 1, minWidth: 240 }}>
+            <strong style={{ color: "var(--text-strong)" }}>Fiche à vérifier.</strong>{" "}{reviewNotice}
+          </span>
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Corriger</Button>
+            <Button size="sm" onClick={confirmReview}>J'ai vérifié cette fiche</Button>
+          </span>
+        </div>
+      )}
 
       <Card className="otb-profile-card">
         <div className="otb-profile-card__top">

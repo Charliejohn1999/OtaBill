@@ -114,7 +114,7 @@ Risques examinés et réponses :
 | Un assistant écrit sans que l'utilisateur l'ait voulu | Autorisation `otabill:write` séparée, éteinte par défaut sur l'écran de consentement et accordée seulement si la décision la nomme ; les connexions existantes ne l'obtiennent pas. C'est la confirmation explicite dans l'interface ; le client MCP demande en plus son propre accord avant un outil non marqué lecture seule |
 | Un document part chez un client ou prend une valeur légale | Statut `DRAFT` imposé par le serveur ; aucun outil d'émission, d'envoi, d'acceptation ni d'encaissement. L'émission reste `POST /:id/issue`, dans OtaBill |
 | Donnée existante abîmée | Aucun outil de modification ni de suppression ; un brouillon créé se corrige ou se supprime dans OtaBill |
-| Texte piégé dans un nom ou un libellé (injection) qui pousse l'assistant à créer | Dégât borné à des brouillons visibles et supprimables ; plafond de 30 créations par 10 minutes et par connexion ; instructions du serveur : ne créer que sur demande explicite |
+| Texte piégé dans un nom ou un libellé (injection) qui pousse l'assistant à créer | Dégât borné à des brouillons visibles et supprimables ; plafonds tenus en base, 30 écritures par 10 minutes et 300 par jour et par connexion ; instructions du serveur : ne créer que sur demande explicite |
 | Écriture chez un autre tenant | Client et devis source vérifiés par `userId` ; tests d'intégration à deux tenants |
 | Fuite de coordonnées | L'assistant peut fournir un email ou une adresse à `create_client`, mais aucun résultat ne les renvoie |
 | Doublons de clients | Nom identique refusé sauf confirmation (`allowDuplicate`) |
@@ -142,15 +142,26 @@ le principe « l'IA propose, l'utilisateur valide » est conservé.
 | Email envoyé deux fois ou au mauvais destinataire | Envoi par l'outbox existante (`documentDelivery.ts`, partagée avec les routes), clé d'idempotence `mcp-send-<id>-<version>` ; un résultat inconnu chez le fournisseur ne se rejoue pas ; destinataire = email de la fiche client, jamais un argument ; une facture ne part qu'après émission, un devis déjà envoyé ne repart pas |
 | Texte piégé qui pousse à agir | L'assistant n'a ni l'outil ni le ticket ; instructions du serveur : ne jamais dire qu'il a émis ou envoyé |
 | Autre tenant | Chaque lecture et écriture filtre par `userId` ; tests d'intégration à deux tenants |
-| Rafale | Plafond d'écriture commun (30 par 10 minutes et par connexion) |
+| Rafale | Plafonds par connexion, tenus en base (`UsageCounter`) : 30 écritures par 10 minutes, 300 par jour, et 50 émissions ou envois par jour |
+| Envoi vers une adresse choisie par l'assistant | Un client créé par `create_client` est marqué (`Client.assistantCreatedAt`). `confirm_document` refuse tout envoi vers lui tant que l'utilisateur n'a pas vérifié la fiche dans OtaBill (bandeau « Fiche à vérifier », `POST /api/clients/:id/review` ou correction de la fiche, sous session OtaBill seulement) |
+| Geste fait à l'insu de l'utilisateur | E-mail au titulaire du compte à chaque émission ou envoi confirmé depuis un aperçu : document, montant, destinataire masqué, application, et comment retirer l'accès |
 
 Risque résiduel, accepté : la couche 2 dépend de l'hôte. Un client MCP qui
 déclarerait l'extension tout en exposant au modèle les outils « vue
 seulement » **et** le `_meta` des résultats lui permettrait d'émettre ou
-d'envoyer un document du compte, dans la limite du plafond. C'est pourquoi
+d'envoyer un document du compte, dans la limite des plafonds. C'est pourquoi
 `otabill:act` est une autorisation à part, que l'utilisateur n'active que
 pour un client de confiance et révoque dans Réglages. Aucune action
 irréversible côté argent (encaissement, avoir, suppression) n'est exposée.
+
+Depuis l'audit de décembre 2026 (IA-01), ce risque est borné par le serveur
+seul, sans rien attendre de l'hôte : un tel client ne peut écrire qu'à des
+clients que l'utilisateur a créés ou vérifiés lui-même dans OtaBill, au plus
+50 fois par jour, et chaque geste est signalé au titulaire dans sa boîte,
+hors de l'hôte. Reste possible : émettre à tort une facture d'un brouillon
+existant (elle se corrige par un avoir) ou envoyer un vrai document à un vrai
+client plus tôt que voulu ; dans les deux cas l'utilisateur est prévenu
+aussitôt.
 
 Ajouter tout autre outil d'écriture (supprimer, encaisser, accepter, créer un
 avoir, modifier un document émis), en ouvrir un au modèle, ou ouvrir la

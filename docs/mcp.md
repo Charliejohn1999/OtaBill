@@ -77,8 +77,14 @@ Les outils `create_*` écrivent dans le compte, avec ces limites :
   n'émet, n'envoie, n'accepte, ne modifie, ne supprime ni n'encaisse :
   l'émission reste un geste de l'utilisateur, dans OtaBill ou dans l'aperçu ;
 - le client, et le devis source d'une facture, doivent appartenir au compte ;
-- plafond de 30 écritures par 10 minutes et par connexion (en mémoire, par
-  processus), en plus de la limite de requêtes ;
+- plafonds d'écriture par connexion, tenus en base (`UsageCounter`, audit de
+  décembre 2026, IA-03) : 30 écritures par 10 minutes et 300 par jour
+  (`MCP_WRITE_DAILY_LIMIT`), en plus de la limite de requêtes. Ils survivent
+  à un redémarrage et valent pour toutes les instances ; l'outil répond
+  « Plafond atteint » et demande à l'assistant de prévenir l'utilisateur ;
+- un client créé par `create_client` est marqué « créé par un assistant »
+  (`Client.assistantCreatedAt`, nom de l'application dans `assistantName`) :
+  voir « Fiche à vérifier » plus bas ;
 - le résultat donne le lien du brouillon dans OtaBill, où l'utilisateur relit,
   corrige, émet, envoie ou supprime.
 
@@ -118,6 +124,26 @@ L'assistant n'a pas ces outils :
   `backend/src/services/documentDelivery.ts` (partagé avec les routes
   `/:id/send`), avec une clé d'idempotence par version : un double clic
   n'envoie qu'un email. Le destinataire est l'email de la fiche client.
+
+Trois gardes ne dépendent pas de l'hôte (audit de décembre 2026, IA-01) :
+
+- **Fiche à vérifier.** Un client créé par l'assistant ne reçoit aucun envoi
+  depuis une connexion tant que l'utilisateur n'a pas vérifié sa fiche dans
+  OtaBill. La fiche affiche un bandeau « Fiche à vérifier » avec l'adresse ;
+  « J'ai vérifié cette fiche » (`POST /api/clients/:id/review`) ou une
+  correction de la fiche lève la garde. Ces routes n'acceptent qu'une session
+  OtaBill, jamais un jeton de connexion. D'ici là `confirm_document` refuse
+  l'envoi, et l'aperçu propose « Vérifier la fiche » au lieu de « Confirmer
+  l'envoi ». Sans cette garde, une connexion pouvait créer une fiche avec
+  l'adresse de son choix puis lui écrire au nom du compte.
+- **Avis au titulaire.** Chaque émission ou envoi confirmé depuis un aperçu
+  déclenche un e-mail au titulaire du compte (`assistantActionEmails.ts`) :
+  document, montant, destinataire masqué, nom de l'application, et la marche
+  à suivre si ce n'est pas lui (retirer l'accès dans Réglages). L'avis part
+  après le geste et ne le conditionne pas.
+- **Plafond des gestes.** 50 émissions et envois par jour et par connexion
+  (`MCP_ACT_DAILY_LIMIT`), essais refusés compris, en plus des plafonds
+  d'écriture et des 100 e-mails par jour du compte.
 
 Un client sans MCP Apps garde le comportement précédent : brouillon créé,
 lien vers OtaBill.

@@ -13,7 +13,7 @@ import { recordQuotaDenied } from "./runtimeMetrics.js";
 // elle-même au-delà du plafond, donc des requêtes simultanées ne le
 // dépassent pas.
 
-export type UsageKind = "email" | "ai_chat" | "web_search" | "site_lookup" | "mcp_write";
+export type UsageKind = "email" | "ai_chat" | "web_search" | "site_lookup" | "mcp_write" | "mcp_act";
 export type UsageWindow = "day" | "month" | "short";
 
 // Jour et mois en heure suisse, comme toutes les dates d'OtaBill.
