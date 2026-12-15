@@ -9,6 +9,7 @@ import { DialogShell } from "../components/DialogShell";
 import { AdminSecondFactorGate, AdminSecurityBar } from "../components/AdminSecondFactor";
 import { api } from "../utils/api";
 import { auditActionIsAlert, auditActionLabel } from "../utils/adminAudit";
+import { systemHealthRows } from "../utils/systemHealth";
 
 const ADMIN_CSS_ID = "otb-admin-css";
 const ADMIN_CSS = `
@@ -166,6 +167,54 @@ function AuditLog({ reloadKey }) {
 
 // L'administration ne s'affiche qu'une fois la double authentification
 // validée sur cette session (voir AdminSecondFactor.jsx).
+// Sauvegardes et place prise par les fichiers : ce que l'administrateur lit
+// sans ouvrir de session sur le serveur. Les mêmes contrôles lui écrivent
+// par e-mail quand une sauvegarde prend du retard.
+function SystemHealth({ reloadKey }) {
+  const [system, setSystem] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    api.admin.system()
+      .then((data) => { if (!cancelled) setSystem(data); })
+      .catch((err) => { if (!cancelled) setError(err.message || "État du serveur indisponible."); });
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+
+  const rows = system ? systemHealthRows(system) : [];
+  return (
+    <Card className="otb-asys">
+      <div className="otb-alog__head">
+        <h3 className="otb-alog__title">Sauvegardes et stockage</h3>
+      </div>
+      {error ? (
+        <div className="otb-admin__state">{error}</div>
+      ) : !system ? (
+        <div className="otb-admin__state">Chargement…</div>
+      ) : (
+        <>
+          {!system.backups.monitored && (
+            <p className="otb-asys__note">Les sauvegardes ne sont pas surveillées sur cette installation : elle ne tourne pas avec Docker Compose.</p>
+          )}
+          <ul className="otb-asys__list">
+            {rows.map((row) => (
+              <li key={row.key} className="otb-asys__row">
+                <div className="otb-asys__what">
+                  <span className="otb-asys__name">{row.name}</span>
+                  <span className="otb-asys__detail">{row.detail}</span>
+                </div>
+                <span className="otb-st" data-tone={row.tone}>{row.label}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
 export function Admin({ user, toast }) {
   useAdminCss();
   return (
@@ -296,6 +345,8 @@ function AdminContent({ user, toast, security }) {
           <Button variant="ghost" size="sm" onClick={load}>Réessayer</Button>
         </div>
       )}
+
+      <SystemHealth reloadKey={auditKey} />
 
       <Card>
         <div className="otb-admin__filters">

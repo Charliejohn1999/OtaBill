@@ -239,6 +239,35 @@ export function resolveAdminSecondFactor(env: NodeJS.ProcessEnv = process.env, e
   return false;
 }
 
+// Surveillance des sauvegardes (audit de décembre 2026, INF-02). Les services
+// de sauvegarde écrivent la date de leur dernier succès dans un volume d'état
+// que Compose monte en lecture seule dans le backend. Sans ce dossier
+// (développement, tests), rien n'est surveillé.
+export function resolveBackupWatch(env: NodeJS.ProcessEnv = process.env) {
+  return {
+    statusDir: env.BACKUP_STATUS_DIR?.trim() ?? "",
+    offsiteExpected: (env.BACKUP_OFFSITE_EXPECTED?.trim() || "1") !== "0",
+    restoreExpected: (env.RESTORE_CHECK_ENABLED?.trim() || "1") !== "0",
+  };
+}
+
+// Fichiers gardés dans PostgreSQL (MAIL-05) : au-delà de ce volume,
+// l'administration signale que la migration vers un stockage objet
+// (docs/storage.md) est à lancer. 0 retire le signal.
+export function resolveFileStorageAlertBytes(env: NodeJS.ProcessEnv = process.env) {
+  const raw = env.FILE_STORAGE_ALERT_MB?.trim();
+  const megabytes = raw ? Number(raw) : 2048;
+  if (!Number.isFinite(megabytes) || megabytes < 0) throw new Error("FILE_STORAGE_ALERT_MB must be a number of megabytes, 0 or more");
+  return Math.round(megabytes * 1024 * 1024);
+}
+
+// Ollama ne sert qu'au brief de secours, proposé quand aucun fournisseur d'IA
+// hébergé n'est configuré. `OLLAMA_ENABLED=0` dit qu'il n'est pas démarré sur
+// ce serveur (INF-03) : les routes qui en dépendent répondent sans l'appeler.
+export function resolveOllamaEnabled(env: NodeJS.ProcessEnv = process.env) {
+  return (env.OLLAMA_ENABLED?.trim() || "1") !== "0";
+}
+
 function firstCorsOrigin(origin: string) {
   if (origin === "*") return "http://localhost:5173";
   return origin.split(",")[0]?.trim() || "http://localhost:5173";
@@ -266,6 +295,9 @@ export const config = {
   // IA-04) : passé ce délai depuis l'autorisation, l'utilisateur la relie de
   // nouveau, même si elle a servi tous les jours.
   oauthGrantMaxAgeDays: positiveEnvNumber("OAUTH_GRANT_MAX_AGE_DAYS", 90),
+  ollamaEnabled: resolveOllamaEnabled(),
+  backupWatch: resolveBackupWatch(),
+  fileStorageAlertBytes: resolveFileStorageAlertBytes(),
   ollamaBaseUrl: process.env.OLLAMA_BASE_URL ?? "http://localhost:11434",
   ollamaModel: process.env.OLLAMA_MODEL ?? "hermes3",
   ...resolveAiLimits(),

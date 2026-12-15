@@ -390,7 +390,9 @@ test("SEC-04 in production DeepSeek stays off until it is explicitly accepted: O
   withConfig(t, "aiChatMonthlyBudgetUsd", 0);
 
   const status = await inject({ method: "GET", url: "/api/ai/chat/status" });
-  assert.deepEqual(status.json(), { enabled: false });
+  // `brief` : le brief de secours (Ollama) reste proposé tant que
+  // OLLAMA_ENABLED n'est pas à 0 (lot 5).
+  assert.deepEqual(status.json(), { enabled: false, brief: true });
   const conversationsBefore = await prisma.aiConversation.count({ where: { userId } });
   const refused = await inject({ method: "POST", url: "/api/ai/chat", payload: { message: "Combien m'a rapporté Client lot 4 ?" } });
   assert.equal(refused.statusCode, 503);
@@ -399,7 +401,7 @@ test("SEC-04 in production DeepSeek stays off until it is explicitly accepted: O
 
   // Accord donné (AI_CHAT_DEEPSEEK_PRODUCTION=1) : le fournisseur est servi.
   config.deepseekAllowed = true;
-  assert.deepEqual((await inject({ method: "GET", url: "/api/ai/chat/status" })).json(), { enabled: true });
+  assert.deepEqual((await inject({ method: "GET", url: "/api/ai/chat/status" })).json(), { enabled: true, brief: true });
 });
 
 // IA-07 : une conversation supprimée est effacée pour de bon après le délai

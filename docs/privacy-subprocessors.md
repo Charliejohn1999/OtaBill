@@ -37,7 +37,7 @@ données (DPA), à archiver avec ce registre.
 | Google | Connexion « Continuer avec Google » | Échange OAuth (`openid email profile`) : OtaBill reçoit l'adresse e-mail et le nom du compte Google, Google apprend que ce compte se connecte à OtaBill | À la connexion par Google | Voir conditions de Google | `GOOGLE_CLIENT_ID` vide |
 | Cloudflare | Proxy et tunnel devant le VPS | Tout le trafic entre le navigateur et OtaBill y transite | En permanence | Voir DPA | Choix d'hébergement ([security-headers-cloudflare.md](security-headers-cloudflare.md)) |
 | Sentry | Suivi des erreurs | Erreur, pile d'appels et version ; l'adresse de la page, la requête, son corps, les cookies et les en-têtes d'authentification sont retirés avant l'envoi (`src/utils/sentryPrivacy.js`, [observability.md](observability.md)) | À chaque erreur remontée | Voir DPA | `SENTRY_DSN` et `VITE_SENTRY_DSN` vides |
-| Stockage de sauvegarde hors site | Copie des sauvegardes PostgreSQL | La base entière, chiffrée quand le remote rclone est de type `crypt` | Selon la planification des sauvegardes | Selon le fournisseur choisi | Profil `offsite-backup` non activé ([backups.md](backups.md)) |
+| Stockage de sauvegarde hors site | Copie des sauvegardes PostgreSQL | La base entière, chiffrée sur le serveur avant l'envoi quand le remote rclone est de type `crypt` (contenu et noms de fichiers illisibles pour le fournisseur) ; l'administration signale une copie partie en clair | Toutes les heures ; chaque dump y reste 7 jours, un par jour pendant 90 jours, un par mois pendant 12 mois | Selon le fournisseur choisi | `BACKUP_REMOTE` vide ([backups.md](backups.md)) |
 
 Ne sortent pas d'OtaBill : le rendu PDF (`pdf-service`, conteneur local), le
 générateur de brief de secours (Ollama, conteneur local), les pièces jointes
@@ -73,7 +73,7 @@ partir vers un moteur de recherche ni vers des sites devinés.
 
 | Donnée | Durée |
 |---|---|
-| Conversation Otarie supprimée par l'utilisateur | Masquée tout de suite, effacée de la base 30 jours plus tard (`backend/src/services/maintenance.ts`), puis à l'expiration des sauvegardes |
+| Conversation Otarie supprimée par l'utilisateur | Masquée tout de suite, effacée de la base 30 jours plus tard (`backend/src/services/maintenance.ts`), puis à l'expiration des sauvegardes (14 jours sur le serveur, 12 mois au plus pour la copie hors site) |
 | Conversation Otarie non supprimée | Tant que le compte existe |
 | Compteurs d'usage par compte | 2 jours pour les fenêtres courtes, 400 jours pour les jours et les mois |
 | Données chez un fournisseur | Selon son DPA |

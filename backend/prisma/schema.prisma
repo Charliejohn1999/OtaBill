@@ -252,6 +252,20 @@ model AdminAuditLog {
   @@index([targetType, targetId])
 }
 
+// État d'une alerte d'exploitation envoyée aux administrateurs (aujourd'hui :
+// les sauvegardes, clé « backups »). `signature` est la liste des problèmes
+// en cours, `since` le début de la série, `sentSignature` et `lastSentAt` ce
+// qui a déjà été écrit : l'e-mail ne repart que si un problème s'ajoute ou si
+// le délai de rappel est passé.
+model OpsAlertState {
+  key           String    @id
+  signature     String    @default("")
+  since         DateTime?
+  sentSignature String    @default("")
+  lastSentAt    DateTime?
+  updatedAt     DateTime  @updatedAt
+}
+
 model LineSuggestion {
   id           String   @id @default(cuid())
   label        String

@@ -6,7 +6,10 @@ import { auditEntry, requestOrigin } from "../services/adminAudit.js";
 import {
   removeSecondFactor, secondFactorState, startSecondFactorSetup, submitSecondFactorCode, type CodeOutcome,
 } from "../services/adminSecondFactor.js";
+import { readBackupStatus } from "../services/backupStatus.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
+import { readStorageUsage } from "../services/storageUsage.js";
+import { config } from "../config.js";
 import { notFound } from "../utils/http.js";
 import { requireAdmin, requireAdminSecondFactor } from "../utils/requireAdmin.js";
 import { usageSummaries, type UsageSummary } from "../services/usage.js";
@@ -302,6 +305,28 @@ function securedRoutes(app: FastifyInstance, { limit, notify }: SecuredDeps) {
       limit: take,
       total,
       totalPages: Math.ceil(total / take),
+    };
+  });
+
+  // Sauvegardes et place prise par les fichiers (INF-02, MAIL-05) : ce que
+  // l'administrateur doit pouvoir lire sans ouvrir une session sur le serveur.
+  app.get("/system", async () => {
+    const [backups, storage] = await Promise.all([
+      readBackupStatus(config.backupWatch),
+      readStorageUsage(app.prisma, config.fileStorageAlertBytes),
+    ]);
+    return {
+      backups: {
+        monitored: backups.monitored,
+        checks: backups.checks.map((check) => ({
+          key: check.key,
+          state: check.state,
+          at: check.at ? check.at.toISOString() : null,
+          maxAgeHours: Math.round(check.maxAgeSeconds / 3600),
+        })),
+        offsiteEncrypted: backups.offsiteRemoteType ? backups.offsiteRemoteType === "crypt" : null,
+      },
+      storage,
     };
   });
 

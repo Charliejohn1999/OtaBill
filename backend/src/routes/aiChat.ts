@@ -109,7 +109,10 @@ function friendlyError(error: unknown) {
 export function registerAiChatRoutes(app: FastifyInstance) {
   const noRateLimit = { config: { rateLimit: false as const } };
 
-  app.get("/chat/status", noRateLimit, async () => ({ enabled: Boolean(modelTurn()) }));
+  // `brief` : le générateur de brief de secours (Ollama) est-il démarré sur
+  // ce serveur ? Sans lui ni fournisseur hébergé, l'écran le dit au lieu de
+  // proposer un formulaire qui échouerait.
+  app.get("/chat/status", noRateLimit, async () => ({ enabled: Boolean(modelTurn()), brief: config.ollamaEnabled }));
 
   app.get("/conversations", noRateLimit, async (request) => {
     const rows = await app.prisma.aiConversation.findMany({

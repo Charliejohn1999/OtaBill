@@ -1,5 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { config } from "../config.js";
+import { runBackupWatch } from "./backupWatch.js";
+import { createMailer, type Mailer } from "./mailer.js";
 import { REFRESH_REPLAY_GRACE_MS } from "./oauth.js";
 
 // Ménage périodique de la base (audit de décembre 2026, IA-07 et IA-04).
@@ -89,12 +91,22 @@ let timers: Array<ReturnType<typeof setTimeout>> = [];
 // journalisé et n'arrête rien : le passage suivant reprend le travail.
 export function startMaintenance(prisma: any, log: FastifyBaseLogger) {
   stopMaintenance();
+  let mailer: Mailer | undefined;
   const run = async () => {
     try {
       const report = await runMaintenance(prisma);
       if (Object.values(report).some((count) => count > 0)) log.info(report, "Maintenance done");
     } catch (error) {
       log.error({ err: error instanceof Error ? error.message : "unknown" }, "Maintenance failed");
+    }
+    // Sauvegardes : l'administrateur est prévenu quand l'une d'elles ne suit
+    // plus (INF-02). Sans volume d'état (développement), rien n'est lu.
+    try {
+      mailer ??= createMailer();
+      const outcome = await runBackupWatch(prisma, mailer, config.backupWatch, new Date(), log);
+      if (outcome === "alerted" || outcome === "recovered") log.info({ outcome }, "Backup watch wrote to the administrators");
+    } catch (error) {
+      log.error({ err: error instanceof Error ? error.message : "unknown" }, "Backup watch failed");
     }
   };
   const first = setTimeout(run, FIRST_RUN_MS);

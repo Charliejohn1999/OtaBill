@@ -499,6 +499,7 @@ export const api = {
     user: (id) => request(`/admin/users/${id}`),
     updateUserStatus: (id, status) =>
       request(`/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+    system: () => request("/admin/system"),
     auditLog: (params = {}) => {
       const query = new URLSearchParams();
       if (params.page) query.set("page", String(params.page));

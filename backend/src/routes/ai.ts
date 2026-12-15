@@ -108,6 +108,13 @@ function serializeDraft(draft: AiDraft) {
   };
 }
 
+// Ollama n'est pas démarré sur ce serveur (OLLAMA_ENABLED=0) : les deux
+// routes qui en dépendent répondent tout de suite, sans attendre un délai.
+const BRIEF_DISABLED = {
+  error: "Le générateur de brief n'est pas activé sur cette installation.",
+  code: "AI_BRIEF_DISABLED",
+};
+
 export const aiRoutes: FastifyPluginAsync = async (app) => {
   await app.register(rateLimit, {
     max: config.aiRateLimitMax,
@@ -141,6 +148,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     "/draft-devis",
     { schema: { body: draftDevisBodySchema }, preValidation: rejectUnknownBodyKeys(["description"]) },
     async (request, reply) => {
+      if (!config.ollamaEnabled) return reply.code(503).send(BRIEF_DISABLED);
       const { userId } = request.user;
       const prompt = request.body.description.trim();
       const result = await registry.execute("draft_devis", { description: prompt }, {
@@ -178,6 +186,7 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     "/line",
     { schema: { body: lineSuggestionBodySchema }, preValidation: rejectUnknownBodyKeys(["description"]) },
     async (request, reply) => {
+      if (!config.ollamaEnabled) return reply.code(503).send(BRIEF_DISABLED);
       const prompt = request.body.description.trim();
       if (prompt.length < 3) {
         return reply.code(400).send({ error: "Décris une prestation en quelques mots." });

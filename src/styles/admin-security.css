@@ -86,3 +86,22 @@
   .otb-alog .otb-admin__table th:first-child { width:30% }
   .otb-alog .otb-admin__table th:nth-child(3) { width:34% }
 }
+
+/* ---------- Carte « Sauvegardes et stockage » ---------- */
+.otb-asys { margin-bottom:var(--space-5) }
+.otb-asys__note { margin:0 0 var(--space-3); font-size:var(--fs-body-sm); color:var(--text-muted) }
+.otb-asys__list { list-style:none; margin:0; padding:0 }
+.otb-asys__row {
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-4);
+  padding:var(--space-3) 0; border-bottom:1px solid var(--border);
+}
+.otb-asys__row:last-child { border-bottom:none; padding-bottom:0 }
+.otb-asys__row:first-child { padding-top:0 }
+.otb-asys__what { display:grid; gap:2px; min-width:0 }
+.otb-asys__name { font-size:var(--fs-body); font-weight:var(--fw-medium); color:var(--text-strong) }
+.otb-asys__detail { font-size:var(--fs-body-sm); color:var(--text-muted); overflow-wrap:anywhere }
+.otb-asys__row .otb-st { flex:none }
+/* Téléphone : le repère passe sous la phrase, rien ne déborde. */
+@media (max-width:560px) {
+  .otb-asys__row { flex-direction:column; align-items:flex-start; gap:var(--space-2) }
+}

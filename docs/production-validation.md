@@ -108,9 +108,12 @@ Follow [private storage policy](storage.md) and [backup runbook](backups.md).
 - un fichier avec MIME usurpé est refusé et un upload valide expose un SHA-256
   sans exposer sa `storageKey` ;
 - deux uploads concurrents ne dépassent pas le quota du tenant ;
-- le dernier dump local possède un checksum valide et a moins de 25 heures ;
+- la carte « Sauvegardes et stockage » de l'administration affiche « À jour »
+  sur ses trois lignes, et « Chiffrée avant l'envoi » sur la copie hors site ;
+- le dernier dump local possède un checksum valide et a moins de 26 heures ;
 - l'objet hors site correspondant est lisible depuis un compte/fournisseur
-  distinct et son dead-man switch est vert ;
+  distinct, son nom et son contenu y sont illisibles, et les deux mots de passe
+  du remote chiffré sont gardés hors du serveur ;
 - le dernier restore automatisé a moins de huit jours et sa base jetable a été
   supprimée ;
 - la date, le hash, le RPO et le résultat du restore sont consignés dans le
@@ -217,8 +220,8 @@ Before production cutover, confirm:
 - database backup restore path is known;
 - rollback owner is identified;
 - migration rollback expectations are explicit. Prisma migrations are forward-only by default, so database rollback may require restoring the verified backup.
-- la commande applicative `OTABILL_IMAGE_TAG=<ancien> docker compose up -d
-  --no-build pdf-service backend frontend` a été répétée en staging ;
+- `make rollback` a été essayé une fois (puis `make update` pour revenir), et
+  `.deploy/history` liste au moins deux versions ;
 - aucune procédure n'utilise `down -v`, `migrate reset`, `db push` ou seed en
   production ; voir [déploiement et rollback](deployment.md).
 

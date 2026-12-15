@@ -55,7 +55,7 @@ proportionnalité : [Code des obligations, art. 958f](https://www.fedlex.admin.c
 | Second facteur de l'administration | secret chiffré et empreintes des codes de secours, retirés avec le second facteur ou le compte |
 | Compteurs d'usage par compte | 2 jours pour les fenêtres courtes, 400 jours pour les jours et les mois (ménage périodique) |
 | Logs/Sentry/SBOM | durée minimale définie chez chaque fournisseur ; aucun corps, token ou PII par défaut |
-| Backup | la suppression logique n'est définitive qu'après expiration des sauvegardes documentée dans la notice |
+| Backup | la suppression logique n'est définitive qu'après expiration des sauvegardes : 14 jours sur le serveur, puis 12 mois au plus pour la copie hors site (un dump par jour pendant 90 jours, un par mois ensuite, [backups.md](backups.md)) ; délai à reprendre dans la notice |
 
 Le délai applicable peut varier selon pays, secteur ou litige. Le tenant reste
 responsable du classement comptable ; OtaBill doit faire valider la politique

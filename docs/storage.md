@@ -52,6 +52,22 @@ Le backfill travaille par pages, recalcule taille et SHA-256 et ne journalise ni
 nom de fichier ni contenu. La vérification est en lecture seule et retourne un
 code non nul si un blob PostgreSQL manque ou diffère de ses métadonnées.
 
+## Quand lancer la migration vers un stockage objet
+
+Tant que les fichiers vivent dans PostgreSQL, chaque sauvegarde les recopie en
+entier : c'est le volume qui décide du moment, pas le calendrier. Il est
+mesuré (`backend/src/services/storageUsage.ts`) : taille sur disque des tables
+qui portent des octets (`DevisAttachment`, `FactureArtifact`, `DevisArtifact`,
+`PublicDocumentAccess`, `ClientLogo`), index et valeurs longues compris, à côté
+de la taille totale de la base. La carte « Sauvegardes et stockage » de
+l'administration affiche ces deux chiffres et signale le dépassement de
+`FILE_STORAGE_ALERT_MB` (2 048 Mo par défaut, `0` retire le repère).
+
+Sous ce seuil, rien à faire. Au-dessus, suivre le chemin ci-dessous. La
+migration elle-même n'est pas écrite : l'audit de décembre 2026 (MAIL-05) la
+laisse « à déclencher quand le volume le justifie », et aucun bucket réel ne
+permet de l'essayer depuis le dépôt.
+
 ## Chemin contrôlé vers R2
 
 Cette passe ne déplace pas les blobs, car aucun bucket ni identifiant R2 réel ne

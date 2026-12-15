@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, FileText, Plus, Send, Square, Trash2, ReceiptText, BellRing } from "lucide-react";
+import { ArrowRight, FileText, Plus, Send, Sparkles, Square, Trash2, ReceiptText, BellRing } from "lucide-react";
+import { EmptyState } from "../components/ListFoundations";
 import { OtarieOrb } from "../components/Icons";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { api } from "../utils/api";
@@ -21,6 +22,19 @@ export function Assistant({ go, user = {}, prefill = null }) {
     return () => { cancelled = true; };
   }, []);
   if (status === null) return <div className="otc-page" aria-busy="true" />;
+  // Ni fournisseur d'IA hébergé ni brief de secours (Ollama non démarré sur
+  // ce serveur) : on le dit, plutôt qu'un formulaire qui échouerait.
+  if (!status.enabled && status.brief === false) {
+    return (
+      <div className="otb-page">
+        <EmptyState
+          icon={Sparkles}
+          title="L'assistant n'est pas activé"
+          description="Aucun service d'IA n'est configuré sur cette installation. Tes devis, tes factures et tes clients fonctionnent normalement."
+        />
+      </div>
+    );
+  }
   if (!status.enabled) return <AssistantBrief go={go} user={user} prefill={prefill} />;
   return <OtarieChat go={go} user={user} prefill={prefill} />;
 }

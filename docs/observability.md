@@ -41,7 +41,10 @@ Alertes initiales recommandées, à calibrer avec une semaine de trafic pilote :
 - échecs PDF > 1 % ou slots constamment saturés 10 minutes : alerte ;
 - p95 calculé à partir du système de collecte > 2 s API ou > 12 s PDF : alerte ;
 - email `failed`/`unknown` non réconcilié : alerte métier ;
-- backup local > 25 h, offsite > 25 h ou restore > 8 jours : page/dead-man switch ;
+- sauvegarde locale > 26 h, copie hors site > 36 h ou essai de restauration
+  > 8 jours : déjà couvert par l'e-mail aux administrateurs (section
+  « Sauvegardes et stockage » ci-dessous) ; un dead-man switch externe
+  (`*_HEALTHCHECK_URL`) reste utile pour le cas où le serveur entier est arrêté ;
 - disque > 80 %, mémoire proche de la limite ou redémarrages répétés : alerte VPS.
 
 ## Plafonds d'usage par compte
@@ -84,13 +87,46 @@ Zéro retire un plafond ; le compteur continue de compter.
 - **Suivi.** L'administration affiche, par compte, les e-mails du jour et les
   messages d'Otarie du mois avec leur coût estimé.
 
+## Sauvegardes et stockage
+
+Chaque service de sauvegarde écrit un marqueur de réussite dans le volume
+`backup_status`, que le backend lit en lecture seule (il n'a jamais accès aux
+dumps). `backend/src/services/backupStatus.ts` en tire trois contrôles :
+
+| Contrôle | En retard après | Éteint par |
+|---|---|---|
+| Sauvegarde locale | 26 h | jamais |
+| Copie hors site | 36 h | `BACKUP_OFFSITE_EXPECTED=0` |
+| Essai de restauration | 8 jours | `RESTORE_CHECK_ENABLED=0` |
+
+- **Administration** : la carte « Sauvegardes et stockage »
+  (`GET /api/admin/system`, derrière le second facteur) donne l'état de chaque
+  contrôle en une ligne, dit si la copie hors site est chiffrée, et affiche le
+  volume de la base et des fichiers qu'elle garde.
+- **E-mail aux administrateurs** (`backend/src/services/backupWatch.ts`,
+  appelé par le ménage périodique) : un problème doit durer deux heures avant
+  le premier message, pour ne rien écrire pendant un déploiement. Le message
+  repart dès qu'un problème s'ajoute, sinon chaque jour pour une panne et
+  chaque semaine pour une copie hors site jamais configurée ou non chiffrée.
+  Un message de fin part quand tout est rentré dans l'ordre. L'état vit en
+  base (`OpsAlertState`) : un redémarrage ne renvoie rien.
+- **Fichiers dans la base** : pièces jointes, PDF émis ou partagés et logos
+  vivent dans PostgreSQL et grossissent chaque sauvegarde. La carte signale le
+  moment de lancer la migration vers un stockage objet quand ces tables
+  dépassent `FILE_STORAGE_ALERT_MB` (2 048 Mo par défaut, `0` retire le
+  repère). Voir [storage.md](storage.md).
+
+Ces alertes partent du backend : si le serveur entier est arrêté, rien ne
+part. C'est le rôle d'une surveillance externe de `/ready`.
+
 ## Ménage périodique
 
 Le backend lance un passage de ménage une minute après son démarrage, puis un
 par heure (`backend/src/services/maintenance.ts`) : conversations Otarie
 supprimées depuis plus de 30 jours, compteurs d'usage périmés, sessions et
 liens à usage unique morts depuis sept jours, applications connectées arrivées
-à leur âge maximal et leurs jetons. Un passage qui
+à leur âge maximal et leurs jetons. Le même passage contrôle la fraîcheur des
+sauvegardes (section précédente). Un passage qui
 a retiré quelque chose écrit `Maintenance done` avec le nombre de lignes par
 catégorie ; un échec écrit `Maintenance failed` au niveau erreur et le passage
 suivant reprend le travail. Aucune alerte n'est nécessaire pour un échec
