@@ -66,9 +66,11 @@ before(async () => {
   };
   clientAId = clientA.id;
   clientBId = clientB.id;
+  // Les lignes ne s'écrivent que sur un brouillon (garde-fou en base).
   acceptedQuoteB = (await prisma.devis.create({
-    data: { userId: userB, clientId: clientB.id, number: `D-2042-${runId}`, status: "ACCEPTED", amountCts: 500000, currency: "CHF", lines: { create: [{ label: "Offre confidentielle", quantityMilli: 1000, unitPriceCts: 500000, unit: "flat" }] } },
+    data: { userId: userB, clientId: clientB.id, number: `D-2042-${runId}`, status: "DRAFT", amountCts: 500000, currency: "CHF", lines: { create: [{ label: "Offre confidentielle", quantityMilli: 1000, unitPriceCts: 500000, unit: "flat" }] } },
   })).id;
+  await prisma.devis.update({ where: { id: acceptedQuoteB }, data: { status: "ACCEPTED" } });
   await issue(userA, clientA.id, `F-2041-${runId}`, 120000, "Audit Alpha", new Date(Date.now() - 5 * 86_400_000));
   invoiceB = await issue(userB, clientB.id, `F-2042-${runId}`, 990000, "Mission confidentielle");
   await prisma.session.create({ data: { userId: userA, tokenHash: createHash("sha256").update(sessionA).digest("hex"), expiresAt: new Date(Date.now() + 3_600_000) } });

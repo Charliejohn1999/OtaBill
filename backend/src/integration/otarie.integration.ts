@@ -55,9 +55,11 @@ before(async () => {
     data: { userId: userA, clientId: clientA, number: `F-OT-${runId.slice(0, 6)}-2`, status: "DRAFT", amountCts: 45000, currency: "CHF", lines: { create: [line] } },
   })).id;
   quoteNumberA = `D-OT-${runId.slice(0, 6)}-1`;
+  // Les lignes ne s'écrivent que sur un brouillon (garde-fou en base).
   acceptedQuoteA = (await prisma.devis.create({
-    data: { userId: userA, clientId: clientA, number: quoteNumberA, status: "ACCEPTED", amountCts: 45000, currency: "CHF", subtitle: "Refonte du site", lines: { create: [line] } },
+    data: { userId: userA, clientId: clientA, number: quoteNumberA, status: "DRAFT", amountCts: 45000, currency: "CHF", subtitle: "Refonte du site", lines: { create: [line] } },
   })).id;
+  await prisma.devis.update({ where: { id: acceptedQuoteA }, data: { status: "ACCEPTED" } });
 });
 
 after(async () => {

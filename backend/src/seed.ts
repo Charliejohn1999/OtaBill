@@ -72,10 +72,12 @@ async function main() {
 
   const [c1, c2, c3, c4, c5, c6] = clients;
 
+  // Les lignes d'un devis ne s'écrivent que sur un brouillon (garde-fou en
+  // base) : chaque devis naît brouillon, son statut de démo est posé ensuite.
   const devisArr = await Promise.all([
     prisma.devis.create({
       data: {
-        number: "D-2026-0014", clientId: c1.id, amountCts: 275000, status: "ACCEPTED" as const, date: "28 mai 2026",
+        number: "D-2026-0014", clientId: c1.id, amountCts: 275000, status: "DRAFT" as const, date: "28 mai 2026",
         payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.",
         userId: admin.id,
         lines: {
@@ -92,7 +94,7 @@ async function main() {
     }),
     prisma.devis.create({
       data: {
-        number: "D-2026-0013", clientId: c4.id, amountCts: 112000, status: "SENT" as const, date: "24 mai 2026",
+        number: "D-2026-0013", clientId: c4.id, amountCts: 112000, status: "DRAFT" as const, date: "24 mai 2026",
         payment: "30% à la commande, solde à la livraison.", legal: "TVA non applicable, art. 293 B du CGI.",
         userId: admin.id,
         lines: {
@@ -107,7 +109,7 @@ async function main() {
     }),
     prisma.devis.create({
       data: {
-        number: "D-2026-0012", clientId: c2.id, amountCts: 100000, status: "SENT" as const, date: "21 mai 2026",
+        number: "D-2026-0012", clientId: c2.id, amountCts: 100000, status: "DRAFT" as const, date: "21 mai 2026",
         payment: "Audit à la commande, suivi facturé mensuellement.", legal: "TVA non applicable, art. 293 B du CGI.",
         userId: admin.id,
         lines: {
@@ -136,7 +138,7 @@ async function main() {
     }),
     prisma.devis.create({
       data: {
-        number: "D-2026-0010", clientId: c3.id, amountCts: 18000, status: "REFUSED" as const, date: "12 mai 2026",
+        number: "D-2026-0010", clientId: c3.id, amountCts: 18000, status: "DRAFT" as const, date: "12 mai 2026",
         payment: "Prélèvement mensuel, sans engagement.", legal: "TVA non applicable, art. 293 B du CGI.",
         userId: admin.id,
         lines: {
@@ -150,7 +152,7 @@ async function main() {
     }),
     prisma.devis.create({
       data: {
-        number: "D-2026-0009", clientId: c1.id, amountCts: 160000, status: "ACCEPTED" as const, date: "06 mai 2026",
+        number: "D-2026-0009", clientId: c1.id, amountCts: 160000, status: "DRAFT" as const, date: "06 mai 2026",
         payment: "Paiement à réception par virement.", legal: "TVA non applicable, art. 293 B du CGI.",
         userId: admin.id,
         lines: {
@@ -163,6 +165,11 @@ async function main() {
       },
     }),
   ]);
+
+  const demoQuoteStatuses = ["ACCEPTED", "SENT", "SENT", "DRAFT", "REFUSED", "ACCEPTED"] as const;
+  await Promise.all(devisArr.map((quote, index) => demoQuoteStatuses[index] === "DRAFT"
+    ? quote
+    : prisma.devis.update({ where: { id: quote.id }, data: { status: demoQuoteStatuses[index] } })));
 
   await Promise.all([
     prisma.facture.create({

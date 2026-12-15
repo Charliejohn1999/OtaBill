@@ -161,16 +161,21 @@ integration("accepted quote conversion creates exactly one draft invoice", async
     userId,
     prefix: "D",
     now: new Date("2029-01-02T00:00:00Z"),
-    create: (tx, number) => tx.devis.create({
-      data: {
-        userId,
-        clientId,
-        number,
-        amountCts: 40000,
-        status: "ACCEPTED",
-        lines: { create: [{ label: "Conversion", quantityMilli: 1000, unitPriceCts: 40000 }] },
-      },
-    }),
+    // Les lignes d'un devis ne s'écrivent que sur un brouillon (garde-fou en
+    // base) : le statut vient ensuite, comme dans l'application.
+    create: async (tx, number) => {
+      const quote = await tx.devis.create({
+        data: {
+          userId,
+          clientId,
+          number,
+          amountCts: 40000,
+          status: "DRAFT",
+          lines: { create: [{ label: "Conversion", quantityMilli: 1000, unitPriceCts: 40000 }] },
+        },
+      });
+      return tx.devis.update({ where: { id: quote.id }, data: { status: "ACCEPTED" } });
+    },
   });
   const app = Fastify({ logger: false });
   app.decorate("prisma", prisma);
