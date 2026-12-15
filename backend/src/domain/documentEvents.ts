@@ -116,8 +116,10 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
     case "FAILED":
       if (readString(metadata, "purpose") === "acceptance-confirmation") return "La confirmation de l'accord n'a pas pu être envoyée au client";
       return "Échec de l'envoi de l'email";
-    case "BOUNCED":
-      return "Email rejeté (adresse invalide)";
+    case "BOUNCED": {
+      const to = readString(metadata, "toEmail");
+      return to ? `Email non remis : la messagerie de ${to} l'a rejeté` : "Email non remis (rejeté par la messagerie du destinataire)";
+    }
     case "PAID":
       return "Facture payée";
     case "REMINDER_SENT": {

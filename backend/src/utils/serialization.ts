@@ -3,6 +3,7 @@ import { fromCents, fromMilli } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
 import { quoteValidityDay, type QuoteValidityInput } from "../domain/validity.js";
 import { computeVatTotals } from "../domain/vat.js";
+import { deliveryIssueOf, type DeliveryRelations } from "../domain/deliveryIssue.js";
 
 // Frontière API : la base stocke des entiers (centimes, millièmes) et des
 // enums de statut ; l'API expose des nombres en unités et des libellés
@@ -48,11 +49,14 @@ export function serializeAttachment<T extends { size: number; createdAt: Date }>
 }
 
 export function serializeDevis<T extends { amountCts: number; status: string; lines?: RawLine[]; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
-  const { amountCts, ...rest } = devis;
+  // `emailMessages` et `events` ne servent qu'à déduire « non remis » : le
+  // journal brut ne sort pas dans les listes.
+  const { amountCts, emailMessages: _emails, events: _events, ...rest } = devis as T & DeliveryRelations;
   const validity = devis as Partial<QuoteValidityInput>;
   return {
     ...rest,
     status: statusLabel("devis", devis.status),
+    deliveryIssue: deliveryIssueOf("devis", devis as DeliveryRelations),
     amount: fromCents(amountCts),
     totals: vatSummary(devis.lines),
     // Dernier jour de validité (AAAA-MM-JJ), calculé une seule fois côté
@@ -114,8 +118,10 @@ export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] 
     paymentPayloadHash: _paymentPayloadHash,
     creditRequestKey: _creditRequestKey,
     creditPayloadHash: _creditPayloadHash,
+    emailMessages: _emails,
+    events: _events,
     ...rest
-  } = facture as T & {
+  } = facture as T & DeliveryRelations & {
     snapshot?: unknown;
     issuanceToken?: unknown;
     issuanceStartedAt?: unknown;
@@ -127,6 +133,7 @@ export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] 
   return {
     ...rest,
     status: statusLabel("facture", facture.status),
+    deliveryIssue: deliveryIssueOf("facture", facture as unknown as DeliveryRelations),
     outstandingAmount: fromCents(invoiceBalance(facture).outstandingCts),
     creditedAmount: fromCents(invoiceBalance(facture).creditedCts),
     receivedAmount: fromCents(invoiceBalance(facture).receivedCts),

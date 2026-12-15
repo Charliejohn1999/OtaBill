@@ -18,6 +18,7 @@ import { evaluateReminder } from "../domain/reminderPolicy.js";
 import { reserveDocumentNumber } from "../utils/documentNumbers.js";
 import Fastify from "fastify";
 import { makePublicRoutes } from "../routes/public.js";
+import { makeWebhookRoutes } from "../routes/webhooks.js";
 import { MailerError, type Mail } from "../services/mailer.js";
 
 // Un test par constat reproduit de l'audit de décembre 2026. Chaque test
@@ -943,4 +944,103 @@ test("MET-08 accepting a quote online notifies the owner and confirms to the cli
   const downLabels = (await timeline(second.id)).map((event) => event.label);
   assert.ok(downLabels.includes("La confirmation de l'accord n'a pas pu être envoyée au client"), downLabels.join(" | "));
   assert.equal(sentMails.length, 2);
+});
+
+// MAIL-01 : un e-mail rejeté n'apparaissait que dans l'historique du document.
+// Le document restait « envoyé » dans les listes et sur l'accueil alors que le
+// client n'avait rien reçu. Le rejet remonte maintenant partout, et un renvoi
+// réussi l'efface.
+test("MAIL-01 a bounced e-mail marks the document as not delivered in lists and on the dashboard until it is sent again", { skip: !enabled }, async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("%PDF-1.7 mail01"));
+  const hooks = Fastify({ logger: false });
+  hooks.decorate("prisma", prisma);
+  await hooks.register(makeWebhookRoutes({ postmarkToken: "mail01-token" }), { prefix: "/api/webhooks" });
+  await hooks.ready();
+  t.after(() => hooks.close());
+  // Le fournisseur de test ne reçoit pas de webhooks : l'e-mail est rattaché
+  // à Postmark comme en production, puis Postmark annonce le rejet.
+  const bounce = async (docKey: "devisId" | "factureId", docId: string) => {
+    const message = await prisma.emailMessage.findFirstOrThrow({ where: { [docKey]: docId, status: "sent" }, orderBy: { createdAt: "desc" } });
+    const providerId = message.provider === "postmark" && message.providerId ? message.providerId : `pm-${message.id}`;
+    await prisma.emailMessage.update({ where: { id: message.id }, data: { provider: "postmark", providerId } });
+    const res = await hooks.inject({
+      method: "POST", url: "/api/webhooks/email/postmark", headers: { authorization: "Bearer mail01-token" },
+      payload: { RecordType: "Bounce", MessageID: providerId },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual(res.json(), { ok: true });
+    return message;
+  };
+  const listed = async (kind: "devis" | "factures", id: string) => {
+    const page = await inject({ method: "GET", url: `/api/${kind}/page?limit=100` });
+    assert.equal(page.statusCode, 200, page.body);
+    return (page.json().items as Array<{ id: string; status: string; deliveryIssue: any }>).find((doc) => doc.id === id)!;
+  };
+  const todo = async () => (await inject({ method: "GET", url: "/api/dashboard/summary?currency=CHF" })).json().todo;
+
+  // Devis envoyé : rien à signaler tant que la messagerie ne l'a pas rejeté.
+  const quote = (await inject({ method: "POST", url: "/api/devis", payload: quoteBody([{ label: "Audit", quantity: 1, unitPrice: 800 }]) })).json();
+  const sent = await sendQuote(quote.id, `mail01-first-${runId}`);
+  assert.equal(sent.deliveryIssue, null);
+  assert.equal((await listed("devis", quote.id)).deliveryIssue, null);
+  const before = await todo();
+
+  const first = await bounce("devisId", quote.id);
+  const flagged = await listed("devis", quote.id);
+  assert.equal(flagged.status, "envoyé");
+  assert.equal(flagged.deliveryIssue.kind, "bounced");
+  assert.equal(flagged.deliveryIssue.toEmail, "client@example.test");
+  assert.equal((await inject({ method: "GET", url: `/api/devis/${quote.id}` })).json().deliveryIssue.toEmail, "client@example.test");
+  // Le journal brut des e-mails ne sort pas dans la liste.
+  assert.equal("emailMessages" in flagged, false);
+  assert.equal("events" in flagged, false);
+  const after = await todo();
+  assert.equal(after.undeliveredCount, before.undeliveredCount + 1);
+  assert.deepEqual(
+    after.undelivered.filter((row: any) => row.id === quote.id).map((row: any) => [row.docType, row.number, row.toEmail]),
+    [["devis", sent.number, "client@example.test"]],
+  );
+  const timeline = (await inject({ method: "GET", url: `/api/devis/${quote.id}/timeline` })).json() as Array<{ type: string; label: string }>;
+  assert.equal(timeline.find((event) => event.type === "BOUNCED")?.label, "Email non remis : la messagerie de client@example.test l'a rejeté");
+
+  // Adresse corrigée et renvoi : le repère disparaît, y compris si Postmark
+  // rejoue plus tard le rejet du premier e-mail.
+  const resent = await inject({
+    method: "POST", url: `/api/devis/${quote.id}/send`, headers: { "idempotency-key": `mail01-second-${runId}` },
+    payload: { to: "bonne.adresse@example.test" },
+  });
+  assert.equal(resent.statusCode, 200, resent.body);
+  assert.equal(resent.json().email.status, "sent");
+  assert.equal(resent.json().devis.deliveryIssue, null);
+  const replay = await hooks.inject({
+    method: "POST", url: "/api/webhooks/email/postmark", headers: { authorization: "Bearer mail01-token" },
+    payload: { RecordType: "Bounce", MessageID: `pm-${first.id}` },
+  });
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.equal((await listed("devis", quote.id)).deliveryIssue, null);
+  assert.equal((await todo()).undeliveredCount, before.undeliveredCount);
+
+  // Facture émise et envoyée : même repère ; une fois payée, il n'a plus lieu
+  // d'être.
+  const draft = await draftInvoice({ dueMode: "NET_30" });
+  assert.equal((await inject({ method: "POST", url: `/api/factures/${draft.id}/issue` })).statusCode, 200);
+  const invoiceSent = await inject({
+    method: "POST", url: `/api/factures/${draft.id}/send`, headers: { "idempotency-key": `mail01-invoice-${runId}` },
+    payload: { to: "compta@example.test" },
+  });
+  assert.equal(invoiceSent.statusCode, 200, invoiceSent.body);
+  assert.equal(invoiceSent.json().facture.deliveryIssue, null);
+  await bounce("factureId", draft.id);
+  const invoice = await listed("factures", draft.id);
+  assert.equal(invoice.status, "envoyée");
+  assert.equal(invoice.deliveryIssue.toEmail, "compta@example.test");
+  assert.equal((await todo()).undelivered.some((row: any) => row.id === draft.id && row.docType === "facture"), true);
+  const paid = await inject({
+    method: "POST", url: `/api/factures/${draft.id}/pay`, headers: { "idempotency-key": `mail01-pay-${runId}` },
+    payload: { paidAt: new Date().toISOString(), paymentMethod: "Virement" },
+  });
+  assert.equal(paid.statusCode, 200, paid.body);
+  assert.equal(paid.json().facture.deliveryIssue, null);
+  assert.equal((await listed("factures", draft.id)).deliveryIssue, null);
+  assert.equal((await todo()).undelivered.some((row: any) => row.id === draft.id), false);
 });

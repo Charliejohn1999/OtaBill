@@ -134,7 +134,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
         userId, docType, docId: doc.id, type: "SENT", source: "system",
         providerEventId: record.providerId ?? null,
         dedupeKey: `SENT:${record.id}`,
-        metadata: { emailMessageId: record.id },
+        metadata: { emailMessageId: record.id, toEmail: record.toEmail },
       });
       return { record, sent: true, replayed: true };
     }
@@ -212,7 +212,7 @@ export async function sendDocumentEmail(prisma: any, userId: string, mailer: Mai
     source: "system",
     providerEventId: result.id ?? null,
     dedupeKey: `SENT:${record.id}`,
-    metadata: { emailMessageId: record.id },
+    metadata: { emailMessageId: record.id, toEmail: record.toEmail },
   });
   return { record, sent: true, replayed: false };
 }

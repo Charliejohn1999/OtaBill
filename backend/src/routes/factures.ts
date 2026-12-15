@@ -4,6 +4,7 @@ import { invoiceDisplayStatusWhere } from "../domain/followUp.js";
 import { created, notFound, prismaError } from "../utils/http.js";
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { parseEmailIdempotencyKey, sendDocumentEmail, SendDocumentError } from "../domain/sendDocument.js";
+import { deliverySelection } from "../domain/deliveryIssue.js";
 import { serializeDevis, serializeFacture, serializeEmail } from "../utils/serialization.js";
 import { uniqueConstraintFields } from "../utils/documentNumbers.js";
 import { acceptedStatusInputs, InvalidStatusTransitionError, parseStatus, statusLabel } from "../domain/status.js";
@@ -141,6 +142,7 @@ const includeRelations = {
   avoirs: issuedCreditSelection,
   client: true,
   lines: { orderBy: { id: "asc" as const } },
+  ...deliverySelection,
   devis: {
     include: {
       lines: { orderBy: { id: "asc" as const } },
@@ -785,10 +787,10 @@ export function makeFactureRoutes(renderPdfFor?: RenderPdfFor, mailer: Mailer = 
     }
 
     try {
-      const { record, transitioned } = await deliverInvoiceEmail({ prisma: app.prisma, mailer }, userId, facture, idempotencyKey, request.body as SendBody);
-      const updated = transitioned
-        ? await app.prisma.facture.findFirst({ where: { id: facture.id, userId }, include: includeRelations }) ?? facture
-        : facture;
+      const { record } = await deliverInvoiceEmail({ prisma: app.prisma, mailer }, userId, facture, idempotencyKey, request.body as SendBody);
+      // Toujours relue : le statut a pu avancer, et un renvoi réussi efface le
+      // repère « non remis » (il se déduit du dernier e-mail parti).
+      const updated = await app.prisma.facture.findFirst({ where: { id: facture.id, userId }, include: includeRelations }) ?? facture;
       return { email: serializeEmail(record), facture: serializeFactureWithRelations(updated) };
     } catch (error) {
       if (error instanceof InvoiceArtifactMissingError) {

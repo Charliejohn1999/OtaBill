@@ -22,6 +22,14 @@ function groupFor(groups = [], status) {
 // sur tout le compte (mêmes définitions que les filtres de liste). Un groupe
 // par statut, une ligne par action, avec sa touche.
 function groupsFromTodo(todo, go) {
+  // E-mail rejeté : le client n'a rien reçu, c'est la première chose à régler.
+  const undelivered = (todo.undelivered || []).slice(0, TODO_ROWS).map((d) => ({
+    key: `u-${d.docType}-${d.id}`, tone: "late", title: "E-mail non remis", number: d.number, client: d.client,
+    amount: money(d.amountCts / 100, d.currency), detail: "Non remis", urgent: true,
+    action: "Renvoyer", hotkey: "e", run: () => go(d.docType === "devis" ? "devis-edit" : "facture-edit", d.id, { openSend: true }),
+    facts: [["Adresse rejetée", d.toEmail], ["Rejeté le", d.bouncedAt ? formatListDate(d.bouncedAt) : null]],
+    next: "Le document s'ouvre sur l'envoi : corrigez l'adresse, puis renvoyez. Rien ne part sans vous.",
+  }));
   const overdue = todo.overdue.slice(0, TODO_ROWS).map((f) => ({
     key: `f-${f.id}`, tone: "late", title: "Relancer la facture", number: f.number, client: f.client,
     amount: money(f.amountCts / 100, f.currency),
@@ -47,6 +55,7 @@ function groupsFromTodo(todo, go) {
     next: "Depuis le devis, vous pouvez relancer le client ou prolonger la validité.",
   }));
   return [
+    { key: "undelivered", label: "Non remis", tone: "late", count: todo.undeliveredCount || 0, unit: ["e-mail rejeté", "e-mails rejetés"], items: undelivered, more: null },
     { key: "overdue", label: "En retard", tone: "late", count: todo.overdueCount, unit: ["facture", "factures"], items: overdue, more: () => go("factures", null, { tab: "en retard" }) },
     { key: "toInvoice", label: "À facturer", tone: "ok", count: todo.toInvoiceCount, unit: ["devis accepté", "devis acceptés"], items: toInvoice, more: () => go("devis", null, { tab: "accepté" }) },
     { key: "expiring", label: "Sans réponse", tone: "wait", count: todo.expiringCount, unit: ["devis", "devis"], items: expiring, more: () => go("devis", null, { tab: "envoyé" }) },

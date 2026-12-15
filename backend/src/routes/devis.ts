@@ -14,6 +14,7 @@ import { parseValidityMode, VALIDITY_MODES } from "../domain/validity.js";
 import { quoteDeleteRefusal, quoteEditRefusal, QuoteLifecycleError, reopenSentQuote, revokeQuoteLinks } from "../domain/quoteLifecycle.js";
 import { resolveDocumentLines as resolveLinesAndTotal } from "../domain/draftDocuments.js";
 import { deliverQuoteEmail } from "../services/documentDelivery.js";
+import { deliverySelection } from "../domain/deliveryIssue.js";
 import { assignVatRates, computeVatTotals } from "../domain/vat.js";
 import { TEXT_LIMITS } from "../domain/limits.js";
 import { documentPdfSettingsSchema, lineInputSchema, previewClientSchema, previewLineSchema, previewSettingsSchema } from "../utils/inputSchemas.js";
@@ -144,6 +145,7 @@ const pdfPreviewBodySchema = {
 const includeRelations = {
   client: true,
   lines: { orderBy: { id: "asc" as const } },
+  ...deliverySelection,
   attachments: {
     select: { id: true, filename: true, mimeType: true, size: true, sha256: true, createdAt: true },
     orderBy: { createdAt: "asc" as const },
@@ -781,10 +783,10 @@ export function makeDevisRoutes(
     if (!devis) return notFound(reply, "Devis");
 
     try {
-      const { record, transitioned } = await deliverQuoteEmail({ prisma: app.prisma, mailer, renderPdf: renderFor }, userId, devis, idempotencyKey, request.body as SendBody);
-      const updated = transitioned
-        ? await app.prisma.devis.findFirst({ where: { id: devis.id, userId }, include: includeRelations }) ?? devis
-        : devis;
+      const { record } = await deliverQuoteEmail({ prisma: app.prisma, mailer, renderPdf: renderFor }, userId, devis, idempotencyKey, request.body as SendBody);
+      // Toujours relu : le statut a pu avancer, et un renvoi réussi efface le
+      // repère « non remis » (il se déduit du dernier e-mail parti).
+      const updated = await app.prisma.devis.findFirst({ where: { id: devis.id, userId }, include: includeRelations }) ?? devis;
       return { email: serializeEmail(record), devis: serializeDevis(updated) };
     } catch (error) {
       if (error instanceof PdfServiceError) {

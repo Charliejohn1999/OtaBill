@@ -13,6 +13,7 @@ import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
+import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { buildDuplicatePrefill } from "../utils/duplicateDocument";
@@ -55,7 +56,7 @@ function validitySummary(mode, customDate, quoteDay) {
 // figé lui aussi, mais se rouvre (« Modifier le devis ») pour être corrigé.
 const FINAL_STATUSES = new Set(["accepté", "refusé", "annulé"]);
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onReopen, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onReopen, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient, onUpdateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -304,8 +305,19 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     const saved = await save(false, { silent: true });
     const resolved = saved || existing || (savedIdRef.current ? devis.find(d => d.id === savedIdRef.current) : null);
     if (!resolved?.id) { toast("Erreur : enregistre le devis avant de l'envoyer."); return; }
-    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment, currency: resolved.currency, reminder: status === "envoyé" });
+    // E-mail précédent rejeté : le client n'a rien reçu, ce n'est donc pas
+    // une relance mais un premier envoi à la bonne adresse.
+    const deliveryIssue = resolved.deliveryIssue || null;
+    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment, currency: resolved.currency, reminder: status === "envoyé" && !deliveryIssue, deliveryIssue });
   };
+
+  // Ouvert depuis « Renvoyer » (liste, accueil) : l'envoi s'ouvre aussitôt.
+  const openSendOnMount = useRef(Boolean(prefill?.openSend));
+  useEffect(() => {
+    if (!openSendOnMount.current || !existing?.id) return;
+    openSendOnMount.current = false;
+    void openSend();
+  }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeStatus = async (next) => {
     if (!savedDevis?.id || !onUpdateStatus || changingStatus) return;
@@ -345,7 +357,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     }
   };
 
-  const handleSend = async (payload) => {
+  const handleSend = async (payload, options = {}) => {
     if (!sendDoc?.id || !onSend) return;
     setSending(true);
     try {
@@ -356,6 +368,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
         throw new Error(result?.email?.error || "L'email n'a pas pu être envoyé.");
       }
       setSendDoc(null);
+      // Adresse corrigée après un rejet : la fiche du client la reprend, pour
+      // que le prochain document ne reparte pas à l'ancienne. Un échec ici
+      // n'annule pas l'envoi (il est signalé par son propre message).
+      if (options.saveClientEmail && client?.id && onUpdateClient) {
+        await onUpdateClient({ ...client, email: result.email.toEmail }).catch(() => {});
+      }
       toast(`Devis envoyé à ${result.email.toEmail}`);
       go("devis");
     } finally {
@@ -486,6 +504,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 {invoice
                   ? <>son contenu est figé. {invoice.number ? `Il est facturé par ${invoice.number}.` : "Sa facture est en brouillon."}</>
                   : <>son contenu est figé. Prochaine étape : créer la facture, pré-remplie avec ses lignes.</>}
+              </EditorNotice>
+            )}
+            {savedDevis?.deliveryIssue && (
+              <EditorNotice
+                title="E-mail non remis"
+                action={<Btn size="sm" variant="soft" icon={Send} onClick={openSend} disabled={saving || sending}>{RESEND_LABEL}</Btn>}
+              >
+                {undeliveredSummary(savedDevis.deliveryIssue)} Le client n'a rien reçu.
               </EditorNotice>
             )}
             {isSent && (

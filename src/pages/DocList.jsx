@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles, ChevronDown } from "lucide-react";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles, ChevronDown, Send } from "lucide-react";
 import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { ClientLogo } from "../components/ClientLogo";
@@ -18,6 +18,7 @@ import { documentDeadline, formatListDate } from "../utils/documentDeadline";
 import { downloadDocumentPdfRouted } from "../utils/pdfRender";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { RESEND_LABEL, UNDELIVERED_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
 
 // Titre du document (objet ou première prestation), puis client et numéro.
 // Le titre est un vrai bouton : la ligne entière est cliquable à la souris,
@@ -33,6 +34,12 @@ function DocTitle({ doc, client, onOpen }) {
         {more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
       </button>
       <span className="otb-doc-title__meta otb-doc-truncate">
+        {doc.deliveryIssue && (
+          <>
+            <span className="otb-st otb-doc-undelivered" data-tone="late" title={undeliveredSummary(doc.deliveryIssue)}>{UNDELIVERED_LABEL}</span>
+            <span className="otb-doc-title__sep"> · </span>
+          </>
+        )}
         {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{documentNumber(doc)}</span>
       </span>
     </span>
@@ -400,7 +407,10 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     try { await downloadDocumentPdfRouted(kind, d); }
     catch (err) { toast("Erreur : " + (err.message || "téléchargement impossible")); }
   };
+  // E-mail rejeté : le document s'ouvre sur l'envoi, adresse à corriger.
+  const resend = (d) => go(isDevis ? "devis-edit" : "facture-edit", d.id, { openSend: true });
   const rowActions = (d) => [
+    ...(d.deliveryIssue ? [{ label: RESEND_LABEL, icon: Send, onSelect: () => resend(d) }] : []),
     ...(canDuplicate(kind, d) ? [{ label: "Dupliquer", icon: Copy, onSelect: () => duplicate(d) }] : []),
     { label: "Télécharger le PDF", icon: Download, onSelect: () => download(d) },
     // Un devis envoyé ou accepté engage le client : il ne se supprime pas.
@@ -412,6 +422,8 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
   // La prochaine étape d'un document, proposée en un clic sur sa ligne.
   const nextAction = (d) => {
     const st = statusOf(d);
+    // Le client n'a rien reçu : renvoyer passe avant relancer ou encaisser.
+    if (d.deliveryIssue) return { label: "Renvoyer", tone: "late", run: () => resend(d) };
     if (d.kind === "CREDIT_NOTE") return null;
     if (isDevis) {
       if (st === "accepté") {

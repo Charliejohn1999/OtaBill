@@ -26,6 +26,7 @@ type CorrelatedMessage = {
   docType: string;
   devisId: string | null;
   factureId: string | null;
+  toEmail: string;
 };
 
 function extractPostmarkToken(request: FastifyRequest): string | null {
@@ -55,13 +56,13 @@ export function makeWebhookRoutes(opts: WebhookSecrets = {}): FastifyPluginAsync
     if (!providerMessageId) return null;
     const current = await app.prisma.emailMessage.findUnique({
       where: { provider_providerId: { provider, providerId: providerMessageId } },
-      select: { id: true, userId: true, docType: true, devisId: true, factureId: true },
+      select: { id: true, userId: true, docType: true, devisId: true, factureId: true, toEmail: true },
     });
     if (current) return current;
     // Les lignes antérieures au lot 3 n'avaient pas de provider fiable.
     return app.prisma.emailMessage.findFirst({
       where: { providerId: providerMessageId, provider: { startsWith: "legacy:" } },
-      select: { id: true, userId: true, docType: true, devisId: true, factureId: true },
+      select: { id: true, userId: true, docType: true, devisId: true, factureId: true, toEmail: true },
     });
   }
 
@@ -79,6 +80,8 @@ export function makeWebhookRoutes(opts: WebhookSecrets = {}): FastifyPluginAsync
       providerEventId,
       dedupeKey: `${type}:${msg.id}`,
       occurredAt,
+      // Un rejet nomme l'adresse : c'est elle que l'utilisateur doit corriger.
+      metadata: type === "BOUNCED" ? { emailMessageId: msg.id, toEmail: msg.toEmail } : { emailMessageId: msg.id },
     });
   }
 

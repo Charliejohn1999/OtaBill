@@ -505,6 +505,14 @@
   color: var(--text-subtle);
 }
 
+/* E-mail non remis : même petit carré que les statuts, libellé en encre. */
+.otb-doc-title__meta .otb-doc-undelivered {
+  font-size: inherit;
+  color: var(--text-strong);
+  font-weight: var(--fw-semibold, 600);
+  gap: 6px;
+}
+
 .otb-doc-number {
   color: var(--brand-fg);
   font-family: var(--font-mono);

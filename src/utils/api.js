@@ -190,6 +190,8 @@ function mapDevis(d) {
     amount: d.amount,
     currency: d.currency || null,
     status: d.status,
+    // E-mail non remis (dernier envoi rejeté) : calculé par le serveur.
+    deliveryIssue: d.deliveryIssue || null,
     date: d.date || "",
     payment: d.payment || "",
     legal: d.legal || "",
@@ -253,6 +255,7 @@ function mapFacture(f) {
     receivedAmount: f.receivedAmount,
     currency: f.currency || null,
     status: f.status,
+    deliveryIssue: f.deliveryIssue || null,
     date: f.date || "",
     due: f.due || "",
     dueDate: f.dueDate || "",

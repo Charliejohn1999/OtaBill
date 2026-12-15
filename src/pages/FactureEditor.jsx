@@ -6,7 +6,7 @@ import {
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy, CheckCircle2
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, DraftCurrencyNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, DraftCurrencyNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { DialogShell } from "../components/DialogShell";
 import { PaymentModal } from "../modals/PaymentModal";
 import { formatListDate } from "../utils/documentDeadline";
@@ -15,6 +15,7 @@ import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
+import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { money, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
@@ -32,7 +33,7 @@ import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument"
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus }) {
+export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus, onUpdateClient }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
   const acceptedDevis = devis.filter(d => d.status === "accepté");
@@ -211,9 +212,12 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
   };
 
+  // E-mail précédent rejeté : le client n'a rien reçu, ce n'est donc pas une
+  // relance mais un premier envoi à la bonne adresse.
   const sendPayload = (doc, reminder = false) => ({
     id: doc.id, number: doc.number, amount: doc.amount ?? total, outstandingAmount: doc.outstandingAmount, currency: doc.currency, payment,
-    reminder, dueLabel: doc.dueDate && doc.dueMode !== "RECEPTION" ? formatListDate(doc.dueDate) : null,
+    deliveryIssue: doc.deliveryIssue || null,
+    reminder: reminder && !doc.deliveryIssue, dueLabel: doc.dueDate && doc.dueMode !== "RECEPTION" ? formatListDate(doc.dueDate) : null,
   });
 
   const openSend = async () => {
@@ -276,7 +280,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
   };
 
-  const handleSend = async (payload) => {
+  const handleSend = async (payload, options = {}) => {
     if (!sendDoc?.id || !onSend) return;
     setSending(true);
     try {
@@ -287,6 +291,11 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
         throw new Error(result?.email?.error || "L'email n'a pas pu être envoyé.");
       }
       setSendDoc(null);
+      // Adresse corrigée après un rejet : la fiche du client la reprend. Un
+      // échec ici n'annule pas l'envoi (il est signalé par son propre message).
+      if (options.saveClientEmail && client?.id && onUpdateClient) {
+        await onUpdateClient({ ...client, email: result.email.toEmail }).catch(() => {});
+      }
       toast(`Facture envoyée à ${result.email.toEmail}`);
       go("factures");
     } finally {
@@ -413,6 +422,14 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       <div className="flex flex-1 min-h-0">
         <div className="w-full lg:w-[52%] xl:w-[50%] 2xl:w-[48%] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)", background: "var(--bg)" }}>
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {isIssued && existing?.deliveryIssue && (
+              <EditorNotice
+                title="E-mail non remis"
+                action={onSend ? <Btn size="sm" variant="soft" icon={Send} onClick={openSend} disabled={saving || sending}>{RESEND_LABEL}</Btn> : null}
+              >
+                {undeliveredSummary(existing.deliveryIssue)} Le client n'a rien reçu.
+              </EditorNotice>
+            )}
             {isIssued && (
               <div role="status" className="rounded-xl px-4 py-3 text-[13px] flex flex-wrap items-center gap-3"
                 style={{ background: "var(--chip-bg)", border: "1px solid var(--chip-border)", color: "var(--text-body)" }}>

@@ -205,6 +205,17 @@ La corrélation utilise la contrainte unique `(provider, providerId)` et chaque
 événement `DELIVERED`, `OPENED` ou `BOUNCED` est dédupliqué. Les rejeux provider
 sont donc sans effet secondaire.
 
+### E-mail non remis
+
+Un événement `BOUNCED` qui vise le dernier e-mail parti pour un document encore
+ouvert (devis envoyé, facture émise, envoyée ou en retard) fait apparaître le
+repère « Non remis » dans les listes, sur l'accueil et en tête de l'éditeur,
+avec l'action « Corriger l'adresse et renvoyer ». L'état n'est pas stocké : il
+se déduit du journal (`backend/src/domain/deliveryIssue.ts`, champ
+`deliveryIssue` des devis et factures de l'API) et disparaît au prochain envoi
+réussi. Sans webhook configuré chez le fournisseur, aucun rejet n'arrive et le
+repère ne s'affiche jamais : le webhook fait partie de la mise en service.
+
 ## Variables injectées par Docker Compose
 
 `EMAIL_FROM`, `COMMERCIAL_EMAIL_ADDRESS`, `RESEND_API_KEY`,
