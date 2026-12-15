@@ -9,6 +9,8 @@ import { DocPreview } from "../modals/DocPreview";
 import { documentTitle } from "../utils/documentTitle";
 import { documentNumber } from "../utils";
 import { accountCurrency } from "../utils/currency";
+import { api } from "../utils/api";
+import { isQuoteInvoiced } from "../utils/quoteInvoice";
 import {
   formatMoney,
   toMoneyNumber,
@@ -33,9 +35,22 @@ function findClient(clients, id) {
   return clients.find((c) => c.id === id) || null;
 }
 
-function clientName(clients, id) {
-  return safeText(findClient(clients, id)?.name);
+// Fiche chargée, sinon nom joint au document par le serveur.
+function clientName(clients, id, doc) {
+  return safeText(findClient(clients, id)?.name || doc?.clientName);
 }
+
+// Statuts à demander au serveur pour charger la suite d'une colonne (mêmes
+// filtres que les onglets des listes).
+const COLUMN_PAGES = {
+  dbrouillons: { kind: "devis", statuses: ["brouillon"] },
+  envoyes: { kind: "devis", statuses: ["envoyé"] },
+  acceptes: { kind: "devis", statuses: ["accepté"] },
+  fbrouillons: { kind: "factures", statuses: ["brouillon"] },
+  encaisser: { kind: "factures", statuses: ["émise", "envoyée"] },
+  retard: { kind: "factures", statuses: ["en retard"] },
+  recus: { kind: "factures", statuses: ["payée"] },
+};
 
 function parseDate(v) {
   if (!v) return null;
@@ -169,7 +184,7 @@ const KANBAN_CSS = `
 `;
 
 function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValue, quickAction, onOpen, delay, colKey, draggable, onDragStart, onDragEnd, dragging }) {
-  const name = clientName(clients, doc.clientId);
+  const name = clientName(clients, doc.clientId, doc);
   const attachmentCount = (doc.attachments || []).length;
   const { title, more, empty } = documentTitle(doc);
 
@@ -219,7 +234,7 @@ function KanbanCard({ doc, docType, clients, accent, status, dateLabel, dateValu
   );
 }
 
-function SuiviFinancierView({ go, clients, devis, factures, summary = null, summaryError = null, summaryLoading = false, onRetrySummary, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onUploadAttachment, onDeleteAttachment, toast }) {
+function SuiviFinancierView({ go, clients, devis, factures, summary = null, summaryError = null, summaryLoading = false, onRetrySummary, user = {}, onUpdateDevisStatus, onUpdateFactureStatus, onConvertDevis, onMergeDocs, onUploadAttachment, onDeleteAttachment, toast }) {
   const now = useMemo(() => new Date(), []);
   const [drag, setDrag] = useState(null); // { id, col }
   const [overCol, setOverCol] = useState(null);
@@ -234,7 +249,39 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
     : null;
 
   const displayCurrency = accountCurrency(user);
-  const invoiced = useMemo(() => new Set(factures.map((f) => f.fromDevis).filter(Boolean)), [factures]);
+  // « Facturé » : facture chargée, ou lien donné par le serveur sur le devis.
+  const invoiced = useMemo(() => new Set(devis.filter((d) => isQuoteInvoiced(d, factures)).map((d) => d.id)), [devis, factures]);
+
+  // Suite d'une colonne : les totaux viennent du serveur, les cartes des
+  // documents chargés. « N de plus » charge la page suivante de la colonne
+  // au lieu de laisser les documents anciens hors du tableau.
+  const [colPages, setColPages] = useState({});
+  const loadMore = async (colKey) => {
+    const spec = COLUMN_PAGES[colKey];
+    const state = colPages[colKey] || { cursors: {} };
+    if (!spec || !onMergeDocs || state.loading) return;
+    setColPages((prev) => ({ ...prev, [colKey]: { ...state, loading: true } }));
+    const cursors = { ...state.cursors };
+    try {
+      const known = new Set((spec.kind === "devis" ? devis : factures).map((doc) => doc.id));
+      let added = 0;
+      // La première page d'un statut recoupe ce que les listes ont déjà
+      // chargé : on avance jusqu'à apporter au moins un document nouveau.
+      for (let round = 0; round < 6 && added === 0 && spec.statuses.some((status) => cursors[status] !== null); round += 1) {
+        for (const status of spec.statuses) {
+          if (cursors[status] === null) continue;
+          const page = await api[spec.kind].listPage({ limit: 50, status, cursor: cursors[status] });
+          onMergeDocs(spec.kind, page.items);
+          added += page.items.filter((doc) => !known.has(doc.id)).length;
+          cursors[status] = page.nextCursor || null;
+        }
+      }
+      setColPages((prev) => ({ ...prev, [colKey]: { cursors, loading: false } }));
+    } catch (err) {
+      setColPages((prev) => ({ ...prev, [colKey]: { cursors, loading: false } }));
+      toast("Erreur : " + (err?.message || "chargement impossible"));
+    }
+  };
   const buckets = useMemo(() => {
     const invoices = factures.filter((f) => f.kind !== "CREDIT_NOTE");
     return {
@@ -463,6 +510,10 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
     const items = buckets[col.bucket];
     const { count, amount } = stat(col.bucket);
     const hidden = Math.max(0, count - items.length);
+    const pages = colPages[col.key];
+    const spec = COLUMN_PAGES[col.key];
+    // Tant que le serveur a une page de plus pour cette colonne.
+    const canLoadMore = Boolean(onMergeDocs && spec) && (!pages || spec.statuses.some((status) => pages.cursors[status] !== null));
     return (
       <section
         className={"kb__col" + (isTarget ? " is-target" : "")}
@@ -490,11 +541,15 @@ function SuiviFinancierView({ go, clients, devis, factures, summary = null, summ
             items.map((item, i) => col.render(item, i))
           )}
         </div>
-        {hidden > 0 && (
-          <button type="button" className="kb__more" onClick={() => go(col.list.view, null, { tab: col.list.tab })}>
-            {hidden} de plus · voir la liste
+        {hidden > 0 && (canLoadMore ? (
+          <button type="button" className="kb__more" disabled={pages?.loading} onClick={() => loadMore(col.key)}>
+            {pages?.loading ? "Chargement…" : `${hidden} de plus · afficher la suite`}
           </button>
-        )}
+        ) : (
+          <button type="button" className="kb__more" onClick={() => go(col.list.view, null, { tab: col.list.tab })}>
+            {`${hidden} de plus · voir la liste`}
+          </button>
+        ))}
       </section>
     );
   };

@@ -6,6 +6,7 @@
 // success, muted.
 
 import { addDays, addMonths, businessDay, dayToDate } from "./businessCalendar";
+import { quoteInvoice } from "./quoteInvoice";
 
 const MONTHS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
 const PARSE_MONTHS = {
@@ -76,7 +77,7 @@ const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
 function devisDeadline(devis, factures, today) {
   const status = String(devis.status || "").toLowerCase();
   if (status === "accepté") {
-    const invoice = factures.find((f) => f.fromDevis === devis.id);
+    const invoice = quoteInvoice(devis, factures);
     return invoice
       ? { label: invoice.number ? `Facturé ${invoice.number}` : "Facture en brouillon", tone: invoice.number ? "success" : "warning" }
       : { label: "À facturer", tone: "warning" };

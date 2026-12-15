@@ -19,6 +19,7 @@ import { downloadDocumentPdfRouted } from "../utils/pdfRender";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { RESEND_LABEL, UNDELIVERED_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
+import { isQuoteInvoiced, quoteInvoice } from "../utils/quoteInvoice";
 
 // Titre du document (objet ou première prestation), puis client et numéro.
 // Le titre est un vrai bouton : la ligne entière est cliquable à la souris,
@@ -128,7 +129,8 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     return isDevis ? d.status === tab : getInvoiceDisplayStatus(d) === tab;
   }), [data, tab, isDevis]);
 
-  const clientName = (id) => clients.find(c => c.id === id)?.name || "—";
+  // Fiche chargée, sinon nom joint au document par le serveur.
+  const clientName = (id, doc) => clients.find(c => c.id === id)?.name || doc?.clientName || "—";
 
   const visibleIds = useMemo(() => new Set(rows.map(r => r.id)), [rows]);
   const visibleSelected = useMemo(() => {
@@ -215,10 +217,10 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
       } else if (action === "convert") {
         const warnings = [];
         const nonAccepted = selectedDocs.filter(d => d.status !== "accepté");
-        const alreadyConverted = selectedDocs.filter(d => factures.some(f => f.fromDevis === d.id));
+        const alreadyConverted = selectedDocs.filter(d => isQuoteInvoiced(d, factures));
         if (nonAccepted.length) warnings.push(`${nonAccepted.length} devis non accepté(s) seront ignorés : ${nonAccepted.map(d => d.number).join(", ")}`);
         if (alreadyConverted.length) warnings.push(`${alreadyConverted.length} devis déjà converti(s) seront ignorés : ${alreadyConverted.map(d => d.number).join(", ")}`);
-        const convertible = selectedDocs.filter(d => d.status === "accepté" && !factures.some(f => f.fromDevis === d.id));
+        const convertible = selectedDocs.filter(d => d.status === "accepté" && !isQuoteInvoiced(d, factures));
         if (convertible.length === 0) {
           toast("Aucun devis éligible à la conversion");
           return;
@@ -427,7 +429,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     if (d.kind === "CREDIT_NOTE") return null;
     if (isDevis) {
       if (st === "accepté") {
-        const invoice = factures.find(f => f.fromDevis === d.id);
+        const invoice = quoteInvoice(d, factures);
         return invoice
           ? { label: "Voir la facture", tone: "neutral", run: () => go("facture-edit", invoice.id) }
           : { label: "Facturer", tone: "ok", run: () => go("facture-new", null, { fromDevis: d.id }) };
@@ -518,7 +520,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${documentNumber(d)}`}>
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
-        <DocTitle doc={d} client={clientName(d.clientId)} onOpen={(e) => { stop(e); open(d); }} />
+        <DocTitle doc={d} client={clientName(d.clientId, d)} onOpen={(e) => { stop(e); open(d); }} />
         <Deadline kind={kind} doc={d} factures={factures} />
         <span className="otb-doc-muted">{formatListDate(d.date)}</span>
         <Money className="text-right">{money(d.amount, d.currency)}</Money>
@@ -550,7 +552,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
           <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${documentNumber(d)}`}>
             <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
           </button>
-          <DocTitle doc={d} client={clientName(d.clientId)} onOpen={() => open(d)} />
+          <DocTitle doc={d} client={clientName(d.clientId, d)} onOpen={() => open(d)} />
           <RowActionsMenu label={`Actions pour ${documentNumber(d)}`} actions={rowActions(d)} />
         </div>
         <div className="otb-doc-mobile-card__meta">

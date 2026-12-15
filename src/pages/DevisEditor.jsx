@@ -14,6 +14,7 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
+import { quoteInvoice } from "../utils/quoteInvoice";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { buildDuplicatePrefill } from "../utils/duplicateDocument";
@@ -136,7 +137,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   // Une fois envoyé, le devis affiche la date que le serveur lui a donnée.
   const sentDate = locked ? savedDevis?.date : null;
   useEffect(() => { if (sentDate) setIssueDateInput(toDateInput(sentDate)); }, [sentDate]);
-  const invoice = savedDevis ? factures.find(f => f.fromDevis === savedDevis.id) : null;
+  const invoice = quoteInvoice(savedDevis, factures);
   const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps

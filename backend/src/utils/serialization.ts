@@ -51,12 +51,16 @@ export function serializeAttachment<T extends { size: number; createdAt: Date }>
 export function serializeDevis<T extends { amountCts: number; status: string; lines?: RawLine[]; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
   // `emailMessages` et `events` ne servent qu'à déduire « non remis » : le
   // journal brut ne sort pas dans les listes.
-  const { amountCts, emailMessages: _emails, events: _events, ...rest } = devis as T & DeliveryRelations;
+  const { amountCts, emailMessages: _emails, events: _events, facture, ...rest } = devis as T & DeliveryRelations & {
+    facture?: { id: string; number: string | null; status: string } | null;
+  };
   const validity = devis as Partial<QuoteValidityInput>;
   return {
     ...rest,
     status: statusLabel("devis", devis.status),
     deliveryIssue: deliveryIssueOf("devis", devis as DeliveryRelations),
+    // Facture née de ce devis (numéro absent tant qu'elle est en brouillon).
+    invoice: facture ? { id: facture.id, number: facture.number, status: statusLabel("facture", facture.status) } : null,
     amount: fromCents(amountCts),
     totals: vatSummary(devis.lines),
     // Dernier jour de validité (AAAA-MM-JJ), calculé une seule fois côté

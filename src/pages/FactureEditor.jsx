@@ -16,6 +16,7 @@ import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
 import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
+import { isQuoteInvoiced, quoteInvoice } from "../utils/quoteInvoice";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { money, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
@@ -33,15 +34,44 @@ import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument"
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus, onUpdateClient }) {
+export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus, onUpdateClient, onMergeDevis }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
-  const acceptedDevis = devis.filter(d => d.status === "accepté");
+  // Devis acceptés, ceux qui restent à facturer en premier.
+  const acceptedDevis = devis.filter(d => d.status === "accepté")
+    .sort((a, b) => Number(isQuoteInvoiced(a, factures)) - Number(isQuoteInvoiced(b, factures)));
+
+  // Les listes ne chargent que les documents récents : la conversion demande
+  // au serveur tous les devis acceptés qui n'ont pas encore de facture, quel
+  // que soit leur âge (audit de décembre 2026, FE-01).
+  useEffect(() => {
+    if (existing || !onMergeDevis) return undefined;
+    let cancelled = false;
+    (async () => {
+      let cursor = null;
+      for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+        const page = await api.devis.listPage({ status: "accepté", uninvoiced: true, limit: 100, cursor });
+        if (cancelled) return;
+        onMergeDevis(page.items);
+        cursor = page.nextCursor;
+        if (!cursor) break;
+      }
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // prefill.fromDevis / prefill.mode : ouverture depuis le tableau de bord,
   // directement en conversion d'un devis accepté.
   const [mode, setMode] = useState(existing?.fromDevis || (!existing && (prefill?.fromDevis || prefill?.mode === "convert")) ? "convert" : "manual");
   const [src, setSrc] = useState(existing?.fromDevis || prefill?.fromDevis || acceptedDevis[0]?.id || "");
+  // Aucun devis à facturer n'était chargé à l'ouverture : prendre le premier
+  // que le serveur renvoie (un devis déjà facturé ne se choisit pas).
+  useEffect(() => {
+    if (existing || prefill?.fromDevis) return;
+    const current = acceptedDevis.find(d => d.id === src);
+    const next = acceptedDevis[0];
+    if (next && (!current || (isQuoteInvoiced(current, factures) && !isQuoteInvoiced(next, factures)))) setSrc(next.id);
+  }, [acceptedDevis.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [searchedClient, setSearchedClient] = useState(null);
   const [clientId, setClientId] = useState(existing?.clientId || prefill?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
@@ -106,12 +136,22 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const docCurrency = fromQuote
     ? (existing?.currency || srcDevis?.currency || accountCur)
     : (currencyChoice || existing?.currency || accountCur);
-  const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
+  const alreadyConverted = (devisId) => {
+    const invoice = quoteInvoice(devis.find(d => d.id === devisId) || { id: devisId }, factures);
+    return Boolean(invoice && invoice.id !== existing?.id);
+  };
   const srcAlreadyConverted = mode === "convert" && src && alreadyConverted(src);
 
   const effectiveLines = mode === "convert" && srcDevis && !existing ? srcDevis.lines.map(normalizeEditorLine) : lines;
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
   const client = clients.find(c => c.id === effectiveClient) || (searchedClient?.id === effectiveClient ? searchedClient : null);
+  // Client du devis source absent des fiches chargées : on va le chercher.
+  useEffect(() => {
+    if (!effectiveClient || client) return undefined;
+    let cancelled = false;
+    api.clients.get(effectiveClient).then((found) => { if (!cancelled) setSearchedClient(found); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [effectiveClient, Boolean(client)]); // eslint-disable-line react-hooks/exhaustive-deps
   const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -475,7 +515,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                           {acceptedDevis.length === 0 && <option>Aucun devis accepté</option>}
                           {acceptedDevis.map(d => (
                             <option key={d.id} value={d.id} disabled={alreadyConverted(d.id)}>
-                              {d.number} — {clients.find(c => c.id === d.clientId)?.name} · {money(d.amount, d.currency)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}
+                              {d.number} — {clients.find(c => c.id === d.clientId)?.name || d.clientName || "Client"} · {money(d.amount, d.currency)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}
                             </option>
                           ))}
                         </select>
@@ -499,7 +539,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                     <div>
                       <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
                       <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                        {client?.name || "—"}
+                        {client?.name || existing?.clientName || "—"}
                       </div>
                     </div>
                   ) : (
@@ -510,7 +550,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                     <div>
                       <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
                       <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                        {clients.find(c => c.id === srcDevis.clientId)?.name || "—"}
+                        {client?.name || srcDevis.clientName || "—"}
                       </div>
                     </div>
                   )

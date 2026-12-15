@@ -49,7 +49,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
           ...(clientIds.length > 0 ? [{ clientId: { in: clientIds } }] : []),
         ],
       },
-      include: { client: true, lines: { orderBy: { id: "asc" as const } }, ...deliverySelection },
+      include: { client: true, lines: { orderBy: { id: "asc" as const } }, facture: { select: { id: true, number: true, status: true } }, ...deliverySelection },
       take: 8,
       orderBy: { createdAt: "desc" },
     });

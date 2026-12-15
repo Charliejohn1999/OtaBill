@@ -4,8 +4,8 @@
 
 La SPA utilise `GET /api/clients/page`, `GET /api/devis/page` et
 `GET /api/factures/page`. Les paramètres acceptés sont `limit` (1–100),
-`cursor`, `search`, `status` pour les documents, et `sort` (`created_desc` ou
-`created_asc`). Le curseur opaque encode la paire stable `(createdAt, id)` et
+`cursor`, `search`, `status` pour les documents, `uninvoiced` pour les devis,
+et `sort` (`created_desc` ou `created_asc`). Le curseur opaque encode la paire stable `(createdAt, id)` et
 le sens du tri ; il doit être renvoyé sans modification.
 
 Les réponses ont la forme `{ items, nextCursor }`. Les pages sont toujours
@@ -30,6 +30,26 @@ Après connexion, seules 50 ressources de chaque type sont chargées. Une URL
 directe vers un client, devis ou facture plus ancien appelle son endpoint `/:id`
 et charge aussi son client si nécessaire. Il ne faut pas réintroduire un
 chargement exhaustif pour résoudre une route.
+
+## Écrans au-delà des documents chargés
+
+Un écran ne déduit jamais une règle des seuls documents chargés (audit de
+décembre 2026, FE-01) : il demande au serveur ce dont il a besoin.
+
+- Chaque devis porte `invoice` (`{ id, number, status }` ou `null`), la facture
+  qui en est née. « Déjà facturé » se lit avec `src/utils/quoteInvoice.js`
+  (facture chargée d'abord, sinon ce lien), jamais avec `factures.find` seul.
+- `GET /api/devis/page?status=accepté&uninvoiced=true` renvoie les devis
+  acceptés sans facture, quel que soit leur âge : c'est la liste « Devis
+  source » de l'éditeur de facture.
+- Chaque devis et chaque facture porte `clientName` : une ligne ou une carte
+  nomme son client même si la fiche n'est pas chargée. L'éditeur de facture
+  charge la fiche du client par son identifiant quand il en a besoin.
+- Le suivi financier affiche les totaux du serveur et charge la suite d'une
+  colonne page par page (`status` de la colonne), fusionnée dans l'état global.
+
+Test de référence : un compte de 200 devis dans
+`backend/src/integration/audit2026.integration.ts` (FE-01).
 
 Un rechargement (F5) d'une page interne attend la vérification de session
 (`/auth/me`) au lieu de rediriger vers la connexion : l'utilisateur reste sur la

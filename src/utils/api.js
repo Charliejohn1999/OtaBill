@@ -190,6 +190,11 @@ function mapDevis(d) {
     amount: d.amount,
     currency: d.currency || null,
     status: d.status,
+    // Nom du client joint par le serveur : sert quand la fiche n'est pas
+    // dans les clients chargés (listes au-delà de la première page).
+    clientName: d.client?.name || "",
+    // Facture née de ce devis, même si elle n'est pas chargée.
+    invoice: d.invoice || null,
     // E-mail non remis (dernier envoi rejeté) : calculé par le serveur.
     deliveryIssue: d.deliveryIssue || null,
     date: d.date || "",
@@ -255,6 +260,7 @@ function mapFacture(f) {
     receivedAmount: f.receivedAmount,
     currency: f.currency || null,
     status: f.status,
+    clientName: f.client?.name || "",
     deliveryIssue: f.deliveryIssue || null,
     date: f.date || "",
     due: f.due || "",

@@ -13,6 +13,7 @@ import { AppToast } from "./components/AppToast";
 import { AppLoader } from "./components/AppLoader";
 import { ResourceErrorState } from "./components/ResourceErrorState";
 import { CurrencyConfirmModal } from "./modals/CurrencyConfirmModal";
+import { linkInvoices, unlinkInvoices } from "./utils/quoteInvoice";
 import { Dashboard } from "./pages/Dashboard";
 import {
   formatResourceErrorTitle,
@@ -469,6 +470,8 @@ export default function App() {
     if (result.deleted > 0) {
       const idSet = new Set(ids);
       setFactures(prev => prev.filter(x => !idSet.has(x.id)));
+      // Leurs devis redeviennent « à facturer » sans attendre un rechargement.
+      setDevis(prev => unlinkInvoices(prev, ids));
     }
     return result;
   };
@@ -479,11 +482,13 @@ export default function App() {
     if (f.id) {
       const updated = await api.factures.update(f);
       setFactures(prev => prev.map(x => x.id === updated.id ? updated : x));
+      setDevis(prev => linkInvoices(prev, [updated]));
       void refreshDashboard();
       return updated;
     }
     const created = await api.factures.create(f);
     setFactures(prev => [created, ...prev]);
+    setDevis(prev => linkInvoices(prev, [created]));
     void refreshDashboard();
     return created;
   };
@@ -504,6 +509,7 @@ export default function App() {
   const issueFacture = async (id) => {
     const issued = await api.factures.issue(id);
     setFactures(prev => prev.map(x => x.id === issued.id ? issued : x));
+    setDevis(prev => linkInvoices(prev, [issued]));
     void refreshDashboard();
     return issued;
   };
@@ -529,6 +535,7 @@ export default function App() {
   const deleteFacture = async (id) => {
     await api.factures.remove(id);
     setFactures(prev => prev.filter(x => x.id !== id));
+    setDevis(prev => unlinkInvoices(prev, [id]));
     void refreshDashboard();
   };
   const sendFacture = async (id, payload) => {
@@ -556,6 +563,7 @@ export default function App() {
     const newFactures = results.filter(r => r.success && r.facture).map(r => r.facture);
     if (newFactures.length) {
       setFactures(prev => [...newFactures, ...prev]);
+      setDevis(prev => linkInvoices(prev, newFactures));
       void refreshDashboard();
     }
   };
@@ -650,6 +658,7 @@ export default function App() {
           onUpdateDevisStatus={updateDevisStatus}
           onUpdateFactureStatus={updateFactureStatus}
           onConvertDevis={convertDevis}
+          onMergeDocs={mergeDocs}
           onUploadAttachment={uploadDevisAttachment}
           onDeleteAttachment={deleteDevisAttachment}
           toast={toast}
@@ -663,7 +672,7 @@ export default function App() {
       case "devis-new": return <DevisEditor key={`devis-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUpdateStatus={updateDevisStatus} onReopen={reopenDevis} onAiDraftUsed={markAiDraftUsed} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} onUpdateClient={updateClient} />;
       case "devis-edit": return <DevisEditor key={`devis-edit-${route.id}`} go={go} toast={toast} id={route.id} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveDevis} onSend={sendDevis} onDelete={deleteDevis} onUpdateStatus={updateDevisStatus} onReopen={reopenDevis} onUploadAttachment={uploadDevisAttachment} onDeleteAttachment={deleteDevisAttachment} onCreateClient={createClientFromEditor} onUpdateClient={updateClient} />;
       case "factures": return <DocList key="factures-list" kind="factures" onMergeDocs={(items) => mergeDocs("factures", items)} initialTab={route.prefill?.tab} go={go} devis={devis} factures={factures} clients={clients} onDeleteDevis={deleteDevis} onDeleteFacture={deleteFacture} onUpdateDevisStatus={updateDevisStatus} onUpdateFactureStatus={updateFactureStatus} onBulkDevisUpdate={bulkDevisUpdate} onBulkFactureUpdate={bulkFactureUpdate} onBulkConvertResult={bulkConvertResult} onBulkDeleteDevis={bulkDeleteDevis} onBulkDeleteFactures={bulkDeleteFactures} hasMore={Boolean(pageCursors.factures)} onLoadMore={() => loadMoreResource("factures")} loadingMore={loadingMore === "factures"} toast={toast} />;
-      case "facture-new": return <FactureEditor key={`facture-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onUpdateStatus={updateFactureStatus} onUpdateClient={updateClient} />;
+      case "facture-new": return <FactureEditor key={`facture-new-${location.key}`} go={go} toast={toast} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onUpdateStatus={updateFactureStatus} onUpdateClient={updateClient} onMergeDevis={(items) => mergeDocs("devis", items)} />;
       case "facture-edit": return <FactureEditor key={`facture-edit-${route.id}`} go={go} toast={toast} id={route.id} prefill={route.prefill} clients={clients} devis={devis} factures={factures} user={user} documentSettings={documentSettings} onSave={saveFacture} onIssue={issueFacture} onSend={sendFacture} onDelete={deleteFacture} onCreateAvoir={createAvoir} onUpdateStatus={updateFactureStatus} onUpdateClient={updateClient} />;
       case "apparence": return <Apparence documentSettings={documentSettings} onDocumentSettingsUpdate={updateDocumentSettings} toast={toast} />;
       case "settings": return <Settings user={user} onUserUpdate={(next) => { if (isCurrentSession()) setUser(next); }} onLogout={logout} toast={toast} go={go} />;

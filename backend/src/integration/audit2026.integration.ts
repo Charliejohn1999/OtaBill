@@ -1093,3 +1093,93 @@ test("MET-09 a client's country is stored as a code, printed by name, and an unk
   assert.equal(cleared.statusCode, 200, cleared.body);
   assert.equal(cleared.json().country, null);
 });
+
+// FE-01 : un compte de 200 devis. Les écrans ne chargent que les 50 derniers ;
+// ce dont une conversion a besoin (devis acceptés sans facture, lien d'un
+// devis vers sa facture) doit venir du serveur, quel que soit le rang.
+test("FE-01 on a 200-quote account, accepted quotes and their invoice link are served beyond the first page", { skip: !enabled }, async (t) => {
+  const session = randomBytes(32).toString("base64url");
+  const tenant = await prisma.user.create({ data: {
+    email: `fe01-${randomUUID()}@example.test`, passwordHash: "unused", emailVerified: true, name: "Listes", initials: "LI",
+  } });
+  t.after(() => deleteIntegrationTenants(prisma, [tenant.id]));
+  await prisma.session.create({ data: { userId: tenant.id, tokenHash: hashSessionToken(session), expiresAt: new Date(Date.now() + 3_600_000) } });
+  const customer = await prisma.client.create({ data: { userId: tenant.id, name: "Client aux 200 devis" } });
+  const call = (options: any) => app.inject({ ...options, headers: { cookie: `otabill_session=${session}`, ...options.headers } });
+
+  // Les dix devis acceptés sont les plus anciens : hors des 50 premiers.
+  const base = Date.now() - 200 * 60_000;
+  const number = (i: number) => `D-2026-${String(i + 1).padStart(4, "0")}`;
+  await prisma.devis.createMany({ data: Array.from({ length: 200 }, (_, i) => ({
+    userId: tenant.id, clientId: customer.id, number: number(i), amountCts: 10_000 + i,
+    status: i < 10 ? "ACCEPTED" as const : i % 2 ? "SENT" as const : "DRAFT" as const,
+    createdAt: new Date(base + i * 60_000),
+  })) });
+  const accepted = await prisma.devis.findMany({ where: { userId: tenant.id, status: "ACCEPTED" }, orderBy: { number: "asc" } });
+  assert.equal(accepted.length, 10);
+  // Les cinq premiers ont déjà leur facture (brouillon, donc sans numéro).
+  const invoiced = accepted.slice(0, 5);
+  const open = accepted.slice(5);
+  for (const quote of invoiced) {
+    await prisma.facture.create({ data: { userId: tenant.id, clientId: customer.id, devisId: quote.id, amountCts: quote.amountCts, status: "DRAFT" } });
+  }
+
+  const page = async (query: string) => {
+    const response = await call({ method: "GET", url: `/api/devis/page?${query}` });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json() as { items: any[]; nextCursor: string | null };
+  };
+
+  // Ce que l'application charge à l'ouverture : aucun devis accepté.
+  const first = await page("limit=50");
+  assert.equal(first.items.length, 50);
+  assert.ok(first.nextCursor);
+  assert.equal(first.items.filter((item) => item.status === "accepté").length, 0);
+
+  // L'éditeur de facture demande les devis à convertir : les cinq, et eux seuls.
+  const convertible = await page(`status=${encodeURIComponent("accepté")}&uninvoiced=true&limit=100`);
+  assert.deepEqual(convertible.items.map((item) => item.number).sort(), open.map((quote) => quote.number));
+  assert.equal(convertible.nextCursor, null);
+  assert.ok(convertible.items.every((item) => item.invoice === null && item.client?.name === "Client aux 200 devis"));
+
+  // Sans le filtre, chaque devis porte le lien vers sa facture.
+  const everyAccepted = await page(`status=${encodeURIComponent("accepté")}&limit=100`);
+  assert.equal(everyAccepted.items.length, 10);
+  for (const item of everyAccepted.items) {
+    const expected = invoiced.some((quote) => quote.id === item.id);
+    assert.equal(Boolean(item.invoice), expected, item.number);
+    if (expected) assert.deepEqual(Object.keys(item.invoice).sort(), ["id", "number", "status"]);
+    assert.equal("facture" in item, false);
+  }
+  const linked = everyAccepted.items.find((item) => item.id === invoiced[0].id);
+  assert.equal(linked.invoice.number, null);
+  assert.equal(linked.invoice.status, "brouillon");
+
+  // Un devis ouvert par son identifiant porte le même lien.
+  const single = await call({ method: "GET", url: `/api/devis/${invoiced[0].id}` });
+  assert.equal(single.statusCode, 200, single.body);
+  assert.equal(single.json().invoice.id, linked.invoice.id);
+
+  // Converti : il sort de la liste « à convertir » et une seconde conversion est refusée.
+  const converted = await call({ method: "POST", url: "/api/devis/bulk/convert", payload: { ids: [open[0].id] } });
+  assert.equal(converted.statusCode, 200, converted.body);
+  assert.equal(converted.json().results[0].success, true);
+  const remaining = await page(`status=${encodeURIComponent("accepté")}&uninvoiced=true&limit=100`);
+  assert.deepEqual(remaining.items.map((item) => item.number).sort(), open.slice(1).map((quote) => quote.number));
+  const again = await call({ method: "POST", url: "/api/devis/bulk/convert", payload: { ids: [open[0].id] } });
+  assert.equal(again.json().results[0].success, false);
+
+  // Le suivi financier charge la suite d'une colonne page par page : les 95
+  // devis envoyés arrivent tous, sans doublon.
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  let rounds = 0;
+  do {
+    const next: { items: any[]; nextCursor: string | null } = await page(`status=${encodeURIComponent("envoyé")}&limit=50${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+    for (const item of next.items) seen.add(item.id);
+    cursor = next.nextCursor;
+    rounds += 1;
+  } while (cursor && rounds < 10);
+  assert.equal(seen.size, 95);
+  assert.equal(rounds, 2);
+});

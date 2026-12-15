@@ -145,12 +145,20 @@ const pdfPreviewBodySchema = {
 const includeRelations = {
   client: true,
   lines: { orderBy: { id: "asc" as const } },
+  // Facture née du devis : « déjà facturé » ne dépend plus des factures que
+  // l'interface a chargées (audit de décembre 2026, FE-01).
+  facture: { select: { id: true, number: true, status: true } },
   ...deliverySelection,
   attachments: {
     select: { id: true, filename: true, mimeType: true, size: true, sha256: true, createdAt: true },
     orderBy: { createdAt: "asc" as const },
   },
 };
+
+const devisPageQuerySchema = {
+  ...pageQuerySchema,
+  properties: { ...pageQuerySchema.properties, uninvoiced: { type: "boolean" } },
+} as const;
 
 const ATTACHMENT_BODY_LIMIT = Math.ceil(config.attachmentMaxFileBytes * 4 / 3) + 1024 * 1024;
 const INLINE_ATTACHMENT_TYPES = new Set([
@@ -194,7 +202,9 @@ export function makeDevisRoutes(
   const renderFor: RenderDevisPdf = renderPdfFor ?? (async (prisma, userId, devisId) =>
     (await generateDocumentPdf(prisma, { userId, docType: "devis", docId: devisId })).buffer);
   return async (app) => {
-  app.get<{ Querystring: PageQuery }>("/page", { schema: { querystring: pageQuerySchema } }, async (request, reply) => {
+  // `uninvoiced=true` : seulement les devis sans facture (source d'une
+  // conversion), quel que soit leur rang dans la liste.
+  app.get<{ Querystring: PageQuery & { uninvoiced?: boolean } }>("/page", { schema: { querystring: devisPageQuerySchema } }, async (request, reply) => {
     const { userId } = request.user;
     const limit = request.query.limit ?? 50;
     const direction = pageDirection(request.query.sort);
@@ -209,6 +219,7 @@ export function makeDevisRoutes(
           ...cursorWhere(cursor, direction),
           ...(request.query.clientId ? { clientId: request.query.clientId } : {}),
           ...(parsedStatus ? { status: parsedStatus } : {}),
+          ...(request.query.uninvoiced ? { facture: null } : {}),
           ...(search ? { AND: [{ OR: [
             { number: { contains: search, mode: "insensitive" } },
             { client: { name: { contains: search, mode: "insensitive" } } },
@@ -517,7 +528,7 @@ export function makeDevisRoutes(
 
     const devisList = await app.prisma.devis.findMany({
       where: { id: { in: ids }, userId },
-      include: { ...includeRelations, facture: { select: { id: true } } },
+      include: includeRelations,
     });
 
     const results: Array<{ devisId: string; devisNumber: string; success: boolean; error?: string; facture?: any }> = [];

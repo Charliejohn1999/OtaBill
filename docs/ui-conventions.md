@@ -73,7 +73,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Chaque ligne commence par le logo du client (`ClientLogo` : vrai logo si disponible, sinon tuile à son initiale d'une teinte stable tirée de son nom, `src/data/clientColors.js`) et porte son action en bouton neutre avec sa touche (E renvoyer, R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1440 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
 - « Activité récente » : cinq derniers mouvements, statut en petit carré de couleur et libellé
 - Plus de graphique ni de pipeline sur l'accueil : ils vivent dans le suivi financier
-- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
+- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · afficher la suite » quand le serveur en compte davantage (la suite se charge dans la colonne, page par page ; « voir la liste » seulement s'il n'y a plus rien a charger) ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 
 ### Otarie IA
 
