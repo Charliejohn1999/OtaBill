@@ -1,15 +1,17 @@
 import type { PrismaClient } from "@prisma/client";
 import type { FastifyBaseLogger } from "fastify";
-import { packFor } from "../countries/index.js";
+import { accountCurrency, packFor } from "../countries/index.js";
 import { createWithDocumentNumber } from "../utils/documentNumbers.js";
-import { normalizeDocumentCurrency } from "./currency.js";
+import { businessDay, middayOf } from "./calendar.js";
 import { formatDocumentDate } from "./documentDate.js";
 import { recordDocumentEvent } from "./documentEvents.js";
 import { parseDueMode, resolveDue, type DueMode } from "./dueTerms.js";
+import { assertDocumentTotalWithinLimit } from "./limits.js";
 import { fromCents, fromMilli } from "./money.js";
 import { normalizeLines, type ApiLineInput } from "./totals.js";
 import { assignVatRates, computeVatTotals } from "./vat.js";
 import { parseValidityMode } from "./validity.js";
+import { revokeQuoteLinks } from "./quoteLifecycle.js";
 
 // Création d'un brouillon de devis ou de facture hors de l'éditeur (connexion
 // MCP, docs/mcp.md). Mêmes règles que POST /api/devis et POST /api/factures :
@@ -30,7 +32,10 @@ export async function resolveDocumentLines(prisma: any, userId: string, rawLines
   const pack = packFor(user?.countryCode ?? "CH");
   const lines = await assignVatRates(prisma, pack, user?.vatRegime ?? "FRANCHISE", normalizeLines(rawLines));
   const totals = computeVatTotals(lines);
-  return { lines, totals, currency: normalizeDocumentCurrency(user?.defaultCurrency, pack.currency) };
+  // Avant toute écriture : un total hors capacité est une erreur de saisie
+  // (400), pas un dépassement d'entier en base (500).
+  assertDocumentTotalWithinLimit(totals.totalCts);
+  return { lines, totals, currency: accountCurrency(user) };
 }
 
 async function draftDefaults(prisma: PrismaClient, userId: string, clientId: string) {
@@ -65,9 +70,9 @@ export async function createDraftQuote({ prisma, userId, log, now = new Date() }
         status: "DRAFT",
         amountCts: totals.totalCts,
         currency,
-        // Même format que l'éditeur de devis (date ISO du jour).
-        date: now.toISOString().slice(0, 10),
-        issueDate: now,
+        // Même format que l'éditeur de devis : le jour ISO, en heure suisse.
+        date: businessDay(now),
+        issueDate: middayOf(businessDay(now)),
         payment: defaults.payment,
         legal: defaults.legal,
         clientReference: input.clientReference?.trim() || null,
@@ -130,34 +135,32 @@ export async function createDraftInvoice({ prisma, userId, log, now = new Date()
   if (dueMode === "CUSTOM") throw new DraftDocumentError("L'échéance personnalisée se règle dans l'éditeur OtaBill.");
   const due = resolveDue(dueMode, now);
   const title = (input.title?.trim() || quote?.subtitle?.trim()) || null;
-  const facture = await createWithDocumentNumber<{ id: string }>({
-    prisma, userId, prefix: "F", log, now,
-    create: (tx, number) => tx.facture.create({
-      data: {
-        number,
-        // Invariant absolu : un brouillon. L'émission passe par POST /:id/issue.
-        status: "DRAFT",
-        amountCts: totals.totalCts,
-        currency: quote?.currency ?? currency,
-        date: formatDocumentDate(now),
-        issueDate: now,
-        dueMode: due.dueMode,
-        dueDays: due.dueDays,
-        dueDate: due.dueDate,
-        due: due.due,
-        paidAt: null,
-        paymentMethod: null,
-        payment: quote?.payment ?? defaults.payment,
-        legal: quote?.legal ?? defaults.legal,
-        subtitle: title,
-        showSubtitle: Boolean(title),
-        clientId,
-        devisId: quote?.id ?? null,
-        userId,
-        lines: { create: lines },
-      },
-      select: { id: true },
-    }),
+  const facture: { id: string } = await prisma.facture.create({
+    data: {
+      // Brouillon sans numéro : il est attribué à l'émission (MET-03).
+      number: null,
+      // Invariant absolu : un brouillon. L'émission passe par POST /:id/issue.
+      status: "DRAFT",
+      amountCts: totals.totalCts,
+      currency: quote?.currency ?? currency,
+      date: formatDocumentDate(now),
+      issueDate: now,
+      dueMode: due.dueMode,
+      dueDays: due.dueDays,
+      dueDate: due.dueDate,
+      due: due.due,
+      paidAt: null,
+      paymentMethod: null,
+      payment: quote?.payment ?? defaults.payment,
+      legal: quote?.legal ?? defaults.legal,
+      subtitle: title,
+      showSubtitle: Boolean(title),
+      clientId,
+      devisId: quote?.id ?? null,
+      userId,
+      lines: { create: lines },
+    },
+    select: { id: true },
   });
   await recordDocumentEvent(prisma, { userId, docType: "facture", docId: facture.id, type: "CREATED", source: "system" });
   return facture.id;
@@ -190,9 +193,11 @@ export async function updateDraftDocument({ prisma, userId }: DraftDeps, input: 
     await prisma.$transaction(async (tx) => {
       const changed = await tx.devis.updateMany({
         where: { id: existing.id, userId, version: input.version, status: "DRAFT" },
-        data: { version: { increment: 1 }, amountCts: totals.totalCts, ...(title === undefined ? {} : { subtitle: title }) },
+        data: { version: { increment: 1 }, amountCts: totals.totalCts, publicTokenHash: null, ...(title === undefined ? {} : { subtitle: title }) },
       });
       if (changed.count !== 1) throw new DraftDocumentError(conflict);
+      // Même règle que l'éditeur : modifier un devis désactive ses liens.
+      await revokeQuoteLinks(tx, userId, existing.id);
       await tx.devisLine.deleteMany({ where: { devisId: existing.id } });
       await tx.devisLine.createMany({ data: lines.map((line) => ({ ...line, devisId: existing.id })) });
     });

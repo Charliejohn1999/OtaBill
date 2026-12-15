@@ -26,6 +26,20 @@ async function withApp(app: FastifyInstance, run: () => Promise<void>) {
 }
 
 const FAKE_PDF = Buffer.from("%PDF-fake");
+
+// Compteur de numéros en mémoire : répond aux trois requêtes brutes de
+// utils/documentNumbers.ts (plus grand numéro existant, lecture du compteur,
+// réservation). Le numéro n'est attribué qu'à l'émission.
+function fakeCounter() {
+  let lastValue = 0;
+  return async (query: any) => {
+    const sql = query?.strings?.join(" ") ?? "";
+    if (sql.includes("MAX(SUBSTRING")) return [{ lastValue: 0 }];
+    if (sql.includes("INSERT INTO \"DocumentCounter\"")) return [{ lastValue: ++lastValue }];
+    if (sql.includes("FROM \"DocumentCounter\"")) return lastValue ? [{ lastValue }] : [];
+    return [];
+  };
+}
 const COMMAND_HEADERS = { "idempotency-key": "financial-command-test-0001" };
 
 async function buildApp(prisma: any) {
@@ -141,7 +155,7 @@ test("bulk delete skips issued invoices and reports them", async () => {
 });
 
 test("the explicit issue command freezes one PDF with a versioned snapshot", async () => {
-  const draft = issuedFacture({ issuedAt: null, snapshot: null, status: "DRAFT" });
+  const draft = issuedFacture({ number: null, issuedAt: null, snapshot: null, status: "DRAFT" });
   let state: any = { ...draft, issuanceToken: null, issuanceStartedAt: null };
   const artifactCreate = mockFn(async (args: any) => args.data);
   const factureUpdate = mockFn(async (args: any) => {
@@ -167,6 +181,7 @@ test("the explicit issue command freezes one PDF with a versioned snapshot", asy
     user: { findUnique: mockFn(async () => ({ id: "user-a", name: "Alex", company: "Studio", address: "Rue 1", postalCode: "1000", city: "Lausanne", countryCode: "CH", vatRegime: "FRANCHISE", iban: "CH9300762011623852957", defaultCurrency: "CHF" })) },
     documentSettings: { findUnique: mockFn(async () => ({ vatMention: "TVA non applicable", showVatMention: true, footerText: null })) },
     documentEvent: { create: mockFn(async () => ({})) },
+    $queryRaw: fakeCounter(),
   };
   prisma.$transaction = async (fn: any) => fn(prisma);
   const app = await buildApp(prisma);
@@ -187,7 +202,10 @@ test("the explicit issue command freezes one PDF with a versioned snapshot", asy
     // L'émission pose issuedAt + snapshot versionné.
     const issuanceUpdate = factureUpdate.calls.find((c) => c[0].data.issuedAt);
     assert.ok(issuanceUpdate, "issuance update ran");
-    assert.equal(issuanceUpdate![0].data.snapshot.number, "F-2026-0001");
+    // Le numéro est attribué par cette même écriture, et c'est celui du PDF figé.
+    assert.match(issuanceUpdate![0].data.number, /^F-\d{4}-0001$/);
+    assert.equal(issuanceUpdate![0].data.snapshot.number, issuanceUpdate![0].data.number);
+    assert.equal(JSON.parse(response.body).number, issuanceUpdate![0].data.number);
     assert.equal(issuanceUpdate![0].data.snapshot.version, 2);
     assert.equal(issuanceUpdate![0].data.snapshot.emitter.countryCode, "CH");
     assert.equal(prisma.documentEvent.create.calls.filter((call: any[]) => call[0].data.type === "ISSUED").length, 1);
@@ -278,7 +296,7 @@ test("the explicit full-payment command is atomic and does not re-render", async
 });
 
 test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
-  const artifact = { pdf: new Uint8Array(FAKE_PDF), sha256: "abc123", sizeBytes: FAKE_PDF.length };
+  const artifact = { pdf: new Uint8Array(FAKE_PDF), sha256: "abc123", sizeBytes: FAKE_PDF.length, facture: { number: "F-2026-0042", kind: "INVOICE" } };
   const app = await buildApp({
     factureArtifact: { findFirst: mockFn(async () => artifact) },
     facture: { findFirst: mockFn(async () => issuedFacture()) },
@@ -289,6 +307,8 @@ test("GET pdf serves the frozen artifact instead of re-rendering", async () => {
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["content-type"], "application/pdf");
+    // PDF-05 : le fichier porte le numéro de la facture, pas son identifiant technique.
+    assert.equal(response.headers["content-disposition"], 'inline; filename="Facture F-2026-0042.pdf"');
     assert.equal(response.headers["x-document-sha256"], "abc123");
     assert.equal(response.rawPayload.toString(), FAKE_PDF.toString());
   });
@@ -369,19 +389,15 @@ function avoirPrisma(original: any) {
     vatRateSchedule: { findMany: mockFn(async () => []) },
     documentSettings: { findUnique: mockFn(async () => null) },
   };
+  const counter = fakeCounter();
+  prisma.$queryRaw = async (query: any) => {
+    const sql = query?.strings?.join(" ") ?? "";
+    if (sql.includes("FOR UPDATE")) return [{ id: currentOriginal.id }];
+    return counter(query);
+  };
   prisma.$transaction = async (operation: any) => {
     if (Array.isArray(operation)) return Promise.all(operation);
-    const tx = {
-      ...prisma,
-      $queryRaw: async (query: any) => {
-        const sql = query?.strings?.join(" ") ?? "";
-        if (sql.includes("FOR UPDATE")) return [{ id: currentOriginal.id }];
-        if (sql.includes("MAX(SUBSTRING")) return [{ lastValue: 0 }];
-        if (sql.includes("INSERT INTO \"DocumentCounter\"")) return [{ lastValue: 1 }];
-        return [];
-      },
-    };
-    return operation(tx);
+    return operation(prisma);
   };
   return { prisma, factureUpdate };
 }

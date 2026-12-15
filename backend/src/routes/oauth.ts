@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
+import { shortPeriod, takeUsage } from "../services/usage.js";
 import {
   checkAuthorizeRequest,
   decideAuthorizeRequest,
@@ -9,6 +10,7 @@ import {
   OAUTH_SCOPES,
   OAuthError,
   oauthUrls,
+  redirectTarget,
   refreshAccessToken,
   registerClient,
   revokeGrant,
@@ -26,6 +28,10 @@ import {
 export const OAUTH_PUBLIC_API_PATHS = ["/api/oauth/register", "/api/oauth/token", "/api/oauth/revoke"];
 
 type OAuthRouteOptions = { enabled?: boolean; frontendUrl?: string };
+
+// Documents de client lus par compte : dix par tranche de dix minutes (audit
+// de décembre 2026, IA-05). Une connexion normale en lit un par heure.
+export const CLIENT_METADATA_QUOTA = { max: 10, windowMs: 10 * 60_000 };
 
 const AUTHORIZE_KEYS = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"] as const;
 
@@ -120,16 +126,29 @@ export function makeOAuthRoutes(options: OAuthRouteOptions = {}): FastifyPluginA
 
     // Écran de consentement : la SPA (/oauth/authorize) demande d'abord ce
     // qu'elle doit afficher, puis envoie la décision de l'utilisateur.
-    app.get("/api/oauth/authorize", { preHandler: requireSession }, async (request) => {
-      const check = await checkAuthorizeRequest(app.prisma, authorizeParams(request.query), frontendUrl);
+    // Pour un client décrit par un document, cette route fait lire au serveur
+    // une adresse fournie par l'appelant (audit de décembre 2026, IA-05) :
+    // limite par minute, quota de lectures par compte tenu en base, et un
+    // échec est mémorisé dix minutes par adresse.
+    const metadataGuard = (userId: string) => ({
+      allowFetch: () => {
+        const now = new Date();
+        return takeUsage(app.prisma, { userId, kind: "oauth_metadata", period: shortPeriod(now, CLIENT_METADATA_QUOTA.windowMs) }, CLIENT_METADATA_QUOTA.max);
+      },
+    });
+
+    app.get("/api/oauth/authorize", { ...limit(60), preHandler: requireSession }, async (request) => {
+      const check = await checkAuthorizeRequest(app.prisma, authorizeParams(request.query), frontendUrl, metadataGuard(request.user.userId));
       if (check.outcome !== "ok") return check;
-      const redirect = new URL(check.redirectUri);
+      const destination = redirectTarget(check.redirectUri);
       return {
         outcome: "ok",
+        // Le nom est déclaré par l'application elle-même : jamais vérifié.
         client: { name: check.client.name, uri: check.client.clientUri },
         // Ce que l'utilisateur doit pouvoir vérifier : où part l'autorisation.
-        redirectTarget: redirect.protocol === "https:" || redirect.protocol === "http:" ? redirect.host : redirect.protocol.replace(/:$/, ""),
-        redirectLocal: redirect.protocol === "http:",
+        redirectTarget: destination?.target ?? "",
+        redirectLocal: Boolean(destination?.local),
+        redirectApp: Boolean(destination?.app),
         scopes: check.scopes,
       };
     });
@@ -140,7 +159,7 @@ export function makeOAuthRoutes(options: OAuthRouteOptions = {}): FastifyPluginA
       async (request, reply) => {
         const body = request.body ?? {};
         if (typeof body.approve !== "boolean") return reply.code(400).send({ error: "Décision manquante." });
-        return decideAuthorizeRequest(app.prisma, authorizeParams(body.params), { approve: body.approve, userId: request.user.userId, scopes: body.scopes }, frontendUrl);
+        return decideAuthorizeRequest(app.prisma, authorizeParams(body.params), { approve: body.approve, userId: request.user.userId, scopes: body.scopes }, frontendUrl, metadataGuard(request.user.userId));
       },
     );
 

@@ -15,7 +15,9 @@ function formatDate(iso) {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
-  return d.toLocaleDateString("fr-CH", { day: "2-digit", month: "long", year: "numeric" });
+  // Dates et échéances sont des jours en heure suisse, quel que soit le
+  // fuseau du lecteur.
+  return d.toLocaleDateString("fr-CH", { day: "2-digit", month: "long", year: "numeric", timeZone: "Europe/Zurich" });
 }
 
 export function PublicDocument() {
@@ -32,6 +34,8 @@ export function PublicDocument() {
     fetchPublicDocument(token)
       .then((data) => { setDoc(data); if (data.accepted) setAccepted(data.accepted); })
       .catch((err) => setError(err.code === 404 ? "Ce document n'existe pas ou n'est plus disponible." : err.message));
+  // Un lien désactivé (410) affiche le message du serveur : le document a été
+  // modifié et un nouveau lien arrive.
   }, [token]);
 
   const submitAccept = async () => {
@@ -83,7 +87,7 @@ export function PublicDocument() {
         {doc.subtitle && <div style={styles.subtitle}>{doc.subtitle}</div>}
 
         <div style={styles.metaRow}>
-          {doc.date && <span><strong>Date</strong> · {doc.date}</span>}
+          {doc.date && <span><strong>Date</strong> · {formatDate(doc.date)}</span>}
           {isDevis && doc.validityDate && <span><strong>Valable jusqu'au</strong> · {formatDate(doc.validityDate)}</span>}
           {!isDevis && doc.dueDate && <span><strong>Échéance</strong> · {formatDate(doc.dueDate)}</span>}
           {!isDevis && !doc.dueDate && doc.due && <span><strong>Échéance</strong> · {doc.due}</span>}

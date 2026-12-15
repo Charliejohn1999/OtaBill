@@ -1,9 +1,11 @@
 import { invoiceBalance, issuedCreditSelection } from "../domain/invoiceBalance.js";
 import { type PrismaClient } from "@prisma/client";
 import { normalizeDocumentCurrency } from "../domain/currency.js";
+import { accountCurrency } from "../countries/index.js";
 import { fromCents } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
-import { daysLate, expiringQuotes, overdueInvoiceWhere } from "../domain/followUp.js";
+import { daysLate, expiringQuotes, overdueInvoiceWhere, startOfToday } from "../domain/followUp.js";
+import { deliveryIssueOf, deliverySelection, hasBounceWhere } from "../domain/deliveryIssue.js";
 
 
 function grouped(rows: Array<{ status: string; _count: { _all: number }; _sum: { amountCts: number | null } }>) {
@@ -13,8 +15,8 @@ function grouped(rows: Array<{ status: string; _count: { _all: number }; _sum: {
 // Résumé du compte (tableau de bord, suivi financier, Otarie IA) : agrégats sur
 // tout le tenant, indépendants des pages chargées par l'interface.
 export async function computeDashboardSummary(prisma: PrismaClient, userId: string, requestedCurrency?: string) {
-  const profile = requestedCurrency ? null : await prisma.user.findUnique({ where: { id: userId }, select: { defaultCurrency: true } });
-  const currency = normalizeDocumentCurrency(requestedCurrency ?? profile?.defaultCurrency);
+  const profile = requestedCurrency ? null : await prisma.user.findUnique({ where: { id: userId }, select: { defaultCurrency: true, countryCode: true } });
+  const currency = requestedCurrency ? normalizeDocumentCurrency(requestedCurrency) : accountCurrency(profile);
   const now = new Date();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
   const unpaidStatuses = ["ISSUED", "SENT", "OVERDUE"] as const;
@@ -29,6 +31,8 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
     sentQuotes,
     toInvoiceRows,
     toInvoiceCount,
+    bouncedDevis,
+    bouncedFactures,
   ] = await Promise.all([
     prisma.client.count({ where: { userId } }),
     prisma.devis.groupBy({
@@ -56,7 +60,7 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
     prisma.devis.findMany({
       where: { userId, currency, status: "SENT" },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: 500,
-      select: { id: true, number: true, amountCts: true, currency: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true, client: { select: { name: true } } },
+      select: { id: true, number: true, amountCts: true, currency: true, date: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true, client: { select: { name: true } } },
     }),
     // … et devis acceptés qui n'ont pas encore de facture.
     prisma.devis.findMany({
@@ -65,6 +69,19 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
       select: { id: true, number: true, amountCts: true, currency: true, client: { select: { name: true } } },
     }),
     prisma.devis.count({ where: { userId, currency, status: "ACCEPTED", facture: null } }),
+    // « Non remis » : documents encore ouverts dont un e-mail a été rejeté. Le
+    // filtre ne garde que les rares documents concernés ; `deliveryIssueOf`
+    // vérifie ensuite que le rejet vise bien le dernier e-mail parti.
+    prisma.devis.findMany({
+      where: { userId, currency, status: "SENT", ...hasBounceWhere },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 200,
+      select: { id: true, number: true, status: true, amountCts: true, currency: true, client: { select: { name: true } }, ...deliverySelection },
+    }),
+    prisma.facture.findMany({
+      where: { userId, currency, status: { in: ["ISSUED", "SENT", "OVERDUE"] }, ...hasBounceWhere },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }], take: 200,
+      select: { id: true, number: true, status: true, amountCts: true, currency: true, client: { select: { name: true } }, ...deliverySelection },
+    }),
   ]);
   const factureGroups: Array<{ status: string; count: number; amountCts: number }> = [];
   const paid = { count: 0, amountCts: 0, averageCts: 0 };
@@ -89,7 +106,7 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
     }
     if (balance.outstandingCts > 0) {
       unpaid.count += 1; unpaid.amountCts += balance.outstandingCts;
-      if (row.status === "OVERDUE" || (row.dueDate && row.dueDate < new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())))) {
+      if (row.status === "OVERDUE" || (row.dueDate && row.dueDate < startOfToday(now))) {
         overdue.count += 1; overdue.amountCts += balance.outstandingCts;
       }
     }
@@ -97,6 +114,16 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
   paid.averageCts = paid.count ? Math.round(paid.amountCts / paid.count) : 0;
   const topRevenue = [...revenue].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([clientId, amountCts]) => ({ clientId, amountCts }));
   const expiring = expiringQuotes(sentQuotes, now);
+  const undelivered = [
+    ...bouncedDevis.map((doc) => ({ doc, docType: "devis" as const })),
+    ...bouncedFactures.map((doc) => ({ doc, docType: "facture" as const })),
+  ].flatMap(({ doc, docType }) => {
+    const issue = deliveryIssueOf(docType, doc);
+    return issue ? [{
+      id: doc.id, docType, number: doc.number, client: doc.client.name, amountCts: doc.amountCts, currency: doc.currency,
+      toEmail: issue.toEmail, bouncedAt: issue.bouncedAt,
+    }] : [];
+  }).sort((a, b) => b.bouncedAt.localeCompare(a.bouncedAt));
 
   const clientIds = topRevenue.map((row) => row.clientId);
   const topClients = clientIds.length
@@ -141,6 +168,8 @@ export async function computeDashboardSummary(prisma: PrismaClient, userId: stri
         id: doc.id, number: doc.number, client: doc.client.name, amountCts: doc.amountCts, currency: doc.currency,
       })),
       toInvoiceCount,
+      undelivered: undelivered.slice(0, 5),
+      undeliveredCount: undelivered.length,
     },
     monthlyRevenue: [...monthly].sort(([a], [b]) => a.localeCompare(b)).map(([month, amountCts]) => ({ month, amountCts })),
     movements,

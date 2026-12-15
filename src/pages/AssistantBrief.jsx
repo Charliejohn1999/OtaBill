@@ -2,13 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2, ArrowRight } from "lucide-react";
 import { Icons, OtarieOrb } from "../components/Icons";
 import { api } from "../utils/api";
+import { normalizeCurrency } from "../utils/currency";
+import { lineTotalCents } from "../utils";
 
-const SUPPORTED_CURRENCIES = new Set(["CHF", "EUR", "USD", "GBP"]);
-
-function normalizedCurrency(value) {
-  const currency = String(value || "").toUpperCase();
-  return SUPPORTED_CURRENCIES.has(currency) ? currency : "CHF";
-}
+const normalizedCurrency = (value) => normalizeCurrency(value);
 
 function formatMoney(value, currency) {
   return new Intl.NumberFormat("fr-CH", { style: "currency", currency: normalizedCurrency(currency) }).format(Number(value) || 0);
@@ -45,7 +42,7 @@ function draftTotal(record) {
   if (Number.isFinite(Number(record?.totalAmount))) return Number(record.totalAmount);
   if (Number.isFinite(Number(quote?.total))) return Number(quote.total);
   if (Number.isFinite(Number(result?.total))) return Number(result.total);
-  return (quote?.lines || []).reduce((sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0), 0);
+  return (quote?.lines || []).reduce((sum, line) => sum + lineTotalCents(line.quantity, line.unitPrice), 0) / 100;
 }
 function lineCount(record) {
   const quote = quoteResult(record);
@@ -209,7 +206,7 @@ function Lines({ lines = [], currency }) {
   return (
     <div className="aiq-lines">
       {lines.map((line, i) => {
-        const lineTotal = (Number(line.quantity) || 0) * (Number(line.unitPrice) || 0);
+        const lineTotal = lineTotalCents(line.quantity, line.unitPrice) / 100;
         const explicit = line.priceSource === "explicit";
         return (
           <div className="aiq-line" key={`${line.label}-${i}`}>
@@ -303,6 +300,8 @@ export function AssistantBrief({ go, user = {}, prefill = null }) {
     if (autoPrompted.current || !prefill?.prompt) return;
     autoPrompted.current = true;
     generate(prefill.prompt);
+    // Lancement unique au montage : la demande préremplie ne change pas ensuite.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const openDraft = async (id) => {

@@ -10,6 +10,8 @@ export const DOCUMENT_EVENT_TYPES = [
   "OPENED",
   "VIEWED",
   "ACCEPTED",
+  // Confirmation de l'accord envoyée au client après son acceptation en ligne.
+  "CONFIRMATION_SENT",
   "FAILED",
   "BOUNCED",
   "PAID",
@@ -107,10 +109,17 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
       const signer = readString(metadata, "signerName");
       return signer ? `Devis accepté par ${signer}` : "Devis accepté";
     }
+    case "CONFIRMATION_SENT": {
+      const to = readString(metadata, "toEmail");
+      return to ? `Confirmation de l'accord envoyée à ${to}` : "Confirmation de l'accord envoyée au client";
+    }
     case "FAILED":
+      if (readString(metadata, "purpose") === "acceptance-confirmation") return "La confirmation de l'accord n'a pas pu être envoyée au client";
       return "Échec de l'envoi de l'email";
-    case "BOUNCED":
-      return "Email rejeté (adresse invalide)";
+    case "BOUNCED": {
+      const to = readString(metadata, "toEmail");
+      return to ? `Email non remis : la messagerie de ${to} l'a rejeté` : "Email non remis (rejeté par la messagerie du destinataire)";
+    }
     case "PAID":
       return "Facture payée";
     case "REMINDER_SENT": {
@@ -118,6 +127,7 @@ function labelFor(type: string, docType: DocType, metadata: unknown): string {
       return stage ? `${stage} envoyée` : "Relance envoyée";
     }
     case "STATUS_CHANGED":
+      if (readString(metadata, "reason") === "reopened") return "Devis rouvert pour modification, lien du client désactivé";
       return `${noun} : statut mis à jour`;
     default:
       return "Événement";

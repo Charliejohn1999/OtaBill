@@ -7,7 +7,6 @@ import { issueFactureIfNeeded } from "../domain/issuance.js";
 import { recordFullPayment } from "../domain/payments.js";
 import { InvalidStatusTransitionError } from "../domain/status.js";
 import { transitionDocumentStatus } from "../domain/statusCommands.js";
-import { createWithDocumentNumber } from "../utils/documentNumbers.js";
 
 const enabled = process.env.RUN_DB_INTEGRATION === "1";
 const integration = enabled ? test : test.skip;
@@ -38,14 +37,12 @@ after(async () => {
 });
 
 async function createIssued(amountCts: number, year: number) {
-  const draft = await createWithDocumentNumber({
-    prisma, userId, prefix: "F", now: new Date(`${year}-01-02T00:00:00Z`),
-    create: (tx, number) => tx.facture.create({
-      data: {
-        userId, clientId, number, amountCts, currency: "CHF", status: "DRAFT", issueDate: new Date(`${year}-01-02T00:00:00Z`),
-        lines: { create: [{ label: "Prestation", quantityMilli: 1000, unitPriceCts: amountCts }] },
-      },
-    }),
+  // Un brouillon n'a pas de numéro : l'émission le lui attribue.
+  const draft = await prisma.facture.create({
+    data: {
+      userId, clientId, amountCts, currency: "CHF", status: "DRAFT", issueDate: new Date(`${year}-01-02T00:00:00Z`),
+      lines: { create: [{ label: "Prestation", quantityMilli: 1000, unitPriceCts: amountCts }] },
+    },
   });
   return issueFactureIfNeeded(prisma, userId, draft.id, async () => Buffer.from(`%PDF-lot4-${draft.id}`));
 }

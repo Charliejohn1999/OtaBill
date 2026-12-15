@@ -38,7 +38,7 @@ after(async () => {
 });
 
 async function draft(amountCts = 10000, currency = "CHF", unit = "hour") {
-  return prisma.facture.create({ data: { userId, clientId, number: `F-${randomUUID()}`, amountCts, currency,
+  return prisma.facture.create({ data: { userId, clientId, amountCts, currency,
     lines: { create: [{ label: "Conseil audit", unit, quantityMilli: 1000, unitPriceCts: amountCts }] } } });
 }
 
@@ -71,7 +71,7 @@ test("issuance freezes one source and rejects a concurrent editor save", { skip:
 test("currency summaries, partial credits and full net settlement agree", { skip: !enabled }, async () => {
   const original = await draft(20000, "EUR");
   await issueFactureIfNeeded(prisma, userId, original.id, async () => Buffer.from("%PDF-audit"));
-  const credit = await prisma.facture.create({ data: { userId, clientId, number: `A-${randomUUID()}`, kind: "CREDIT_NOTE",
+  const credit = await prisma.facture.create({ data: { userId, clientId, kind: "CREDIT_NOTE",
     relatedFactureId: original.id, currency: "EUR", amountCts: -5000,
     lines: { create: [{ label: "Correction", quantityMilli: 1000, unitPriceCts: -5000 }] } } });
   await issueFactureIfNeeded(prisma, userId, credit.id, async () => Buffer.from("%PDF-credit"));

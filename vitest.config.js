@@ -6,5 +6,14 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.{js,jsx}"],
+    // `npm run test:coverage` : mesure seulement, aucun seuil (audit de
+    // décembre 2026, TST-03). Tous les fichiers de src comptent, y compris
+    // ceux qu'aucun test ne charge : le chiffre dit ce qui reste à couvrir.
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{js,jsx}"],
+      exclude: ["src/**/*.test.{js,jsx}"],
+      reporter: ["text-summary"],
+    },
   },
 });

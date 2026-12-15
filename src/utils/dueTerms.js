@@ -1,6 +1,9 @@
 // Échéance d'une facture (miroir léger de backend/src/domain/dueTerms.ts).
-// Le backend reste la source de vérité : il recalcule dueDate à l'enregistrement.
-// Ici on présente les options et une preview de la date pour l'éditeur.
+// Le backend reste la source de vérité : il recalcule l'échéance à
+// l'enregistrement, puis à l'émission à partir du jour d'émission.
+// Ici on présente les options et un aperçu de la date pour l'éditeur.
+
+import { addDays, businessDay, formatDayFr } from "./businessCalendar";
 
 export const DUE_MODES = [
   { value: "RECEPTION", label: "À réception", days: 0 },
@@ -16,25 +19,19 @@ export function dueDaysFor(mode) {
   return found ? found.days : 0;
 }
 
-function formatFrDate(date) {
-  const d = date.getDate().toString().padStart(2, "0");
-  const m = (date.getMonth() + 1).toString().padStart(2, "0");
-  return `${d}/${m}/${date.getFullYear()}`;
-}
-
-// Résout le mode en échéance affichable. `anchor` = date de facture.
-// Renvoie { dueDate: ISO|null, dueLabel, dueDays }.
+// Résout le mode en échéance affichable. `anchor` = date de la facture : le
+// jour d'émission, donc aujourd'hui tant qu'elle est en brouillon.
+// Renvoie { dueDate: « AAAA-MM-JJ » | null, dueLabel, dueDays }, en jours
+// suisses, jamais dans le fuseau du navigateur.
 export function resolveDuePreview(mode, anchor = new Date(), customDate = null) {
   if (mode === "RECEPTION") {
     return { dueDate: null, dueLabel: "À réception", dueDays: 0 };
   }
   if (mode === "CUSTOM") {
-    const parsed = customDate ? new Date(customDate) : null;
-    const valid = parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;
-    return { dueDate: valid ? valid.toISOString() : null, dueLabel: valid ? formatFrDate(valid) : "—", dueDays: null };
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(customDate || "")) ? customDate : null;
+    return { dueDate: day, dueLabel: day ? formatDayFr(day) : "—", dueDays: null };
   }
   const days = dueDaysFor(mode);
-  const target = new Date(anchor);
-  target.setDate(target.getDate() + days);
-  return { dueDate: target.toISOString(), dueLabel: formatFrDate(target), dueDays: days };
+  const day = addDays(businessDay(anchor), days);
+  return { dueDate: day, dueLabel: formatDayFr(day), dueDays: days };
 }

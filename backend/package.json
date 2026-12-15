@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "test": "find src -name '*.test.ts' -print0 | xargs -0 node --import tsx --test",
+    "test:coverage": "find src -name '*.test.ts' -print0 | xargs -0 node --import tsx --test --experimental-test-coverage --test-coverage-exclude='src/**/*.test.ts' --test-coverage-exclude='src/testing/**'",
     "test:integration": "node --import tsx --test src/integration/*.integration.ts",
     "test:uid-live": "tsx src/scripts/uidLiveSmoke.ts",
     "build": "tsc",

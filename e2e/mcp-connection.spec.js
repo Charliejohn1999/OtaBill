@@ -43,9 +43,12 @@ test("une application se connecte en lecture seule puis est déconnectée depuis
   await page.locator("#otb-auth-password").fill(password);
   await page.getByRole("button", { name: "Se connecter", exact: true }).click();
 
-  await expect(page.getByRole("heading", { name: "Connecter Assistant E2E à OtaBill ?" })).toBeVisible();
+  // Le titre nomme la destination réelle du retour ; le nom que l'application
+  // se donne est présenté comme déclaré, non vérifié (audit de décembre 2026, IA-05).
+  await expect(page.getByRole("heading", { name: "Connecter une application de cet appareil à OtaBill ?" })).toBeVisible();
+  await expect(page.getByText("« Assistant E2E » (nom déclaré, non vérifié)")).toBeVisible();
   await expect(page.getByText(owner.email)).toBeVisible();
-  await expect(page.getByText("127.0.0.1:53999")).toBeVisible();
+  await expect(page.getByText("127.0.0.1:53999").first()).toBeVisible();
   // La création n'est jamais cochée d'avance.
   await expect(page.locator("#oauth-allow-creation")).toHaveAttribute("aria-checked", "false");
   await expect(page.locator("#oauth-allow-actions")).toHaveAttribute("aria-checked", "false");
@@ -71,8 +74,11 @@ test("une application se connecte en lecture seule puis est déconnectée depuis
   expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
 
   await page.goto("/reglages");
-  const row = page.getByText("Assistant E2E", { exact: true }).locator("..");
+  // La ligne montre le nom déclaré, la destination et l'échéance de la connexion.
+  const row = page.locator(".otb-capps__row").filter({ hasText: "Assistant E2E" });
   await expect(row).toContainText("Lecture seule");
+  await expect(row).toContainText("127.0.0.1:53999");
+  await expect(row).toContainText("à relier le");
   await row.getByRole("button", { name: "Déconnecter" }).click();
   await expect(page.getByText("Assistant E2E", { exact: true })).toBeHidden();
   expect((await listTools()).status()).toBe(401);

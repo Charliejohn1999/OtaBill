@@ -62,12 +62,15 @@ test("a streamed tool call split across chunks becomes a tool_use, then the loop
       res.end(sse([
         { choices: [{ delta: { content: "Aucune " } }] },
         { choices: [{ delta: { content: "facture." }, finish_reason: "stop" }] },
+        // Dernier fragment : l'usage, demandé par stream_options.include_usage.
+        { choices: [], usage: { prompt_tokens: 1200, completion_tokens: 30, prompt_cache_hit_tokens: 1000 } },
       ]));
     }
   });
   try {
     const turn = deepseekTurn({ apiKey: "sk-test", baseUrl: server.baseUrl });
     const texts: string[] = [];
+    const usages: unknown[] = [];
     const result = await runOtarieTurn({
       history: [],
       userText: "Qui me doit ?",
@@ -77,7 +80,11 @@ test("a streamed tool call split across chunks becomes a tool_use, then the loop
       toolContext: { prisma: {} as never, userId: "u1", currency: "CHF", paymentTerms: null, prompt: "", now: new Date() },
       turn,
       emit: (event) => { if (event.type === "text") texts.push(event.delta); },
+      onUsage: (usage) => usages.push(usage),
     });
+    // IA-02 : l'usage est demandé au fournisseur et rendu au format Messages.
+    assert.deepEqual(server.requests[0].body.stream_options, { include_usage: true });
+    assert.deepEqual(usages, [{}, { input_tokens: 200, cache_read_input_tokens: 1000, output_tokens: 30 }]);
     assert.equal(server.requests[0].url, "/chat/completions");
     assert.equal(server.requests[0].auth, "Bearer sk-test");
     assert.equal(server.requests[0].body.stream, true);

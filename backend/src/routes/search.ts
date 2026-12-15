@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync } from "fastify";
 import { parseStatus } from "../domain/status.js";
 import { serializeDevis, serializeFacture } from "../utils/serialization.js";
+import { deliverySelection } from "../domain/deliveryIssue.js";
 
 export const searchRoutes: FastifyPluginAsync = async (app) => {
   app.get("/", {
@@ -48,7 +49,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
           ...(clientIds.length > 0 ? [{ clientId: { in: clientIds } }] : []),
         ],
       },
-      include: { client: true, lines: { orderBy: { id: "asc" as const } } },
+      include: { client: true, lines: { orderBy: { id: "asc" as const } }, facture: { select: { id: true, number: true, status: true } }, ...deliverySelection },
       take: 8,
       orderBy: { createdAt: "desc" },
     });
@@ -67,6 +68,7 @@ export const searchRoutes: FastifyPluginAsync = async (app) => {
       include: {
         client: true,
         lines: { orderBy: { id: "asc" as const } },
+        ...deliverySelection,
         devis: { include: { lines: { orderBy: { id: "asc" as const } } } },
       },
       take: 8,

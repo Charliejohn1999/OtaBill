@@ -32,7 +32,12 @@ export type ModelTurn = (request: TurnRequest, onText: (delta: string) => void, 
 
 export class OtarieTruncatedError extends Error {}
 
-const SERVER_FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-opus-5", "claude-fable-5-1", "claude-sonnet-5-5"]);
+// Modèles pour lesquels l'API rejoue elle-même un refus sur un modèle de
+// secours. Un modèle absent de la liste s'arrête sur son refus : à compléter
+// à chaque nouveau modèle choisi dans AI_CHAT_MODEL (Haiku n'en a pas).
+const SERVER_FALLBACK_MODELS = new Set([
+  "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5",
+]);
 
 export function anthropicTurn(client: Anthropic): ModelTurn {
   return async (request, onText, signal) => {
@@ -132,6 +137,9 @@ export async function runOtarieTurn(options: {
   turn: ModelTurn;
   emit: (event: ChatEvent) => void;
   signal?: AbortSignal;
+  // Usage renvoyé par le fournisseur, après chaque appel au modèle : le
+  // compte est débité même si le tour échoue plus loin (services/usage.ts).
+  onUsage?: (usage: unknown) => void;
 }): Promise<TurnResult> {
   const { history, userText, turn, emit, signal } = options;
   const appended: MessageParam[] = [{ role: "user", content: [{ type: "text", text: userText }] }];
@@ -145,6 +153,7 @@ export async function runOtarieTurn(options: {
       (delta) => emit({ type: "text", delta }),
       signal,
     );
+    options.onUsage?.(message.usage);
     const content = replayableContent(message.content);
 
     if (message.stop_reason === "refusal") {

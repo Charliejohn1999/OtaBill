@@ -93,7 +93,7 @@ export function PdfCanvasPreview({ getBlob, serialized, disabled = false, deboun
     // Filet de sécurité si transitionend ne se déclenche pas (onglet en arrière-plan…).
     const fallback = setTimeout(promote, 450);
     return () => { cancelAnimationFrame(raf); clearTimeout(fallback); };
-  }, [incoming]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [incoming]);
 
   useEffect(() => () => { /* cleanup : dataURLs, rien à révoquer */ }, []);
 

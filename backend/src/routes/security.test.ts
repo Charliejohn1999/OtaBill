@@ -40,9 +40,27 @@ async function buildRouteApp(route: any, prefix: string, prisma: any, userId = "
   return app;
 }
 
+// Table LoginThrottle en mémoire (frein par adresse e-mail sur la connexion).
+function fakeLoginThrottle() {
+  const rows = new Map<string, any>();
+  return {
+    rows,
+    findUnique: async ({ where }: any) => rows.get(where.emailHash) ?? null,
+    upsert: async ({ where, create, update }: any) => {
+      const row = { ...(rows.get(where.emailHash) ?? create), ...update, updatedAt: new Date() };
+      rows.set(where.emailHash, row);
+      return row;
+    },
+    deleteMany: async ({ where }: any) => {
+      if (where?.emailHash) rows.delete(where.emailHash);
+      return { count: 0 };
+    },
+  };
+}
+
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", { loginThrottle: fakeLoginThrottle(), ...prisma });
   app.decorate("authenticate", createAuthenticate(app));
   await app.register(authRoutes, { prefix: "/api/auth" });
   return app;
@@ -287,7 +305,7 @@ test("auth/me accepts the httpOnly session cookie", async () => {
         id: "session-a",
         userId: user.id,
         tokenHash: hashSessionToken(token),
-        expiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
         revokedAt: null,
         user: { status: "ACTIVE", emailVerified: true },
       })),
@@ -339,7 +357,7 @@ test("profile update saves a partial company profile and rejects only malformed 
         id: "session-a",
         userId: user.id,
         tokenHash: hashSessionToken(token),
-        expiresAt: new Date(Date.now() + 60_000),
+        expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(),
         revokedAt: null,
         user: { status: "ACTIVE", emailVerified: true },
       })),
@@ -380,7 +398,7 @@ test("auth rate limit spares session routes but still guards login", async () =>
     session: {
       findUnique: mockFn(async () => ({
         id: "session-a", userId: user.id, tokenHash: hashSessionToken(token),
-        expiresAt: new Date(Date.now() + 60_000), revokedAt: null, user: { status: "ACTIVE", emailVerified: true },
+        expiresAt: new Date(Date.now() + 60_000), createdAt: new Date(), revokedAt: null, user: { status: "ACTIVE", emailVerified: true },
       })),
       update: mockFn(async () => ({})),
     },
@@ -395,10 +413,68 @@ test("auth rate limit spares session routes but still guards login", async () =>
     }
     const statuses = [];
     for (let i = 0; i < 11; i++) {
-      const login = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "nobody@example.com", password: "wrong password" } });
+      // Une adresse différente à chaque essai : on mesure ici la limite par
+      // adresse IP, pas le verrou par adresse e-mail.
+      const login = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: `nobody-${i}@example.com`, password: "wrong password" } });
       statuses.push(login.statusCode);
     }
     assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401));
     assert.equal(statuses[10], 429);
+  });
+});
+
+// Audit de décembre 2026, SEC-02 : frein par adresse e-mail, indépendant de
+// l'adresse IP, et identique que le compte existe ou non.
+async function failLogins(app: FastifyInstance, email: string, count: number) {
+  const statuses: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const response = await app.inject({
+      method: "POST", url: "/api/auth/login",
+      // Une adresse IP différente à chaque essai : la limite par IP ne joue pas.
+      remoteAddress: `203.0.113.${i + 1}`,
+      payload: { email, password: "wrong password" },
+    });
+    statuses.push(response.statusCode);
+  }
+  return statuses;
+}
+
+test("repeated failures lock the address even when the attacker changes IP, and even with the right password", async () => {
+  const passwordHash = await bcrypt.hash("correct horse", 4);
+  const user = { id: "user-a", email: "hello@example.com", passwordHash, name: "Hello", initials: "HE", defaultCurrency: "EUR", emailVerified: true, status: "ACTIVE" };
+  const sessionCreate = mockFn(async (args: any) => args.data);
+  const throttle = fakeLoginThrottle();
+  const app = await buildAuthApp({
+    loginThrottle: throttle,
+    user: { findUnique: mockFn(async () => user), update: mockFn(async () => user) },
+    session: { create: sessionCreate, deleteMany: mockFn(async () => ({ count: 0 })) },
+  });
+
+  await withApp(app, async () => {
+    assert.deepEqual(await failLogins(app, "hello@example.com", 6), [401, 401, 401, 401, 401, 429]);
+    const locked = await app.inject({
+      method: "POST", url: "/api/auth/login", remoteAddress: "198.51.100.9",
+      payload: { email: "Hello@Example.com", password: "correct horse" },
+    });
+    assert.equal(locked.statusCode, 429);
+    assert.equal(locked.json().code, "LOGIN_LOCKED");
+    assert.ok(Number(locked.headers["retry-after"]) > 0);
+    assert.equal(sessionCreate.calls.length, 0);
+
+    // Le verrou passé, le bon mot de passe ouvre la session et efface le compteur.
+    for (const row of throttle.rows.values()) row.lockedUntil = new Date(Date.now() - 1000);
+    const afterLock = await app.inject({
+      method: "POST", url: "/api/auth/login", remoteAddress: "198.51.100.10",
+      payload: { email: "hello@example.com", password: "correct horse" },
+    });
+    assert.equal(afterLock.statusCode, 200);
+    assert.equal(throttle.rows.size, 0);
+  });
+});
+
+test("an unknown address is throttled exactly like an existing account", async () => {
+  const app = await buildAuthApp({ user: { findUnique: mockFn(async () => null) } });
+  await withApp(app, async () => {
+    assert.deepEqual(await failLogins(app, "nobody@example.com", 6), [401, 401, 401, 401, 401, 429]);
   });
 });

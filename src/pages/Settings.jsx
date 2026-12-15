@@ -2,10 +2,35 @@ import React, { useState, useEffect } from "react";
 import { Save, Loader2, Palette, ArrowRight, LogOut, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Btn, Card, Switch } from "../components/primitives";
 import { api } from "../utils/api";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
+import { accountCurrency } from "../utils/currency";
+import { cleanLegalMention } from "../utils/legalMention";
 import { ConnectedApps } from "../components/ConnectedApps";
 import { profileFormatErrors, missingProfileFields, PROFILE_FIELD_LABELS } from "../utils/profileSettings";
 
 const fieldId = (key) => `settings-${key}`;
+
+// Longueur maximale de chaque champ du profil (mêmes bornes que le serveur).
+const FIELD_MAX_LENGTH = {
+  name: TEXT_LIMITS.name,
+  initials: 4,
+  company: TEXT_LIMITS.name,
+  phone: TEXT_LIMITS.phone,
+  address: TEXT_LIMITS.addressLine,
+  postalCode: TEXT_LIMITS.postalCode,
+  city: TEXT_LIMITS.city,
+  country: TEXT_LIMITS.country,
+  siret: TEXT_LIMITS.identifier,
+  vatNumber: TEXT_LIMITS.identifier,
+  bankName: TEXT_LIMITS.bankName,
+  iban: TEXT_LIMITS.iban,
+  qrIban: TEXT_LIMITS.iban,
+  bic: TEXT_LIMITS.bic,
+  paymentTerms: TEXT_LIMITS.paymentTerms,
+  legalMentions: TEXT_LIMITS.legalMentions,
+  emailSenderName: 200,
+  emailReplyTo: 320,
+};
 
 function focusField(key) {
   const el = typeof document !== "undefined" && document.getElementById(fieldId(key));
@@ -47,6 +72,7 @@ function Field({ name, label, value, onChange, placeholder, type = "text", half,
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         disabled={disabled}
+        maxLength={FIELD_MAX_LENGTH[name]}
         className="px-3 py-2 rounded-xl text-sm outline-none"
         aria-invalid={Boolean(error)}
         style={controlStyle(error, hint, disabled)}
@@ -80,6 +106,7 @@ function TextArea({ name, label, value, onChange, placeholder, rows = 3, help })
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
+        maxLength={FIELD_MAX_LENGTH[name]}
         className="px-3 py-2 rounded-xl text-sm outline-none resize-none"
         style={controlStyle()}
       />
@@ -177,11 +204,11 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
         qrIban: user.qrIban || "",
         bic: user.bic || "",
         paymentTerms: user.paymentTerms || "",
-        legalMentions: user.legalMentions || "",
+        legalMentions: cleanLegalMention(user.legalMentions),
         emailSenderName: user.emailSenderName || "",
         emailReplyTo: user.emailReplyTo || "",
         remindersEnabled: user.remindersEnabled ?? false,
-        defaultCurrency: user.defaultCurrency || "EUR",
+        defaultCurrency: accountCurrency(user),
         countryCode: user.countryCode || "CH",
         vatRegime: user.vatRegime || "FRANCHISE",
       });
@@ -291,8 +318,9 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
               help={form.vatRegime === "ASSUJETTI"
                 ? "Un taux de TVA est demandé sur chaque ligne. Renseignez votre numéro de TVA."
                 : "Vos documents ne portent pas de TVA. Nous vous préviendrons si vous approchez du seuil."} />
-            <SelectField name="defaultCurrency" label="Devise par défaut" value={form.defaultCurrency || "EUR"} onChange={set("defaultCurrency")} required
-              options={[["EUR", "EUR (€)"], ["CHF", "CHF (Fr.)"], ["USD", "USD ($)"], ["GBP", "GBP (£)"]]} />
+            <SelectField name="defaultCurrency" label="Devise par défaut" value={form.defaultCurrency || accountCurrency(user)} onChange={set("defaultCurrency")} required
+              options={[["CHF", "CHF (Fr.)"], ["EUR", "EUR (€)"], ["USD", "USD ($)"], ["GBP", "GBP (£)"]]}
+              help="Devise des nouveaux devis et factures. Les documents existants gardent la leur." />
           </Section>
 
           <Section title="Paiement" description="Coordonnées bancaires et conditions par défaut.">
@@ -303,8 +331,8 @@ export function Settings({ user, onUserUpdate, onLogout, toast, go }) {
             <TextArea name="paymentTerms" label="Conditions de paiement par défaut" value={form.paymentTerms} onChange={set("paymentTerms")} placeholder="Exemple : 30 jours" help="Modalités affichées sur vos documents." />
           </Section>
 
-          <Section title="Mentions légales historiques" description="Conservées pour les anciens documents.">
-            <TextArea name="legalMentions" label="Mention légale" value={form.legalMentions} onChange={set("legalMentions")} placeholder="Mention légale à afficher" help="La page Apparence pilote l'affichage moderne des mentions." />
+          <Section title="Mention légale par défaut" description="Reprise sur chaque nouveau document, modifiable dans l'éditeur.">
+            <TextArea name="legalMentions" label="Mention légale" value={form.legalMentions} onChange={set("legalMentions")} placeholder="Exemple : autoliquidation de la TVA" help="Imprimée en bas de vos documents. La mention de TVA s'ajoute d'elle-même selon votre pays et votre régime." />
           </Section>
         </Column>
 

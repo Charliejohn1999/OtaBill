@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { invoiceBalance, issuedCreditSelection } from "./invoiceBalance.js";
 import type { Mailer } from "../services/mailer.js";
 import { config } from "../config.js";
+import { BUSINESS_TIME_ZONE } from "./calendar.js";
 import { fromCents } from "./money.js";
 import { resolveCommercialEmailIdentity } from "./emailIdentity.js";
 import { derivePublicToken, hashPublicToken, publicDocumentUrl } from "./publicToken.js";
@@ -124,11 +125,11 @@ function formatDate(value: Date | null | undefined): string {
   if (!value) return "";
   const d = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("fr-CH", { day: "2-digit", month: "long", year: "numeric" });
+  return d.toLocaleDateString("fr-CH", { day: "2-digit", month: "long", year: "numeric", timeZone: BUSINESS_TIME_ZONE });
 }
 
 export type ExecuteReminderParams = {
-  facture: { id: string; userId: string; number: string; amountCts: number; currency?: string | null; dueDate: Date | null; client?: { name?: string | null; email?: string | null } | null };
+  facture: { id: string; userId: string; number: string | null; amountCts: number; currency?: string | null; dueDate: Date | null; client?: { name?: string | null; email?: string | null } | null };
   user: any;
   stage: number;
   tone: ReminderTone;
@@ -247,7 +248,8 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
   const { subject, text } = buildReminderEmail(tone, {
     senderName: identity.senderName,
     clientName: facture.client?.name || "",
-    number: facture.number,
+    // Une relance ne vise qu'une facture émise : elle a toujours un numéro.
+    number: facture.number ?? "",
     amountLabel: formatMoney(outstandingCts, facture.currency || user?.defaultCurrency),
     dueDateLabel: formatDate(facture.dueDate),
     daysOverdue,
@@ -258,7 +260,7 @@ export async function executeReminder(prisma: any, mailer: Mailer, params: Execu
   try {
     result = await sendDocumentEmail(prisma, facture.userId, mailer, {
       docType: "facture",
-      doc: { id: facture.id, number: facture.number, amountCts: facture.amountCts, currency: facture.currency },
+      doc: { id: facture.id, number: facture.number ?? "", amountCts: facture.amountCts, currency: facture.currency },
       emitter: user ?? {},
       client: facture.client ?? {},
       body: { to, subject, message: text, ccSelf: false },

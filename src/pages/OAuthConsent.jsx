@@ -3,6 +3,7 @@ import { Ban } from "lucide-react";
 import { api } from "../utils/api";
 import { AppLoader } from "../components/AppLoader";
 import { BrandInlineLockup } from "../components/BrandMark";
+import { consentIdentity } from "../utils/oauthIdentity";
 import "../styles/connect.css";
 
 // Écran de consentement d'une connexion d'application (MCP, docs/mcp.md).
@@ -89,11 +90,10 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
   }
 
   if (leaving) {
-    const name = request?.client?.name || "l'application";
     return (
       <Shell dark={dark}>
         <div className="otb-connect__notice">
-          <h1>{leaving === "approved" ? `${name} est connecté à OtaBill` : "Connexion refusée"}</h1>
+          <h1>{leaving === "approved" ? (request ? consentIdentity(request).connected : "L'application est connectée à OtaBill") : "Connexion refusée"}</h1>
           <p>
             {leaving === "approved"
               ? "Retour vers l'application. Vous pouvez fermer cette page si rien ne se passe."
@@ -118,16 +118,18 @@ export function OAuthConsent({ user, dark, search, onLeave }) {
     );
   }
 
-  const name = request.client.name;
+  // Le nom vient de l'application elle-même : c'est la destination de
+  // l'accès qui fait le titre (audit de décembre 2026, IA-05).
+  const identity = consentIdentity(request);
   const canPropose = request.scopes.includes("otabill:propose");
   const canCreate = request.scopes.includes("otabill:write");
   const canAct = request.scopes.includes("otabill:act");
   return (
     <Shell dark={dark}>
       <header className="otb-connect__head">
-        <h1>Connecter {name} à OtaBill ?</h1>
+        <h1>Connecter <span className="otb-connect__who">{identity.subject}</span> à OtaBill ?</h1>
         <p className="otb-connect__lede">
-          Cette application demande l'accès au compte <b>{user?.email}</b>.
+          {identity.lede} <b>{user?.email}</b>.
         </p>
       </header>
 

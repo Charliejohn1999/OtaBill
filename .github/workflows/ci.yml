@@ -35,8 +35,25 @@ jobs:
       - name: Verify runtime reachability and legacy cleanup
         run: npm run check:reachability
 
+      - name: Lint (React hooks rules, undefined and unused symbols)
+        run: npm run lint
+
       - name: Test
         run: npm test
+
+      - name: Measure unit test coverage (report only)
+        # Mesure sans seuil (audit de décembre 2026, TST-03) : tout src/
+        # compte, y compris les écrans qu'aucun test unitaire ne monte.
+        continue-on-error: true
+        run: |
+          npm run test:coverage > "$RUNNER_TEMP/frontend-coverage.log" 2>&1
+          {
+            echo "### Couverture des tests unitaires du frontend (tout src/)"
+            echo
+            echo '```'
+            grep -E "^(Statements|Branches|Functions|Lines)" "$RUNNER_TEMP/frontend-coverage.log"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build
         run: npm run build
@@ -112,6 +129,21 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Measure unit test coverage (report only)
+        # Mesure sans seuil (audit de décembre 2026, TST-03). Seuls les
+        # fichiers chargés par les tests unitaires comptent : les routes sont
+        # surtout couvertes par la suite d'intégration, non mesurée ici.
+        continue-on-error: true
+        run: |
+          npm run test:coverage > "$RUNNER_TEMP/backend-coverage.log" 2>&1
+          {
+            echo "### Couverture des tests unitaires du backend (fichiers chargés par les tests)"
+            echo
+            echo '```'
+            grep -E "^(#|ℹ) (file |all files)" "$RUNNER_TEMP/backend-coverage.log" | sed -E 's/^(#|ℹ) //'
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Generate backend SBOM locally
         run: npm sbom --sbom-format=cyclonedx > "$RUNNER_TEMP/otabill-backend-sbom.json"
 
@@ -126,6 +158,19 @@ jobs:
         env:
           RUN_DB_INTEGRATION: "1"
         run: npm run test:integration
+
+      - name: Seed demo data on an empty database
+        # Les données de démonstration passent par les commandes du produit
+        # (brouillon, émission, règlement) : une règle qui change casse ici,
+        # pas sur le poste d'un développeur (audit de décembre 2026, TST-04).
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/otabill_seed
+          ADMIN_PASSWORD: ci-seed-only-password
+        run: |
+          npx prisma migrate deploy
+          npx prisma db seed
+          npx prisma db seed > "$RUNNER_TEMP/seed-second-run.log"
+          grep "skipping seed" "$RUNNER_TEMP/seed-second-run.log"
 
   pdf-service:
     name: PDF service tests
@@ -324,5 +369,56 @@ jobs:
           test "$(docker run --rm --entrypoint id otabill/pdf-service:local -u)" != "0"
           test "$(docker run --rm --entrypoint id otabill/frontend:local -u)" != "0"
 
+      - name: Scan application images for known vulnerabilities (report only)
+        # Rapport dans le résumé du job, sans bloquer (audit de décembre 2026,
+        # TST-03). Une panne du scanner ou de sa base ne casse pas la CI.
+        continue-on-error: true
+        run: sh scripts/scan-images.sh
+
       - name: Verify Nginx read-only runtime and security headers
         run: sh scripts/check-nginx-security.sh
+
+      - name: Verify Nginx never forwards a client-chosen address
+        run: sh scripts/check-nginx-real-ip.sh
+
+      - name: Verify backup retention rules
+        run: sh scripts/test-backup-retention.sh
+
+      - name: Verify the backup chain end to end (dump, encrypted off-site copy, purge, restore)
+        run: sh scripts/check-backup-chain.sh
+
+      - name: Verify deploy, automatic rollback and make rollback on a stand-in stack
+        run: sh scripts/test-deploy-rollback.sh
+
+  publish-images:
+    # Audit de décembre 2026, INF-03 : les images de chaque commit de main
+    # sont construites ici et publiées dans le registre du dépôt, sous le SHA
+    # court que scripts/deploy.sh attend. Le serveur les tire au lieu de les
+    # construire (OTABILL_DEPLOY_PULL=1, docs/deployment.md). Éteint tant que
+    # la variable de dépôt PUBLISH_IMAGES ne vaut pas « true ».
+    name: Publish application images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-latest
+    needs: [infrastructure]
+    permissions:
+      contents: read
+      packages: write
+    env:
+      POSTGRES_PASSWORD: ci-compose-only
+      PUBLIC_LINK_SECRET: ci-compose-public-link-secret-32-chars
+      RESEND_API_KEY: ci-compose-email-provider
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Build and push the images of this commit
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OTABILL_IMAGE_REPOSITORY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          OTABILL_IMAGE_TAG="$(git rev-parse --short=12 HEAD)"
+          export OTABILL_IMAGE_REPOSITORY OTABILL_IMAGE_TAG
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker compose build backend pdf-service frontend
+          docker compose push backend pdf-service frontend
+          echo "Images publiées : $OTABILL_IMAGE_REPOSITORY/{backend,pdf-service,frontend}:$OTABILL_IMAGE_TAG" >> "$GITHUB_STEP_SUMMARY"

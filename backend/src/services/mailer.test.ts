@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ResendMailer, PostmarkMailer, MailerError, createMailer, type Mail } from "./mailer.js";
+import { ResendMailer, PostmarkMailer, MailerError, MAIL_FAILURE_MESSAGES, classifyProviderFailure, createMailer, mailFailureMessage, type Mail } from "./mailer.js";
 import { resolveCommercialEmailIdentity } from "../domain/emailIdentity.js";
 import { config } from "../config.js";
 
@@ -199,4 +199,67 @@ test("the development console mailer never logs recipient, subject, body, or tok
   const serialized = JSON.stringify(entries);
   assert.doesNotMatch(serialized, /secret-recipient|secret-subject|secret-body|secret-token|secret-html/);
   assert.match(serialized, /attachmentCount/);
+});
+
+// MAIL-04 (audit de décembre 2026) : la réponse brute du fournisseur n'est
+// plus montrée à l'utilisateur. Chaque refus a un motif, donc une phrase.
+async function failWith(mailer: { send(mail: Mail): Promise<unknown> }, status: number, body: string) {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => ({ ok: false, status, text: async () => body } as any)) as typeof fetch;
+  try {
+    await mailer.send(baseMail);
+  } catch (error) {
+    return error as MailerError;
+  } finally {
+    globalThis.fetch = original;
+  }
+  throw new Error("le fournisseur simulé aurait dû refuser");
+}
+
+test("a Resend refusal is classified and worded for the user, the raw answer stays technical", async () => {
+  const resend = new ResendMailer("re_key", SYSTEM_FROM);
+  const testing = '{"statusCode":403,"name":"validation_error","message":"You can only send testing emails to your own email address (owner@example.test). To send emails to other recipients, please verify a domain."}';
+  const sandbox = await failWith(resend, 403, testing);
+  assert.equal(sandbox.code, "configuration");
+  assert.equal(sandbox.outcome, "failed");
+  assert.equal(sandbox.userMessage, MAIL_FAILURE_MESSAGES.configuration);
+  assert.doesNotMatch(sandbox.userMessage, /Resend|403|testing|owner@example/);
+  // Le détail technique est conservé tel quel dans `message`.
+  assert.equal(sandbox.message, `Resend a répondu 403 : ${testing}`);
+
+  assert.equal((await failWith(resend, 403, '{"statusCode":403,"name":"validation_error","message":"The mail.example.ch domain is not verified. Please, add and verify your domain."}')).code, "configuration");
+  assert.equal((await failWith(resend, 401, '{"statusCode":401,"name":"validation_error","message":"API key is invalid"}')).code, "configuration");
+  assert.equal((await failWith(resend, 400, '{"statusCode":400,"name":"validation_error","message":"API key is invalid"}')).code, "configuration");
+  assert.equal((await failWith(resend, 422, '{"statusCode":422,"name":"validation_error","message":"Invalid `to` field. The email address needs to follow the `email@example.com` format."}')).code, "recipient_rejected");
+  assert.equal((await failWith(resend, 422, '{"statusCode":422,"name":"validation_error","message":"Invalid `from` field."}')).code, "provider_rejected");
+  assert.equal((await failWith(resend, 429, '{"statusCode":429,"name":"daily_quota_exceeded","message":"You have exceeded your daily email sending quota."}')).code, "rate_limited");
+  assert.equal((await failWith(resend, 503, "upstream unavailable")).code, "provider_unavailable");
+  assert.equal((await failWith(resend, 418, "")).code, "provider_rejected");
+});
+
+test("a Postmark refusal is classified from its error code", async () => {
+  const postmark = new PostmarkMailer("tok", SYSTEM_FROM);
+  assert.equal((await failWith(postmark, 422, '{"ErrorCode":406,"Message":"You tried to send to recipient(s) that have been marked as inactive."}')).code, "recipient_rejected");
+  assert.equal((await failWith(postmark, 422, '{"ErrorCode":300,"Message":"Invalid \'To\' address: \'client\'."}')).code, "recipient_rejected");
+  assert.equal((await failWith(postmark, 422, '{"ErrorCode":300,"Message":"Invalid \'From\' address: \'x\'."}')).code, "provider_rejected");
+  assert.equal((await failWith(postmark, 422, '{"ErrorCode":400,"Message":"The \'From\' address you supplied is not a Sender Signature on your account."}')).code, "configuration");
+  assert.equal((await failWith(postmark, 422, '{"ErrorCode":412,"Message":"While your account is pending approval, all recipient addresses must share the same domain as the \'From\' address."}')).code, "configuration");
+  assert.equal((await failWith(postmark, 401, '{"ErrorCode":10,"Message":"Bad or missing Server API token."}')).code, "configuration");
+  assert.equal((await failWith(postmark, 429, "")).code, "rate_limited");
+  assert.equal((await failWith(postmark, 500, '{"ErrorCode":101}')).code, "provider_unavailable");
+  assert.equal(classifyProviderFailure("postmark", 422, "not json"), "provider_rejected");
+});
+
+test("every failure has one stable French sentence, and an unknown outcome warns before resending", () => {
+  const sentences = Object.values(MAIL_FAILURE_MESSAGES);
+  assert.equal(new Set(sentences).size, sentences.length);
+  for (const sentence of sentences) {
+    assert.match(sentence, /^(L'e-mail n'est pas parti|L'envoi n'a pas pu être confirmé) : /);
+    assert.doesNotMatch(sentence, /resend|postmark|provider|\{|\d{3}/i);
+  }
+  assert.equal(new MailerError("socket hang up", "unknown").userMessage, MAIL_FAILURE_MESSAGES.unconfirmed);
+  assert.match(MAIL_FAILURE_MESSAGES.unconfirmed, /peut-être parti/);
+  // Un MailerError sans motif, ou une erreur quelconque, garde une phrase sûre.
+  assert.equal(new MailerError("rejected").userMessage, MAIL_FAILURE_MESSAGES.provider_rejected);
+  assert.equal(mailFailureMessage(new TypeError("boom")), MAIL_FAILURE_MESSAGES.unconfirmed);
 });

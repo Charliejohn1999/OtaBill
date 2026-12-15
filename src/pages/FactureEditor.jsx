@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { validDocumentLines } from "../utils/editorLines";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, AlertCircle, ArrowRight, Send, Copy, CheckCircle2
 } from "lucide-react";
 import { Btn, Badge, Switch, selStyle } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, DraftCurrencyNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { DialogShell } from "../components/DialogShell";
 import { PaymentModal } from "../modals/PaymentModal";
 import { formatListDate } from "../utils/documentDeadline";
@@ -14,30 +15,65 @@ import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
+import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
+import { isQuoteInvoiced, quoteInvoice } from "../utils/quoteInvoice";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
-import { money, today } from "../utils";
+import { lineTotal, linesTotal, money, today } from "../utils";
 import { qrBillHint } from "../utils/qrBill";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { DUE_MODES, resolveDuePreview } from "../utils/dueTerms";
+import { businessDay } from "../utils/businessCalendar";
 import { createLatestSaveQueue } from "../utils/saveQueue";
+import { accountCurrency } from "../utils/currency";
+import { cleanLegalMention, initialLegalMention } from "../utils/legalMention";
+import { documentPdfFilename } from "../utils/documentFile";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 import { buildDuplicatePrefill, canDuplicate } from "../utils/duplicateDocument";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
 const normalizeEditorLine = (line) => ({ ...line, unit: normalizeUnit(line.unit) });
 
-export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus }) {
+export function FactureEditor({ go, toast, id, prefill, clients, devis, factures, user = {}, documentSettings = {}, onSave, onIssue, onSend, onDelete, onCreateAvoir, onUpdateStatus, onUpdateClient, onMergeDevis }) {
   const existing = id && factures.find(x => x.id === id);
   const isIssued = Boolean(existing?.issuedAt);
-  const acceptedDevis = devis.filter(d => d.status === "accepté");
+  // Devis acceptés, ceux qui restent à facturer en premier.
+  const acceptedDevis = devis.filter(d => d.status === "accepté")
+    .sort((a, b) => Number(isQuoteInvoiced(a, factures)) - Number(isQuoteInvoiced(b, factures)));
+
+  // Les listes ne chargent que les documents récents : la conversion demande
+  // au serveur tous les devis acceptés qui n'ont pas encore de facture, quel
+  // que soit leur âge (audit de décembre 2026, FE-01).
+  useEffect(() => {
+    if (existing || !onMergeDevis) return undefined;
+    let cancelled = false;
+    (async () => {
+      let cursor = null;
+      for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
+        const page = await api.devis.listPage({ status: "accepté", uninvoiced: true, limit: 100, cursor });
+        if (cancelled) return;
+        onMergeDevis(page.items);
+        cursor = page.nextCursor;
+        if (!cursor) break;
+      }
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // prefill.fromDevis / prefill.mode : ouverture depuis le tableau de bord,
   // directement en conversion d'un devis accepté.
   const [mode, setMode] = useState(existing?.fromDevis || (!existing && (prefill?.fromDevis || prefill?.mode === "convert")) ? "convert" : "manual");
   const [src, setSrc] = useState(existing?.fromDevis || prefill?.fromDevis || acceptedDevis[0]?.id || "");
+  // Aucun devis à facturer n'était chargé à l'ouverture : prendre le premier
+  // que le serveur renvoie (un devis déjà facturé ne se choisit pas).
+  useEffect(() => {
+    if (existing || prefill?.fromDevis) return;
+    const current = acceptedDevis.find(d => d.id === src);
+    const next = acceptedDevis[0];
+    if (next && (!current || (isQuoteInvoiced(current, factures) && !isQuoteInvoiced(next, factures)))) setSrc(next.id);
+  }, [acceptedDevis.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const [searchedClient, setSearchedClient] = useState(null);
   const [clientId, setClientId] = useState(existing?.clientId || prefill?.clientId || clients[0]?.id || "");
   const [lines, setLines] = useState(() => {
@@ -48,7 +84,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
   const [dueMode, setDueMode] = useState(existing?.dueMode || prefill?.dueMode || "RECEPTION");
   const [dueCustomDate, setDueCustomDate] = useState(existing?.dueDate ? String(existing.dueDate).slice(0, 10) : "");
-  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [legal, setLegal] = useState(() => initialLegalMention(existing, prefill?.legal, user.legalMentions));
   // La saisie et l'autosave restent toujours en brouillon. Le statut n'est
   // jamais un raccourci d'émission depuis l'éditeur.
   const status = existing?.status || "brouillon";
@@ -92,13 +128,33 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const srcDevis = devis.find(d => d.id === src);
-  const alreadyConverted = (devisId) => factures.some(f => f.fromDevis === devisId && f.id !== existing?.id);
+  // Devise du document : celle du devis d'origine, sinon celle du brouillon,
+  // sinon celle du compte. Seul un brouillon sans devis d'origine peut en
+  // changer (le serveur impose celle du devis à sa facture).
+  const accountCur = accountCurrency(user);
+  const fromQuote = Boolean(srcDevis || existing?.fromDevis);
+  const [originalCurrency] = useState(existing?.currency || null);
+  const [currencyChoice, setCurrencyChoice] = useState(null);
+  const docCurrency = fromQuote
+    ? (existing?.currency || srcDevis?.currency || accountCur)
+    : (currencyChoice || existing?.currency || accountCur);
+  const alreadyConverted = (devisId) => {
+    const invoice = quoteInvoice(devis.find(d => d.id === devisId) || { id: devisId }, factures);
+    return Boolean(invoice && invoice.id !== existing?.id);
+  };
   const srcAlreadyConverted = mode === "convert" && src && alreadyConverted(src);
 
   const effectiveLines = mode === "convert" && srcDevis && !existing ? srcDevis.lines.map(normalizeEditorLine) : lines;
   const effectiveClient = mode === "convert" && srcDevis && !existing ? srcDevis.clientId : clientId;
   const client = clients.find(c => c.id === effectiveClient) || (searchedClient?.id === effectiveClient ? searchedClient : null);
-  const total = effectiveLines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  // Client du devis source absent des fiches chargées : on va le chercher.
+  useEffect(() => {
+    if (!effectiveClient || client) return undefined;
+    let cancelled = false;
+    api.clients.get(effectiveClient).then((found) => { if (!cancelled) setSearchedClient(found); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [effectiveClient, Boolean(client)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const total = linesTotal(effectiveLines);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(effectiveLines, vatInfo);
@@ -156,20 +212,27 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       setMode("manual");
       setClientId(srcDevis.clientId);
       if (srcDevis.payment) setPayment(srcDevis.payment);
-      if (srcDevis.legal) setLegal(srcDevis.legal);
+      if (cleanLegalMention(srcDevis.legal)) setLegal(cleanLegalMention(srcDevis.legal));
     }
   };
 
-  const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
+  // Vrai pendant l'émission : aucun autre enregistrement ne part (voir handleIssue).
+  const issuingRef = useRef(false);
+  const autoSaveTimerRef = useRef(null);
+
+  const save = async (navigate = true, { silent = false, priority = "manual", forIssue = false } = {}) => {
     if (!canSave) return;
+    if (issuingRef.current && !forIssue) return undefined;
     if (isIssued) {
       toast("Cette facture est émise et ne peut plus être modifiée. Crée un avoir pour la corriger.");
       return;
     }
     const f = {
       clientId: effectiveClient,
-      fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon",
-      date: existing?.date || today(),
+      fromDevis: mode === "convert" ? src : null, amount: total, status: "brouillon", currency: docCurrency,
+      // La date est posée par le serveur (jour d'émission) ; ce champ n'est
+      // plus lu, il reste pour les anciennes versions de l'API.
+      date: today(),
       dueMode, dueDays: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDays, dueDate: resolveDuePreview(dueMode, new Date(), dueCustomDate).dueDate,
       payment, legal, pdfSettings,
       subtitle: subtitle || null, showSubtitle,
@@ -185,7 +248,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       setLastSaved(new Date());
       setSaveState(formSignatureRef.current === signature ? "saved" : "dirty");
 
-      if (navigate) { toast(existing ? "Facture mise à jour" : "Facture " + (result?.number || "") + " créée"); go("factures"); }
+      if (navigate) { toast(existing ? "Facture mise à jour" : "Brouillon de facture enregistré"); go("factures"); }
       else if (!silent) toast("Sauvegardé");
       return result;
     } catch (err) {
@@ -196,9 +259,14 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
   };
 
+  // E-mail précédent rejeté : le client n'a rien reçu, ce n'est donc pas une
+  // relance mais un premier envoi à la bonne adresse.
   const sendPayload = (doc, reminder = false) => ({
     id: doc.id, number: doc.number, amount: doc.amount ?? total, outstandingAmount: doc.outstandingAmount, currency: doc.currency, payment,
-    reminder, dueLabel: doc.dueDate ? formatListDate(doc.dueDate) : null,
+    deliveryIssue: doc.deliveryIssue || null,
+    // Avoir : texte d'e-mail propre, qui nomme la facture corrigée.
+    kind: doc.kind || "INVOICE", relatedNumber: doc.relatedFactureNumber || null,
+    reminder: reminder && !doc.deliveryIssue, dueLabel: doc.dueDate && doc.dueMode !== "RECEPTION" ? formatListDate(doc.dueDate) : null,
   });
 
   const openSend = async () => {
@@ -231,18 +299,31 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     if (!onIssue || issuing) return;
     if (!canSave) { toast("Complète la facture avant de l'émettre."); return; }
     setIssuing(true);
+    issuingRef.current = true;
+    clearTimeout(autoSaveTimerRef.current);
     try {
-      const saved = await save(false, { silent: true });
-      const targetId = saved?.id;
-      if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
-      const issued = await onIssue(targetId);
+      // L'émission s'exécute seule : l'enregistrement automatique déjà parti
+      // se termine d'abord, aucun autre ne part avant la fin. Sinon il
+      // arrivait sur une facture en cours d'émission et affichait une erreur
+      // alors que rien n'était perdu. La version envoyée est celle que vient
+      // de rendre le dernier enregistrement : le serveur émet ce contenu-là.
+      const issued = await queueRef.current.exclusive(async () => {
+        const saved = await save(false, { silent: true, forIssue: true });
+        const targetId = saved?.id;
+        if (!targetId) throw new Error("La dernière sauvegarde a échoué : la facture n'a pas été émise.");
+        return onIssue(targetId, saved.version ?? versionRef.current);
+      });
       setIssueDialog(false);
       toast(`Facture ${issued.number} émise — son contenu est maintenant définitif.`);
       if (!existing?.id) go("facture-edit", issued.id, andSend ? { openSend: true } : null);
       else if (andSend) setSendDoc(sendPayload(issued));
     } catch (err) {
+      // Le refus dit quoi corriger : on referme la fenêtre pour laisser
+      // l'utilisateur lire le message et revenir au formulaire.
+      setIssueDialog(false);
       toast("Erreur : " + (err.message || "Émission impossible"));
     } finally {
+      issuingRef.current = false;
       setIssuing(false);
     }
   };
@@ -258,7 +339,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     }
   };
 
-  const handleSend = async (payload) => {
+  const handleSend = async (payload, options = {}) => {
     if (!sendDoc?.id || !onSend) return;
     setSending(true);
     try {
@@ -269,27 +350,33 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
         throw new Error(result?.email?.error || "L'email n'a pas pu être envoyé.");
       }
       setSendDoc(null);
+      // Adresse corrigée après un rejet : la fiche du client la reprend. Un
+      // échec ici n'annule pas l'envoi (il est signalé par son propre message).
+      if (options.saveClientEmail && client?.id && onUpdateClient) {
+        await onUpdateClient({ ...client, email: result.email.toEmail }).catch(() => {});
+      }
       toast(`Facture envoyée à ${result.email.toEmail}`);
       go("factures");
-    } catch (err) {
-      throw err;
     } finally {
       setSending(false);
     }
   };
 
   const autoSaveFirstRun = useRef(true);
-  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines });
+  const formSignature = JSON.stringify({ mode, src, clientId, status, payment, dueMode, dueCustomDate, legal, subtitle, showSubtitle, pdfSettings, lines, currencyChoice });
   const formSignatureRef = useRef(formSignature);
   formSignatureRef.current = formSignature;
   useEffect(() => {
     if (autoSaveFirstRun.current) { autoSaveFirstRun.current = false; return; }
+    // Une facture émise n'a plus rien à enregistrer : le changement de statut
+    // qui suit l'émission ne doit pas afficher « Modifications non enregistrées ».
+    if (isIssued) { setSaveState("saved"); setSaveError(""); return; }
     setSaveState("dirty");
     setSaveError("");
-    if (isIssued) return;
     if (!canSave) return;
     if (!existing && !savedId && mode === "convert") return;
     const timer = setTimeout(() => { save(false, { silent: true, priority: "auto" }); }, 2000);
+    autoSaveTimerRef.current = timer;
     return () => clearTimeout(timer);
   }, [formSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -324,13 +411,15 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
-  // Échéance : dérivée du mode + date d'ancrage (aujourd'hui côté aperçu ;
-  // le backend re-ancre sur la date de création à l'enregistrement).
+  // Une facture porte la date du jour où elle est émise : un brouillon
+  // affiche donc la date d'aujourd'hui et l'échéance qui en découle, celles
+  // qu'il aurait s'il était émis maintenant. Le serveur les fixe à l'émission.
+  const documentDate = isIssued ? (existing?.date || today()) : today();
   const duePreview = resolveDuePreview(dueMode, new Date(), dueCustomDate);
+  const dueInPast = !isIssued && dueMode === "CUSTOM" && Boolean(duePreview.dueDate) && duePreview.dueDate < businessDay();
 
-  const docCurrency = existing?.currency || srcDevis?.currency || user.defaultCurrency || null;
   const previewParams = {
-    docId: existing?.number || "APERÇU", date: existing?.date || today(),
+    docId: existing?.number || "APERÇU", date: documentDate,
     currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     amount: total, status, fromDevis: srcDevis?.number || existing?.fromDevisNumber || "",
@@ -343,7 +432,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
     try {
       const url = await renderPreviewUrl("facture", previewParams);
-      setPdfPreview({ url, name: (existing?.number || "facture") + ".pdf" });
+      setPdfPreview({ url, name: documentPdfFilename("facture", existing) });
     } catch (err) {
       toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
     }
@@ -393,6 +482,14 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
       <div className="flex flex-1 min-h-0">
         <div className="w-full lg:w-[52%] xl:w-[50%] 2xl:w-[48%] lg:shrink-0 flex flex-col" style={{ borderRight: "1px solid var(--border)", background: "var(--bg)" }}>
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+            {isIssued && existing?.deliveryIssue && (
+              <EditorNotice
+                title="E-mail non remis"
+                action={onSend ? <Btn size="sm" variant="soft" icon={Send} onClick={openSend} disabled={saving || sending}>{RESEND_LABEL}</Btn> : null}
+              >
+                {undeliveredSummary(existing.deliveryIssue)} Le client n'a rien reçu.
+              </EditorNotice>
+            )}
             {isIssued && (
               <div role="status" className="rounded-xl px-4 py-3 text-[13px] flex flex-wrap items-center gap-3"
                 style={{ background: "var(--chip-bg)", border: "1px solid var(--chip-border)", color: "var(--text-body)" }}>
@@ -412,6 +509,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   </button>
                 )}
               </div>
+            )}
+            {!isIssued && !fromQuote && existing?.kind !== "CREDIT_NOTE" && (
+              <DraftCurrencyNotice original={originalCurrency} current={docCurrency} account={accountCur} onChange={setCurrencyChoice} />
             )}
             <EditorFieldset locked={isIssued}>
             <EditorSection icon={Pen} title="Informations générales">
@@ -435,7 +535,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                           {acceptedDevis.length === 0 && <option>Aucun devis accepté</option>}
                           {acceptedDevis.map(d => (
                             <option key={d.id} value={d.id} disabled={alreadyConverted(d.id)}>
-                              {d.number} — {clients.find(c => c.id === d.clientId)?.name} · {money(d.amount, d.currency)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}
+                              {d.number} — {clients.find(c => c.id === d.clientId)?.name || d.clientName || "Client"} · {money(d.amount, d.currency)}{alreadyConverted(d.id) ? " (déjà facturé)" : ""}
                             </option>
                           ))}
                         </select>
@@ -459,7 +559,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                     <div>
                       <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
                       <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                        {client?.name || "—"}
+                        {client?.name || existing?.clientName || "—"}
                       </div>
                     </div>
                   ) : (
@@ -470,7 +570,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                     <div>
                       <div className="text-[12px] font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--faint)" }}>Client</div>
                       <div className="rounded-xl p-3 text-sm font-medium" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                        {clients.find(c => c.id === srcDevis.clientId)?.name || "—"}
+                        {client?.name || srcDevis.clientName || "—"}
                       </div>
                     </div>
                   )
@@ -480,14 +580,19 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Numéro</label>
                     <div className="px-3 py-2 rounded-xl text-sm font-mono" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {existing?.number || "Attribué automatiquement"}
+                      {existing?.number || "Attribué à l'émission"}
                     </div>
                   </div>
                   <div>
                     <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Date</label>
                     <div className="px-3 py-2 rounded-xl text-sm" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}>
-                      {formatListDate(existing?.date || today())}
+                      {formatListDate(documentDate)}
                     </div>
+                    {!isIssued && (
+                      <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                        La facture portera la date du jour où tu l'émets.
+                      </p>
+                    )}
                   </div>
                   {/* Échéance : information clé d'une facture, au premier plan. */}
                   <div>
@@ -501,10 +606,13 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                         className="w-full mt-2 px-3 py-2 rounded-xl text-sm outline-none"
                         style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                     )}
-                    <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                    <p className="text-[11px] mt-1.5" style={{ color: dueInPast ? "var(--red)" : "var(--faint)" }}>
                       {isIssued
-                        ? (existing?.dueDate ? `Due le ${formatListDate(existing.dueDate)}.` : "Payable dès réception.")
-                        : dueMode === "RECEPTION" ? "Payable dès réception de la facture." : `Due le ${duePreview.dueLabel}.`}
+                        ? (existing?.dueDate && existing?.dueMode !== "RECEPTION" ? `Due le ${formatListDate(existing.dueDate)}.` : "Payable dès réception.")
+                        : dueInPast ? "Cette échéance est déjà passée : choisis une date à partir d'aujourd'hui pour pouvoir émettre."
+                        : dueMode === "RECEPTION" ? "Payable dès réception : en retard dès le lendemain de l'émission."
+                        : dueMode === "CUSTOM" ? `Due le ${duePreview.dueLabel}.`
+                        : `Due le ${duePreview.dueLabel} si tu émets aujourd'hui.`}
                     </p>
                   </div>
                   {existing?.fromDevisNumber && (
@@ -518,7 +626,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                 </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1 block" style={{ color: "var(--muted)" }}>Objet de la facture</label>
-                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="Ex : Développement du site vitrine"
+                  <input type="text" value={subtitle} onChange={e => setSubtitle(e.target.value)} maxLength={TEXT_LIMITS.subtitle} placeholder="Ex : Développement du site vitrine"
                     className="w-full px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   {!showSubtitle && (
                     <p className="text-[11px] mt-1" style={{ color: "var(--faint)" }}>Masqué sur le document — réactivable dans les options.</p>
@@ -545,7 +653,7 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                         <span className="flex-1 truncate" style={{ color: "var(--text)" }}>{l.label}</span>
                         <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{l.qty} ×</span>
                         <span className="font-mono text-[12px]" style={{ color: "var(--faint)" }}>{money(l.price, srcDevis?.currency)}</span>
-                        <span className="font-mono text-[12px] font-medium" style={{ color: "var(--text)" }}>{money((Number(l.qty) || 0) * (Number(l.price) || 0), srcDevis?.currency)}</span>
+                        <span className="font-mono text-[12px] font-medium" style={{ color: "var(--text)" }}>{money(lineTotal(l), srcDevis?.currency)}</span>
                       </div>
                     ))}
                   </div>
@@ -584,12 +692,12 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   </>
                 )}
 
-                <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
-                {qrBillHint(user) && (
+                <FinancialSummary total={total} breakdown={breakdown} currency={docCurrency} />
+                {qrBillHint(user, client) && (
                   <div role="note" className="rounded-xl px-3 py-2.5 mt-2 text-[12px] flex items-start gap-2"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--muted)" }}>
                     <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <span>{qrBillHint(user)}</span>
+                    <span>{qrBillHint(user, client)}</span>
                   </div>
                 )}
             </EditorSection>
@@ -602,13 +710,14 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
                   </div>
                 <div>
                   <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : virement bancaire"
+                  <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} maxLength={TEXT_LIMITS.paymentTerms} placeholder="Exemple : virement bancaire"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                 </div>
                 <div>
-                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
+                  <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mention légale</label>
+                  <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Exemple : autoliquidation de la TVA"
                     className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                  <p className="text-[12px] mt-1.5" style={{ color: "var(--faint)" }}>Imprimée en bas de la facture. La mention de TVA s'ajoute d'elle-même selon votre pays et votre régime.</p>
                 </div>
                 </div>
 
@@ -667,9 +776,9 @@ export function FactureEditor({ go, toast, id, prefill, clients, devis, factures
         </DialogShell>
       )}
       {paying && existing && <PaymentModal invoice={existing} onSave={handlePayment} onCancel={() => setPaying(false)} />}
-      {confirm && <ConfirmModal title="Supprimer la facture" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
+      {confirm && <ConfirmModal title="Supprimer la facture" message={existing?.number ? `Supprimer "${existing.number}" ?` : "Supprimer ce brouillon de facture ?"} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       {sendDoc && (
         <SendDocumentModal
           docType="facture"

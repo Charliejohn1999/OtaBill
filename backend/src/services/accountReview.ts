@@ -1,6 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
-import { normalizeDocumentCurrency } from "../domain/currency.js";
-import { daysLate, quoteExpiry, startOfUtcDay } from "../domain/followUp.js";
+import { accountCurrency } from "../countries/index.js";
+import { businessDay, daysBetween } from "../domain/calendar.js";
+import { daysLate, startOfToday } from "../domain/followUp.js";
+import { isQuoteExpired } from "../domain/validity.js";
 import { invoiceBalance, issuedCreditSelection } from "../domain/invoiceBalance.js";
 import { fromCents } from "../domain/money.js";
 
@@ -34,8 +36,8 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
       documentSettings: { select: { logoImage: true } },
     },
   });
-  const currency = normalizeDocumentCurrency(user?.defaultCurrency);
-  const today = startOfUtcDay(now);
+  const currency = accountCurrency(user);
+  const today = startOfToday(now);
   const yearStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
   const previousStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 23, 1));
   const sixMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 6, now.getUTCDate()));
@@ -54,7 +56,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
       where: { userId, currency, status: { not: "DRAFT" } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: MAX_ROWS,
       select: {
-        id: true, number: true, status: true, amountCts: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true,
+        id: true, number: true, status: true, amountCts: true, date: true, issueDate: true, createdAt: true, validityMode: true, validityDate: true,
         facture: { select: { id: true } }, client: { select: { name: true } },
       },
     }),
@@ -116,7 +118,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
       payDelays.push(Math.max(0, Math.round((invoice.paidAt.getTime() - issued.getTime()) / DAY_MS)));
       if (invoice.dueDate) {
         paidWithDue += 1;
-        if (startOfUtcDay(invoice.paidAt) > startOfUtcDay(invoice.dueDate)) paidLate += 1;
+        if (businessDay(invoice.paidAt) > businessDay(invoice.dueDate)) paidLate += 1;
       }
     }
 
@@ -128,7 +130,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
       outstandingCts += balance.outstandingCts;
       if (late > 0) {
         overdueCts += balance.outstandingCts;
-        oldestUnpaid.push({ id: invoice.id, number: invoice.number, client: invoice.client.name, amountCts: balance.outstandingCts, daysLate: late });
+        oldestUnpaid.push({ id: invoice.id, number: invoice.number ?? "", client: invoice.client.name, amountCts: balance.outstandingCts, daysLate: late });
       }
     }
   }
@@ -147,8 +149,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
     else {
       quoteStats.pending += 1;
       quoteStats.pendingCts += quote.amountCts;
-      const expiry = quoteExpiry(quote);
-      if (expiry && expiry < today) quoteStats.expiredPending += 1;
+      if (isQuoteExpired(quote, now)) quoteStats.expiredPending += 1;
     }
   }
   const decided = quoteStats.accepted + quoteStats.refused;
@@ -167,7 +168,7 @@ export async function computeAccountReview(prisma: PrismaClient, userId: string,
     ...staleInvoiceDrafts.map((doc) => ({ type: "invoice" as const, ...doc })),
   ].map((doc) => ({
     type: doc.type, id: doc.id, number: doc.number, client: doc.client.name, amount: fromCents(doc.amountCts), currency: doc.currency,
-    idleDays: Math.round((today.getTime() - startOfUtcDay(doc.updatedAt).getTime()) / DAY_MS),
+    idleDays: daysBetween(businessDay(doc.updatedAt), businessDay(now)),
   }));
 
   const profileGaps: string[] = [];

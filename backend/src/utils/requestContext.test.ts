@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import {
   buildLoggerOptions,
   handleRequestError,
+  inputLimitMessage,
   requestIdFromHeader,
   requestIdFromRequest,
   setRequestIdHeader,
@@ -65,5 +66,29 @@ test("unhandled errors include the request id without exposing internals", async
     assert.equal(response.statusCode, 500);
     assert.equal(response.headers["x-request-id"], "req-123");
     assert.deepEqual(JSON.parse(response.body), { error: "Erreur interne.", requestId: "req-123" });
+  });
+});
+
+test("an exceeded input limit is reported in French and names the field", async () => {
+  const issue = (keyword: string, instancePath: string, limit: number) => [{ keyword, instancePath, params: { limit } }];
+  assert.equal(inputLimitMessage(issue("maxLength", "/name", 200)), "Nom : 200 caractères au maximum.");
+  assert.equal(inputLimitMessage(issue("maxLength", "/pdfSettings/footerText", 500)), "Pied de page : 500 caractères au maximum.");
+  assert.equal(inputLimitMessage(issue("maxLength", "/lines/2/description", 5000)), `Ligne 3, description : ${new Intl.NumberFormat("fr-FR").format(5000)} caractères au maximum.`);
+  assert.equal(inputLimitMessage(issue("maximum", "/lines/0/unitPrice", 10_000_000)), `Ligne 1, prix unitaire : ${new Intl.NumberFormat("fr-FR").format(10_000_000)} au maximum.`);
+  // Champ inconnu, autre règle ou erreur sans détail : message d'origine.
+  assert.equal(inputLimitMessage(issue("maxLength", "/internalField", 10)), null);
+  assert.equal(inputLimitMessage(issue("enum", "/name", 3)), null);
+  assert.equal(inputLimitMessage(undefined), null);
+
+  const app = Fastify({ logger: false, genReqId: requestIdFromRequest });
+  app.setErrorHandler(handleRequestError);
+  app.post("/clients", { schema: { body: { type: "object", required: ["name"], properties: { name: { type: "string", maxLength: 5 }, kind: { type: "string", enum: ["a"] } } } } }, async () => ({ ok: true }));
+  await withApp(app, async () => {
+    const tooLong = await app.inject({ method: "POST", url: "/clients", payload: { name: "trop long" } });
+    assert.equal(tooLong.statusCode, 400);
+    assert.equal(JSON.parse(tooLong.body).error, "Nom : 5 caractères au maximum.");
+    const other = await app.inject({ method: "POST", url: "/clients", payload: { name: "ok", kind: "b" } });
+    assert.equal(other.statusCode, 400);
+    assert.equal(JSON.parse(other.body).error, "body/kind must be equal to one of the allowed values");
   });
 });

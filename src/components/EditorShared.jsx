@@ -3,11 +3,12 @@ import {
   ChevronLeft, X, Eye, GripVertical, Trash2, Copy, Plus,
   Loader2, AlertCircle, ChevronDown, Pen, Check
 } from "lucide-react";
-import { Btn, Badge } from "./primitives";
-import { money } from "../utils";
+import { Btn } from "./primitives";
+import { lineTotal as computeLineTotal, money } from "../utils";
 import { api } from "../utils/api";
 import { isAssujetti } from "../utils/vat";
 import { UNIT_OPTIONS } from "../utils/units";
+import { MAX_LINE_QUANTITY, MAX_LINE_UNIT_PRICE, TEXT_LIMITS } from "../utils/fieldLimits";
 import { renderPreviewBlob } from "../utils/pdfRender";
 import { PdfCanvasPreview } from "./PdfCanvasPreview";
 import { RowActionsMenu } from "./RowActionsMenu";
@@ -213,14 +214,19 @@ export function ClientCard({ client, clients, clientId, onChangeClient, onEdit, 
     }).catch((error) => { if (!cancelled) setSearchError(error.message); }), 200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [query]);
+  // Le parent recrée `onChangeClient` à chaque rendu : on lit sa dernière
+  // version par une référence pour ne pas relancer le chargement.
+  const onChangeClientRef = useRef(onChangeClient);
+  useEffect(() => { onChangeClientRef.current = onChangeClient; });
+  const hasClient = Boolean(client);
   useEffect(() => {
-    if (!clientId || client) return;
+    if (!clientId || hasClient) return;
     let cancelled = false;
     api.clients.get(clientId).then((selected) => {
-      if (!cancelled) onChangeClient(clientId, selected);
+      if (!cancelled) onChangeClientRef.current(clientId, selected);
     }).catch((error) => { if (!cancelled) setSearchError(error.message); });
     return () => { cancelled = true; };
-  }, [clientId, Boolean(client)]);
+  }, [clientId, hasClient]);
   const options = query.trim() ? results : clients;
 
   useEffect(() => {
@@ -350,7 +356,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
       e.currentTarget.closest(".otb-line-card")?.querySelector(".otb-line__field--qty input")?.focus();
     }
   };
-  const lineTotal = (Number(line.qty) || 0) * (Number(line.price) || 0);
+  const lineTotal = computeLineTotal(line);
   const hasVat = vatOptions && vatOptions.length > 0;
   const { draggable, onDragStart, onDragEnd, ...dropHandlers } = dragHandlers || {};
   const n = index + 1;
@@ -378,6 +384,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
           value={line.label}
           onChange={e => onUpdate("label", e.target.value)}
           placeholder="Titre de la prestation"
+          maxLength={TEXT_LIMITS.lineLabel}
           aria-label={`Titre de la ligne ${n}`}
           className="otb-line__input otb-line__title"
           onFocus={() => { setFocused(true); setActive(0); }}
@@ -417,7 +424,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
       <div className="otb-line__fields">
         <label className="otb-line__field otb-line__field--qty">
           <span className="otb-line__lbl">Qté</span>
-          <input type="number" min="0.01" step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
+          <input type="number" min="0.01" max={MAX_LINE_QUANTITY} step="0.01" value={line.qty} onChange={e => onUpdate("qty", e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.closest(".otb-line-card")?.querySelector(".otb-line__field--price input")?.focus(); } }}
             aria-label={`Quantité de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
         </label>
@@ -430,7 +437,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         </label>
         <label className="otb-line__field otb-line__field--price">
           <span className="otb-line__lbl">Prix unitaire</span>
-          <input type="number" min="0" step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
+          <input type="number" min="0" max={MAX_LINE_UNIT_PRICE} step="0.01" value={line.price} onChange={e => onUpdate("price", e.target.value)}
             onKeyDown={onNext ? (e) => { if (e.key === "Enter") { e.preventDefault(); onNext(); } } : undefined}
             aria-label={`Prix unitaire de la ligne ${n}`} className="otb-line__input otb-line__num-input" />
         </label>
@@ -448,6 +455,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
         value={line.description || ""}
         onChange={e => onUpdate("description", e.target.value)}
         placeholder="Description (optionnel) — une ligne par point pour une liste à puces"
+        maxLength={TEXT_LIMITS.lineDescription}
         aria-label={`Description de la ligne ${n}`}
         className="otb-line__input otb-line__desc"
       />
@@ -455,7 +463,7 @@ export function ArticleCard({ line, index, onUpdate, onRemove, onDuplicate, drag
   );
 }
 
-export function FinancialSummary({ total, validCount, breakdown, currency }) {
+export function FinancialSummary({ total, breakdown, currency }) {
   // Assujetti (TVA due) : ventilation HT / TVA par taux / TTC.
   if (breakdown && !breakdown.exempt) {
     return (
@@ -566,6 +574,28 @@ export function EditorNotice({ title, children, action }) {
       </span>
       {action}
     </div>
+  );
+}
+
+// Brouillon créé dans une autre devise que celle du compte : proposer d'en
+// changer, puis d'y revenir (audit de décembre 2026, MET-04). Changer de
+// devise ne convertit aucun montant.
+export function DraftCurrencyNotice({ original, current, account, onChange }) {
+  if (!original || original === account) return null;
+  const switched = current === account;
+  return (
+    <EditorNotice
+      title={switched ? `Brouillon passé en ${account}` : `Brouillon en ${current}`}
+      action={(
+        <Btn size="sm" variant="soft" onClick={() => onChange(switched ? original : account)}>
+          {switched ? `Revenir à ${original}` : `Passer en ${account}`}
+        </Btn>
+      )}
+    >
+      {switched
+        ? "les montants n'ont pas été convertis."
+        : `le compte facture en ${account}. Changer de devise ne convertit pas les montants.`}
+    </EditorNotice>
   );
 }
 

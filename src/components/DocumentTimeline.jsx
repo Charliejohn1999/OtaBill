@@ -10,6 +10,7 @@ const ICONS = {
   OPENED: { icon: MailOpen, color: "var(--accent)" },
   VIEWED: { icon: Eye, color: "var(--accent)" },
   ACCEPTED: { icon: CheckCircle2, color: "var(--green)" },
+  CONFIRMATION_SENT: { icon: MailCheck, color: "var(--green)" },
   FAILED: { icon: XCircle, color: "var(--red)" },
   BOUNCED: { icon: AlertTriangle, color: "var(--red)" },
   PAID: { icon: CreditCard, color: "var(--green)" },

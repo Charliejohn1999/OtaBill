@@ -47,9 +47,9 @@ function resolveLocalImport(from, specifier) {
 }
 
 const importPatterns = [
-  /(?:import|export)\s+(?:[^'\"]*?\s+from\s+)?['\"]([^'\"]+)['\"]/g,
-  /import\(['\"]([^'\"]+)['\"]\)/g,
-  /@import\s+(?:url\()?['\"]([^'\"]+)['\"]/g,
+  /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+  /import\(['"]([^'"]+)['"]\)/g,
+  /@import\s+(?:url\()?['"]([^'"]+)['"]/g,
 ];
 
 const graph = new Map();
@@ -90,7 +90,9 @@ function walkBackend(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name !== "integration") walkBackend(path);
+      // `integration` : tests sur base réelle ; `testing` : simulations
+      // partagées par les tests unitaires. Ni l'un ni l'autre n'est du runtime.
+      if (entry.name !== "integration" && entry.name !== "testing") walkBackend(path);
     } else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts") && !entry.name.endsWith(".d.ts")) {
       backendFiles.push(path);
     }

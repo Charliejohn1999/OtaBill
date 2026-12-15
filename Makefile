@@ -3,7 +3,7 @@
 # Voir docs/deployment.md. Aucune cible ne supprime de volume.
 
 .DEFAULT_GOAL := help
-.PHONY: help deploy update rebuild logs ps status backup restart down env-check service-check
+.PHONY: help deploy update rollback rebuild logs ps status backup restart down env-check service-check
 
 # Charge .env comme le runbook (set -a) : un include Make garderait les
 # guillemets des valeurs telles que EMAIL_FROM.
@@ -21,8 +21,11 @@ update: env-check ## Récupère la branche courante (fast-forward) puis déploie
 	git pull --ff-only
 	@$(MAKE) --no-print-directory deploy
 
+rollback: env-check ## Revient à la version précédente sans reconstruire (TO=<tag> pour une version précise)
+	@$(LOAD_ENV) TO="$(TO)" FORCE="$(FORCE)" sh scripts/rollback.sh
+
 rebuild: env-check service-check ## Rebuild rapide d'un service sans migration (make rebuild S=frontend)
-	@$(LOAD_ENV) $(DC) up -d --build --no-deps $(S)
+	@$(LOAD_ENV) sh scripts/check-email-sender.sh && sh scripts/check-ai-provider.sh && $(DC) up -d --build --no-deps $(S)
 
 logs: env-check ## Suit les logs (make logs S=backend, tous si S absent)
 	@$(LOAD_ENV) $(DC) logs -f --tail=200 $(S)
@@ -40,7 +43,7 @@ restart: env-check service-check ## Redémarre un service sans rebuild (make res
 	@$(LOAD_ENV) $(DC) restart $(S)
 
 down: env-check ## Arrête les conteneurs en conservant les volumes (jamais -v)
-	@$(LOAD_ENV) $(DC) down
+	@$(LOAD_ENV) $(DC) --profile '*' down
 
 env-check:
 	@test -f .env || { echo "Fichier .env absent : le créer depuis .env.example (voir docs/deployment.md)." >&2; exit 1; }

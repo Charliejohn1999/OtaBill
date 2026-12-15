@@ -154,12 +154,11 @@ test("fixture — QR-facture avec QR-IBAN : référence QRR, créancier structur
   assert.equal(spec.type, "qr_bill");
   assert.equal(spec.account, "CH4431999123000889012");
   assert.equal(spec.creditor.name, "Studio Exemple");
-  assert.equal(spec.creditor.line2, "1000 Lausanne");
+  assert.deepEqual(spec.creditor, { name: "Studio Exemple", street: emitterCH.address, postalCode: "1000", city: "Lausanne", country: "CH" });
   assert.equal(spec.amount, "2324.25");
   assert.equal(spec.currency, "CHF");
   assert.match(spec.reference ?? "", /^\d{27}$/);
-  assert.equal(spec.debtor?.line2, "1201 Genève");
-  assert.equal(spec.debtor?.country, "CH");
+  assert.deepEqual(spec.debtor, { name: "Client SA", street: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "CH" });
   assert.equal(spec.additionalInformation, "Facture F-2026-0042");
 });
 
@@ -269,4 +268,165 @@ test("la mention TVA suit le pays et le régime de l'émetteur", () => {
   assert.equal(documentVatMention({ exempt: true, mention: ch.vatExemptionMention("ASSUJETTI") }, legacy), null);
   // Texte personnalisé conservé.
   assert.equal(documentVatMention({ exempt: true, mention: fr.vatExemptionMention("FRANCHISE") }, "Franchise en base de TVA."), "Franchise en base de TVA.");
+});
+
+// PDF-02 (audit 12/2026) : le code postal et la ville voyagent dans deux
+// champs. Réunis puis redécoupés au premier espace, « SW1A 1AA London »
+// devenait code postal « SW1A » et ville « 1AA London ».
+test("QR-facture : un code postal avec espace et une ville restent deux champs", () => {
+  const document = { number: "F-2026-0042", amountCts: 10000, currency: "CHF" };
+  const spec = chPack.paymentSection({
+    emitter: emitterCH,
+    client: { name: "Acme Ltd", addressLine1: "10 Downing Street", postalCode: " SW1A 1AA ", city: "London", country: "GB" },
+    document,
+  });
+  assert.deepEqual(spec?.debtor, { name: "Acme Ltd", street: "10 Downing Street", postalCode: "SW1A 1AA", city: "London", country: "GB" });
+
+  // La rue est facultative dans la norme ; sans code postal ou sans ville,
+  // le débiteur est incomplet et l'émission le dit.
+  const noStreet = chPack.paymentSection({ emitter: emitterCH, client: { name: "Client SA", postalCode: "1201", city: "Genève", country: "CH" }, document });
+  assert.deepEqual(noStreet?.debtor, { name: "Client SA", street: "", postalCode: "1201", city: "Genève", country: "CH" });
+  for (const client of [
+    { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "", city: "Genève", country: "CH" },
+    { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: " ", country: "CH" },
+  ]) {
+    assert.equal(chPack.paymentSection({ emitter: emitterCH, client, document })?.debtor, null);
+    assert.ok(chPack.validateForIssue({ emitter: emitterCH, client, lines: [{ label: "x" }], document }).length > 0);
+  }
+  // Créancier : code postal ET ville, pas l'un des deux.
+  assert.equal(chPack.paymentSection({ emitter: { ...emitterCH, city: "" }, client: null, document }), null);
+  assert.equal(chPack.paymentSection({ emitter: { ...emitterCH, postalCode: null }, client: null, document }), null);
+});
+
+// PDF-01 (audit 12/2026) : un nom de 71 caractères faisait échouer le rendu,
+// et l'utilisateur lisait « le service PDF ne répond pas ».
+test("QR-facture : une longueur refusée par la norme bloque l'émission en nommant le champ", () => {
+  const document = { number: "F-2026-0042", amountCts: 10000, currency: "CHF" };
+  const client = { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "CH" };
+  const issuesFor = (emitter: typeof emitterCH, c: typeof client) => chPack.validateForIssue({ emitter, client: c, lines: [{ label: "x" }], document });
+
+  assert.deepEqual(issuesFor(emitterCH, client), []);
+  assert.deepEqual(issuesFor(emitterCH, { ...client, name: "N".repeat(70), addressLine1: "R".repeat(70), postalCode: "1".repeat(16), city: "V".repeat(35) }), []);
+
+  const longName = { ...client, name: "N".repeat(71) };
+  assert.deepEqual(issuesFor(emitterCH, longName), [
+    "Le nom du client fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-le dans la fiche du client.",
+  ]);
+  // Hors émission (aperçu, brouillon), pas de section plutôt qu'un rendu en échec.
+  assert.equal(chPack.paymentSection({ emitter: emitterCH, client: longName, document }), null);
+
+  assert.deepEqual(issuesFor(emitterCH, { ...client, addressLine1: "R".repeat(71), postalCode: "1".repeat(17), city: "V".repeat(36) }), [
+    "La première ligne de l'adresse du client fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-la dans la fiche du client.",
+    "Le code postal du client fait 17 caractères : une QR-facture en accepte 16 au plus. Corrige-le dans la fiche du client.",
+    "La ville du client fait 36 caractères : une QR-facture en accepte 35 au plus. Raccourcis-la dans la fiche du client.",
+  ]);
+  assert.deepEqual(issuesFor({ ...emitterCH, company: "E".repeat(71) }, client), [
+    "Le nom de ton entreprise fait 71 caractères : une QR-facture en accepte 70 au plus. Raccourcis-le dans Réglages > Profil.",
+  ]);
+  assert.equal(chPack.paymentSection({ emitter: { ...emitterCH, company: "E".repeat(71) }, client, document }), null);
+
+  // Les caractères accentués comptent pour un, comme dans la norme.
+  assert.deepEqual(issuesFor(emitterCH, { ...client, name: "é".repeat(70) }), []);
+  // Un avoir n'a pas de partie paiement : rien à contrôler.
+  assert.deepEqual(chPack.validateForIssue({ emitter: emitterCH, client: longName, lines: [{ label: "x" }], document: { ...document, kind: "CREDIT_NOTE" } }), []);
+});
+
+// Audit de décembre 2026, MET-04 : la devise d'un compte se déduit de son
+// pays, et l'euro n'est plus le repli d'un compte suisse.
+test("MET-04 an account's currency comes from its country when it has chosen none", async () => {
+  const { accountCurrency, countryCurrency } = await import("./index.js");
+
+  assert.equal(countryCurrency("CH"), "CHF");
+  assert.equal(countryCurrency("FR"), "EUR");
+  assert.equal(countryCurrency(), "CHF");
+  assert.equal(countryCurrency(null), "CHF");
+  assert.equal(countryCurrency("ZZ"), "CHF");
+
+  // Pas de devise choisie : celle du pays, jamais l'euro pour la Suisse.
+  assert.equal(accountCurrency({ defaultCurrency: null, countryCode: "CH" }), "CHF");
+  assert.equal(accountCurrency({ defaultCurrency: null, countryCode: "FR" }), "EUR");
+  assert.equal(accountCurrency({ defaultCurrency: "", countryCode: "CH" }), "CHF");
+  assert.equal(accountCurrency({ defaultCurrency: "XXX", countryCode: "FR" }), "EUR");
+  assert.equal(accountCurrency(null), "CHF");
+  assert.equal(accountCurrency(undefined), "CHF");
+
+  // Une devise choisie est respectée, quel que soit le pays.
+  assert.equal(accountCurrency({ defaultCurrency: "EUR", countryCode: "CH" }), "EUR");
+  assert.equal(accountCurrency({ defaultCurrency: "chf", countryCode: "FR" }), "CHF");
+  assert.equal(accountCurrency({ defaultCurrency: "USD", countryCode: "CH" }), "USD");
+});
+
+// MET-09 (audit de décembre 2026) : « Belgique » bloquait l'émission d'une
+// QR-facture alors que « BE » passait, sans que le message le dise.
+test("MET-09 a client country is read whatever the way it was typed, and stored as its ISO code", async () => {
+  const { countryName, ISO_COUNTRIES, normalizeCountryCode, storedCountry } = await import("./index.js");
+  for (const typed of ["Belgique", " belgique ", "BE", "be", "Belgium", "Belgien", "Belgio"]) {
+    assert.equal(normalizeCountryCode(typed), "BE", typed);
+  }
+  assert.equal(normalizeCountryCode("Schweiz"), "CH");
+  assert.equal(normalizeCountryCode("Etats-Unis"), "US");
+  assert.equal(normalizeCountryCode("Côte d’Ivoire"), "CI");
+  assert.equal(normalizeCountryCode("UK"), "GB");
+  assert.equal(normalizeCountryCode("Kosovo"), "XK");
+  // Deux lettres qui ne sont pas un pays, ou une faute de frappe : non reconnu.
+  for (const typed of ["XX", "ZZ", "Belgik", "", null, undefined]) assert.equal(normalizeCountryCode(typed), null, String(typed));
+
+  assert.equal(storedCountry("Belgique"), "BE");
+  assert.equal(storedCountry("  "), null);
+  // Un texte non reconnu n'est pas effacé : l'émission dira quoi corriger.
+  assert.equal(storedCountry("Belgik"), "Belgik");
+  assert.equal(countryName("BE"), "Belgique");
+  assert.equal(countryName("Deutschland"), "Allemagne");
+  assert.equal(countryName("Belgik"), "Belgik");
+
+  // La liste proposée par la fiche client : 249 codes officiels et le Kosovo.
+  assert.equal(ISO_COUNTRIES.length, 250);
+  assert.equal(new Set(ISO_COUNTRIES.map((country) => country.code)).size, 250);
+  assert.equal(ISO_COUNTRIES.every((country) => /^[A-Z]{2}$/.test(country.code) && country.name.length > 1 && country.name !== country.code), true);
+  assert.deepEqual(ISO_COUNTRIES.find((country) => country.code === "CH"), { code: "CH", name: "Suisse" });
+});
+
+test("MET-09 a Belgian client typed in full gets its QR-bill, and an unknown country is named in the refusal", () => {
+  const emitter = { ...emitterCH, vatRegime: "FRANCHISE" as const };
+  const document = { number: "F-2026-0042", kind: "INVOICE" as const, amountCts: 10000, currency: "CHF" };
+  const lines = [{ label: "Conseil", vatRatePpm: 0 }];
+  const client = (country: string | null) => ({ name: "Client SA", addressLine1: "Rue de la Loi 16", postalCode: "1000", city: "Bruxelles", country });
+
+  assert.deepEqual(chPack.validateForIssue({ emitter, client: client("Belgique"), lines, document }), []);
+  assert.equal(chPack.paymentSection({ emitter: emitterCH, client: client("Belgique"), document })?.debtor?.country, "BE");
+
+  assert.deepEqual(chPack.validateForIssue({ emitter, client: client("Belgik"), lines, document }), [
+    "Le pays du client (« Belgik ») n'est pas reconnu : choisis-le dans la liste de sa fiche pour émettre la QR-facture.",
+  ]);
+  assert.deepEqual(chPack.validateForIssue({ emitter, client: client(null), lines, document }), [
+    "Le pays du client manque : choisis-le dans sa fiche pour émettre la QR-facture.",
+  ]);
+});
+
+test("PDF-05 the QR-bill creditor country comes from the profile, then from the account, never CH by default", () => {
+  const client = { name: "Client SA", addressLine1: "Grand-Rue 10", postalCode: "1201", city: "Genève", country: "CH" };
+  const document = { number: "F-2026-0042", amountCts: 10000, currency: "CHF" };
+  const creditor = (emitter: Record<string, unknown>) => chPack.paymentSection({ emitter: { ...emitterCH, ...emitter }, client, document })?.creditor.country;
+
+  // Profil renseigné : le pays qu'il indique, écrit en toutes lettres ou en code.
+  assert.equal(creditor({ country: "Liechtenstein" }), "LI");
+  assert.equal(creditor({ country: "LI" }), "LI");
+  assert.equal(creditor({ country: "Suisse" }), "CH");
+  // Profil vide ou illisible : le pays du compte bancaire.
+  const liechtensteinAccount = { qrIban: null, iban: "LI21 0881 0000 2324 013A A" };
+  assert.equal(creditor({ ...liechtensteinAccount, country: null }), "LI");
+  assert.equal(creditor({ ...liechtensteinAccount, country: "Pays inconnu" }), "LI");
+  assert.equal(creditor({ country: null }), "CH");
+  assert.equal(creditor({}), "CH");
+});
+
+test("PDF-05 a Swiss or Liechtenstein IBAN may carry letters in its account part", () => {
+  // Exemple du registre IBAN pour le Liechtenstein, et un compte suisse à lettre.
+  assert.equal(isValidChLiIban("LI21 0881 0000 2324 013A A"), true);
+  assert.equal(isValidChLiIban("CH30 0020 6206 P097 4630 0"), true);
+  assert.equal(isValidChLiIban("CH31 0020 6206 P097 4630 0"), false);
+  assert.equal(isValidChLiIban("CH93 0076 2011 6238 5295 7"), true);
+  // Les lettres ne sont admises que dans le numéro de compte.
+  assert.equal(isValidChLiIban("CH30 00A0 6206 P097 4630 0"), false);
+  assert.equal(isValidChLiIban("FR76 3000 4009 6400 0007 6591 344"), false);
 });

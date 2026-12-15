@@ -11,24 +11,27 @@ Forme du payload (cf. backend/src/services/pdfService.ts) :
   "document": { number, date, amount, payment, legal, subtitle, showSubtitle,
                 clientReference? (devis),
                 dueDate?, due?, validityDays?, validityMonths?, sourceQuote?,
-                lines: [{ label, description, quantity, unitPrice, unit? }] },
+                lines: [{ label, description, quantity, unitPrice, amount, unit? }] },
   "client":  { name, contact?, email?, phone?, address?, postalCode?, city?,
                country?, siret?, vatNumber?, addressLines? },
   "emitter": { name, company?, contact?, email?, phone?, address?, postalCode?,
                city?, country?, siret?, vatNumber? },
   "settings": { vatMention?, showVatMention?, approvalMention?,
                 showApprovalMention?, paymentTerms?,
+                paymentLabels?: { delay, earlyPayment?: { label, text } },
                 showEmail?, showPhone?, showAddress?, showSiret?, showVatNumber? }
 }
 """
 
-from format_fr import format_date, format_money, format_qty, add_days, add_months
+from decimal import Decimal
+
+from format_fr import format_date, format_money, format_qty, add_days, add_months, round_money, to_decimal
 from qr_section import qr_bill_svg
 
 DEFAULT_VALIDITY_MONTHS = 1
 DEFAULT_UNIT = "Forfait"
 DEFAULT_VAT_MENTION = "TVA non applicable, art. 293 B du CGI"
-DEFAULT_ESCOMPTE = "Pas d’escompte en cas de paiement anticipé"
+DEFAULT_PAYMENT_DELAY_LABEL = "Délai de paiement"
 
 
 def _non_empty(*parts) -> list:
@@ -119,13 +122,29 @@ def _parse_description(description) -> tuple:
     return lines, None
 
 
+def _line_amount(line: dict, qty: Decimal, unit_price: Decimal) -> Decimal:
+    """Montant d'une ligne, au centime.
+
+    Le backend l'envoie déjà calculé (`amount`, en entiers avec son arrondi
+    commercial) : on l'imprime tel quel, sans refaire la multiplication, pour
+    que la colonne « Montant » et le total ne diffèrent jamais d'un centime
+    (audit de décembre 2026, PDF-03). Sans `amount` (ancien appelant), le
+    produit est calculé en décimal exact et arrondi au demi-centime supérieur,
+    comme le backend, jamais « au pair ».
+    """
+    provided = line.get("amount")
+    if provided is not None:
+        return round_money(provided)
+    return round_money(qty * unit_price)
+
+
 def _items_block(lines: list, currency: str) -> tuple:
     items = []
-    total = 0.0
+    total = Decimal(0)
     for idx, line in enumerate(lines or [], start=1):
-        qty = float(line.get("quantity") or 0)
-        unit_price = float(line.get("unitPrice") or 0)
-        amount = qty * unit_price
+        qty = to_decimal(line.get("quantity") or 0)
+        unit_price = to_decimal(line.get("unitPrice") or 0)
+        amount = _line_amount(line, qty, unit_price)
         total += amount
         bullets, note = _parse_description(line.get("description"))
         items.append({
@@ -253,6 +272,14 @@ def build_context(payload: dict) -> dict:
         or "30 jours"
     )
 
+    # Libellés du bloc paiement : fournis par le pack du pays de l'émetteur
+    # (backend). Sans mention d'escompte dans la charge utile, rien ne
+    # s'imprime : le service ne porte aucun texte propre à un pays.
+    payment_labels = settings.get("paymentLabels") or {}
+    early_payment = payment_labels.get("earlyPayment") or {}
+    early_label = (early_payment.get("label") or "").strip()
+    early_text = (early_payment.get("text") or "").strip()
+
     client_reference = ((document.get("clientReference") or "").strip() or None) if not is_facture else None
 
     show_accord = (not is_facture) and bool(settings.get("showApprovalMention", True))
@@ -274,10 +301,10 @@ def build_context(payload: dict) -> dict:
         "total": total_rows[-1]["value"],
         "tva_note": tva_note,
         "payment": {
-            "delay_label": "Délai de paiement",
+            "delay_label": (payment_labels.get("delay") or "").strip() or DEFAULT_PAYMENT_DELAY_LABEL,
             "delay": payment_delay,
-            "escompte_label": "Escompte",
-            "escompte": DEFAULT_ESCOMPTE,
+            "escompte_label": early_label if early_text else None,
+            "escompte": early_text or None,
         },
         "show_accord": show_accord,
         # Options documentaires (logo, RIB, pied de page, style, mentions).

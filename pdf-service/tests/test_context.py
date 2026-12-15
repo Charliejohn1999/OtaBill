@@ -214,3 +214,46 @@ def test_client_reference_devis_only():
     facture = _load("facture.json")
     facture["document"]["clientReference"] = "CMD-4521"
     assert build_context(facture)["client_reference"] is None
+
+
+# PDF-03 (audit de décembre 2026) : le montant de ligne était recalculé en
+# nombres à virgule et arrondi « au pair ». 1,5 h à 33,35 donnait 50,02 sur la
+# ligne alors que le backend totalisait 50,03.
+def test_line_amount_comes_from_the_backend():
+    payload = _load("facture.json")
+    payload["currency"] = "CHF"
+    payload["document"]["lines"] = [
+        {"label": "Conseil", "quantity": 1.5, "unitPrice": 33.35, "amount": 50.03, "unit": "Heure"},
+        # Un montant fourni fait foi, même s'il diffère du produit recalculé.
+        {"label": "Forfait négocié", "quantity": 3, "unitPrice": 33.33, "amount": 100, "unit": "Forfait"},
+    ]
+    ctx = build_context(payload)
+    assert [item["amount"] for item in ctx["items"]] == [f"50,03{NBSP}CHF", f"100,00{NBSP}CHF"]
+    # Sans bloc TVA, le total de repli est la somme des montants imprimés.
+    payload.pop("vat", None)
+    assert build_context(payload)["total"] == f"150,03{NBSP}CHF"
+
+
+def test_line_amount_without_backend_value_rounds_half_up():
+    payload = _load("facture.json")
+    payload["currency"] = "CHF"
+    payload.pop("vat", None)
+    payload["document"]["lines"] = [
+        {"label": "Conseil", "quantity": 1.5, "unitPrice": 33.35},
+        {"label": "Demi-centime", "quantity": 2.5, "unitPrice": 0.01},
+        {"label": "Remise", "quantity": 1.5, "unitPrice": -33.35},
+    ]
+    ctx = build_context(payload)
+    assert [item["amount"] for item in ctx["items"]] == [
+        f"50,03{NBSP}CHF", f"0,03{NBSP}CHF", f"-50,03{NBSP}CHF",
+    ]
+    assert ctx["total"] == f"0,03{NBSP}CHF"
+
+
+def test_money_rounds_half_up_not_to_even():
+    from format_fr import format_money, round_money
+
+    assert format_money(0.025, currency="CHF") == f"0,03{NBSP}CHF"
+    assert format_money(0.035, currency="CHF") == f"0,04{NBSP}CHF"
+    assert format_money(-0.025, currency="CHF") == f"-0,03{NBSP}CHF"
+    assert str(round_money("50.025")) == "50.03"

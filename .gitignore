@@ -9,3 +9,6 @@ backend/node_modules/
 backend/dist/
 backend/.env
 secrets/
+
+# État des déploiements du VPS (scripts/deploy.sh, scripts/rollback.sh)
+.deploy/

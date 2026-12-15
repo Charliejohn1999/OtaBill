@@ -1,25 +1,33 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { validDocumentLines } from "../utils/editorLines";
+import { addDays, addMonths, businessDay, formatDayFr } from "../utils/businessCalendar";
+import { parseDocumentDate } from "../utils/documentDeadline";
+import { TEXT_LIMITS } from "../utils/fieldLimits";
 import {
   Pen, FileText, CreditCard, Palette, Plus, History,
   Eye, EyeOff, RotateCcw, Trash2, Send, Copy, CheckCircle2, XCircle, ArrowRight
 } from "lucide-react";
 import { Btn, Badge, Switch } from "../components/primitives";
-import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
+import { EditorTopBar, ClientCard, ArticleCard, FinancialSummary, DocPreview, EditorSection, EditorOptionsPanel, EditorFieldset, EditorNotice, DraftCurrencyNotice, useArticleDrag, useVatInfo } from "../components/EditorShared";
 import { computeBreakdown } from "../utils/vat";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { PdfPreviewModal } from "../modals/PdfPreviewModal";
 import { SendDocumentModal } from "../modals/SendDocumentModal";
+import { RESEND_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
+import { quoteInvoice } from "../utils/quoteInvoice";
 import { ClientModal } from "../modals/ClientModal";
 import { SuggestionDrawer } from "../components/SuggestionPanel";
 import { buildDuplicatePrefill } from "../utils/duplicateDocument";
 import { AttachmentsPanel } from "../components/AttachmentsPanel";
-import { money } from "../utils";
 import { api } from "../utils/api";
 import { renderPreviewUrl } from "../utils/pdfRender";
 import { normalizeDocumentSettings } from "../utils/documentSettings";
 import { normalizeUnit } from "../utils/units";
 import { createLatestSaveQueue } from "../utils/saveQueue";
+import { accountCurrency } from "../utils/currency";
+import { linesTotal } from "../utils";
+import { documentPdfFilename } from "../utils/documentFile";
+import { initialLegalMention } from "../utils/legalMention";
 import { confirmDiscardChanges, useUnsavedChanges } from "../hooks/useUnsavedChanges";
 
 const emptyLine = () => ({ label: "", description: "", unit: "flat", qty: 1, price: 0 });
@@ -31,58 +39,28 @@ const VALIDITY_CHOICES = [
   ["CUSTOM", "Personnalisé"],
 ];
 
-function localDateInput(date = new Date()) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
+// Jour du devis au format du champ date (« AAAA-MM-JJ »), en heure suisse.
 function toDateInput(value) {
-  if (!value) return localDateInput();
-  const text = String(value).trim();
-  const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
-  const fr = text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (fr) return `${fr[3]}-${fr[2]}-${fr[1]}`;
-  const d = new Date(text);
-  return Number.isNaN(d.getTime()) ? localDateInput() : localDateInput(d);
+  const parsed = parseDocumentDate(value);
+  if (!parsed) return businessDay();
+  return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
 }
 
-function formatDateFr(value) {
-  const input = toDateInput(value);
-  const [y, m, d] = input.split("-");
-  return `${d}/${m}/${y}`;
-}
-
-function addDaysInput(dateInput, days) {
-  const d = new Date(`${dateInput}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return localDateInput();
-  d.setDate(d.getDate() + days);
-  return localDateInput(d);
-}
-
-function addMonthsInput(dateInput, months) {
-  const [year, month, day] = dateInput.split("-").map(Number);
-  if (!year || !month || !day) return localDateInput();
-  const target = new Date(year, month - 1 + months, 1);
-  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
-  target.setDate(Math.min(day, lastDay));
-  return localDateInput(target);
-}
-
-function validitySummary(mode, customDate, issueDateInput) {
-  if (mode === "RECEPTION") return "Validité : à réception.";
-  if (mode === "ONE_WEEK") return `Date de validité calculée : ${formatDateFr(addDaysInput(issueDateInput, 7))}.`;
-  if (mode === "ONE_MONTH") return `Date de validité calculée : ${formatDateFr(addMonthsInput(issueDateInput, 1))}.`;
-  if (customDate) return `Date de validité personnalisée : ${formatDateFr(customDate)}.`;
+// Même règle que le serveur (backend/src/domain/validity.ts) : le délai part
+// de la date du devis ; « à réception » laisse jusqu'au lendemain.
+function validitySummary(mode, customDate, quoteDay) {
+  if (mode === "RECEPTION") return `À réception : le client peut accepter jusqu'au ${formatDayFr(addDays(quoteDay, 1))}.`;
+  if (mode === "ONE_WEEK") return `Valable jusqu'au ${formatDayFr(addDays(quoteDay, 7))}.`;
+  if (mode === "ONE_MONTH") return `Valable jusqu'au ${formatDayFr(addMonths(quoteDay, 1))}.`;
+  if (customDate) return `Valable jusqu'au ${formatDayFr(customDate)}.`;
   return "Choisissez une date de validité personnalisée.";
 }
 
-// Statuts définitifs : le serveur refuse toute modification du contenu.
-const LOCKED_STATUSES = new Set(["accepté", "refusé", "annulé"]);
+// Statuts définitifs : rien ne les ramène en arrière. Un devis envoyé est
+// figé lui aussi, mais se rouvre (« Modifier le devis ») pour être corrigé.
+const FINAL_STATUSES = new Set(["accepté", "refusé", "annulé"]);
 
-export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient }) {
+export function DevisEditor({ go, toast, prefill, id, clients, devis, factures = [], user = {}, documentSettings = {}, onSave, onSend, onDelete, onUpdateStatus, onReopen, onAiDraftUsed, onUploadAttachment, onDeleteAttachment, onCreateClient, onUpdateClient }) {
   const existing = id && devis.find(d => d.id === id);
   const isAiPrefill = Boolean(prefill?.aiDraftId);
 
@@ -94,10 +72,16 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     return [emptyLine()];
   });
   const [payment, setPayment] = useState(existing?.payment || prefill?.payment || user.paymentTerms || "Paiement à réception par virement.");
-  const [legal, setLegal] = useState(existing?.legal || prefill?.legal || user.legalMentions || "TVA non applicable, art. 293 B du CGI.");
+  const [legal, setLegal] = useState(() => initialLegalMention(existing, prefill?.legal, user.legalMentions));
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null);
   const [savedId, setSavedId] = useState(existing?.id || null);
+  // Devise du document : celle du brouillon, sinon celle du compte. Un
+  // brouillon né dans une autre devise que celle du compte peut en changer.
+  const accountCur = accountCurrency(user);
+  const [originalCurrency] = useState(existing?.currency || null);
+  const [currencyChoice, setCurrencyChoice] = useState(null);
+  const docCurrency = currencyChoice || existing?.currency || accountCur;
   const savedIdRef = useRef(existing?.id || null);
   const versionRef = useRef(existing?.version ?? 0);
   const [saveState, setSaveState] = useState("saved");
@@ -106,6 +90,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   // Changement de statut manuel (accord signé hors ligne, refus) : confirmé.
   const [statusConfirm, setStatusConfirm] = useState(null);
   const [changingStatus, setChangingStatus] = useState(false);
+  const [reopenConfirm, setReopenConfirm] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [pdfPreview, setPdfPreview] = useState(null);
   const [sendDoc, setSendDoc] = useState(null);
   const [sending, setSending] = useState(false);
@@ -117,7 +103,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const [pdfSettings, setPdfSettings] = useState(() => normalizeDocumentSettings(existing?.pdfSettings || prefill?.pdfSettings || documentSettings));
   const subtitle = existing?.subtitle || prefill?.subtitle || "";
   const showSubtitle = false;
-  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date || localDateInput()));
+  const [issueDateInput, setIssueDateInput] = useState(() => toDateInput(existing?.date));
   const [clientReference, setClientReference] = useState(existing?.clientReference || "");
   const [validityMode, setValidityMode] = useState(existing?.validityMode || prefill?.validityMode || "ONE_MONTH");
   const [validityDate, setValidityDate] = useState(() => {
@@ -141,10 +127,21 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   // Le statut se lit sur le devis enregistré : il découle des actions (envoi,
   // acceptation en ligne ou marquée), jamais d'un champ du formulaire.
   const status = savedDevis?.status || "brouillon";
-  const locked = LOCKED_STATUSES.has(status);
-  const invoice = savedDevis ? factures.find(f => f.fromDevis === savedDevis.id) : null;
-  const issueDate = issueDateInput;
-  const total = lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.price) || 0), 0);
+  const isSent = status === "envoyé";
+  const isFinal = FINAL_STATUSES.has(status);
+  // Seul un brouillon se modifie : le serveur refuse tout le reste.
+  const locked = isSent || isFinal;
+  // Un devis part daté du jour de son envoi : tant qu'il est en brouillon,
+  // une date passée est remplacée par aujourd'hui (aperçu et validité), comme
+  // le serveur le fera à l'envoi.
+  const todayDay = businessDay();
+  const datedOnSend = !locked && issueDateInput < todayDay;
+  const quoteDay = datedOnSend ? todayDay : issueDateInput;
+  // Une fois envoyé, le devis affiche la date que le serveur lui a donnée.
+  const sentDate = locked ? savedDevis?.date : null;
+  useEffect(() => { if (sentDate) setIssueDateInput(toDateInput(sentDate)); }, [sentDate]);
+  const invoice = quoteInvoice(savedDevis, factures);
+  const total = linesTotal(lines);
   const { vatInfo, vatOptions, vatError } = useVatInfo();
   useEffect(() => { if (vatError) toast("Erreur TVA : " + vatError); }, [vatError]); // eslint-disable-line react-hooks/exhaustive-deps
   const breakdown = computeBreakdown(lines, vatInfo);
@@ -188,7 +185,9 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     setValidityError("");
   };
 
-  const validateValidity = ({ silent = false } = {}) => {
+  // `beforeSend` : une validité déjà dépassée n'empêche pas d'enregistrer le
+  // brouillon, mais bloque l'envoi (le serveur le refuserait aussi).
+  const validateValidity = ({ silent = false, beforeSend = false } = {}) => {
     if (validityMode !== "CUSTOM") return true;
     if (!validityDate) {
       const message = "Choisissez une date de validité personnalisée.";
@@ -198,6 +197,12 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     }
     if (validityDate < issueDateInput) {
       const message = "La date de validité ne peut pas être antérieure à la date d'émission du devis.";
+      setValidityError(message);
+      if (!silent) toast("Erreur : " + message);
+      return false;
+    }
+    if (beforeSend && validityDate < quoteDay) {
+      const message = "La date de validité est déjà passée : choisis une date à partir d'aujourd'hui.";
       setValidityError(message);
       if (!silent) toast("Erreur : " + message);
       return false;
@@ -252,12 +257,15 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   }
 
   const save = async (navigate = true, { silent = false, priority = "manual" } = {}) => {
-    if (locked) { if (!silent) toast(`Ce devis est ${status} : son contenu ne peut plus être modifié.`); return; }
+    if (locked) {
+      if (!silent) toast(isSent ? "Ce devis est envoyé : rouvre-le pour le modifier." : `Ce devis est ${status} : son contenu ne peut plus être modifié.`);
+      return;
+    }
     if (!clientId) { if (!silent) toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { if (!silent) toast("Ajoutez au moins une ligne."); return; }
     if (!validateValidity({ silent })) return;
     const d = {
-      clientId, amount: total, status,
+      clientId, amount: total, status, currency: docCurrency,
       date: issueDateInput, payment, legal, pdfSettings,
       clientReference: clientReference.trim() || null,
       subtitle: subtitle || null, showSubtitle,
@@ -297,12 +305,23 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
   const openSend = async () => {
     if (!clientId) { toast("Sélectionnez un client."); return; }
     if (validLines.length === 0) { toast("Ajoutez au moins une ligne."); return; }
-    if (!validateValidity()) return;
+    if (!validateValidity({ beforeSend: true })) return;
     const saved = await save(false, { silent: true });
     const resolved = saved || existing || (savedIdRef.current ? devis.find(d => d.id === savedIdRef.current) : null);
     if (!resolved?.id) { toast("Erreur : enregistre le devis avant de l'envoyer."); return; }
-    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment, currency: resolved.currency, reminder: status === "envoyé" });
+    // E-mail précédent rejeté : le client n'a rien reçu, ce n'est donc pas
+    // une relance mais un premier envoi à la bonne adresse.
+    const deliveryIssue = resolved.deliveryIssue || null;
+    setSendDoc({ id: resolved.id, number: resolved.number, amount: total, payment, currency: resolved.currency, reminder: status === "envoyé" && !deliveryIssue, deliveryIssue });
   };
+
+  // Ouvert depuis « Renvoyer » (liste, accueil) : l'envoi s'ouvre aussitôt.
+  const openSendOnMount = useRef(Boolean(prefill?.openSend));
+  useEffect(() => {
+    if (!openSendOnMount.current || !existing?.id) return;
+    openSendOnMount.current = false;
+    void openSend();
+  }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changeStatus = async (next) => {
     if (!savedDevis?.id || !onUpdateStatus || changingStatus) return;
@@ -324,7 +343,25 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     }
   };
 
-  const handleSend = async (payload) => {
+  // Devis envoyé à corriger : il repasse en brouillon et le lien déjà envoyé
+  // au client est désactivé. Le prochain envoi crée un nouveau lien.
+  const handleReopen = async () => {
+    if (!savedDevis?.id || !onReopen || reopening) return;
+    setReopening(true);
+    try {
+      const reopened = await onReopen(savedDevis.id, savedDevis.version);
+      versionRef.current = reopened?.version ?? versionRef.current;
+      setReopenConfirm(false);
+      setSaveState("saved");
+      toast("Devis rouvert : le lien envoyé au client est désactivé.");
+    } catch (err) {
+      toast("Erreur : " + (err.message || "réouverture impossible"));
+    } finally {
+      setReopening(false);
+    }
+  };
+
+  const handleSend = async (payload, options = {}) => {
     if (!sendDoc?.id || !onSend) return;
     setSending(true);
     try {
@@ -335,10 +372,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
         throw new Error(result?.email?.error || "L'email n'a pas pu être envoyé.");
       }
       setSendDoc(null);
+      // Adresse corrigée après un rejet : la fiche du client la reprend, pour
+      // que le prochain document ne reparte pas à l'ancienne. Un échec ici
+      // n'annule pas l'envoi (il est signalé par son propre message).
+      if (options.saveClientEmail && client?.id && onUpdateClient) {
+        await onUpdateClient({ ...client, email: result.email.toEmail }).catch(() => {});
+      }
       toast(`Devis envoyé à ${result.email.toEmail}`);
       go("devis");
-    } catch (err) {
-      throw err;
     } finally {
       setSending(false);
     }
@@ -346,7 +387,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
 
   const autoSaveFirstRun = useRef(true);
   const aiDraftMarkedRef = useRef(false);
-  const formSignature = JSON.stringify({ clientId, issueDateInput, clientReference, payment, legal, validityMode, validityDate, pdfSettings, lines });
+  const formSignature = JSON.stringify({ clientId, issueDateInput, clientReference, payment, legal, validityMode, validityDate, pdfSettings, lines, currencyChoice });
   const formSignatureRef = useRef(formSignature);
   formSignatureRef.current = formSignature;
   useEffect(() => {
@@ -375,9 +416,8 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     catch (err) { toast("Erreur : " + (err.message || "Suppression impossible")); }
   };
 
-  const docCurrency = existing?.currency || user.defaultCurrency || null;
   const previewParams = {
-    docId: existing?.number || "APERÇU", date: issueDateInput,
+    docId: existing?.number || "APERÇU", date: quoteDay,
     currency: docCurrency,
     client: client || { name: "—", contact: "", email: "", phone: "", city: "" },
     lines: validLines, total, payment, legal, pdfSettings,
@@ -389,7 +429,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
     if (!validateValidity()) return;
     try {
       const url = await renderPreviewUrl("devis", previewParams);
-      setPdfPreview({ url, name: (existing?.number || "devis") + ".pdf" });
+      setPdfPreview({ url, name: documentPdfFilename("devis", existing) });
     } catch (err) {
       toast("Erreur : " + (err.message || "Aperçu PDF indisponible"));
     }
@@ -437,7 +477,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 <span className="hidden sm:inline">Créer la facture</span>
               </Btn>
             )
-          ) : !locked && onSend ? (
+          ) : !isFinal && onSend ? (
             <Btn size="sm" icon={Send} onClick={openSend} disabled={saving || sending} label={status === "envoyé" ? "Relancer" : "Envoyer"}>
               <span className="hidden sm:inline">{status === "envoyé" ? "Relancer" : "Envoyer"}</span>
             </Btn>
@@ -445,11 +485,13 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
         }
         menuActions={[
           ...(savedDevis ? [{ label: "Dupliquer", icon: Copy, onSelect: duplicate, disabled: saving }] : []),
-          ...(savedDevis && !locked && onUpdateStatus ? [
+          ...(savedDevis && isSent && onReopen ? [{ label: "Modifier le devis", icon: Pen, onSelect: () => setReopenConfirm(true) }] : []),
+          ...(savedDevis && !isFinal && onUpdateStatus ? [
             { label: "Marquer accepté", icon: CheckCircle2, onSelect: () => setStatusConfirm("accepté") },
             { label: "Marquer refusé", icon: XCircle, onSelect: () => setStatusConfirm("refusé") },
           ] : []),
-          ...(existing && onDelete ? [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) }] : []),
+          // Un devis envoyé ou accepté engage le client : il ne se supprime pas.
+          ...(existing && onDelete && !isSent && status !== "accepté" ? [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) }] : []),
         ]}
       />
 
@@ -464,9 +506,28 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 )}
               >
                 {invoice
-                  ? <>son contenu est figé. Il est facturé par {invoice.number}.</>
+                  ? <>son contenu est figé. {invoice.number ? `Il est facturé par ${invoice.number}.` : "Sa facture est en brouillon."}</>
                   : <>son contenu est figé. Prochaine étape : créer la facture, pré-remplie avec ses lignes.</>}
               </EditorNotice>
+            )}
+            {savedDevis?.deliveryIssue && (
+              <EditorNotice
+                title="E-mail non remis"
+                action={<Btn size="sm" variant="soft" icon={Send} onClick={openSend} disabled={saving || sending}>{RESEND_LABEL}</Btn>}
+              >
+                {undeliveredSummary(savedDevis.deliveryIssue)} Le client n'a rien reçu.
+              </EditorNotice>
+            )}
+            {isSent && (
+              <EditorNotice
+                title="Devis envoyé"
+                action={onReopen ? <Btn size="sm" variant="soft" icon={Pen} onClick={() => setReopenConfirm(true)}>Modifier le devis</Btn> : null}
+              >
+                son contenu est figé, comme le PDF reçu par le client. Pour le corriger, rouvre-le : le lien déjà envoyé sera désactivé.
+              </EditorNotice>
+            )}
+            {!locked && status === "brouillon" && (
+              <DraftCurrencyNotice original={originalCurrency} current={docCurrency} account={accountCur} onChange={setCurrencyChoice} />
             )}
             {(status === "refusé" || status === "annulé") && (
               <EditorNotice title={`Devis ${status}`}>
@@ -506,10 +567,15 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                     <input
                       type="date"
                       value={issueDateInput}
-                      onChange={e => setIssueDateInput(e.target.value || localDateInput())}
+                      onChange={e => setIssueDateInput(e.target.value || businessDay())}
                       className="w-full px-3 py-2 rounded-xl text-sm outline-none"
                       style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
                     />
+                    {datedOnSend && (
+                      <p className="text-[11px] mt-1.5" style={{ color: "var(--faint)" }}>
+                        Date passée : le devis sera daté du jour de son envoi.
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div>
@@ -518,7 +584,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                     type="text"
                     value={clientReference}
                     onChange={e => setClientReference(e.target.value)}
-                    maxLength={100}
+                    maxLength={TEXT_LIMITS.clientReference}
                     placeholder="Exemple : numéro de commande du client"
                     className="w-full px-3 py-2 rounded-xl text-sm outline-none"
                     style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }}
@@ -540,7 +606,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                       className="mt-2 px-3 py-2 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: `1px solid ${validityError ? "var(--red)" : "var(--border)"}`, color: "var(--text)" }} />
                   )}
                   <p className="text-[11px] mt-1.5" style={{ color: validityError ? "var(--red)" : "var(--faint)" }}>
-                    {validityError || validitySummary(validityMode, validityDate, issueDateInput)}
+                    {validityError || validitySummary(validityMode, validityDate, quoteDay)}
                   </p>
                 </div>
                 {!locked && <div className="pt-4" style={{ borderTop: "1px solid var(--border)" }}>{attachmentsPanel}</div>}
@@ -586,7 +652,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                 </button>
                 <span className="otb-line-hint">Tapez un titre pour retrouver une prestation déjà facturée. <kbd className="otb-kbd">↵</kbd> passe au champ suivant, puis à une nouvelle ligne.</span>
               </div>
-              <FinancialSummary total={total} validCount={validLines.length} breakdown={breakdown} currency={docCurrency} />
+              <FinancialSummary total={total} breakdown={breakdown} currency={docCurrency} />
             </EditorSection>
 
             <EditorOptionsPanel open={showOptions} onToggle={() => setShowOptions(v => !v)}>
@@ -597,13 +663,14 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
                   </div>
                   <div>
                     <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Conditions de paiement</label>
-                    <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} placeholder="Exemple : 30 jours"
+                    <textarea value={payment} onChange={e => setPayment(e.target.value)} rows={3} maxLength={TEXT_LIMITS.paymentTerms} placeholder="Exemple : 30 jours"
                       className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
                   </div>
                   <div>
-                    <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mentions légales</label>
-                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} placeholder="Mention légale à afficher"
+                    <label className="text-[12px] font-medium mb-1.5 block" style={{ color: "var(--muted)" }}>Mention légale</label>
+                    <textarea value={legal} onChange={e => setLegal(e.target.value)} rows={2} maxLength={TEXT_LIMITS.legalMentions} placeholder="Exemple : autoliquidation de la TVA"
                       className="w-full px-3 py-2.5 rounded-xl text-sm outline-none resize-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
+                    <p className="text-[12px] mt-1.5" style={{ color: "var(--faint)" }}>Imprimée en bas du devis. La mention de TVA s'ajoute d'elle-même selon votre pays et votre régime.</p>
                   </div>
                 </div>
 
@@ -655,6 +722,18 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
           onConfirm={() => changeStatus(statusConfirm)}
         />
       )}
+      {reopenConfirm && (
+        <ConfirmModal
+          title="Modifier ce devis envoyé"
+          message={`${savedDevis?.number || "Le devis"} repasse en brouillon et garde son numéro. Le lien déjà envoyé au client cesse de fonctionner : après ta correction, renvoie le devis pour lui donner un nouveau lien.`}
+          confirmLabel="Rouvrir le devis"
+          danger={false}
+          icon={Pen}
+          busy={reopening}
+          onCancel={() => setReopenConfirm(false)}
+          onConfirm={handleReopen}
+        />
+      )}
       {confirm && <ConfirmModal title="Supprimer le devis" message={`Supprimer "${existing?.number}" ?`} onCancel={() => setConfirm(false)} onConfirm={confirmDelete} />}
       {pdfPreview && <PdfPreviewModal blobUrl={pdfPreview.url} fileName={pdfPreview.name} onClose={() => setPdfPreview(null)} />}
       {showClientModal && (
@@ -665,7 +744,7 @@ export function DevisEditor({ go, toast, prefill, id, clients, devis, factures =
           defaultCountry={user?.countryCode}
         />
       )}
-      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} currency={docCurrency} />}
+      {showSuggestions && <SuggestionDrawer suggestions={suggestions} onSelect={handleSuggestionSelect} onClose={() => setShowSuggestions(false)} />}
       {sendDoc && (
         <SendDocumentModal
           docType="devis"

@@ -89,7 +89,7 @@ function fail(e){busy=false;note={bad:true,text:(e&&e.message)||"Action impossib
 function run(name,args,after){busy=true;note=null;paint();callTool(name,args).then(function(r){busy=false;var t=r&&r.content&&r.content[0]&&r.content[0].text;
 if(!r||r.isError||!r.structuredContent){note={bad:true,text:t||"Action impossible."};if(mode!=="edit")mode="view";paint();return}
 cur=r.structuredContent;perm=(r._meta&&r._meta.otabill)||{};mode="view";draftLines=null;note={bad:false,text:after};if(t)tellModel(t);paint()}).catch(fail)}
-function header(card,d){var head=el("div","row");var left=el("div");left.appendChild(el("div","muted small",d.issuer||"OtaBill"));left.appendChild(el("h1",null,d.kind+" "+d.number));if(d.title&&mode!=="edit")left.appendChild(el("div","muted",d.title));head.appendChild(left);
+function header(card,d){var head=el("div","row");var left=el("div");left.appendChild(el("div","muted small",d.issuer||"OtaBill"));left.appendChild(el("h1",null,d.kind+(d.number?" "+d.number:"")));if(d.title&&mode!=="edit")left.appendChild(el("div","muted",d.title));head.appendChild(left);
 var st=String(d.status||"");head.appendChild(el("span","chip"+(d.draft?" draft":d.paidOn?" paid":""),st.charAt(0).toUpperCase()+st.slice(1)));card.appendChild(head);
 var parties=el("div","parties");var c=el("div");c.appendChild(el("div","label","Client"));c.appendChild(el("div",null,d.client.name));if(d.client.city)c.appendChild(el("div","muted small",d.client.city));parties.appendChild(c);
 var dates=el("div");dates.appendChild(el("div","label","Date"));dates.appendChild(el("div",null,day(d.date)));
@@ -112,12 +112,14 @@ if(perm.canEdit&&plain)acts.appendChild(button("btn2","Modifier",function(){star
 if(plain&&actions.indexOf("issue")>=0)acts.appendChild(button("btn2","Émettre",function(){mode="issue";note=null;paint()}));
 if(plain&&actions.indexOf("send")>=0)acts.appendChild(button("btn2","Envoyer au client",function(){mode="send";note=null;paint()}));
 acts.appendChild(button("btn",d.draft?"Relire dans OtaBill":"Ouvrir dans OtaBill",function(){openLink(d.url)}));foot.appendChild(acts);card.appendChild(foot);return card}
-function confirmPanel(d){var p=el("div","panel"),issue=mode==="issue",what=(d.type==="quote"?"le devis ":"la facture ")+d.number,sum=money(d.total,d.currency),q;
+function confirmPanel(d){var p=el("div","panel"),issue=mode==="issue",what=(d.type==="quote"?"le devis":"la facture")+(d.number?" "+d.number:""),sum=money(d.total,d.currency),q;
 if(issue)q="Émettre "+what+" de "+sum+" pour "+d.client.name+" ? Une facture émise ne peut plus être modifiée.";
+else if(perm.review)q="Ce client a été créé par l'assistant. Vérifie d'abord sa fiche dans OtaBill (son adresse email surtout), puis recharge l'aperçu.";
 else if(!perm.recipient)q="Ce client n'a pas d'adresse email. Ajoute-la sur sa fiche dans OtaBill, puis recharge l'aperçu.";
 else q="Envoyer "+what+" de "+sum+" à "+d.client.name+" ("+perm.recipient+") ? L'email part tout de suite, avec le PDF.";
 p.appendChild(el("p",null,q));var acts=el("div","acts");acts.appendChild(button("btn2","Annuler",function(){mode="view";paint()}));
-if(issue||perm.recipient){var act=mode;acts.appendChild(button("btn",busy?"En cours…":(issue?"Confirmer l'émission":"Confirmer l'envoi"),function(){
+if(!issue&&perm.review&&perm.clientUrl)acts.appendChild(button("btn","Vérifier la fiche",function(){openLink(perm.clientUrl)}));
+else if(issue||perm.recipient){var act=mode;acts.appendChild(button("btn",busy?"En cours…":(issue?"Confirmer l'émission":"Confirmer l'envoi"),function(){
 run("confirm_document",{type:d.type,id:d.id,version:d.version,action:act,ticket:perm.ticket||""},issue?"Facture émise.":"Email envoyé au client.")}))}
 p.appendChild(acts);return p}
 function startEdit(){draftTitle=cur.title||"";draftLines=cur.lines.map(function(l){return{label:l.label,description:l.description||"",quantity:String(l.quantity),unitPrice:String(l.unitPrice),unit:l.unitCode||"flat",vatRateCode:l.vatRateCode||null}});mode="edit";note=null;paint()}

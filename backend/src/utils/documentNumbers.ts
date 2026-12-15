@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import { Prisma } from "@prisma/client";
+import { businessYear } from "../domain/calendar.js";
 
 export type DocumentNumberPrefix = "D" | "F" | "A";
 
@@ -43,11 +44,21 @@ export function isNumberUniqueConstraint(error: unknown) {
   return uniqueConstraintFields(error).includes("number");
 }
 
+// Une facture ou un avoir en brouillon n'a pas encore de numéro (il est
+// attribué à l'émission). Écriture à afficher à la place.
+export const DRAFT_NUMBER_LABEL = "Brouillon";
+
+export function documentNumberLabel(number: string | null | undefined) {
+  return number?.trim() || DRAFT_NUMBER_LABEL;
+}
+
 export function formatDocumentNumber(prefix: DocumentNumberPrefix, year: number, value: number) {
   return `${prefix}-${year}-${String(value).padStart(4, "0")}`;
 }
 
-async function existingMaximum(tx: TransactionClient, userId: string, prefix: DocumentNumberPrefix, year: number) {
+type RawQueryClient = { $queryRaw<T = unknown>(query: Prisma.Sql): Promise<T> };
+
+async function existingMaximum(tx: RawQueryClient, userId: string, prefix: DocumentNumberPrefix, year: number) {
   const table = prefix === "D" ? Prisma.raw('"Devis"') : Prisma.raw('"Facture"');
   const fullPrefix = `${prefix}-${year}-`;
   const pattern = `^${prefix}-${year}-[0-9]+$`;
@@ -84,8 +95,33 @@ export async function reserveDocumentNumber(
   prefix: DocumentNumberPrefix,
   now = new Date(),
 ) {
-  const year = now.getUTCFullYear();
+  // L'année d'un numéro est celle de la Suisse : un document créé le
+  // 1er janvier à 00 h 30 porte l'année nouvelle, pas celle d'UTC (MET-15).
+  const year = businessYear(now);
   const value = await reserveNumber(tx, userId, prefix, year);
+  return formatDocumentNumber(prefix, year, value);
+}
+
+// Numéro que recevrait le prochain document, sans rien réserver. L'émission
+// d'une facture s'en sert pour rendre le PDF avant d'ouvrir sa transaction :
+// le numéro n'est réellement attribué que par `reserveDocumentNumber`, dans la
+// transaction qui fige la facture, et l'émission recommence si un autre
+// document a pris ce numéro entre-temps (domain/issuance.ts).
+export async function peekNextDocumentNumber(
+  prisma: RawQueryClient,
+  userId: string,
+  prefix: DocumentNumberPrefix,
+  now = new Date(),
+) {
+  const year = businessYear(now);
+  const [latest, counter] = await Promise.all([
+    existingMaximum(prisma, userId, prefix, year),
+    prisma.$queryRaw<Array<{ lastValue: number }>>(Prisma.sql`
+      SELECT "lastValue" FROM "DocumentCounter"
+      WHERE "userId" = ${userId} AND "documentType" = ${prefix} AND "year" = ${year}
+    `),
+  ]);
+  const value = Math.max(latest, Number(counter[0]?.lastValue ?? 0)) + 1;
   return formatDocumentNumber(prefix, year, value);
 }
 
@@ -100,7 +136,7 @@ export async function createWithDocumentNumber<T>({
   now = new Date(),
   create,
 }: CreateWithNumberOptions<T>) {
-  const year = now.getUTCFullYear();
+  const year = businessYear(now);
 
   for (let attempt = 1; attempt <= MAX_NUMBER_RETRIES; attempt += 1) {
     try {

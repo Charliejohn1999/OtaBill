@@ -46,6 +46,7 @@ function liveSession(overrides: Record<string, unknown> = {}) {
     tokenHash: hashSessionToken(TOKEN),
     userId: "user-a",
     expiresAt: new Date(Date.now() + config.sessionTtlSeconds * 1000),
+    createdAt: new Date(),
     revokedAt: null,
     user: { status: "ACTIVE", emailVerified: true },
     ...overrides,
@@ -205,4 +206,60 @@ test("authenticate does not touch the database for a fresh session", async () =>
     assert.equal(update.calls.length, 0);
     assert.equal(response.headers["set-cookie"], undefined);
   });
+});
+
+// Audit de décembre 2026, SEC-05 : une session a aussi un âge maximal.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const maxAgeMs = config.sessionMaxAgeSeconds * 1000;
+
+test("SEC-05 a session older than the maximum age is refused even though activity kept pushing its expiry", async () => {
+  const findUnique = mockFn(async () => liveSession({
+    createdAt: new Date(Date.now() - maxAgeMs - 60_000),
+    // Échéance repoussée par l'ancien glissement, bien au-delà de l'âge maximal.
+    expiresAt: new Date(Date.now() + 10 * DAY_MS),
+  }));
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({ findUnique, update });
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "GET", url: "/protected", headers: { cookie: createSessionCookie(TOKEN) } });
+    assert.equal(response.statusCode, 401);
+    assert.match(String(response.headers["set-cookie"]), /otabill_session=;.*Max-Age=0/);
+    assert.equal(update.calls.length, 0);
+  });
+});
+
+test("SEC-05 the renewal stops at the maximum age and the cookie lives no longer than the session", async () => {
+  const createdAt = new Date(Date.now() - maxAgeMs + 2 * DAY_MS);
+  const findUnique = mockFn(async () => liveSession({ createdAt, expiresAt: new Date(Date.now() + DAY_MS) }));
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({ findUnique, update });
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "GET", url: "/protected", headers: { cookie: createSessionCookie(TOKEN) } });
+    assert.equal(response.statusCode, 200);
+    assert.equal(update.calls.length, 1);
+    assert.equal(update.calls[0][0].data.expiresAt.getTime(), createdAt.getTime() + maxAgeMs);
+    const maxAge = Number(String(response.headers["set-cookie"]).match(/Max-Age=(\d+)/)?.[1]);
+    assert.ok(maxAge <= 2 * 24 * 60 * 60 && maxAge > 2 * 24 * 60 * 60 - 60, `cookie Max-Age ${maxAge}`);
+  });
+});
+
+test("SEC-05 a session already at its maximum age is neither rewritten nor given a new cookie", async () => {
+  const createdAt = new Date(Date.now() - maxAgeMs + DAY_MS);
+  const findUnique = mockFn(async () => liveSession({ createdAt, expiresAt: new Date(createdAt.getTime() + maxAgeMs) }));
+  const update = mockFn(async () => ({}));
+  const app = await buildApp({ findUnique, update });
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "GET", url: "/protected", headers: { cookie: createSessionCookie(TOKEN) } });
+    assert.equal(response.statusCode, 200);
+    assert.equal(update.calls.length, 0);
+    assert.equal(response.headers["set-cookie"], undefined);
+  });
+});
+
+test("SEC-05 a new cookie never outlives the shorter of the two limits", () => {
+  const maxAge = Number(createSessionCookie(TOKEN).match(/Max-Age=(\d+)/)?.[1]);
+  assert.equal(maxAge, Math.min(config.sessionTtlSeconds, config.sessionMaxAgeSeconds));
 });

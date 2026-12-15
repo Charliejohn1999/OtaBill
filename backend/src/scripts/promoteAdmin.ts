@@ -29,12 +29,16 @@ async function main() {
       return;
     }
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { role: "ADMIN" },
-    });
+    // La promotion et sa ligne de journal sont écrites ensemble.
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { role: "ADMIN" } }),
+      prisma.adminAuditLog.create({
+        data: { adminId: user.id, action: "user.promote", targetType: "User", targetId: user.id, metadata: { via: "script" } },
+      }),
+    ]);
 
     console.log(`« ${email} » est désormais administrateur.`);
+    console.log("À sa première ouverture de l'administration, il configurera la double authentification.");
   } finally {
     await prisma.$disconnect();
   }

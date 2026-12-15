@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { reserveDocumentNumber } from "../utils/documentNumbers.js";
+import { formatDocumentDate } from "./documentDate.js";
 import { FinancialCommandError } from "./payments.js";
 import { assertStatusTransition, type DocStatusValue } from "./status.js";
 import { ConcurrentDocumentUpdateError } from "./statusCommands.js";
@@ -58,15 +58,16 @@ export async function reserveCreditNote(prisma: any, args: {
       );
     }
 
-    const number = await reserveDocumentNumber(tx, args.userId, "A");
     const credit = await tx.facture.create({
       data: {
-        number,
+        // Comme une facture, l'avoir reçoit son numéro (A-…) à l'émission,
+        // qui suit immédiatement cette réservation (MET-03).
+        number: null,
         kind: "CREDIT_NOTE",
         status: "DRAFT",
         amountCts: args.amountCts,
         currency: original.currency,
-        date: new Date().toLocaleDateString("fr-CH"),
+        date: formatDocumentDate(new Date()),
         payment: original.payment,
         legal: args.reason?.trim()
           ? `${original.legal ? `${original.legal}\n` : ""}Motif de l'avoir : ${args.reason.trim()}`

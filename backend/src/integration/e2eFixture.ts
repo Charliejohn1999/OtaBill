@@ -33,6 +33,8 @@ try {
     countryCode: "CH" as const,
     vatRegime: "FRANCHISE",
     defaultCurrency: "CHF",
+    // Devise déjà confirmée : la fenêtre de première connexion ne s'ouvre pas.
+    currencyConfirmedAt: new Date(),
     emailReplyTo: `reply-${runId}@example.test`,
   };
   const owner = await prisma.user.create({
@@ -55,10 +57,38 @@ try {
       iban: "CH0000000000000000000",
     },
   });
+  // Compte suisse resté en euros par l'ancien défaut, jamais interrogé sur sa
+  // devise : c'est lui qui voit la fenêtre de confirmation.
+  const newcomer = await prisma.user.create({
+    data: {
+      ...common,
+      email: `newcomer-${runId}@e2e.test`,
+      name: "Nouveau compte E2E",
+      initials: "NE",
+      company: "Compte en euros E2E",
+      iban: "CH9300762011623852957",
+      defaultCurrency: "EUR",
+      currencyConfirmedAt: null,
+    },
+  });
+
+  // Administrateur sans second facteur : il le configure à l'écran.
+  const admin = await prisma.user.create({
+    data: {
+      ...common,
+      email: `admin-${runId}@e2e.test`,
+      name: "Administrateur E2E",
+      initials: "AD",
+      company: "OtaBill E2E Administration",
+      role: "ADMIN",
+    },
+  });
 
   console.log(JSON.stringify({
     owner: { id: owner.id, email: owner.email },
     outsider: { id: outsider.id, email: outsider.email },
+    newcomer: { id: newcomer.id, email: newcomer.email },
+    admin: { id: admin.id, email: admin.email },
   }));
 } finally {
   await prisma.$disconnect();

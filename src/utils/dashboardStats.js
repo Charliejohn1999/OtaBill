@@ -1,15 +1,16 @@
-// Un formateur par devise, mémorisé. Un code inconnu retombe sur EUR plutôt
-// que de casser l'affichage (Intl lève sur les codes invalides).
+import { accountCurrency, FALLBACK_CURRENCY } from "./currency";
+// Un formateur par devise, mémorisé. Un code inconnu retombe sur la devise
+// de repli plutôt que de casser l'affichage (Intl lève sur les codes invalides).
 const MONEY_FORMATTERS = new Map();
 
 function moneyFormatter(currency) {
-  const code = String(currency || "EUR").trim().toUpperCase();
+  const code = String(currency || FALLBACK_CURRENCY).trim().toUpperCase();
   if (!MONEY_FORMATTERS.has(code)) {
     let formatter;
     try {
       formatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: code, maximumFractionDigits: 0 });
     } catch {
-      formatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
+      formatter = new Intl.NumberFormat("fr-FR", { style: "currency", currency: FALLBACK_CURRENCY, maximumFractionDigits: 0 });
     }
     MONEY_FORMATTERS.set(code, formatter);
   }
@@ -186,7 +187,8 @@ function getQuoteToInvoice(devis, factures) {
 }
 
 function hasIncompleteCompanySettings(user = {}) {
-  const required = ["company", "address", "postalCode", "city", "paymentTerms", "legalMentions"];
+  // La mention légale est facultative : celle de TVA vient du pays du compte.
+  const required = ["company", "address", "postalCode", "city", "paymentTerms"];
   return required.some((field) => !safeText(user[field], ""));
 }
 
@@ -273,7 +275,7 @@ function makeMovements({ devis, factures, clients, now, displayCurrency }) {
     .map(({ doc, kind }) => ({
       id: doc?.id,
       kind,
-      number: safeText(doc?.number),
+      number: safeText(doc?.number, kind === "Facture" ? "Brouillon" : "—"),
       client: findClientName(clients, doc?.clientId),
       amount: formatMoney(doc?.amount, doc?.currency || displayCurrency),
       currency: doc?.currency || displayCurrency,
@@ -295,7 +297,7 @@ export function getDashboardUserName(user = {}) {
 export function getDashboardStats({ clients = [], devis = [], factures = [], user = {}, go = () => {}, now = new Date() }) {
   // Les agrégats sont affichés dans la devise du compte ; chaque document
   // individuel garde la sienne.
-  const displayCurrency = user?.defaultCurrency || "EUR";
+  const displayCurrency = accountCurrency(user);
   const paidInvoices = factures.filter(isPaid);
   const unpaidInvoices = factures.filter((invoice) => !isPaid(invoice) && !isDraft(invoice));
   const sentQuotes = devis.filter(isSentQuote);

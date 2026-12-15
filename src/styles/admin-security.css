@@ -1,0 +1,107 @@
+/* ===========================================================================
+   OtaBill — Sécurité de l'administration
+   Double authentification (configuration, saisie du code, codes de secours)
+   et journal de l'administration. Une colonne étroite et centrée pour les
+   étapes, dans la lignée de l'écran de connexion.
+   =========================================================================== */
+
+.otb-asec {
+  /* Un code QR reste noir sur blanc dans les deux thèmes : c'est ce que les
+     appareils photo lisent. */
+  --asec-qr-paper:#FFFFFF;
+  --asec-qr-ink:#000000;
+  display:grid; justify-items:center;
+}
+/* Les marges latérales viennent de .otb-page, comme sur les autres écrans. */
+.otb-asec__sheet { width:100%; max-width:460px; display:grid; gap:var(--space-5); margin:var(--space-8) 0 var(--space-10) }
+.otb-asec__mark {
+  display:grid; place-items:center; width:40px; height:40px;
+  border-radius:var(--radius-md); background:var(--brand-subtle); color:var(--brand-fg);
+}
+.otb-asec__title { margin:0; font-size:var(--fs-h2); font-weight:var(--fw-semibold); color:var(--text-strong); letter-spacing:-0.01em }
+.otb-asec__lede { margin:0; font-size:var(--fs-body); line-height:1.55; color:var(--text-muted) }
+.otb-asec__form { display:grid; gap:var(--space-4) }
+.otb-asec__actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3) }
+.otb-asec__link {
+  padding:0; border:0; background:none; font:inherit; font-size:var(--fs-body-sm);
+  color:var(--text-link, var(--brand-fg)); cursor:pointer; text-align:left;
+}
+.otb-asec__link:hover { text-decoration:underline }
+.otb-asec__link:focus-visible { outline:2px solid var(--brand); outline-offset:2px; border-radius:var(--radius-xs) }
+.otb-asec__note { margin:0; font-size:var(--fs-body-sm); line-height:1.5; color:var(--text-muted) }
+.otb-asec__steps { margin:0; padding-left:1.4em; list-style:decimal; display:grid; gap:var(--space-2); font-size:var(--fs-body); line-height:1.5; color:var(--text-body) }
+.otb-asec__steps li::marker { color:var(--text-muted); font-variant-numeric:tabular-nums }
+
+.otb-asec__scan { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:var(--space-5); align-items:center }
+.otb-asec__qr {
+  display:block; width:168px; height:168px; padding:10px;
+  border-radius:var(--radius-md); background:var(--asec-qr-paper); color:var(--asec-qr-ink);
+  border:1px solid var(--border);
+}
+.otb-asec__key { display:grid; gap:var(--space-2); min-width:0 }
+.otb-asec__key-label { font-size:var(--fs-caption); color:var(--text-muted) }
+.otb-asec__key-value {
+  font-family:var(--font-mono); font-size:var(--fs-body-sm); line-height:1.6; color:var(--text-strong);
+  overflow-wrap:anywhere; user-select:all;
+}
+@media (max-width:520px) {
+  .otb-asec__sheet { margin-top:var(--space-2) }
+  .otb-asec__scan { grid-template-columns:1fr; justify-items:start }
+}
+
+.otb-asec__codes {
+  margin:0; padding:var(--space-4); list-style:none;
+  display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--space-2) var(--space-5);
+  border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-sunken);
+  font-family:var(--font-mono); font-size:var(--fs-body); color:var(--text-strong);
+}
+.otb-asec__codes li { user-select:all }
+
+/* ---------- Dans l'administration ouverte ---------- */
+.otb-asec-bar {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-3);
+  margin-top:var(--space-5); padding:var(--space-4) var(--space-5);
+  border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface);
+}
+.otb-asec-bar__text { display:grid; gap:2px; min-width:0 }
+.otb-asec-bar__title { font-size:var(--fs-body); font-weight:var(--fw-medium); color:var(--text-strong) }
+.otb-asec-bar__meta { font-size:var(--fs-body-sm); color:var(--text-muted) }
+.otb-asec-bar__meta--warn { color:var(--warning-fg) }
+
+.otb-alog { margin-top:var(--space-5) }
+.otb-alog__head { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-3); margin-bottom:var(--space-3) }
+.otb-alog__title { margin:0; font-size:var(--fs-h3); font-weight:var(--fw-semibold); color:var(--text-strong) }
+.otb-alog__count { font-size:var(--fs-body-sm); color:var(--text-muted) }
+.otb-alog__action { display:inline-flex; align-items:center; gap:var(--space-2); color:var(--text-body) }
+.otb-alog__action--alert { color:var(--warning-fg) }
+.otb-alog__dot { width:6px; height:6px; border-radius:var(--radius-pill); background:currentColor; flex:none }
+.otb-alog__mono { font-family:var(--font-mono); font-size:var(--fs-caption); color:var(--text-muted); white-space:nowrap }
+.otb-alog__date { white-space:nowrap }
+/* Téléphone : trois colonnes qui tiennent dans la carte, sans défilement. */
+@media (max-width:720px) {
+  .otb-alog__optional { display:none }
+  .otb-alog__date { white-space:normal }
+  .otb-alog .otb-admin__table { table-layout:fixed }
+  .otb-alog .otb-admin__table th, .otb-alog .otb-admin__table td { white-space:normal; overflow-wrap:anywhere; padding-left:0 }
+  .otb-alog .otb-admin__table th:first-child { width:30% }
+  .otb-alog .otb-admin__table th:nth-child(3) { width:34% }
+}
+
+/* ---------- Carte « Sauvegardes et stockage » ---------- */
+.otb-asys { margin-bottom:var(--space-5) }
+.otb-asys__note { margin:0 0 var(--space-3); font-size:var(--fs-body-sm); color:var(--text-muted) }
+.otb-asys__list { list-style:none; margin:0; padding:0 }
+.otb-asys__row {
+  display:flex; align-items:center; justify-content:space-between; gap:var(--space-4);
+  padding:var(--space-3) 0; border-bottom:1px solid var(--border);
+}
+.otb-asys__row:last-child { border-bottom:none; padding-bottom:0 }
+.otb-asys__row:first-child { padding-top:0 }
+.otb-asys__what { display:grid; gap:2px; min-width:0 }
+.otb-asys__name { font-size:var(--fs-body); font-weight:var(--fw-medium); color:var(--text-strong) }
+.otb-asys__detail { font-size:var(--fs-body-sm); color:var(--text-muted); overflow-wrap:anywhere }
+.otb-asys__row .otb-st { flex:none }
+/* Téléphone : le repère passe sous la phrase, rien ne déborde. */
+@media (max-width:560px) {
+  .otb-asys__row { flex-direction:column; align-items:flex-start; gap:var(--space-2) }
+}

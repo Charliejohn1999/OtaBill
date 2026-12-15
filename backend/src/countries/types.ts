@@ -27,6 +27,10 @@ export interface CountryPack {
   readonly documentIdLabel: string; // "N° IDE" (CH), "N° SIRET" (FR)
   // Noms du pays acceptés dans une adresse saisie librement (client).
   readonly countryNames: readonly string[];
+  // Libellés du bloc « Conditions de paiement » des PDF. `earlyPayment` est
+  // la mention d'escompte que le pays exige sur ses factures (France) ; null
+  // quand le pays n'en demande aucune (Suisse) : le PDF n'imprime alors rien.
+  readonly paymentLabels: PaymentLabels;
 
   // Taux de TVA en vigueur à une date donnée, lus depuis VatRateSchedule.
   vatRates(prisma: any, at?: Date): Promise<VatRate[]>;
@@ -53,6 +57,11 @@ export interface CountryPack {
   // version règles ; l'explication pédagogique IA viendra par-dessus.
   validateForIssue(input: IssueValidationInput): string[];
 }
+
+export type PaymentLabels = {
+  delay: string;
+  earlyPayment: { label: string; text: string } | null;
+};
 
 export type IssueValidationInput = {
   emitter: {
@@ -95,6 +104,8 @@ export type PaymentSectionInput = {
     iban?: string | null;
     qrIban?: string | null;
     defaultCurrency?: string | null;
+    // Pays du profil (texte libre ou code ISO) : pays du créancier.
+    country?: string | null;
   };
   client?: {
     name?: string | null;
@@ -111,15 +122,19 @@ export type PaymentSectionInput = {
   };
 };
 
+// Adresse structurée d'une partie de la QR-facture : code postal et ville
+// dans deux champs, jamais réunis en une ligne.
+export type PaymentSectionParty = { name: string; street: string; postalCode: string; city: string; country: string };
+
 // Spec sérialisée telle quelle vers le pdf-service (champ paymentSection).
 export type PaymentSectionSpec = {
   type: "qr_bill";
   account: string;
-  creditor: { name: string; line1: string; line2: string; country: string };
+  creditor: PaymentSectionParty;
   amount: string | null;
   currency: string;
   reference: string | null;
   additionalInformation: string | null;
-  debtor: { name: string; line1: string; line2: string; country: string } | null;
+  debtor: PaymentSectionParty | null;
   language: string;
 };
