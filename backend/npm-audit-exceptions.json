@@ -6,9 +6,9 @@
       "package": "deepmerge-ts",
       "severity": "high",
       "path": "prisma@6.19.3 > @prisma/config@6.19.3 > deepmerge-ts@7.1.5 (épinglé exactement par @prisma/config)",
-      "reason": "Épuisement de pile lors de la fusion d'objets récursifs. deepmerge-ts n'est chargé que par le chargeur de configuration de la CLI Prisma (configuration versionnée du dépôt), jamais par @prisma/client ni par l'API. Aucune version stable de Prisma n'embarque deepmerge-ts >= 8 ; le seul correctif proposé par npm est un retour à prisma 6.12.0.",
-      "removeWhen": "Une version stable de prisma dépend de deepmerge-ts >= 8.0.0 : mettre à jour prisma et @prisma/client ensemble, puis supprimer cette entrée.",
-      "expires": "2026-12-31"
+      "reason": "Épuisement de pile lors de la fusion d'objets récursifs. deepmerge-ts n'est chargé que par le chargeur de configuration de la CLI Prisma (configuration versionnée du dépôt), jamais par @prisma/client ni par l'API. Réévalué le 2027-01-01 : prisma 7.10.1 embarque deepmerge-ts 8, mais c'est une montée de version majeure depuis la 6, à faire dans un chantier dédié. La branche 6 reste à 7.1.5.",
+      "removeWhen": "Passer prisma et @prisma/client ensemble en 7.10.1 ou plus, puis supprimer cette entrée.",
+      "expires": "2027-01-31"
     }
   ]
 }
