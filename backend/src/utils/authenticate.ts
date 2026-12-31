@@ -1,11 +1,14 @@
 import { config } from "../config.js";
-import { hashSessionToken } from "../services/sessions.js";
+import { hashSessionToken, sessionDeadline, sessionMaxAgeEnd } from "../services/sessions.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "./sessionCookie.js";
 
-// Renouvelle la session quand elle a dépassé la moitié de sa durée de vie :
-// un utilisateur actif reste connecté indéfiniment, sans écriture en base à
-// chaque requête.
+// Renouvelle la session quand elle a dépassé la moitié de son délai
+// d'inactivité, sans écriture en base à chaque requête. Le renouvellement ne
+// dépasse jamais l'âge maximal de la session : passé ce terme, l'utilisateur
+// se reconnecte, même actif (audit de décembre 2026, SEC-05).
 const SESSION_RENEW_AFTER_RATIO = 0.5;
+// En dessous de ce gain, repousser l'échéance ne vaut pas une écriture.
+const SESSION_RENEW_MIN_GAIN_MS = 60 * 60 * 1000;
 
 // Fabrique le handler d'authentification partagé (hook global + preHandler).
 // Une seule requête SQL par appel (session + statut du compte via jointure) ;
@@ -27,9 +30,12 @@ export function createAuthenticate(app: any) {
     });
 
     const now = Date.now();
-    if (!session || session.revokedAt || session.expiresAt.getTime() <= now) {
+    // L'âge se lit sur la ligne elle-même : une session ouverte avant cette
+    // règle, dont l'échéance a déjà été repoussée plus loin, tombe aussi.
+    const tooOld = Boolean(session) && sessionMaxAgeEnd(session.createdAt) <= now;
+    if (!session || session.revokedAt || session.expiresAt.getTime() <= now || tooOld) {
       request.log.warn(
-        { reason: !session ? "unknown" : session.revokedAt ? "revoked" : "expired" },
+        { reason: !session ? "unknown" : session.revokedAt ? "revoked" : tooOld ? "max_age" : "expired" },
         "Authentication failed: invalid session",
       );
       return reply
@@ -70,11 +76,11 @@ export function createAuthenticate(app: any) {
 
     const remainingSeconds = (session.expiresAt.getTime() - now) / 1000;
     if (remainingSeconds < config.sessionTtlSeconds * SESSION_RENEW_AFTER_RATIO) {
-      await app.prisma.session.update({
-        where: { id: session.id },
-        data: { expiresAt: new Date(now + config.sessionTtlSeconds * 1000) },
-      });
-      reply.header("Set-Cookie", createSessionCookie(token));
+      const deadline = sessionDeadline(session.createdAt, now);
+      if (deadline.getTime() - session.expiresAt.getTime() >= SESSION_RENEW_MIN_GAIN_MS) {
+        await app.prisma.session.update({ where: { id: session.id }, data: { expiresAt: deadline } });
+        reply.header("Set-Cookie", createSessionCookie(token, (deadline.getTime() - now) / 1000));
+      }
     }
   };
 }

@@ -3,7 +3,7 @@ import { api } from "../utils/api";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, ChevronLeft, Trash2, Search, Mail, Phone, MapPin, User, Building2,
-  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff, Globe,
+  Pencil, FileText, ReceiptText, Users, FilePlus2, Upload, ImageOff, Globe, AlertTriangle,
 } from "lucide-react";
 import { Button, Card, Input, Select } from "../design-system";
 import { ClientLogo } from "../components/ClientLogo";
@@ -11,11 +11,13 @@ import { EmptyState, Money, StatusBadge } from "../components/ListFoundations";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { ClientModal } from "../modals/ClientModal";
-import { money } from "../utils";
+import { documentNumber, money } from "../utils";
 import { getInvoiceDisplayStatus } from "../utils/invoiceActions";
 import { documentTitle } from "../utils/documentTitle";
 import { documentDeadline, formatListDate } from "../utils/documentDeadline";
 import { CLIENT_SORTS, clientStats, formatAmounts, hasAmount, matchesClientSearch, plural } from "../utils/clientStats";
+import { countryName } from "../data/countries";
+import { clientReviewNotice } from "../utils/clientReview";
 
 const SORT_OPTIONS = [
   ["priority", "Priorité : retards d'abord"],
@@ -56,7 +58,10 @@ export function Clients({ go, clients, devis, factures, user = {}, onAdd, onDele
       .finally(() => { if (!cancelled) setSearching(false); }), 200);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [searchQuery]);
-  const visibleClients = searchQuery ? (searchPage.query === searchQuery ? searchPage.items : []) : clients;
+  const visibleClients = useMemo(
+    () => (searchQuery ? (searchPage.query === searchQuery ? searchPage.items : []) : clients),
+    [searchQuery, searchPage, clients],
+  );
   const loadSearchPage = async () => {
     setSearching(true);
     try {
@@ -228,7 +233,7 @@ function HistoryRow({ kind, doc, factures, onOpen }) {
           {title}{more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
         </div>
         <div className="otb-history-row__meta">
-          <span className="otb-doc-title__number">{doc.number}</span> · {formatListDate(doc.date)} · <span className="otb-doc-deadline" data-tone={tone}>{label}</span>
+          <span className="otb-doc-title__number">{documentNumber(doc)}</span> · {formatListDate(doc.date)} · <span className="otb-doc-deadline" data-tone={tone}>{label}</span>
         </div>
       </div>
       <Money>{money(doc.amount, doc.currency)}</Money>
@@ -278,7 +283,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   const stats = activity.data[id] || clientStats(id, [], []);
   const cd = history.devis;
   const cf = history.factures;
-  const address = [c.addressLine1 || c.address, c.addressLine2, [c.postalCode, c.city].filter(Boolean).join(" "), c.country].filter(Boolean);
+  const address = [c.addressLine1 || c.address, c.addressLine2, [c.postalCode, c.city].filter(Boolean).join(" "), countryName(c.country)].filter(Boolean);
 
   const handleUpdate = async (client) => {
     await onUpdate(client);
@@ -307,6 +312,10 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
   };
   const removeLogo = () => changeLogo(() => api.clients.removeLogo(c.id), "Logo retiré");
 
+  // Fiche créée par un assistant connecté : l'utilisateur la confirme ici.
+  const reviewNotice = clientReviewNotice(c);
+  const confirmReview = () => changeLogo(() => api.clients.review(c.id), "Fiche vérifiée");
+
   const handleDelete = async () => {
     await onDelete(c.id);
     go("clients");
@@ -319,6 +328,20 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
         <Button variant="ghost" iconLeft={<ChevronLeft />} onClick={() => go("clients")}>Clients</Button>
       </div>
 
+      {reviewNotice && (
+        <div role="status" className="rounded-xl px-4 py-3 text-[13px] flex flex-wrap items-center gap-3 mb-4"
+          style={{ background: "var(--amber-soft)", color: "var(--text-body)" }}>
+          <AlertTriangle size={16} style={{ flexShrink: 0, color: "var(--amber)" }} />
+          <span style={{ flex: 1, minWidth: 240 }}>
+            <strong style={{ color: "var(--text-strong)" }}>Fiche à vérifier.</strong>{" "}{reviewNotice}
+          </span>
+          <span className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>Corriger</Button>
+            <Button size="sm" onClick={confirmReview}>J'ai vérifié cette fiche</Button>
+          </span>
+        </div>
+      )}
+
       <Card className="otb-profile-card">
         <div className="otb-profile-card__top">
           <ClientLogo name={c.name} src={c.logoUrl} size={56} />
@@ -326,7 +349,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
           <div className="flex-1 min-w-0">
             <div className="otb-client-profile__name">{c.name}</div>
             <div className="otb-client-meta">
-              {[c.type, c.city].filter(Boolean).join(" · ") || "Client"}
+              {[c.isIndividual && "Particulier", c.type, c.city].filter(Boolean).join(" · ") || "Client"}
             </div>
             {c.logoSource === "site" && c.logoDomain && (
               <div className="otb-client-meta otb-client-meta--logo">Logo trouvé sur {c.logoDomain}</div>
@@ -337,7 +360,7 @@ export function ClientDetail({ id, go, clients, devis, factures, user = {}, onUp
             <Button variant="secondary" iconLeft={<ReceiptText />} onClick={() => go("facture-new", null, { clientId: c.id })}>Nouvelle facture</Button>
             <RowActionsMenu label={`Actions pour ${c.name}`} actions={[
               { label: "Modifier le client", icon: Pencil, onSelect: () => setEditing(true) },
-              { label: "Chercher le logo", icon: Search, onSelect: searchLogo },
+              ...(c.isIndividual ? [] : [{ label: "Chercher le logo", icon: Search, onSelect: searchLogo }]),
               { label: "Importer un logo", icon: Upload, onSelect: () => logoInput.current?.click() },
               ...(c.logoUrl ? [{ label: "Retirer le logo", icon: ImageOff, onSelect: removeLogo }] : []),
               { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(true) },

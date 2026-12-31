@@ -33,9 +33,27 @@ function mailer() {
   };
 }
 
+// Table LoginThrottle en mémoire (frein par adresse e-mail sur la connexion).
+function fakeLoginThrottle() {
+  const rows = new Map<string, any>();
+  return {
+    rows,
+    findUnique: async ({ where }: any) => rows.get(where.emailHash) ?? null,
+    upsert: async ({ where, create, update }: any) => {
+      const row = { ...(rows.get(where.emailHash) ?? create), ...update, updatedAt: new Date() };
+      rows.set(where.emailHash, row);
+      return row;
+    },
+    deleteMany: async ({ where }: any) => {
+      if (where?.emailHash) rows.delete(where.emailHash);
+      return { count: 0 };
+    },
+  };
+}
+
 async function buildApp(prisma: any, mode: "open" | "closed", testMailer = mailer()) {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", { loginThrottle: fakeLoginThrottle(), ...prisma });
   app.decorate("authenticate", async () => {});
   await app.register(makeAuthRoutes(googleStub, testMailer as any, mode), { prefix: "/api/auth" });
   return { app, testMailer };
@@ -145,5 +163,41 @@ test("resend verification has a uniform 204 response and rotates the active toke
     assert.equal(response.statusCode, 204);
     assert.equal(testMailer.sent.length, 1);
     assert.deepEqual(deleteMany.calls[0][0].where, { userId: user.id, usedAt: null });
+  });
+});
+
+// Audit de décembre 2026, SEC-07 : l'inscription ne révèle plus qu'une
+// adresse possède déjà un compte.
+test("open registration answers the same for an existing address and warns its owner by email", async () => {
+  const existingUser = { id: "user-existing", email: "new@example.test", name: "Déjà Client", passwordHash: "hash", emailVerified: true, status: "ACTIVE" };
+  const create = mockFn(async () => { throw new Error("user must not be created twice"); });
+  const { app, testMailer } = await buildApp({
+    user: { findUnique: mockFn(async () => existingUser), create },
+  }, "open");
+
+  await withApp(app, async () => {
+    const response = await app.inject({ method: "POST", url: "/api/auth/register", payload: registrationPayload });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(JSON.parse(response.body), { verificationRequired: true });
+    assert.equal(create.calls.length, 0);
+    assert.equal(response.headers["set-cookie"], undefined);
+    assert.equal(testMailer.sent.length, 1);
+    assert.equal(testMailer.sent[0].to, "new@example.test");
+    assert.match(testMailer.sent[0].subject, /déjà un compte/);
+    assert.doesNotMatch(testMailer.sent[0].text, /verify_token/);
+  });
+});
+
+test("registration and login refuse oversized passwords before hashing", async () => {
+  const findUnique = mockFn(async () => { throw new Error("database must not be queried"); });
+  const { app } = await buildApp({ user: { findUnique } }, "open");
+
+  await withApp(app, async () => {
+    const huge = "x".repeat(201);
+    const register = await app.inject({ method: "POST", url: "/api/auth/register", payload: { ...registrationPayload, password: huge } });
+    assert.equal(register.statusCode, 400);
+    const login = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: "new@example.test", password: huge } });
+    assert.equal(login.statusCode, 400);
+    assert.equal(findUnique.calls.length, 0);
   });
 });

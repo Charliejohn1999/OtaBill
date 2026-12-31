@@ -78,10 +78,10 @@ export function Switch({ checked, onChange, id }) {
   );
 }
 
-export const InputField = ({ label, value, onChange, placeholder, type = "text" }) => (
+export const InputField = ({ label, value, onChange, placeholder, type = "text", maxLength }) => (
   <label className="flex flex-col gap-1.5">
     <span className="text-[13px] font-medium" style={{ color: "var(--text)" }}>{label}</span>
-    <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder}
+    <input type={type} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} maxLength={maxLength}
       className="px-3 py-2.5 rounded-xl text-sm outline-none" style={{ background: "var(--surface2)", border: "1px solid var(--border)", color: "var(--text)" }} />
   </label>
 );

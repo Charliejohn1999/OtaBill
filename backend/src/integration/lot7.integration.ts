@@ -45,7 +45,7 @@ before(async () => {
   });
   const facture = await prisma.facture.create({
     data: {
-      userId, clientId, number: `F-L7-${runId.slice(0, 8)}`, status: "DRAFT", amountCts: 15000,
+      userId, clientId, status: "DRAFT", amountCts: 15000,
       lines: { create: [{ label: "Initial invoice", quantityMilli: 1000, unitPriceCts: 15000 }] },
     },
   });

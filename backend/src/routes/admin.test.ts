@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { usageCounterFake } from "../testing/usageCounterFake.js";
 import bcrypt from "bcryptjs";
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
-import { adminRoutes } from "./admin.js";
+import { adminRoutes, makeAdminRoutes } from "./admin.js";
 import { authRoutes } from "./auth.js";
 
 type MockFn<T = unknown> = ((...args: any[]) => Promise<T>) & { calls: any[][] };
@@ -26,19 +27,50 @@ async function withApp(app: FastifyInstance, run: (app: FastifyInstance) => Prom
   }
 }
 
-async function buildAdminApp(prisma: any, userId = "admin-1") {
+// Par défaut : second facteur configuré et validé sur la session, pour que
+// les tests du reste de l'administration portent sur leur sujet. Les routes
+// du second facteur lui-même sont rejouées sur la vraie base
+// (integration/audit2026Lot4Admin.integration.ts).
+const secondFactorDone = () => ({
+  adminSecondFactor: { findUnique: async () => ({ enabledAt: new Date(Date.now() - 60_000), recoveryHashes: [] }) },
+  session: { findUnique: async ({ where }: any) => ({ userId: where.id === "session-other" ? "someone-else" : "admin-1", adminVerifiedAt: new Date() }) },
+});
+
+async function buildAdminApp(prisma: any, userId = "admin-1", options: { sessionId?: string; mailer?: any } = {}) {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  const fake: any = { usageCounter: usageCounterFake(), ...secondFactorDone(), ...prisma };
+  // Faux de transaction : la fonction reçoit le même client (l'atomicité
+  // réelle est vérifiée en intégration).
+  fake.$transaction = async (run: any) => run(fake);
+  app.decorate("prisma", fake);
   app.addHook("onRequest", async (request) => {
-    (request as any).user = { userId };
+    (request as any).user = { userId, sessionId: options.sessionId ?? "session-1" };
   });
-  await app.register(adminRoutes, { prefix: "/api/admin" });
+  await app.register(options.mailer ? makeAdminRoutes(options.mailer) : adminRoutes, { prefix: "/api/admin" });
   return app;
+}
+
+// Table LoginThrottle en mémoire (frein par adresse e-mail sur la connexion).
+function fakeLoginThrottle() {
+  const rows = new Map<string, any>();
+  return {
+    rows,
+    findUnique: async ({ where }: any) => rows.get(where.emailHash) ?? null,
+    upsert: async ({ where, create, update }: any) => {
+      const row = { ...(rows.get(where.emailHash) ?? create), ...update, updatedAt: new Date() };
+      rows.set(where.emailHash, row);
+      return row;
+    },
+    deleteMany: async ({ where }: any) => {
+      if (where?.emailHash) rows.delete(where.emailHash);
+      return { count: 0 };
+    },
+  };
 }
 
 async function buildAuthApp(prisma: any) {
   const app = Fastify({ logger: false });
-  app.decorate("prisma", prisma);
+  app.decorate("prisma", { loginThrottle: fakeLoginThrottle(), ...prisma });
   app.decorate("authenticate", async function () {});
   await app.register(authRoutes, { prefix: "/api/auth" });
   return app;
@@ -278,5 +310,90 @@ test("a suspended user can no longer log in", async () => {
     });
     assert.equal(response.statusCode, 403);
     assert.equal(update.calls.length, 0);
+  });
+});
+
+// --- Audit de décembre 2026, SEC-09 : second facteur de l'administration.
+
+test("SEC-09 without a second factor on this session no admin data is read or changed", async () => {
+  const findUnique = mockFn(async () => adminUser);
+  const untouched = mockFn(async () => { throw new Error("must not be reached"); });
+  const cases: Array<[string, Record<string, unknown>, string | undefined]> = [
+    // Jamais configuré.
+    ["ADMIN_SECOND_FACTOR_SETUP", { adminSecondFactor: { findUnique: async () => null } }, undefined],
+    // Configuration commencée, premier code jamais validé.
+    ["ADMIN_SECOND_FACTOR_SETUP", { adminSecondFactor: { findUnique: async () => ({ enabledAt: null, recoveryHashes: [] }) } }, undefined],
+    // Configuré, mais cette session n'a rien validé.
+    ["ADMIN_SECOND_FACTOR_REQUIRED", { session: { findUnique: async () => ({ userId: "admin-1", adminVerifiedAt: null }) } }, undefined],
+    // Validé il y a plus de douze heures.
+    ["ADMIN_SECOND_FACTOR_REQUIRED", { session: { findUnique: async () => ({ userId: "admin-1", adminVerifiedAt: new Date(Date.now() - 13 * 60 * 60 * 1000) }) } }, undefined],
+    // Validé avant la configuration actuelle (second facteur refait depuis).
+    ["ADMIN_SECOND_FACTOR_REQUIRED", {
+      adminSecondFactor: { findUnique: async () => ({ enabledAt: new Date(), recoveryHashes: [] }) },
+      session: { findUnique: async () => ({ userId: "admin-1", adminVerifiedAt: new Date(Date.now() - 60_000) }) },
+    }, undefined],
+    // La session validée appartient à quelqu'un d'autre.
+    ["ADMIN_SECOND_FACTOR_REQUIRED", {}, "session-other"],
+  ];
+  for (const [code, overrides, sessionId] of cases) {
+    const app = await buildAdminApp({
+      user: { findUnique, count: untouched, findMany: untouched, update: untouched },
+      client: { count: untouched }, adminAuditLog: { create: untouched, count: untouched, findMany: untouched },
+      ...overrides,
+    }, "admin-1", { sessionId });
+    await withApp(app, async () => {
+      for (const [method, url, payload] of [
+        ["GET", "/api/admin/stats"], ["GET", "/api/admin/users"], ["GET", "/api/admin/users/user-2"], ["GET", "/api/admin/audit-log"],
+        ["PATCH", "/api/admin/users/user-2/status", { status: "SUSPENDED" }], ["DELETE", "/api/admin/second-factor", { password: "x" }],
+      ] as const) {
+        const response = await app.inject({ method, url, payload: payload as any });
+        assert.equal(response.statusCode, 403, `${code} ${method} ${url}`);
+        assert.equal(response.json().code, code, `${method} ${url}`);
+      }
+    });
+  }
+  assert.equal(untouched.calls.length, 0);
+});
+
+test("SEC-09 the admin is told by e-mail when the second factor is removed, and reading a user leaves a log line", async () => {
+  const passwordHash = await bcrypt.hash("Bon-mot-de-passe-1", 4);
+  const sent: any[] = [];
+  const auditCreate = mockFn(async () => ({ id: "log" }));
+  const removed = mockFn(async () => ({ count: 1 }));
+  const app = await buildAdminApp({
+    user: {
+      findUnique: mockFn(async (args: any) => (args.select?.passwordHash
+        ? { email: "chef@otabill.test", passwordHash }
+        : args.where.id === "admin-1" ? adminUser : {
+          id: "user-2", email: "client@example.com", name: "Client", initials: "CL", company: null, role: "USER", status: "ACTIVE",
+          createdAt: new Date(), updatedAt: new Date(), lastLoginAt: null, _count: { clients: 0, devis: 0, factures: 0, aiDrafts: 0 },
+        })),
+    },
+    devis: { findFirst: async () => null }, facture: { findFirst: async () => null },
+    adminAuditLog: { create: auditCreate },
+    adminSecondFactor: { findUnique: async () => ({ enabledAt: new Date(Date.now() - 60_000), recoveryHashes: [] }), deleteMany: removed },
+    session: { findUnique: async () => ({ userId: "admin-1", adminVerifiedAt: new Date() }), updateMany: async () => ({ count: 1 }) },
+  }, "admin-1", { mailer: { send: async (mail: any) => { sent.push(mail); return { id: null }; } } });
+
+  await withApp(app, async () => {
+    const view = await app.inject({ method: "GET", url: "/api/admin/users/user-2", headers: { "user-agent": "Navigateur de test" } });
+    assert.equal(view.statusCode, 200);
+    assert.equal(auditCreate.calls[0][0].data.action, "user.view");
+    assert.equal(auditCreate.calls[0][0].data.targetId, "user-2");
+    assert.equal(auditCreate.calls[0][0].data.metadata.userAgent, "Navigateur de test");
+
+    const wrong = await app.inject({ method: "DELETE", url: "/api/admin/second-factor", payload: { password: "mauvais" } });
+    assert.equal(wrong.statusCode, 403);
+    assert.equal(removed.calls.length, 0);
+    assert.equal(sent.length, 0);
+
+    const done = await app.inject({ method: "DELETE", url: "/api/admin/second-factor", payload: { password: "Bon-mot-de-passe-1" } });
+    assert.equal(done.statusCode, 200);
+    assert.equal(removed.calls.length, 1);
+    assert.equal(auditCreate.calls.at(-1)![0].data.action, "second_factor.removed");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, "chef@otabill.test");
+    assert.equal(sent[0].subject, "Double authentification de l'administration retirée");
+    assert.match(sent[0].text, /Ce n'est pas vous : quelqu'un connaît votre mot de passe/);
   });
 });

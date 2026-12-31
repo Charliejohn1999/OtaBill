@@ -3,7 +3,7 @@ import { X, Download, Send, CheckCircle2, XCircle, FileOutput, Mail, Trash2 } fr
 import { Btn } from "./primitives";
 import { PaymentModal } from "../modals/PaymentModal";
 
-export function BulkActionBar({ kind, count, selected, rows, clients, onAction, onClear }) {
+export function BulkActionBar({ kind, count, onAction, onClear }) {
   const [paying, setPaying] = useState(false);
   const isDevis = kind === "devis";
 

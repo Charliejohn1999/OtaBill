@@ -5,8 +5,9 @@ import type { FastifyInstance } from "fastify";
 import { makeDevisRoutes } from "./devis.js";
 import { makeFactureRoutes } from "./factures.js";
 import type { Mail, Mailer, MailResult } from "../services/mailer.js";
-import { MailerError } from "../services/mailer.js";
+import { MAIL_FAILURE_MESSAGES, MailerError } from "../services/mailer.js";
 import { config } from "../config.js";
+import { usageCounterFake } from "../testing/usageCounterFake.js";
 
 const COMMERCIAL_ADDR = config.commercialEmailAddress;
 
@@ -117,7 +118,7 @@ function withOutboxDefaults(prisma: any) {
     },
   };
 
-  const wrapped: any = { ...prisma, emailMessage, publicDocumentAccess };
+  const wrapped: any = { usageCounter: usageCounterFake(), ...prisma, emailMessage, publicDocumentAccess };
   wrapped.$transaction = async (input: any) => {
     if (typeof input === "function") return input(wrapped);
     if (prisma.$transaction) return prisma.$transaction(input);
@@ -130,7 +131,7 @@ const EMITTER = { id: "user-a", name: "Alex", company: "Studio", email: "alex@st
 
 // --- Devis ---
 
-async function buildDevisApp(prisma: any, mailer: Mailer) {
+async function buildDevisApp(prisma: any, mailer: Mailer, renderPdf: (...args: any[]) => Promise<Buffer> = async () => FAKE_PDF) {
   // Défauts pour le flux de partage public (token/artefact) ; surchargeables.
   let statusOverride: string | null = null;
   let versionOverride: number | null = null;
@@ -159,7 +160,7 @@ async function buildDevisApp(prisma: any, mailer: Mailer) {
   app.addHook("onRequest", async (request) => {
     (request as any).user = { userId: "user-a" };
   });
-  await app.register(makeDevisRoutes(mailer, async () => FAKE_PDF), { prefix: "/api/devis" });
+  await app.register(makeDevisRoutes(mailer, renderPdf), { prefix: "/api/devis" });
   return app;
 }
 
@@ -216,7 +217,7 @@ test("sending a draft devis emails the client with the PDF, records it and moves
     // Reply-To = email du compte (aucune adresse de réponse personnalisée).
     assert.equal(mailer.sent[0].from, `Studio <${COMMERCIAL_ADDR}>`);
     assert.equal(mailer.sent[0].replyTo, "alex@studio.test");
-    assert.equal(mailer.sent[0].attachments?.[0].filename, "D-2026-0001.pdf");
+    assert.equal(mailer.sent[0].attachments?.[0].filename, "Devis D-2026-0001.pdf");
     assert.equal(mailer.sent[0].attachments?.[0].content.toString(), FAKE_PDF.toString());
 
     // L'intention est d'abord persistée dans l'outbox avant tout appel réseau.
@@ -245,7 +246,7 @@ test("a custom recipient, subject, message and cc-self are honored", async () =>
       method: "POST",
       url: "/api/devis/dev-1/send",
       headers: SEND_HEADERS,
-      payload: { to: "autre@client.test", subject: "Votre devis", message: "Bonjour,\n\nCi-joint.", ccSelf: true },
+      payload: { to: "autre@client.test", subject: "Votre devis", message: "Bonjour,\n\nCi-joint.", ccSelf: true, confirmRecipient: true },
     });
 
     assert.equal(response.statusCode, 200);
@@ -255,6 +256,74 @@ test("a custom recipient, subject, message and cc-self are honored", async () =>
     assert.equal(emailCreate.calls[0][0].data.toEmail, "autre@client.test");
     assert.equal(emailCreate.calls[0][0].data.cc, "alex@studio.test");
   });
+});
+
+// Audit de décembre 2026, SEC-03.
+test("SEC-03 another address than the client's is refused until the user confirms it, and nothing is rendered or sent", async () => {
+  const mailer = fakeMailer(() => ({ id: "p1" }));
+  const emailCreate = emailRecordMock();
+  const renderPdf = mockFn(async () => FAKE_PDF);
+  const prisma = {
+    devis: { findFirst: mockFn(async () => draftDevis()), update: mockFn(async () => draftDevis({ status: "SENT" })) },
+    user: { findUnique: mockFn(async () => EMITTER) },
+    emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
+  };
+  const app = await buildDevisApp(prisma, mailer, renderPdf);
+
+  await withApp(app, async () => {
+    const refused = await app.inject({
+      method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS,
+      payload: { to: "inconnu@ailleurs.test" },
+    });
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().code, "RECIPIENT_NOT_CONFIRMED");
+    assert.match(refused.json().error, /inconnu@ailleurs\.test n'est pas celle de la fiche du client/);
+    assert.equal(mailer.sent.length, 0);
+    assert.equal(emailCreate.calls.length, 0);
+    assert.equal(renderPdf.calls.length, 0, "no PDF is rendered for a refused send");
+
+    // La même adresse que la fiche, à la casse près, ne demande rien.
+    const same = await app.inject({
+      method: "POST", url: "/api/devis/dev-1/send", headers: SEND_HEADERS,
+      payload: { to: draftDevis().client.email.toUpperCase() },
+    });
+    assert.equal(same.statusCode, 200);
+    assert.equal(mailer.sent.length, 1);
+  });
+});
+
+test("SEC-03 the daily e-mail limit of the account refuses the next send with a sentence that says when it resumes", async () => {
+  const mailer = fakeMailer(() => ({ id: "p1" }));
+  const emailCreate = emailRecordMock();
+  const usageCounter = usageCounterFake();
+  const prisma = {
+    usageCounter,
+    devis: { findFirst: mockFn(async () => draftDevis()), update: mockFn(async () => draftDevis({ status: "SENT" })) },
+    user: { findUnique: mockFn(async () => EMITTER) },
+    emailMessage: { create: emailCreate },
+    documentEvent: { create: async () => ({}) },
+  };
+  const app = await buildDevisApp(prisma, mailer);
+  const original = config.emailDailyLimit;
+  config.emailDailyLimit = 2;
+  try {
+    await withApp(app, async () => {
+      for (const key of ["intent-quota-0000000001", "intent-quota-0000000002"]) {
+        const sent = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: { "idempotency-key": key }, payload: {} });
+        assert.equal(sent.statusCode, 200);
+      }
+      const refused = await app.inject({ method: "POST", url: "/api/devis/dev-1/send", headers: { "idempotency-key": "intent-quota-0000000003" }, payload: {} });
+      assert.equal(refused.statusCode, 429);
+      assert.equal(refused.json().code, "EMAIL_DAILY_LIMIT");
+      assert.match(refused.json().error, /limite de 2 e-mails par jour/);
+      assert.equal(mailer.sent.length, 2);
+      assert.equal(usageCounter.total("email"), 2);
+      assert.ok([...usageCounter.rows.values()][0].alertedAt, "the first refusal raises the alert once");
+    });
+  } finally {
+    config.emailDailyLimit = original;
+  }
 });
 
 test("a custom sender name and reply-to are used in the commercial identity", async () => {
@@ -299,8 +368,10 @@ test("a devis without a client email and no recipient is rejected before sending
 });
 
 test("a provider failure is recorded as failed, returned as 200 with a failed email, and the status is not changed", async () => {
+  // Réponse réelle de Resend quand le domaine d'expédition n'est pas vérifié.
+  const raw = 'Resend a répondu 403 : {"statusCode":403,"name":"validation_error","message":"You can only send testing emails to your own email address (owner@example.test)."}';
   const mailer = fakeMailer(() => {
-    throw new MailerError("Resend a répondu 403 : domaine non vérifié");
+    throw new MailerError(raw, "failed", "configuration");
   });
   const emailCreate = emailRecordMock();
   const artifactUpsert = mockFn(async () => ({}));
@@ -322,7 +393,10 @@ test("a provider failure is recorded as failed, returned as 200 with a failed em
     assert.equal(response.statusCode, 200);
     const body = JSON.parse(response.body);
     assert.equal(body.email.status, "failed");
-    assert.match(body.email.error, /domaine non vérifié/);
+    // MAIL-04 : une phrase stable, en français ; jamais la réponse brute du
+    // fournisseur, qui reste en base pour le support.
+    assert.equal(body.email.error, MAIL_FAILURE_MESSAGES.configuration);
+    assert.doesNotMatch(response.body, /Resend|403|testing emails|owner@example\.test|errorDetail/);
     // L'intention a été mise en file avant de devenir « failed » ; le statut
     // métier du devis reste inchangé.
     assert.equal(emailCreate.calls[0][0].data.status, "queued");
@@ -394,7 +468,8 @@ const factureLines = [
 function facture(overrides: Record<string, unknown> = {}) {
   return {
     id: "fact-1",
-    number: "F-2026-0001",
+    // Un brouillon n'a pas de numéro : il est attribué à l'émission.
+    number: null,
     kind: "INVOICE",
     status: "DRAFT",
     amountCts: 35000,
@@ -491,6 +566,8 @@ test("a non-conforming facture is refused with 422 and never emailed", async () 
     documentSettings: { findUnique: mockFn(async () => null) },
     emailMessage: { create: emailCreate },
     documentEvent: { create: async () => ({}) },
+    // Compteur de numéros vide : l'émission prévoit le premier numéro.
+    $queryRaw: async () => [],
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
   };
   const app = await buildFactureApp(prisma, mailer);

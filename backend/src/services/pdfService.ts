@@ -3,16 +3,23 @@ import type { PrismaClient } from "@prisma/client";
 import type { IssuanceSource } from "../domain/issuance.js";
 import { createHash } from "node:crypto";
 import { config } from "../config.js";
-import { fromCents, fromMilli } from "../domain/money.js";
-import { documentIdLabelFor, documentVatMention, packFor } from "../countries/index.js";
+import { fromCents, fromMilli, lineTotalCents } from "../domain/money.js";
+import { documentPdfFilename } from "../domain/documentFile.js";
+import { countryName, documentIdLabelFor, documentLegalMention, documentVatMention, packFor, paymentLabelsFor } from "../countries/index.js";
 import type { CountryPack, PaymentSectionSpec } from "../countries/types.js";
 import { toCents, toMilli } from "../domain/money.js";
 import { assignVatRates, computeVatTotals, type VatLine } from "../domain/vat.js";
 import { unitLabel } from "../domain/units.js";
-import { parseValidityMode, resolveValidity } from "../domain/validity.js";
+import { businessDay, parseDateOnly } from "../domain/calendar.js";
+import { DEFAULT_VALIDITY_MODE, parseValidityMode, quoteValidityDay, resolveValidity, type QuoteValidityInput } from "../domain/validity.js";
 import { normalizeDocumentCurrency, type DocumentCurrency } from "../domain/currency.js";
 import { safeLogoDataUri } from "../domain/pdfAssets.js";
 import { PdfPreviewCache } from "./pdfPreviewCache.js";
+import { DRAFT_NUMBER_LABEL } from "../utils/documentNumbers.js";
+
+// Numéro factice qui alimente la QR-facture d'un aperçu ou d'un brouillon,
+// tant que la facture n'a pas reçu son numéro.
+const PREVIEW_INVOICE_NUMBER = "F-0000-0000";
 
 export type DocType = "devis" | "facture";
 
@@ -26,6 +33,26 @@ export class PdfServiceError extends Error {
   constructor(message: string, public readonly status?: number, options?: ErrorOptions) {
     super(message, options);
   }
+}
+
+// Le service PDF fonctionne mais refuse une donnée du document (422,
+// `payment_section_rejected`) : réessayer ne sert à rien, il faut corriger
+// la fiche du client ou les réglages. À ne pas présenter comme une panne.
+export class PdfDataRejectedError extends PdfServiceError {
+  constructor(public readonly detail: string) {
+    super(`Service PDF : données refusées (${detail})`, 422);
+  }
+}
+
+export const PDF_DATA_REJECTED_MESSAGE =
+  "La QR-facture refuse une donnée de ce document (nom, adresse ou compte bancaire). Vérifie la fiche du client et tes réglages : réessayer sans corriger ne changera rien.";
+
+// Réponse HTTP d'un échec de rendu : donnée refusée (422, à corriger) ou
+// service indisponible (502, à réessayer), jamais l'un pour l'autre.
+export function pdfFailureResponse(error: PdfServiceError, outageMessage: string) {
+  return error instanceof PdfDataRejectedError
+    ? { statusCode: 422, body: { error: PDF_DATA_REJECTED_MESSAGE, code: "PDF_DATA_REJECTED" } }
+    : { statusCode: 502, body: { error: outageMessage } };
 }
 
 export type GeneratedPdf = {
@@ -149,22 +176,34 @@ function normalizePdfTheme(_theme?: string | null) {
 // Lignes d'aperçu : déjà en unités, simple assainissement numérique.
 // L'unité est envoyée au PDF sous son LIBELLÉ (le microservice n'affiche que
 // du texte) ; le code métier reste la source de vérité côté app/DB.
+//
+// `amount` : montant de la ligne, calculé ici en entiers avec l'arrondi
+// commercial du domaine (`lineTotalCents`). Le PDF l'imprime tel quel au lieu
+// de refaire la multiplication en nombres à virgule : la colonne « Montant »
+// et le total ne peuvent plus différer d'un centime (audit de décembre 2026,
+// PDF-03). L'aperçu passe par les mêmes entiers que l'enregistrement.
 export function serializePreviewLines(lines: PreviewLine[]) {
-  return lines.map((l) => ({
-    label: l.label,
-    description: l.description ?? null,
-    quantity: Number(l.quantity) || 0,
-    unitPrice: Number(l.unitPrice) || 0,
-    unit: unitLabel(l.unit),
-  }));
+  return lines.map((l) => {
+    const quantity = Number(l.quantity) || 0;
+    const unitPrice = Number(l.unitPrice) || 0;
+    return {
+      label: l.label,
+      description: l.description ?? null,
+      quantity,
+      unitPrice,
+      amount: fromCents(lineTotalCents(toMilli(quantity), toCents(unitPrice))),
+      unit: unitLabel(l.unit),
+    };
+  });
 }
 
-function serializeLines(lines: RawLine[]) {
+export function serializeLines(lines: RawLine[]) {
   return lines.map((l) => ({
     label: l.label,
     description: l.description ?? null,
     quantity: fromMilli(l.quantityMilli),
     unitPrice: fromCents(l.unitPriceCts),
+    amount: fromCents(lineTotalCents(l.quantityMilli, l.unitPriceCts)),
     unit: unitLabel(l.unit),
   }));
 }
@@ -221,6 +260,15 @@ export async function renderPayload(payload: Record<string, unknown>): Promise<B
         method: "POST", headers: { "content-type": "application/json" },
         body, signal: controller.signal, redirect: "error",
       });
+      if (response.status === 422) {
+        // 422 « payment_section_rejected » : la norme QR refuse une donnée.
+        // Tout autre 422 est une erreur de contrat entre les deux services.
+        const rejection = await response.json().catch(() => null) as { error?: unknown; detail?: unknown } | null;
+        if (rejection?.error === "payment_section_rejected") {
+          throw new PdfDataRejectedError(String(rejection.detail ?? "").slice(0, 300));
+        }
+        throw new PdfServiceError("Service PDF a renvoyé 422", 422);
+      }
       if (!response.ok) {
         await response.body?.cancel().catch(() => {});
         throw new PdfServiceError(`Service PDF a renvoyé ${response.status}`, response.status);
@@ -281,6 +329,10 @@ export function buildPayload(args: {
   style?: Record<string, any> | null;
   mentions?: Record<string, any> | null;
 }) {
+  const emitterCountry = (args.emitter as any)?.countryCode ?? "CH";
+  // Mention du pays et du régime de l'émetteur ; jamais de mention
+  // d'exonération sous une TVA facturée (voir countries/index.ts).
+  const vatMention = documentVatMention(args.vat, args.settings.vatMention);
   return {
     contractVersion: PDF_CONTRACT_VERSION,
     docType: args.docType,
@@ -292,7 +344,9 @@ export function buildPayload(args: {
     footer: args.footer ?? null,
     bank: args.bank ?? null,
     style: args.style ?? null,
-    mentions: args.mentions ?? null,
+    // Mentions de bas de page : celle du document (saisie dans l'éditeur,
+    // motif d'un avoir), puis les conditions générales et la médiation.
+    mentions: { ...(args.mentions ?? {}), legal: documentLegalMention(args.document.legal, vatMention) },
     document: args.document,
     client: {
       name: args.client.name ?? "",
@@ -302,7 +356,8 @@ export function buildPayload(args: {
       address: args.client.address ?? null,
       postalCode: args.client.postalCode ?? null,
       city: args.client.city ?? null,
-      country: args.client.country ?? null,
+      // La fiche enregistre un code (« BE ») : le document imprime le nom.
+      country: countryName(args.client.country) || null,
       siret: args.client.siret ?? null,
       vatNumber: args.client.vatNumber ?? null,
       // Libellé de l'identifiant selon le pays du client (« N° IDE », « N° SIRET »).
@@ -310,12 +365,12 @@ export function buildPayload(args: {
     },
     emitter: {
       ...Object.fromEntries(Object.keys(userSelect).map((key) => [key, args.emitter?.[key as keyof NonNullable<Emitter>]])),
-      idLabel: packFor((args.emitter as any)?.countryCode ?? "CH").documentIdLabel,
+      // Comme pour le client : le document imprime le nom du pays, pas son code.
+      country: countryName((args.emitter as any)?.country) || null,
+      idLabel: packFor(emitterCountry).documentIdLabel,
     },
     settings: {
-      // Mention du pays et du régime de l'émetteur ; jamais de mention
-      // d'exonération sous une TVA facturée (voir countries/index.ts).
-      vatMention: documentVatMention(args.vat, args.settings.vatMention),
+      vatMention,
       showVatMention: args.settings.showVatMention,
       approvalMention: args.settings.approvalMention,
       showApprovalMention: args.settings.showApprovalMention,
@@ -327,6 +382,9 @@ export function buildPayload(args: {
       showSiret: args.settings.showSiret ?? true,
       showVatNumber: args.settings.showVatNumber ?? true,
       paymentTerms: args.paymentTerms ?? null,
+      // Libellés du bloc « Conditions de paiement » : ceux du pays de
+      // l'émetteur, jamais un texte figé dans le service PDF.
+      paymentLabels: paymentLabelsFor(emitterCountry),
     },
   };
 }
@@ -363,6 +421,23 @@ function buildDocExtras(docType: DocType, s: Record<string, any>, emitter: any) 
   return { logo, footer, bank, style, mentions };
 }
 
+// Jour ISO d'une date de document. Le PDF reçoit toutes ses dates dans cette
+// écriture et les imprime donc dans un seul format, quel que soit le chemin
+// qui a écrit la date en base (audit de décembre 2026, MET-11). Un texte que
+// l'on ne sait pas lire est transmis tel quel, comme avant.
+function documentDay(date: string | null | undefined, fallback?: Date | null): string | null {
+  return parseDateOnly(date) ?? (date?.trim() ? date : fallback ? businessDay(fallback) : null);
+}
+
+// Validité imprimée sur un devis : le jour calculé par validity.ts, le même
+// que la page publique et les listes. « À réception » reste un libellé.
+function pdfValidity(quote: QuoteValidityInput) {
+  if (parseValidityMode(quote.validityMode) === "RECEPTION") return { validityDays: 0, validityMonths: null, validityDate: null };
+  const day = quoteValidityDay(quote);
+  if (day) return { validityDays: null, validityMonths: null, validityDate: day };
+  return resolveValidity(parseValidityMode(quote.validityMode), quote.validityDate ?? null);
+}
+
 /**
  * Récupère un devis/facture enregistré, le sérialise au format attendu par le
  * microservice Python (build_context) et renvoie les octets du PDF WeasyPrint.
@@ -379,7 +454,7 @@ export async function generateDocumentPdf(
   let document: Record<string, unknown>;
   let client: ClientInput;
   let docPdfSettings: Record<string, any> = {};
-  let loadedFacture: { number: string; kind: string; amountCts: number; client: any } | null = null;
+  let loadedFacture: { number: string | null; kind: string; amountCts: number; client: any } | null = null;
   let documentCurrency: DocumentCurrency;
   let rawVatLines: VatLine[] = [];
 
@@ -392,10 +467,10 @@ export async function generateDocumentPdf(
     client = devis.client;
     documentCurrency = resolveDocumentCurrency(devis.currency, (user as any)?.defaultCurrency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (devis.pdfSettings as Record<string, any>) ?? {};
-    const validity = resolveValidity(parseValidityMode(devis.validityMode), devis.validityDate);
+    const validity = pdfValidity(devis);
     document = {
       number: devis.number,
-      date: devis.date,
+      date: documentDay(devis.date, devis.issueDate ?? devis.createdAt),
       amount: fromCents(devis.amountCts),
       payment: devis.payment,
       legal: devis.legal,
@@ -419,16 +494,20 @@ export async function generateDocumentPdf(
     documentCurrency = resolveDocumentCurrency(facture.currency, (user as any)?.defaultCurrency, packFor((user as any)?.countryCode ?? "CH").currency);
     docPdfSettings = (facture.pdfSettings as Record<string, any>) ?? {};
     document = {
-      number: facture.number,
+      // Un brouillon n'a pas encore de numéro (attribué à l'émission) : son
+      // PDF de travail le dit à cet endroit.
+      number: facture.number ?? DRAFT_NUMBER_LABEL,
       kind: facture.kind,
-      date: facture.date,
+      date: documentDay(facture.date, facture.issueDate ?? facture.createdAt),
       amount: fromCents(facture.amountCts),
       payment: facture.payment,
       legal: facture.legal,
       subtitle: facture.subtitle,
       showSubtitle: facture.showSubtitle,
       due: facture.due,
-      dueDate: facture.dueDate ? facture.dueDate.toISOString() : null,
+      // « À réception » s'imprime en toutes lettres : sa date technique
+      // (le jour de la facture) ne sert qu'au suivi des retards.
+      dueDate: facture.dueDate && facture.dueMode !== "RECEPTION" ? businessDay(new Date(facture.dueDate)) : null,
       sourceQuote: facture.devis?.number ?? null,
       lines: serializeLines(facture.lines),
     };
@@ -441,7 +520,7 @@ export async function generateDocumentPdf(
     ? packFor((user as any).countryCode ?? "CH").paymentSection({
         emitter: user as any,
         client: loadedFacture.client,
-        document: { number: loadedFacture.number, amountCts: loadedFacture.amountCts, currency: documentCurrency },
+        document: { number: loadedFacture.number || PREVIEW_INVOICE_NUMBER, amountCts: loadedFacture.amountCts, currency: documentCurrency },
       })
     : null;
 
@@ -471,7 +550,14 @@ export async function generateDocumentPdf(
   });
 
   const buffer = await renderPayload(payload);
-  return { buffer, filename: `${document.number ?? docType}.pdf` };
+  // Le numéro réel : le PDF de travail d'une facture en brouillon imprime
+  // « Brouillon » à sa place, le fichier s'appelle « Facture brouillon.pdf ».
+  const filename = documentPdfFilename({
+    docType,
+    kind: loadedFacture?.kind,
+    number: loadedFacture ? loadedFacture.number : (document.number as string | null),
+  });
+  return { buffer, filename };
 }
 
 /**
@@ -489,8 +575,8 @@ export async function generateDocumentPdfPreview(
   const documentCurrency = resolveDocumentCurrency(input.currency, (user as any)?.defaultCurrency, previewPack.currency);
 
   const document: Record<string, unknown> = {
-    number: input.number ?? "",
-    date: input.date ?? null,
+    number: input.number?.trim() || (docType === "facture" ? DRAFT_NUMBER_LABEL : ""),
+    date: documentDay(input.date, new Date()),
     amount: input.amount ?? 0,
     payment: input.payment ?? null,
     legal: input.legal ?? null,
@@ -501,10 +587,10 @@ export async function generateDocumentPdfPreview(
   };
   if (docType === "facture") {
     document.due = input.due ?? null;
-    document.dueDate = input.dueDate ?? null;
+    document.dueDate = parseDateOnly(input.dueDate) ?? input.dueDate ?? null;
     document.sourceQuote = input.sourceQuote ?? null;
   } else {
-    const validity = resolveValidity(parseValidityMode(input.validityMode), input.validityDate);
+    const validity = pdfValidity({ date: input.date, validityMode: input.validityMode ?? DEFAULT_VALIDITY_MODE, validityDate: input.validityDate });
     document.validityDays = validity.validityDays;
     document.validityMonths = validity.validityMonths;
     document.validityDate = validity.validityDate;
@@ -530,7 +616,7 @@ export async function generateDocumentPdfPreview(
     ? packFor((user as any).countryCode ?? "CH").paymentSection({
         emitter: user as any,
         client: (input.client as any) ?? null,
-        document: { number: input.number || "F-0000-0000", amountCts: previewAmountCts, currency: documentCurrency },
+        document: { number: input.number || PREVIEW_INVOICE_NUMBER, amountCts: previewAmountCts, currency: documentCurrency },
       })
     : null;
 
@@ -574,10 +660,11 @@ export async function generateDocumentPdfPreview(
     .update(JSON.stringify(payload))
     .digest("hex");
   const cached = previewCache.get(cacheKey);
-  if (cached) return { buffer: cached, filename: `${input.number || docType}.pdf` };
+  const filename = documentPdfFilename({ docType, number: input.number });
+  if (cached) return { buffer: cached, filename };
 
   const buffer = await renderPayload(payload);
   previewCache.set(cacheKey, buffer);
-  return { buffer, filename: `${input.number || docType}.pdf` };
+  return { buffer, filename };
 }
 

@@ -28,7 +28,7 @@ before(async () => {
   });
   devisId = devis.id;
   const facture = await prisma.facture.create({
-    data: { userId, clientId, number: `F-L10-${runId.slice(0, 8)}`, amountCts: 10000, currency: "CHF" },
+    data: { userId, clientId, amountCts: 10000, currency: "CHF" },
   });
   factureId = facture.id;
 });

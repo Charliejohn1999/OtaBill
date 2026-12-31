@@ -28,11 +28,67 @@ export interface Mailer {
   send(mail: Mail): Promise<MailResult>;
 }
 
+// Motif d'un envoi en échec, tel qu'il est montré à l'utilisateur (audit de
+// décembre 2026, MAIL-04). Le message brut du fournisseur (« Resend a répondu
+// 403 : {"statusCode":403,…} ») reste dans `MailerError.message`, pour le
+// support ; l'écran n'affiche que ces phrases, stables et en français.
+export type MailFailureCode =
+  | "recipient_rejected"
+  | "configuration"
+  | "rate_limited"
+  | "provider_unavailable"
+  | "provider_rejected"
+  | "unconfirmed";
+
+export const MAIL_FAILURE_MESSAGES: Record<MailFailureCode, string> = {
+  recipient_rejected: "L'e-mail n'est pas parti : l'adresse du destinataire a été refusée. Vérifie-la, puis renvoie.",
+  configuration: "L'e-mail n'est pas parti : le service d'envoi a refusé l'expéditeur d'OtaBill. Ce n'est pas une erreur de ta part : contacte le support.",
+  rate_limited: "L'e-mail n'est pas parti : la limite d'envoi est atteinte pour le moment. Réessaie un peu plus tard.",
+  provider_unavailable: "L'e-mail n'est pas parti : le service d'envoi est momentanément indisponible. Réessaie dans quelques minutes.",
+  provider_rejected: "L'e-mail n'est pas parti : le service d'envoi a refusé le message. Réessaie ; si cela se reproduit, contacte le support.",
+  unconfirmed: "L'envoi n'a pas pu être confirmé : le service d'envoi n'a pas répondu à temps. L'e-mail est peut-être parti : vérifie l'historique du document avant de renvoyer.",
+};
+
 export class MailerError extends Error {
-  constructor(message: string, public readonly outcome: "failed" | "unknown" = "failed") {
+  readonly code: MailFailureCode;
+  // `message` : détail technique, jamais montré tel quel à l'utilisateur.
+  constructor(message: string, public readonly outcome: "failed" | "unknown" = "failed", code?: MailFailureCode) {
     super(message);
     this.name = "MailerError";
+    this.code = code ?? (outcome === "unknown" ? "unconfirmed" : "provider_rejected");
   }
+
+  get userMessage(): string {
+    return MAIL_FAILURE_MESSAGES[this.code];
+  }
+}
+
+// Phrase à montrer pour une erreur d'envoi quelconque.
+export function mailFailureMessage(error: unknown): string {
+  return error instanceof MailerError ? error.userMessage : MAIL_FAILURE_MESSAGES.unconfirmed;
+}
+
+// Classe la réponse d'erreur d'un fournisseur. Le statut HTTP fait foi ; le
+// corps ne sert qu'à distinguer un destinataire refusé d'un autre refus
+// (Resend : docs/api-reference/errors ; Postmark : ErrorCode 300/406).
+export function classifyProviderFailure(provider: "resend" | "postmark", status: number, body: string): MailFailureCode {
+  if (status === 429) return "rate_limited";
+  if (status >= 500) return "provider_unavailable";
+  let parsed: any = null;
+  try { parsed = JSON.parse(body); } catch { /* corps non JSON : statut seul */ }
+  const text = String(parsed?.message ?? parsed?.Message ?? body ?? "").toLowerCase();
+  if (provider === "postmark") {
+    const code = Number(parsed?.ErrorCode);
+    if (code === 406) return "recipient_rejected";
+    if (status === 401 || code === 10 || code === 400 || code === 401 || code === 412 || code === 1480) return "configuration";
+    if (code === 300 && /recipient|'to'|address/.test(text) && !/'from'|sender/.test(text)) return "recipient_rejected";
+    return "provider_rejected";
+  }
+  // Resend : 401/403 = clé ou domaine d'expédition (non vérifié, mode essai).
+  if (status === 401 || status === 403) return "configuration";
+  if (/api key/.test(text)) return "configuration";
+  if (/`to`|\bto\b field|recipient/.test(text) && !/`from`/.test(text)) return "recipient_rejected";
+  return "provider_rejected";
 }
 
 async function providerFetch(url: string, init: RequestInit, allowHttpRetry = false): Promise<Response> {
@@ -103,7 +159,11 @@ export class PostmarkMailer implements Mailer {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
-      throw new MailerError(`Postmark a répondu ${response.status}${detail ? ` : ${detail}` : ""}`);
+      throw new MailerError(
+        `Postmark a répondu ${response.status}${detail ? ` : ${detail}` : ""}`,
+        "failed",
+        classifyProviderFailure("postmark", response.status, detail),
+      );
     }
     const data = (await response.json().catch(() => ({}))) as { MessageID?: string };
     return { id: data.MessageID ?? null };
@@ -143,7 +203,11 @@ export class ResendMailer implements Mailer {
 
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
-      throw new MailerError(`Resend a répondu ${response.status}${detail ? ` : ${detail}` : ""}`);
+      throw new MailerError(
+        `Resend a répondu ${response.status}${detail ? ` : ${detail}` : ""}`,
+        "failed",
+        classifyProviderFailure("resend", response.status, detail),
+      );
     }
     const data = (await response.json().catch(() => ({}))) as { id?: string };
     return { id: data.id ?? null };

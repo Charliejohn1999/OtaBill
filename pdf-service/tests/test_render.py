@@ -211,6 +211,43 @@ def test_identifier_labels_follow_the_payload():
 
 
 
+def test_payment_labels_follow_the_country_pack():
+    # Audit de décembre 2026, PDF-04 : « Escompte » est une mention française.
+    # Le bloc paiement imprime ce que le pack du pays envoie, rien d'autre.
+    payload = json.loads((FIXTURES / "facture.json").read_text(encoding="utf-8"))
+    payload["settings"]["paymentLabels"] = {"delay": "Délai de paiement", "earlyPayment": None}
+    html = _render_html(build_context(payload), theme="default")
+    assert "Délai de paiement" in html
+    assert "Escompte" not in html and "escompte" not in html
+
+    payload["settings"]["paymentLabels"] = {
+        "delay": "Délai de paiement",
+        "earlyPayment": {"label": "Escompte", "text": "Pas d’escompte en cas de paiement anticipé"},
+    }
+    html = _render_html(build_context(payload), theme="default")
+    assert "<h4>Escompte</h4>" in html
+    assert "Pas d’escompte en cas de paiement anticipé" in html
+
+    # Charge utile sans libellés (ancien backend) : le délai seul, sans escompte.
+    payload["settings"].pop("paymentLabels")
+    html = _render_html(build_context(payload), theme="default")
+    assert "Délai de paiement" in html
+    assert "Escompte" not in html
+
+
+def test_document_legal_mention_is_printed_at_the_bottom():
+    # La mention saisie dans l'éditeur était enregistrée, jamais imprimée.
+    payload = json.loads((FIXTURES / "facture.json").read_text(encoding="utf-8"))
+    payload["mentions"] = {"legal": "Autoliquidation de la TVA\nMotif de l'avoir : erreur de prix", "terms": None, "mediator": None}
+    html = _render_html(build_context(payload), theme="default")
+    assert '<p class="m-title">Mentions</p>' in html
+    assert "Autoliquidation de la TVA\nMotif de l" in html
+
+    payload["mentions"] = {"legal": None, "terms": None, "mediator": None}
+    html = _render_html(build_context(payload), theme="default")
+    assert 'class="mentions"' not in html
+
+
 def test_user_text_cannot_inject_html_into_jinja_pdf_template():
     payload = json.loads((FIXTURES / "devis.json").read_text(encoding="utf-8"))
     attack = '<style>body{display:none}</style><img src="https://example.invalid/track">'

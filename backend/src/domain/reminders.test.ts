@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { usageCounterFake } from "../testing/usageCounterFake.js";
 import { executeReminder, processDueReminders } from "./reminders.js";
 import { buildReminderEmail } from "./reminderTemplates.js";
 import { MailerError } from "../services/mailer.js";
@@ -36,6 +37,7 @@ function makeCtx(over: Partial<any> = {}) {
     },
   };
   const prisma: any = {
+    usageCounter: usageCounterFake(),
     reminder: {
       create: async ({ data }: any) => {
         const key = `${data.factureId}:${data.stage}`;

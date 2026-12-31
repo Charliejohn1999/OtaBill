@@ -52,6 +52,12 @@ Dates :
 
 - Facture : `Date d'emission` + `Date d'echeance`
 - Devis : `Date d'emission` + `Date de validite`, puis `Reference client` si le devis porte une reference (champ `clientReference`, optionnel)
+- Toutes les dates du payload sont des jours ISO (`AAAA-MM-JJ`, heure suisse),
+  normalises par `backend/src/services/pdfService.ts` : le PDF les imprime
+  dans un seul format (`JJ/MM/AAAA`). Une facture « a reception » part sans
+  `dueDate` et imprime « À réception ». La date de validite d'un devis est
+  calculee par le backend (`validityDate`), sauf « a reception »
+  (`validityDays: 0`).
 
 ### 4. Tableau des lignes
 
@@ -64,7 +70,7 @@ Colonnes dans cet ordre :
 | 3 | Unite | Libelle d'unite fourni par le backend | 9 % |
 | 4 | Quantite | `line.quantity` formatee FR | 9 % |
 | 5 | Prix unitaire | `line.unitPrice` formatte FR | 14 % |
-| 6 | Montant HT | `quantity * unitPrice` | 15 % |
+| 6 | Montant HT | `line.amount`, calcule par le backend en entiers (arrondi commercial) ; jamais recalcule en nombres a virgule par le template | 15 % |
 
 Les largeurs sont portees par le `<colgroup>` du tableau : avec
 `table-layout:fixed`, une largeur posee sur les cellules du corps est ignoree.
@@ -89,8 +95,15 @@ Le template ne detecte pas le regime par recherche de texte.
 ### 6. Conditions, RIB, mentions et accord
 
 - Conditions de paiement affichees selon `style.showPaymentTerms`.
+- Libelles du bloc paiement fournis par le Country Pack de l'emetteur dans
+  `settings.paymentLabels` (`delay`, `earlyPayment`). La mention d'escompte
+  (`earlyPayment`) est francaise : un compte suisse n'en recoit pas et le PDF
+  n'imprime alors que le delai. Le service PDF ne porte aucun texte propre a un pays.
 - RIB affiche depuis `bank` si les options IBAN/BIC sont actives pour le type de document.
-- Mentions CGV et mediateur depuis `mentions`.
+- Mentions de bas de page depuis `mentions`, dans cet ordre : `legal` (titre
+  « Mentions » : mention saisie sur le document ou motif d'un avoir, resolue par
+  le backend avec `documentLegalMention`), `terms` (conditions generales),
+  `mediator` (mediation).
 - Bon pour accord affiche sur les devis selon `showApprovalMention`, jamais sur les factures.
 
 ### 7. Footer
@@ -111,6 +124,37 @@ reference creancier n'est saisi : il ne faut pas en fabriquer une. La section QR
 n'est jamais affichee sur les avoirs. Toute spec QR transmise mais rejetee par
 `qrbill` fait echouer le rendu et donc l'emission ; le PDF ne sort plus sans QR
 silencieusement.
+
+Adresses de la QR-facture (creancier et debiteur) : la spec porte une adresse
+structuree `name`, `street`, `postalCode`, `city`, `country`. Le code postal et
+la ville sont deux champs de bout en bout : ils ne sont jamais reunis en une
+ligne puis redecoupes (« SW1A 1AA » + « London »). Longueurs maximales de la
+norme SIX, controlees avant l'emission par `validateForIssue` avec un message
+qui nomme le champ et l'endroit ou le corriger : nom 70, rue 70, code postal
+16, ville 35 (`QR_BILL_LIMITS`, `backend/src/countries/ch.ts`). Hors emission
+(apercu, brouillon), une adresse hors norme ne produit pas de section QR et
+l'editeur l'explique (`src/utils/qrBill.js`). Un debiteur fourni mais incomplet
+est refuse par le service PDF, jamais retire en silence.
+
+Pays du creancier : celui du profil (`User.country`, texte libre ou code ISO)
+quand il est reconnu ; sinon celui du compte bancaire (un IBAN `LI` designe le
+Liechtenstein) ; `CH` seulement en dernier recours. Un IBAN CH ou LI est valide
+avec des lettres dans ses douze caracteres de compte (`CH2!n5!n12!c`).
+
+### Nom du fichier
+
+Le PDF porte le type du document puis son numero, partout ou il sort
+(telechargement, visionneuse du navigateur, page publique, piece jointe d'un
+e-mail, archive groupee) : « Facture F-2026-0042.pdf », « Avoir A-2026-0001.pdf »,
+« Devis D-2026-0007.pdf », « Facture brouillon.pdf » tant qu'aucun numero n'est
+attribue. Une seule regle, ecrite deux fois a l'identique :
+`backend/src/domain/documentFile.ts` et `src/utils/documentFile.js`. Jamais
+l'identifiant technique du document ni le jeton d'un lien public.
+
+Donnee refusee ou panne : quand la norme QR refuse une donnee, le service PDF
+repond 422 `payment_section_rejected` et l'API repond 422 `PDF_DATA_REJECTED`
+(« corrige la fiche du client ou tes reglages »). Les codes 502 et les messages
+« le service PDF ne repond pas » sont reserves aux pannes reelles.
 
 Les logos sont limites a 512 Kio, controles par signature binaire et acceptes
 uniquement en data URI PNG/JPEG/WebP. Le fetcher WeasyPrint refuse tout acces
@@ -143,7 +187,12 @@ Le payload PDF consomme :
 - **Client** : name, contact, email, phone, address, postalCode, city, country, siret, vatNumber.
 - **Contrat** : `contractVersion: 2`, `currency` obligatoire.
 - **Document** : number, date, status/kind, amount, payment, legal, clientReference (devis, optionnel), subtitle, showSubtitle, dueDate/due ou validityDays/validityMonths/validityDate.
-- **Lignes** : label, description, quantity, unitPrice, unit, vatRateCode.
+  Une facture ou un avoir en brouillon n'a pas encore de numéro (il est
+  attribué à l'émission) : `number` vaut alors « Brouillon », pour le PDF de
+  travail comme pour l'aperçu de l'éditeur, et sa QR-facture d'aperçu est
+  construite avec le numéro factice `F-0000-0000`. Le PDF émis porte le
+  numéro définitif.
+- **Lignes** : label, description, quantity, unitPrice, amount, unit, vatRateCode.
 - **DocumentSettings** : toggles de visibilite, couleur, logo, footer, RIB, mentions.
 - **pdfSettings** par document : overrides locaux supportes.
 - **paymentSection** : spec QR suisse construite par le country pack.

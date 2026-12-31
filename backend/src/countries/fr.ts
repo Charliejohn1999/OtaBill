@@ -10,6 +10,12 @@ export const frPack: CountryPack = {
   companyIdLabel: "SIREN/SIRET",
   documentIdLabel: "N° SIRET",
   countryNames: ["fr", "france"],
+  // L'escompte pour paiement anticipé est une mention obligatoire des
+  // factures françaises (code de commerce, art. L441-9).
+  paymentLabels: {
+    delay: "Délai de paiement",
+    earlyPayment: { label: "Escompte", text: "Pas d’escompte en cas de paiement anticipé" },
+  },
 
   vatRates(prisma, at = new Date()) {
     return vatRatesFor(prisma, "FR", at, this.locale);

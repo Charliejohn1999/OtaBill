@@ -65,23 +65,28 @@ async function createQuote(status: "DRAFT" | "SENT" | "ACCEPTED", extra: Record<
     prisma,
     userId,
     prefix: "D",
-    create: (tx, number) => tx.devis.create({
-      data: {
-        userId,
-        clientId,
-        number,
-        status,
-        amountCts: 126000,
-        currency: "EUR",
-        date: "02 jan. 2026",
-        payment: "Virement à 30 jours",
-        legal: "Mentions du devis",
-        subtitle: "Refonte",
-        showSubtitle: true,
-        lines: { create: QUOTE_LINES },
-        ...extra,
-      },
-    }),
+    // Les lignes d'un devis ne s'écrivent que sur un brouillon (garde-fou en
+    // base) : le statut vient ensuite, comme dans l'application.
+    create: async (tx, number) => {
+      const quote = await tx.devis.create({
+        data: {
+          userId,
+          clientId,
+          number,
+          status: "DRAFT",
+          amountCts: 126000,
+          currency: "EUR",
+          date: "02 jan. 2026",
+          payment: "Virement à 30 jours",
+          legal: "Mentions du devis",
+          subtitle: "Refonte",
+          showSubtitle: true,
+          lines: { create: QUOTE_LINES },
+          ...extra,
+        },
+      });
+      return status === "DRAFT" ? quote : tx.devis.update({ where: { id: quote.id }, data: { status } });
+    },
   });
 }
 

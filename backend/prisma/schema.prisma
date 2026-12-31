@@ -73,7 +73,11 @@ model User {
   // le fallback (company -> name, puis email du compte) s'applique si non défini.
   emailSenderName        String?
   emailReplyTo           String?
-  defaultCurrency        String?                  @default("EUR")
+  // Devise des nouveaux documents. Elle vient du pays du compte (CHF en
+  // Suisse, voir accountCurrency) et l'utilisateur la confirme une fois, à sa
+  // première connexion : `currencyConfirmedAt` garde la date de ce choix.
+  defaultCurrency        String?                  @default("CHF")
+  currencyConfirmedAt    DateTime?
   countryCode            Country                  @default(CH)
   vatRegime              String                   @default("FRANCHISE")
   // Relances automatiques : opt-in par tenant (par défaut désactivé, on ne
@@ -93,6 +97,7 @@ model User {
   aiDrafts               AiDraft[]
   aiConversations        AiConversation[]
   adminAuditLogs         AdminAuditLog[]          @relation("AdminAuditLogAdmin")
+  adminSecondFactor      AdminSecondFactor?
   identities             UserIdentity[]
   passwordResets         PasswordResetToken[]
   sessions               Session[]
@@ -103,6 +108,7 @@ model User {
   documentCounters       DocumentCounter[]
   oauthGrants            OAuthGrant[]
   oauthCodes             OAuthAuthorizationCode[]
+  usageCounters          UsageCounter[]
 
   @@index([role])
   @@index([status])
@@ -137,9 +143,43 @@ model Session {
   ip        String?
   userAgent String?
   createdAt DateTime  @default(now())
+  // Second facteur de l'administration validé sur cette session (audit de
+  // décembre 2026, SEC-09). Vaut douze heures, pour cette session seulement.
+  adminVerifiedAt DateTime?
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+// Second facteur du rôle administrateur (audit de décembre 2026, SEC-09) :
+// code à usage unique d'une application d'authentification (TOTP). Le secret
+// est chiffré avec une clé dérivée du secret du serveur ; les codes de
+// secours ne sont gardés que sous forme d'empreinte. `enabledAt` reste vide
+// tant que le premier code n'a pas été validé.
+model AdminSecondFactor {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  secretCipher   String
+  enabledAt      DateTime?
+  lastStep       Int?
+  recoveryHashes String[]  @default([])
+  failedCount    Int       @default(0)
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+// Échecs de connexion par adresse e-mail (audit de décembre 2026, SEC-02).
+// La clé est le SHA-256 de l'adresse normalisée, que le compte existe ou non :
+// le verrou ne révèle donc pas l'existence d'un compte. Une ligne disparaît à
+// la première connexion réussie, ou par ménage après 24 heures.
+model LoginThrottle {
+  emailHash   String    @id
+  failures    Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([updatedAt])
 }
 
 // Jeton de vérification d'adresse email (envoyé à l'inscription).
@@ -169,6 +209,34 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+// Compteurs d'usage par compte (audit de décembre 2026, SEC-03, IA-02,
+// IA-03) : e-mails envoyés, messages d'Otarie, recherches web, écritures par
+// connexion MCP. Une ligne par compte, type, portée et période. `period` est
+// un jour (« 2026-12-15 », heure suisse), un mois (« 2026-12 ») ou une
+// fenêtre de dix minutes (« w:2984217 »). Les jetons et le coût estimé ne
+// servent qu'aux messages d'Otarie.
+model UsageCounter {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind         String
+  // Vide pour le compte entier, sinon l'identifiant de la connexion MCP.
+  scope        String    @default("")
+  period       String
+  count        Int       @default(0)
+  inputTokens  BigInt    @default(0)
+  outputTokens BigInt    @default(0)
+  // Coût estimé, en millionièmes de dollar.
+  costMicros   BigInt    @default(0)
+  // Premier refus de la période : l'alerte ne part qu'une fois.
+  alertedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([userId, kind, scope, period])
+  @@index([updatedAt])
+}
+
 model AdminAuditLog {
   id         String   @id @default(cuid())
   adminId    String
@@ -182,6 +250,20 @@ model AdminAuditLog {
   @@index([adminId])
   @@index([createdAt])
   @@index([targetType, targetId])
+}
+
+// État d'une alerte d'exploitation envoyée aux administrateurs (aujourd'hui :
+// les sauvegardes, clé « backups »). `signature` est la liste des problèmes
+// en cours, `since` le début de la série, `sentSignature` et `lastSentAt` ce
+// qui a déjà été écrit : l'e-mail ne repart que si un problème s'ajoute ou si
+// le délai de rappel est passé.
+model OpsAlertState {
+  key           String    @id
+  signature     String    @default("")
+  since         DateTime?
+  sentSignature String    @default("")
+  lastSentAt    DateTime?
+  updatedAt     DateTime  @updatedAt
 }
 
 model LineSuggestion {
@@ -340,6 +422,15 @@ model Client {
   // Domaine où le logo a été trouvé, montré sur la fiche pour repérer un homonyme.
   logoDomain          String?
   website             String?
+  // Personne privée : son nom n'est jamais cherché sur le web (site, logo,
+  // moteur de recherche). Audit de décembre 2026, SEC-04.
+  isIndividual        Boolean   @default(false)
+  // Fiche créée par un assistant connecté (MCP). Tant que l'utilisateur ne
+  // l'a pas vérifiée dans OtaBill, aucun envoi ne part vers elle depuis une
+  // connexion (audit de décembre 2026, IA-01).
+  assistantCreatedAt  DateTime?
+  assistantReviewedAt DateTime?
+  assistantName       String?
   logo                ClientLogo?
   userId              String
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -470,7 +561,11 @@ model EmailMessage {
   bodyText       String                @db.Text
   status         String                @default("queued") // queued | sending | sent | failed | unknown
   providerId     String?
+  // `error` : phrase montrée à l'utilisateur (stable, en français).
+  // `errorDetail` : réponse brute du fournisseur, pour le support ; jamais
+  // renvoyée par l'API.
   error          String?
+  errorDetail    String?
   attempts       Int                   @default(0)
   lastAttemptAt  DateTime?
   publicAccessId String?               @unique
@@ -503,6 +598,9 @@ model PublicDocumentAccess {
   pdf          Bytes?
   pdfSha256    String?
   pdfSizeBytes Int?
+  // Contenu affiché sur la page publique, figé à l'envoi comme le PDF
+  // (audit décembre 2026, MET-01). Null pour les liens créés avant.
+  snapshot     Json?
   expiresAt    DateTime?
   revokedAt    DateTime?
   lastUsedAt   DateTime?
@@ -612,7 +710,9 @@ model DevisLine {
 
 model Facture {
   id                    String                 @id @default(cuid())
-  number                String
+  // Attribué à l'émission, dans la transaction qui fige la facture : un
+  // brouillon n'a pas de numéro (contrainte SQL Facture_number_issued_check).
+  number                String?
   kind                  DocKind                @default(INVOICE)
   status                DocStatus              @default(DRAFT)
   version               Int                    @default(0)
@@ -723,7 +823,9 @@ model DevisArtifact {
 // DevisArtifact pour un lien legacy). Après acceptation, le devis est verrouillé.
 model DevisAcceptance {
   devisId    String   @id
-  devis      Devis    @relation(fields: [devisId], references: [id], onDelete: Cascade)
+  // Restrict : la preuve d'acceptation ne part jamais avec une suppression en
+  // cascade du devis (audit décembre 2026, INT-03).
+  devis      Devis    @relation(fields: [devisId], references: [id], onDelete: Restrict)
   signerName String
   acceptedAt DateTime @default(now())
   ip         String?
@@ -835,6 +937,11 @@ model OAuthToken {
   accessExpiresAt  DateTime
   refreshExpiresAt DateTime
   rotatedAt        DateTime?
+  // Paire suivante, chiffrée avec une clé tirée du jeton de rafraîchissement
+  // de cette ligne (que la base ne contient pas) : le client qui a perdu la
+  // réponse de la rotation la retrouve en rejouant aussitôt le même jeton.
+  // Effacée par le ménage une fois le délai de grâce passé.
+  replayCipher     String?
   createdAt        DateTime   @default(now())
 
   @@index([grantId])

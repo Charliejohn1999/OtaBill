@@ -9,7 +9,13 @@ type DocForEmail = {
   amountCts: number;
   currency?: string | null;
   payment?: string | null;
+  // `CREDIT_NOTE` : un avoir a son propre texte (audit de décembre 2026,
+  // MAIL-03). Il ne demande aucun règlement et nomme la facture qu'il corrige.
+  kind?: string | null;
+  relatedNumber?: string | null;
 };
+
+const isCreditNote = (docType: "devis" | "facture", doc: DocForEmail) => docType === "facture" && doc.kind === "CREDIT_NOTE";
 
 type EmitterForEmail = {
   name?: string | null;
@@ -34,7 +40,7 @@ function senderName(emitter: EmitterForEmail) {
 }
 
 export function defaultEmailSubject(docType: "devis" | "facture", doc: DocForEmail, emitter: EmitterForEmail) {
-  const label = docType === "devis" ? "Devis" : "Facture";
+  const label = docType === "devis" ? "Devis" : isCreditNote(docType, doc) ? "Avoir" : "Facture";
   const from = senderName(emitter);
   return from ? `${label} ${doc.number} — ${from}` : `${label} ${doc.number}`;
 }
@@ -49,6 +55,26 @@ export function defaultEmailBody(
   const amount = formatAmount(doc.amountCts, currency);
   const greeting = client.contact?.trim() || client.name?.trim() || "Madame, Monsieur";
   const from = senderName(emitter) || "Votre prestataire";
+
+  if (isCreditNote(docType, doc)) {
+    // Le montant d'un avoir est négatif en base : on l'écrit sans signe,
+    // c'est le mot « avoir » qui dit le sens.
+    const credit = formatAmount(Math.abs(doc.amountCts), currency);
+    const related = doc.relatedNumber?.trim();
+    return [
+      `Bonjour ${greeting},`,
+      "",
+      related
+        ? `Vous trouverez ci-joint l'avoir ${doc.number} d'un montant de ${credit}, établi sur la facture ${related}.`
+        : `Vous trouverez ci-joint l'avoir ${doc.number} d'un montant de ${credit}.`,
+      related
+        ? "Il vient en déduction de cette facture et n'appelle aucun règlement de votre part."
+        : "Il n'appelle aucun règlement de votre part.",
+      "",
+      "Bien cordialement,",
+      from,
+    ].join("\n");
+  }
 
   const lines =
     docType === "devis"

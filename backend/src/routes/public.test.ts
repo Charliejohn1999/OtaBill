@@ -14,7 +14,8 @@ function baseDevis(over: Record<string, unknown> = {}) {
     status: "SENT",
     version: 0,
     userId: "u1",
-    date: "10 juil. 2026",
+    // La date du devis fait foi pour sa validité (validity.ts).
+    date: new Date().toISOString().slice(0, 10),
     issueDate: new Date(),
     payment: "À réception",
     validityMode: "ONE_MONTH",
@@ -133,6 +134,8 @@ test("two versioned public links remain valid for the same document", async () =
   const pdfB = await app.inject({ method: "GET", url: `/api/public/documents/${tokenB}/pdf` });
   assert.equal(pdfA.rawPayload.toString(), "%PDF-version-0");
   assert.equal(pdfB.rawPayload.toString(), "%PDF-version-1");
+  // PDF-05 : le client enregistre un fichier au nom du document, pas le jeton du lien.
+  assert.equal(pdfA.headers["content-disposition"], 'inline; filename="Devis D-2026-0007.pdf"');
   assert.ok(rows.every((row) => (row.lastUsedAt as unknown) instanceof Date));
   await app.close();
 });
@@ -151,7 +154,11 @@ test("a revoked versioned link cannot fall back to a legacy token", async () => 
   };
   const { app } = buildApp(baseDevis({ publicTokenHash: hashPublicToken(token) }), [access]);
   await app.ready();
-  assert.equal((await app.inject({ method: "GET", url: `/api/public/documents/${token}` })).statusCode, 404);
+  // Lien désactivé (devis rouvert) : réponse dédiée, jamais le document.
+  const response = await app.inject({ method: "GET", url: `/api/public/documents/${token}` });
+  assert.equal(response.statusCode, 410);
+  assert.equal(response.json().code, "LINK_REVOKED");
+  assert.equal(response.json().number, undefined);
   await app.close();
 });
 
@@ -223,7 +230,7 @@ test("a second acceptance is idempotent", async () => {
 test("an expired devis cannot be accepted", async () => {
   const old = new Date();
   old.setMonth(old.getMonth() - 3);
-  const { app } = buildApp(baseDevis({ issueDate: old }));
+  const { app } = buildApp(baseDevis({ date: old.toISOString().slice(0, 10), issueDate: old }));
   await app.ready();
   const res = await app.inject({ method: "POST", url: `/api/public/documents/${TOKEN}/accept`, payload: { signerName: "Jean Client", accept: true } });
   assert.equal(res.statusCode, 410);

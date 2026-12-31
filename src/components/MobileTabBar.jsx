@@ -11,6 +11,10 @@ const TABBAR_CSS = `
     padding:6px 4px calc(6px + env(safe-area-inset-bottom)) 4px;
     background:var(--bg-app); border-top:1px solid var(--hairline)
   }
+  /* Fenêtre ouverte : la barre s'efface. Elle est posée hors de la pile de
+     l'application, donc devant le pied de la fenêtre : sur un téléphone elle
+     recouvrait « Enregistrer » et un appui changeait de page. */
+  body:has(.otb-dialog-overlay) .mtb{display:none}
 }
 .mtb__item{flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
   padding:6px 2px; border:none; background:transparent; cursor:pointer; border-radius:9px;

@@ -2,7 +2,12 @@ import { clientActivity } from "../services/clientActivity.js";
 import rateLimit from "@fastify/rate-limit";
 import type { FastifyPluginAsync } from "fastify";
 import { decodeUploadedLogo, findClientLogo, findClientSite } from "../services/clientLogo.js";
+import { config } from "../config.js";
+import { takeQuota } from "../services/usage.js";
+import { TEXT_LIMITS } from "../domain/limits.js";
+import { storedCountry } from "../countries/index.js";
 import { created, notFound, prismaError } from "../utils/http.js";
+import { clientFieldProperties } from "../utils/inputSchemas.js";
 import { cursorWhere, decodeCursor, InvalidCursorError, pageDirection, pageQuerySchema, pageResult, type PageQuery } from "../utils/pagination.js";
 
 type IdParams = { id: string };
@@ -30,6 +35,7 @@ type ClientBody = {
   registryFetchedAt?: string | Date | null;
   color?: string | null;
   website?: string | null;
+  isIndividual?: boolean;
 };
 
 const clientBodySchema = {
@@ -37,28 +43,8 @@ const clientBodySchema = {
   required: ["name"],
   additionalProperties: false,
   properties: {
-    name: { type: "string", minLength: 1 },
-    companyName: { type: ["string", "null"] },
-    type: { type: ["string", "null"] },
-    contact: { type: ["string", "null"] },
-    email: { type: ["string", "null"] },
-    phone: { type: ["string", "null"] },
-    address: { type: ["string", "null"] },
-    addressLine1: { type: ["string", "null"] },
-    addressLine2: { type: ["string", "null"] },
-    postalCode: { type: ["string", "null"] },
-    city: { type: ["string", "null"] },
-    country: { type: ["string", "null"] },
-    siret: { type: ["string", "null"] },
-    registryNumber: { type: ["string", "null"] },
-    establishmentNumber: { type: ["string", "null"] },
-    vatNumber: { type: ["string", "null"] },
-    legalForm: { type: ["string", "null"] },
-    registrySource: { type: ["string", "null"] },
-    registryExternalId: { type: ["string", "null"] },
-    registryFetchedAt: { type: ["string", "null"] },
-    color: { type: ["string", "null"] },
-    website: { type: ["string", "null"], maxLength: 200 },
+    name: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.name },
+    ...clientFieldProperties,
   },
 };
 
@@ -67,6 +53,8 @@ function clientData(body: ClientBody) {
   const safeFetchedAt = registryFetchedAt && Number.isFinite(registryFetchedAt.getTime()) ? registryFetchedAt : null;
   return {
     ...body,
+    // Pays reconnu : on enregistre son code ISO (« Belgique » → « BE »).
+    ...(body.country !== undefined ? { country: storedCountry(body.country) } : {}),
     companyName: body.companyName || body.name,
     address: body.address || body.addressLine1 || null,
     addressLine1: body.addressLine1 || body.address || null,
@@ -84,6 +72,16 @@ const SUGGESTION_MISS_TTL_MS = 10 * 60 * 1000;
 export const clientRoutes: FastifyPluginAsync = async (app) => {
   const suggestionCache = new Map<string, { value: SiteSuggestion; expires: number }>();
   await app.register(rateLimit, { global: false, keyGenerator: (request) => request.user?.userId ?? request.ip });
+
+  // Plafonds par compte (audit de décembre 2026, IA-02). Une recherche de
+  // site charge jusqu'à 24 pages depuis le serveur, et le moteur de recherche
+  // est payant : la limite par minute seule laissait un compte en lancer des
+  // dizaines de milliers par jour.
+  type Log = Parameters<typeof takeQuota>[4];
+  const lookupAllowed = async (userId: string, log: Log) =>
+    (await takeQuota(app.prisma, { userId, kind: "site_lookup" }, { day: config.siteLookupDailyLimit }, new Date(), log)).allowed;
+  const searchAllowed = async (userId: string, log: Log) =>
+    (await takeQuota(app.prisma, { userId, kind: "web_search" }, { day: config.webSearchDailyLimit, month: config.webSearchMonthlyLimit }, new Date(), log)).allowed;
 
   app.post<{ Body: { clientIds: string[] } }>("/activity", { schema: { body: {
     type: "object", required: ["clientIds"], additionalProperties: false,
@@ -153,14 +151,28 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
       const identityChanged = data.name !== existing.name || (data.email ?? null) !== existing.email || (data.website ?? null) !== existing.website;
       const resetLogo = identityChanged && existing.logoSource !== "upload" && existing.logoSource !== "off" && existing.logoSource !== null;
       if (resetLogo) await app.prisma.clientLogo.deleteMany({ where: { clientId: existing.id } });
+      // Fiche créée par un assistant connecté : l'utilisateur qui la corrige
+      // dans OtaBill l'a vérifiée (audit de décembre 2026, IA-01).
+      const reviewed = existing.assistantCreatedAt && !existing.assistantReviewedAt ? { assistantReviewedAt: new Date() } : {};
       const client = await app.prisma.client.update({
         where: { id: existing.id },
-        data: resetLogo ? { ...data, logoSource: null, logoDomain: null, logoUpdatedAt: null } : data,
+        data: { ...data, ...reviewed, ...(resetLogo ? { logoSource: null, logoDomain: null, logoUpdatedAt: null } : {}) },
       });
       return client;
     } catch (error) {
       return prismaError(reply, error);
     }
+  });
+
+  // Fiche créée par un assistant connecté : l'utilisateur confirme qu'il l'a
+  // vérifiée (audit de décembre 2026, IA-01). Seule une session OtaBill
+  // atteint cette route : une connexion MCP ne lève pas sa propre garde.
+  app.post<{ Params: IdParams }>("/:id/review", async (request, reply) => {
+    const { userId } = request.user;
+    const existing = await app.prisma.client.findFirst({ where: { id: request.params.id, userId } });
+    if (!existing) return notFound(reply, "Client");
+    if (!existing.assistantCreatedAt || existing.assistantReviewedAt) return existing;
+    return app.prisma.client.update({ where: { id: existing.id }, data: { assistantReviewedAt: new Date() } });
   });
 
   app.delete<{ Params: IdParams }>("/:id", async (request, reply) => {
@@ -211,7 +223,13 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
     if (!existing) return notFound(reply, "Client");
     // Un logo déposé à la main n'est jamais remplacé par une recherche.
     if (existing.logoSource === "upload") return existing;
-    const found = await findClientLogo(existing).catch(() => null);
+    // Personne privée : son nom ne part ni vers des sites devinés ni vers le
+    // moteur de recherche (audit de décembre 2026, SEC-04).
+    if (existing.isIndividual) return existing;
+    // Plafond du jour atteint : rien n'est cherché ni noté, la fiche reste
+    // telle quelle et la recherche reprendra demain.
+    if (!(await lookupAllowed(userId, request.log))) return existing;
+    const found = await findClientLogo(existing, { allowSearch: () => searchAllowed(userId, request.log) }).catch(() => null);
     const saved = await saveLogo(existing.id, found ? "site" : "none", found, found?.domain ?? null);
     // Le site deviné à partir du nom complète la fiche quand elle n'en a pas.
     if (found && !existing.website) return app.prisma.client.update({ where: { id: existing.id }, data: { website: found.domain } });
@@ -220,7 +238,7 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
 
   // Suggestion pendant la saisie d'un client : le site (et son logo) que le
   // serveur trouve pour ce nom. Rien n'est enregistré, l'utilisateur confirme.
-  app.post<{ Body: { name: string; email?: string | null; country?: string | null } }>("/site-suggestion", {
+  app.post<{ Body: { name: string; email?: string | null; country?: string | null; isIndividual?: boolean } }>("/site-suggestion", {
     config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
     schema: { body: {
       type: "object", required: ["name"], additionalProperties: false,
@@ -228,16 +246,21 @@ export const clientRoutes: FastifyPluginAsync = async (app) => {
         name: { type: "string", minLength: 3, maxLength: 200 },
         email: { type: ["string", "null"], maxLength: 200 },
         country: { type: ["string", "null"], maxLength: 100 },
+        isIndividual: { type: "boolean" },
       },
     } },
   }, async (request) => {
+    // Personne privée : aucune recherche, donc rien ne sort d'OtaBill (SEC-04).
+    if (request.body.isIndividual) return { domain: null };
     // Mémoire courte par compte : retaper ou corriger un nom ne relance rien.
     const { name, email, country } = request.body;
     const key = [request.user.userId, name.trim().toLowerCase(), (country ?? "").trim().toLowerCase(), (email ?? "").trim().toLowerCase().split("@")[1] ?? ""].join("|");
     const cached = suggestionCache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
+    const { userId } = request.user;
+    if (!(await lookupAllowed(userId, request.log))) return { domain: null };
     const site = await Promise.race([
-      findClientSite(request.body).catch(() => null),
+      findClientSite(request.body, false, { allowSearch: () => searchAllowed(userId, request.log) }).catch(() => null),
       new Promise<undefined>((resolve) => { setTimeout(() => resolve(undefined), SUGGESTION_DEADLINE_MS).unref(); }),
     ]);
     // Délai dépassé : on répond « rien » sans le retenir, le prochain essai repartira.

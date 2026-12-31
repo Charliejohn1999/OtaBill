@@ -103,7 +103,7 @@ export function SuggestionPanel({ suggestions, onSelect, compact = false, curren
   );
 }
 
-export function SuggestionDrawer({ suggestions, onSelect, onClose, currency }) {
+export function SuggestionDrawer({ suggestions, onSelect, onClose }) {
   return (
     <div className="otb-suggestion-drawer fixed inset-0 z-50 grid p-4" style={{ background: "rgba(0,0,0,.4)" }} onClick={onClose}>
       <style>{`

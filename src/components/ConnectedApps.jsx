@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { api } from "../utils/api";
+import { grantIdentity } from "../utils/oauthIdentity";
 import "../styles/connect.css";
 
 // Réglages : adresse de connexion MCP et applications autorisées (docs/mcp.md).
@@ -79,11 +80,15 @@ export function ConnectedApps({ toast }) {
         <ul className="otb-capps__list">
           {grants.map((grant) => (
             <li key={grant.id} className="otb-capps__row">
-              <b className="otb-capps__name">{grant.clientName}</b>
+              <b className="otb-capps__name">
+                {grantIdentity(grant).title}
+                {grantIdentity(grant).detail && <span className="otb-capps__target">{grantIdentity(grant).detail}</span>}
+              </b>
               <span className="otb-capps__meta">
                 <span>{accessLabel(grant.scopes)}</span>
                 <span>connectée le {day(grant.createdAt)}</span>
                 <span>{grant.lastUsedAt ? `utilisée le ${day(grant.lastUsedAt)}` : "jamais utilisée"}</span>
+                {grant.expiresAt && <span>à relier le {day(grant.expiresAt)}</span>}
               </span>
               <button type="button" className="otb-capps__revoke" onClick={() => revoke(grant)} disabled={revoking === grant.id}>
                 Déconnecter

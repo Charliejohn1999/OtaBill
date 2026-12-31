@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { PdfAssetValidationError, validateLogoDataUri } from "../domain/pdfAssets.js";
+import { documentSettingsProperties } from "../utils/inputSchemas.js";
 
 type DocumentSettingsBody = {
   pdfTheme?: string;
@@ -36,37 +37,7 @@ type DocumentSettingsBody = {
 const documentSettingsSchema = {
   type: "object",
   additionalProperties: false,
-  properties: {
-    pdfTheme: { type: "string", enum: ["default"] },
-    primaryColor: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" },
-    showLogo: { type: "boolean" },
-    showDocumentTitle: { type: "boolean" },
-    termsAndConditions: { type: ["string", "null"] },
-    mediatorMention: { type: ["string", "null"] },
-    showVatMention: { type: "boolean" },
-    vatMention: { type: ["string", "null"] },
-    showApprovalMention: { type: "boolean" },
-    approvalMention: { type: ["string", "null"] },
-    showEmail: { type: "boolean" },
-    showPhone: { type: "boolean" },
-    showAddress: { type: "boolean" },
-    showIban: { type: "boolean" },
-    showBic: { type: "boolean" },
-    showSiret: { type: "boolean" },
-    showVatNumber: { type: "boolean" },
-    showIbanOnQuotes: { type: "boolean" },
-    showIbanOnInvoices: { type: "boolean" },
-    showBicOnQuotes: { type: "boolean" },
-    showBicOnInvoices: { type: "boolean" },
-    showFooter: { type: "boolean" },
-    footerText: { type: ["string", "null"] },
-    showDecorations: { type: "boolean" },
-    showCompanyInfo: { type: "boolean" },
-    showClientInfo: { type: "boolean" },
-    showPaymentTerms: { type: "boolean" },
-    logoImage: { type: ["string", "null"], maxLength: 700000 },
-    showColumnNumber: { type: "boolean" },
-  },
+  properties: documentSettingsProperties,
 };
 
 function sanitize(body: DocumentSettingsBody) {

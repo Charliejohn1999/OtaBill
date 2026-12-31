@@ -46,7 +46,6 @@ function buildSampleParams(type, settings) {
       date: new Date().toISOString().slice(0, 10),
       total: 3900,
       payment: "Acompte de 30% à la commande, solde à la livraison.",
-      legal: settings.vatMention || "TVA non applicable, art. 293 B du CGI",
       validityMode: "ONE_MONTH",
       validityDate: null,
     };
@@ -59,7 +58,6 @@ function buildSampleParams(type, settings) {
     status: "impayé",
     fromDevis: "D-2026-0042",
     payment: "Paiement à réception par virement bancaire.",
-    legal: settings.vatMention || "TVA non applicable, art. 293 B du CGI",
   };
 }
 
@@ -190,14 +188,19 @@ const TAB_COMPONENTS = {
   avance: TabAvance,
 };
 
-export function Apparence({ user, documentSettings, onDocumentSettingsUpdate, toast }) {
+export function Apparence({ documentSettings, onDocumentSettingsUpdate, toast }) {
   const [settings, setSettings] = useState(() => ({ ...documentSettings }));
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [previewType, setPreviewType] = useState("devis");
 
+  // Les réglages reçus ne remplacent la saisie que si rien n'est en cours de
+  // modification. `dirty` se lit par une référence : son changement seul ne
+  // doit pas réécrire le formulaire.
+  const dirtyRef = useRef(false);
+  useEffect(() => { dirtyRef.current = dirty; }, [dirty]);
   useEffect(() => {
-    if (!dirty) setSettings({ ...documentSettings });
+    if (!dirtyRef.current) setSettings({ ...documentSettings });
   }, [documentSettings]);
 
   const set = useCallback((key, value) => {

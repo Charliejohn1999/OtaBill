@@ -30,11 +30,13 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 
 - Toolbar : titre + meta a gauche, bouton action primaire a droite
 - Clients : tableau (client, activite, a encaisser, encaisse, derniere activite, menu « … ») avec recherche et tri ; tri par defaut : retards puis montants dus puis activite (`src/utils/clientStats.js`) ; montants jamais additionnes entre devises
+- Pays d'un client : liste deroulante (noms francais, pays frequents en tete, `src/data/countries.js`), jamais un texte libre ; la fiche enregistre le code ISO ; un nouveau client prend le pays du compte ; un ancien texte reconnu (« Belgique ») retrouve son pays, un texte non reconnu reste propose avec « Pays non reconnu : choisissez-le dans la liste »
 - Fiche client : actions Nouveau devis / Nouvelle facture (editeur pre-rempli avec le client), chiffres Encaisse / A encaisser / En retard / Devis en cours, coordonnees completes, historique avec titres et echeances
 - Devis / Factures : tableau avec colonnes triables
 - Ligne de liste devis / factures : titre (objet, sinon premiere prestation + nombre d'autres) au-dessus de « client · numero » (`src/utils/documentTitle.js`), puis validite ou echeance, date, montant dans la devise du document, statut ; meme titre sur les cartes du suivi financier
 - Colonne validite / echeance (`src/utils/documentDeadline.js`) : ce qui appelle une action (« Expire dans 3 jours », « A facturer », « Facture F-… », « En retard de 5 jours », « Payee le … ») ; tons warning / danger / success du DS
 - Dates des listes au format unique « 1 oct. 2026 »
+- E-mail non remis (dernier envoi rejete par la messagerie du client, champ `deliveryIssue`) : repere « Non remis » en tete de la ligne « client · numero » (petit carre rouge, libelle en encre), prochaine etape « Renvoyer » et entree « Corriger l'adresse et renvoyer » dans le menu « … » ; le document s'ouvre sur l'envoi, champ Destinataire actif, texte de premier envoi (pas de relance) et bascule « Enregistrer cette adresse sur la fiche du client » des que l'adresse saisie differe ; l'editeur porte le meme avis en tete (`src/utils/deliveryIssue.js`)
 - Toute la ligne ouvre le document (le titre est le bouton clavier) ; case, statut et menu ne declenchent pas l'ouverture
 - Actions secondaires dans un menu « … » (`RowActionsMenu`) : Dupliquer, Telecharger le PDF, Supprimer en dernier et en rouge
 - Onglets de statut : chaque onglet charge ses pages cote serveur (`/page?status=`), fusionnees dans la liste globale ; « En retard » suit la meme definition que le tableau de bord (`backend/src/domain/followUp.ts`), « Emise » et « Envoyee » excluent les factures en retard
@@ -57,6 +59,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 - Le preview PDF appelle le backend (`renderPreviewBlob`) ; il ne rend pas le PDF dans le navigateur
 - Le preview est affiche des la creation, sans client ni ligne : le gabarit PDF invite a ajouter des elements
 - Auto-save : timestamp affiche (« Sauvegarde il y a 30s »)
+- Brouillon dans une autre devise que celle du compte : bandeau « Brouillon en EUR » avec « Passer en CHF », puis « Revenir a EUR » (`DraftCurrencyNotice`) ; jamais sur une facture issue d'un devis ni sur un document fige
 - Bouton telecharger PDF + plein ecran
 - Barre de l'editeur : statut en badge (lu, jamais choisi : il decoule des actions), une seule action principale, « Enregistrer » secondaire (l'enregistrement est automatique), le reste dans le menu « … » (Dupliquer, Marquer accepte / refuse, Supprimer en dernier et en rouge) ; boutons a icone seule sur mobile avec un nom accessible (`Btn label`)
 - Devis : action principale Envoyer, puis Relancer une fois envoye. « Marquer accepte » (accord hors ligne) et « Marquer refuse » passent par une confirmation. Accepte, refuse ou annule : formulaire en lecture seule (`EditorFieldset`), bandeau d'etat, action principale « Creer la facture » ou « Voir la facture » ; les pieces jointes restent modifiables (preuve de signature)
@@ -66,11 +69,11 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ### Tableau de bord et suivi financier
 
 - Chiffres serveur (`/api/dashboard/summary`) sur tout le compte, jamais sur les seuls documents charges ; le suivi financier affiche les memes totaux que le tableau de bord
-- Accueil « À traiter » (`Dashboard.jsx`, `src/styles/home.css`) : salutation et orbe Otarie IA (dégradé vert qui tourne lentement, lueur continue en sombre, immobile si `prefers-reduced-motion`), trois chiffres (à encaisser avec la part en retard, chiffre d'affaires encaissé, devis en attente), puis la liste groupée par statut avec une pastille de groupe : En retard (factures, les plus anciennes d'abord), À facturer (devis acceptés sans facture), Sans réponse (devis envoyés qui expirent sous 7 jours ou ont expiré) ; 3 lignes par groupe, « Tout voir » ouvre la liste filtrée
-- Chaque ligne commence par le logo du client (`ClientLogo` : vrai logo si disponible, sinon tuile à son initiale d'une teinte stable tirée de son nom, `src/data/clientColors.js`) et porte son action en bouton neutre avec sa touche (R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1440 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
+- Accueil « À traiter » (`Dashboard.jsx`, `src/styles/home.css`) : salutation et orbe Otarie IA (dégradé vert qui tourne lentement, lueur continue en sombre, immobile si `prefers-reduced-motion`), trois chiffres (à encaisser avec la part en retard, chiffre d'affaires encaissé, devis en attente), puis la liste groupée par statut avec une pastille de groupe : Non remis (devis et factures dont le dernier e-mail a été rejeté, action « Renvoyer », touche E), En retard (factures, les plus anciennes d'abord), À facturer (devis acceptés sans facture), Sans réponse (devis envoyés qui expirent sous 7 jours ou ont expiré) ; 3 lignes par groupe, « Tout voir » ouvre la liste filtrée
+- Chaque ligne commence par le logo du client (`ClientLogo` : vrai logo si disponible, sinon tuile à son initiale d'une teinte stable tirée de son nom, `src/data/clientColors.js`) et porte son action en bouton neutre avec sa touche (E renvoyer, R relancer, F facturer, O ouvrir) ; flèches ou J/K pour parcourir, Entrée pour ouvrir ; à partir de 1440 px, un volet à droite détaille la ligne sélectionnée et dit ce que l'action va faire
 - « Activité récente » : cinq derniers mouvements, statut en petit carré de couleur et libellé
 - Plus de graphique ni de pipeline sur l'accueil : ils vivent dans le suivi financier
-- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · voir la liste » quand le serveur en compte davantage ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
+- Suivi financier : devis (brouillons, envoyes, acceptes) et factures (brouillons, a encaisser, en retard, payees) ; une colonne montre les documents charges et « N de plus · afficher la suite » quand le serveur en compte davantage (la suite se charge dans la colonne, page par page ; « voir la liste » seulement s'il n'y a plus rien a charger) ; chaque carte porte sa prochaine etape en un clic (Terminer, Relancer, Facturer, Encaisser) ; glisser-deposer limite aux transitions acceptees par le serveur (accepter, facturer, encaisser)
 
 ### Otarie IA
 
@@ -80,6 +83,7 @@ Vues : `dashboard`, `clients`, `client`, `devis`, `devis-new`, `devis-edit`, `fa
 ### Settings (Apparence, Settings)
 
 - Reglages : trois colonnes sur grand ecran (Entreprise, Facturation, Communication), une seule sur mobile ; en-tete et bouton Enregistrer collants
+- Devise de facturation : confirmee une fois a la premiere connexion (`CurrencyConfirmModal`, choix segmente, devise du pays proposee d'abord sauf si le compte facture deja dans une autre) ; « Plus tard » la repousse a la prochaine ouverture ; ensuite modifiable dans les reglages
 - Un champ vide n'empeche jamais d'enregistrer : un bandeau liste les informations requises pour emettre (pastilles cliquables vers le champ) ; seules les valeurs mal formees bloquent, avec un message qui nomme le champ
 - Apparence : sections visibles d'un coup (Couleur, Logo, Elements visuels, Sections visibles), apercu PDF reel a cote, sans onglets
 - Toggles switch pour chaque option visible et supportee

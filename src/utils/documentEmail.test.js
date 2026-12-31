@@ -25,7 +25,7 @@ describe("defaultEmailBody", () => {
     expect(body).toContain("Bonjour Jean Dupont,");
     expect(body).toContain("le devis D-2026-0001");
     // Montant formaté en CHF (fr-CH), sans dépendre des espaces insécables exacts.
-    expect(body).toMatch(/1['’   ]?234[.,]50/);
+    expect(body).toMatch(/1['\u2019 \u00a0\u202f]?234[.,]50/);
     expect(body).toContain("Studio Otarie");
   });
 
@@ -70,4 +70,24 @@ it("reminds the net outstanding balance without changing the original invoice am
   const body = defaultEmailBody("facture", { number: "F-1", amount: 800, outstandingAmount: 600, currency: "CHF", reminder: true }, emitter, {});
   expect(body).toContain("600");
   expect(body).not.toContain("800");
+});
+
+// MAIL-03 (audit de décembre 2026) : l'avoir a son propre texte.
+describe("credit note e-mail", () => {
+  const credit = { number: "A-2026-0001", amount: -500, currency: "CHF", payment: "30 jours", kind: "CREDIT_NOTE", relatedNumber: "F-2026-0042" };
+
+  it("names the credit note and its invoice, and asks for no payment", () => {
+    expect(defaultEmailSubject("facture", credit, emitter)).toBe("Avoir A-2026-0001 — Studio Otarie");
+    const body = defaultEmailBody("facture", credit, emitter, { contact: "Jean Dupont" });
+    expect(body).toMatch(/l'avoir A-2026-0001 d'un montant de 500\.00\sCHF, établi sur la facture F-2026-0042\./);
+    expect(body).toContain("n'appelle aucun règlement de votre part");
+    expect(body).not.toMatch(/-\s?500|remercie par avance|Conditions de paiement|ci-joint la facture/);
+  });
+
+  it("stays correct when the original invoice is unknown, and leaves invoices unchanged", () => {
+    const alone = defaultEmailBody("facture", { ...credit, relatedNumber: null }, emitter, {});
+    expect(alone).toMatch(/l'avoir A-2026-0001 d'un montant de 500\.00\sCHF\.\nIl n'appelle aucun règlement de votre part\./);
+    expect(defaultEmailSubject("facture", { number: "F-2026-0042", kind: "INVOICE" }, emitter)).toBe("Facture F-2026-0042 — Studio Otarie");
+    expect(defaultEmailBody("facture", { number: "F-2026-0042", amount: 500, kind: "INVOICE" }, emitter, {})).toContain("remercie par avance de son règlement");
+  });
 });

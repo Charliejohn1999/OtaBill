@@ -1,3 +1,4 @@
+import { accountCurrency } from "./currency";
 // Sujet/message par défaut de l'email d'envoi d'un devis/facture. Miroir léger
 // de backend/src/domain/documentEmail.ts : le serveur reste la source de vérité
 // (il recalcule les valeurs par défaut si le champ est vide), mais on pré-remplit
@@ -9,8 +10,12 @@ function senderName(emitter) {
   return (emitter?.emailSenderName || emitter?.company || emitter?.name || "").trim();
 }
 
+// Un avoir a son propre texte : il ne demande aucun règlement et nomme la
+// facture qu'il corrige (audit de décembre 2026, MAIL-03).
+const isCreditNote = (docType, doc) => docType === "facture" && doc?.kind === "CREDIT_NOTE";
+
 export function defaultEmailSubject(docType, doc, emitter) {
-  const label = docType === "devis" ? "Devis" : "Facture";
+  const label = docType === "devis" ? "Devis" : isCreditNote(docType, doc) ? "Avoir" : "Facture";
   const from = senderName(emitter);
   const number = doc?.number || "";
   const base = number ? `${label} ${number}` : label;
@@ -19,12 +24,31 @@ export function defaultEmailSubject(docType, doc, emitter) {
 }
 
 export function defaultEmailBody(docType, doc, emitter, client) {
-  const currency = doc?.currency || emitter?.defaultCurrency || "CHF";
+  const currency = doc?.currency || accountCurrency(emitter);
   const amountValue = Number(docType === "facture" && doc?.reminder ? doc.outstandingAmount ?? doc.amount : doc?.amount) || 0;
   const amount = new Intl.NumberFormat("fr-CH", { style: "currency", currency }).format(amountValue);
   const greeting = (client?.contact || client?.name || "Madame, Monsieur").toString().trim() || "Madame, Monsieur";
   const from = senderName(emitter) || "Votre prestataire";
   const number = doc?.number || "";
+
+  if (isCreditNote(docType, doc)) {
+    // Montant négatif en base : écrit sans signe, « avoir » dit le sens.
+    const credit = new Intl.NumberFormat("fr-CH", { style: "currency", currency }).format(Math.abs(Number(doc?.amount) || 0));
+    const related = (doc?.relatedNumber || "").trim();
+    return [
+      `Bonjour ${greeting},`,
+      "",
+      related
+        ? `Vous trouverez ci-joint l'avoir ${number} d'un montant de ${credit}, établi sur la facture ${related}.`
+        : `Vous trouverez ci-joint l'avoir ${number} d'un montant de ${credit}.`,
+      related
+        ? "Il vient en déduction de cette facture et n'appelle aucun règlement de votre part."
+        : "Il n'appelle aucun règlement de votre part.",
+      "",
+      "Bien cordialement,",
+      from,
+    ].join("\n");
+  }
 
   // Relance : même document, ton de rappel (devis sans réponse, facture due).
   if (doc?.reminder) {

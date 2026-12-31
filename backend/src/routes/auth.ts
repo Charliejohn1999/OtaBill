@@ -8,6 +8,10 @@ import { GoogleOAuthConfigError, GoogleOAuthError, GoogleOAuthService, type Goog
 import { createMailer, type Mailer } from "../services/mailer.js";
 import { revokeAllUserGrantsOp } from "../services/oauth.js";
 import { createSession, revokeAllUserSessionsOp, revokeSessionByToken } from "../services/sessions.js";
+import { TEXT_LIMITS } from "../domain/limits.js";
+import { accountCurrency, countryCurrency } from "../countries/index.js";
+import { DOCUMENT_CURRENCIES } from "../domain/currency.js";
+import { clearLoginFailures, loginLockRemainingMs, recordLoginFailure } from "../services/loginThrottle.js";
 import { clearSessionCookie, createSessionCookie, readSessionCookie } from "../utils/sessionCookie.js";
 
 type LoginBody = { email: string; password: string };
@@ -44,6 +48,9 @@ type ProfileBody = {
   emailReplyTo?: string | null;
   remindersEnabled?: boolean;
   defaultCurrency?: string;
+  // Posé par la question « Ta devise de facturation » : l'utilisateur a vu
+  // et validé sa devise, même s'il garde celle qu'il avait.
+  confirmCurrency?: boolean;
   countryCode?: string;
   vatRegime?: string;
 };
@@ -129,13 +136,15 @@ async function sendEmailVerification(app: any, mailer: Mailer, user: { id: strin
   }
 }
 
+// Longueurs maximales : une adresse e-mail fait au plus 320 caractères, et un
+// mot de passe de plusieurs mégaoctets ne doit jamais atteindre bcrypt.
 const loginSchema = {
   type: "object",
   required: ["email", "password"],
   additionalProperties: false,
   properties: {
-    email: { type: "string", minLength: 1 },
-    password: { type: "string", minLength: 1 },
+    email: { type: "string", minLength: 1, maxLength: 320 },
+    password: { type: "string", minLength: 1, maxLength: 200 },
   },
 };
 
@@ -144,43 +153,55 @@ const registerSchema = {
   required: ["email", "password", "name", "initials"],
   additionalProperties: false,
   properties: {
-    email: { type: "string", format: "email" },
-    password: { type: "string", minLength: 8 },
-    name: { type: "string", minLength: 1 },
+    email: { type: "string", format: "email", maxLength: 320 },
+    password: { type: "string", minLength: 8, maxLength: 200 },
+    name: { type: "string", minLength: 1, maxLength: 200 },
     initials: { type: "string", minLength: 1, maxLength: 4 },
-    company: { type: "string" },
-    address: { type: "string" },
-    phone: { type: "string" },
-    bankName: { type: "string" },
-    iban: { type: "string" },
-    bic: { type: "string" },
+    company: { type: "string", maxLength: 200 },
+    address: { type: "string", maxLength: 500 },
+    phone: { type: "string", maxLength: 50 },
+    bankName: { type: "string", maxLength: 200 },
+    iban: { type: "string", maxLength: 50 },
+    bic: { type: "string", maxLength: 20 },
   },
 };
+
+const INVALID_CREDENTIALS = "Email ou mot de passe incorrect.";
+
+// Empreinte factice, calculée une fois : quand le compte n'existe pas, le mot
+// de passe est comparé contre elle pour que la réponse prenne le même temps
+// que pour un compte réel (sinon le délai révèle quelles adresses existent).
+let dummyPasswordHash: Promise<string> | null = null;
+function dummyHash() {
+  dummyPasswordHash ??= bcrypt.hash(randomBytes(32).toString("base64url"), 12);
+  return dummyPasswordHash;
+}
 
 const profileSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    name: { type: "string", minLength: 1 },
+    name: { type: "string", minLength: 1, maxLength: TEXT_LIMITS.name },
     initials: { type: "string", minLength: 1, maxLength: 4 },
-    company: { type: ["string", "null"] },
-    address: { type: ["string", "null"] },
-    phone: { type: ["string", "null"] },
-    bankName: { type: ["string", "null"] },
-    iban: { type: ["string", "null"] },
-    qrIban: { type: ["string", "null"] },
-    bic: { type: ["string", "null"] },
-    postalCode: { type: ["string", "null"] },
-    city: { type: ["string", "null"] },
-    country: { type: ["string", "null"] },
-    vatNumber: { type: ["string", "null"] },
-    siret: { type: ["string", "null"] },
-    paymentTerms: { type: ["string", "null"] },
-    legalMentions: { type: ["string", "null"] },
+    company: { type: ["string", "null"], maxLength: TEXT_LIMITS.name },
+    address: { type: ["string", "null"], maxLength: TEXT_LIMITS.addressLine },
+    phone: { type: ["string", "null"], maxLength: TEXT_LIMITS.phone },
+    bankName: { type: ["string", "null"], maxLength: TEXT_LIMITS.bankName },
+    iban: { type: ["string", "null"], maxLength: TEXT_LIMITS.iban },
+    qrIban: { type: ["string", "null"], maxLength: TEXT_LIMITS.iban },
+    bic: { type: ["string", "null"], maxLength: TEXT_LIMITS.bic },
+    postalCode: { type: ["string", "null"], maxLength: TEXT_LIMITS.postalCode },
+    city: { type: ["string", "null"], maxLength: TEXT_LIMITS.city },
+    country: { type: ["string", "null"], maxLength: TEXT_LIMITS.country },
+    vatNumber: { type: ["string", "null"], maxLength: TEXT_LIMITS.identifier },
+    siret: { type: ["string", "null"], maxLength: TEXT_LIMITS.identifier },
+    paymentTerms: { type: ["string", "null"], maxLength: TEXT_LIMITS.paymentTerms },
+    legalMentions: { type: ["string", "null"], maxLength: TEXT_LIMITS.legalMentions },
     emailSenderName: { type: ["string", "null"], maxLength: 200 },
     emailReplyTo: { type: ["string", "null"], maxLength: 320 },
     remindersEnabled: { type: "boolean" },
-    defaultCurrency: { type: ["string", "null"], enum: ["EUR", "CHF", "USD", "GBP", null] },
+    defaultCurrency: { type: ["string", "null"], enum: [...DOCUMENT_CURRENCIES, null] },
+    confirmCurrency: { type: "boolean" },
     countryCode: { type: "string", enum: ["CH", "FR"] },
     vatRegime: { type: "string", enum: ["FRANCHISE", "ASSUJETTI"] },
   },
@@ -244,7 +265,11 @@ function userPayload(user: User) {
     remindersEnabled: user.remindersEnabled ?? false,
     // Adresse technique d'envoi (lecture seule) : sert à la preview côté client.
     commercialEmailAddress: config.commercialEmailAddress,
-    defaultCurrency: user.defaultCurrency || "EUR",
+    // Devise du compte, sinon celle de son pays : jamais l'euro par défaut
+    // pour un compte suisse (MET-04). `countryCurrency` sert à la proposer.
+    defaultCurrency: accountCurrency(user),
+    countryCurrency: countryCurrency(user.countryCode),
+    currencyConfirmed: Boolean(user.currencyConfirmedAt),
     countryCode: user.countryCode || "CH",
     vatRegime: user.vatRegime || "FRANCHISE",
     role: user.role || "USER",
@@ -319,6 +344,58 @@ class RegistrationClosedError extends Error {
   }
 }
 
+// Rattache une identité Google à un compte qui porte la même adresse.
+//
+// Compte jamais vérifié (audit de décembre 2026, SEC-06) : rien ne prouve que
+// la personne qui l'a créé possède cette adresse. Elle a pu l'ouvrir avec
+// l'adresse d'un tiers et attendre que ce tiers se connecte par Google : sans
+// précaution, elle garderait un mot de passe valable sur le compte désormais
+// vérifié. La liaison lui retire donc tout : mot de passe, sessions,
+// applications connectées, liens de vérification et de réinitialisation. Et
+// tant que le compte n'a servi à rien (aucun client, devis ni facture), les
+// coordonnées saisies à l'inscription sont effacées elles aussi : un IBAN
+// laissé là finirait sur les factures du vrai titulaire.
+async function linkGoogleIdentity(app: any, existing: User, profile: GoogleProfile) {
+  const createIdentity = () => app.prisma.userIdentity.create({
+    data: { provider: "google", providerUserId: profile.providerUserId, email: profile.email, userId: existing.id },
+  });
+  const signedIn = {
+    lastLoginAt: new Date(),
+    emailVerified: true,
+    ...(profile.picture && { avatarUrl: profile.picture }),
+  };
+  if (existing.emailVerified) {
+    await createIdentity();
+    return app.prisma.user.update({ where: { id: existing.id }, data: signedIn });
+  }
+
+  const where = { userId: existing.id };
+  const [clients, quotes, invoices] = await Promise.all([
+    app.prisma.client.count({ where }), app.prisma.devis.count({ where }), app.prisma.facture.count({ where }),
+  ]);
+  const neverUsed = clients + quotes + invoices === 0;
+  const passwordHash = await unusablePasswordHash();
+  const [, user] = await app.prisma.$transaction([
+    createIdentity(),
+    app.prisma.user.update({
+      where: { id: existing.id },
+      data: {
+        ...signedIn,
+        passwordHash,
+        ...(neverUsed ? {
+          name: profile.name, initials: initialsFromProfile(profile),
+          company: null, address: null, phone: null, bankName: null, iban: null, bic: null,
+        } : {}),
+      },
+    }),
+    revokeAllUserSessionsOp(app.prisma, existing.id),
+    revokeAllUserGrantsOp(app.prisma, existing.id),
+    app.prisma.emailVerificationToken.deleteMany({ where }),
+    app.prisma.passwordResetToken.deleteMany({ where }),
+  ]);
+  return user;
+}
+
 async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registrationMode: RegistrationMode) {
   const linked = await app.prisma.userIdentity.findUnique({
     where: { provider_providerUserId: { provider: "google", providerUserId: profile.providerUserId } },
@@ -339,22 +416,7 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registra
   const existing = await app.prisma.user.findUnique({ where: { email: profile.email } });
   if (existing) {
     if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");
-    await app.prisma.userIdentity.create({
-      data: {
-        provider: "google",
-        providerUserId: profile.providerUserId,
-        email: profile.email,
-        userId: existing.id,
-      },
-    });
-    return app.prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        lastLoginAt: new Date(),
-        emailVerified: true,
-        ...(profile.picture && { avatarUrl: profile.picture }),
-      },
-    });
+    return linkGoogleIdentity(app, existing, profile);
   }
 
   if (!profile.emailVerified) throw new GoogleOAuthError("Google email is not verified");
@@ -368,6 +430,9 @@ async function findOrCreateGoogleUser(app: any, profile: GoogleProfile, registra
       avatarUrl: profile.picture || null,
       emailVerified: true,
       lastLoginAt: new Date(),
+      // Devise du pays du compte (la Suisse à l'inscription), à confirmer à
+      // la première connexion.
+      defaultCurrency: countryCurrency(),
       identities: {
         create: {
           provider: "google",
@@ -400,15 +465,25 @@ export function makeAuthRoutes(
     const { email: rawEmail, password } = request.body;
     const email = rawEmail.toLowerCase().trim();
 
-    const user = await app.prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      return reply.code(401).send({ error: "Email ou mot de passe incorrect." });
+    // Verrou par adresse e-mail, identique que le compte existe ou non.
+    const lockedMs = await loginLockRemainingMs(app.prisma, email);
+    if (lockedMs > 0) {
+      const seconds = Math.ceil(lockedMs / 1000);
+      return reply.header("Retry-After", String(seconds)).code(429).send({
+        error: `Trop de tentatives sur cette adresse. Réessaie dans ${seconds >= 60 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`}, ou réinitialise ton mot de passe.`,
+        code: "LOGIN_LOCKED",
+      });
     }
 
-    const valid = await bcrypt.compare(password, user.passwordHash);
-    if (!valid) {
-      return reply.code(401).send({ error: "Email ou mot de passe incorrect." });
+    const user = await app.prisma.user.findUnique({ where: { email } });
+    // La comparaison a toujours lieu, contre une empreinte factice si le
+    // compte n'existe pas : même durée de réponse dans les deux cas.
+    const valid = await bcrypt.compare(password, user?.passwordHash ?? await dummyHash());
+    if (!user || !valid) {
+      await recordLoginFailure(app.prisma, email);
+      return reply.code(401).send({ error: INVALID_CREDENTIALS });
     }
+    await clearLoginFailures(app.prisma, email);
 
     if (user.status === "SUSPENDED") {
       return reply.code(403).send({ error: "Ce compte a été suspendu. Contacte le support pour le réactiver." });
@@ -493,15 +568,37 @@ export function makeAuthRoutes(
     const { email: rawEmail, password, name, initials, company, address, phone, bankName, iban, bic } = request.body;
     const email = rawEmail.toLowerCase().trim();
 
+    // Même réponse que l'adresse soit libre ou déjà prise : l'inscription ne
+    // sert pas à tester l'existence d'un compte. Le titulaire est prévenu par
+    // e-mail, et l'empreinte est calculée dans les deux cas (même durée).
+    const passwordHash = await bcrypt.hash(password, 12);
     const existing = await app.prisma.user.findUnique({ where: { email } });
     if (existing) {
-      return reply.code(409).send({ error: "Cet email est déjà utilisé." });
+      try {
+        await mailer.send({
+          to: existing.email,
+          subject: "Vous avez déjà un compte OtaBill",
+          text: [
+            `Bonjour ${existing.name},`,
+            "",
+            "Quelqu'un (vous, normalement) a tenté de créer un compte OtaBill avec cette adresse, qui en possède déjà un.",
+            "Pour y accéder, connectez-vous ou réinitialisez votre mot de passe :",
+            "",
+            frontendRedirect("/"),
+            "",
+            "Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre compte reste inchangé.",
+          ].join("\n"),
+        });
+      } catch (error) {
+        request.log.error({ err: error }, "Failed to send existing-account notice");
+      }
+      return reply.code(201).send({ verificationRequired: true });
     }
 
-    const passwordHash = await bcrypt.hash(password, 12);
-
     const user = await app.prisma.user.create({
-      data: { email, passwordHash, name, initials, company, address, phone, bankName, iban, bic },
+      // Devise du pays du compte (la Suisse à l'inscription), à confirmer à
+      // la première connexion.
+      data: { email, passwordHash, name, initials, company, address, phone, bankName, iban, bic, defaultCurrency: countryCurrency() },
     });
 
     await sendEmailVerification(app, mailer, user, request.log);
@@ -659,6 +756,8 @@ export function makeAuthRoutes(
       });
     }
 
+    const currencyChosen = body.confirmCurrency === true
+      || (typeof body.defaultCurrency === "string" && body.defaultCurrency !== existing.defaultCurrency);
     const user = await app.prisma.user.update({
       where: { id: request.user.userId },
       data: {
@@ -683,6 +782,9 @@ export function makeAuthRoutes(
         ...(body.emailReplyTo !== undefined && { emailReplyTo: body.emailReplyTo?.trim() || null }),
         ...(body.remindersEnabled !== undefined && { remindersEnabled: body.remindersEnabled }),
         ...(body.defaultCurrency !== undefined && { defaultCurrency: body.defaultCurrency }),
+        // La devise est confirmée quand l'utilisateur répond à la question,
+        // ou quand il en choisit lui-même une autre dans les réglages.
+        ...(currencyChosen && { currencyConfirmedAt: new Date() }),
         ...(body.countryCode !== undefined && { countryCode: body.countryCode as any }),
         ...(body.vatRegime !== undefined && { vatRegime: body.vatRegime }),
       },

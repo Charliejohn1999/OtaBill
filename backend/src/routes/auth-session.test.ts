@@ -51,6 +51,7 @@ function session(overrides: Record<string, unknown> = {}) {
     userId: user.id,
     tokenHash: hashSessionToken(TOKEN),
     expiresAt: new Date(Date.now() + 60_000),
+    createdAt: new Date(),
     revokedAt: null,
     user: { status: "ACTIVE", emailVerified: true },
     ...overrides,

@@ -70,7 +70,9 @@ Defini dans `backend/prisma/schema.prisma`. PostgreSQL.
 
 ### Contraintes notables
 
-- `(userId, number)` unique sur Devis et Facture.
+- `(userId, number)` unique sur Devis et Facture. `Facture.number` est vide tant
+  que la facture est un brouillon : il est attribué à l'émission
+  (`Facture_number_issued_check`).
 - `devisId` unique sur Facture : un devis ne produit qu'une facture source.
 - `version` sur devis et facture protège les commandes concurrentes.
 - `(userId, paymentIdempotencyKey)` et `(userId, creditRequestKey)` rendent les

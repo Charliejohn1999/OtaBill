@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveAiLimits, resolveAttachmentStorageBackend, resolveCorsOrigin, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
+import { resolveAdminSecondFactor, resolveAiLimits, resolveAttachmentStorageBackend, resolveCommercialEmailAddress, resolveCorsOrigin, resolveEmailFrom, resolveRegistrationMode, validateEmailConfiguration } from "./config.js";
 
 test("CORS origin falls back to localhost outside production", () => {
   assert.equal(resolveCorsOrigin({}, "development"), "http://localhost:5173");
@@ -96,9 +96,9 @@ test("AI timeout, output tokens and rate limits are bounded", () => {
 
 test("the conversational assistant is off without a key and defaults to a bounded effort", async () => {
   const { resolveAiChat } = await import("./config.js");
-  assert.deepEqual(resolveAiChat({}), {
+  assert.deepEqual(resolveAiChat({}, "test"), {
     aiChatProvider: "anthropic", anthropicApiKey: "", deepseekApiKey: "", deepseekBaseUrl: "https://api.deepseek.com",
-    aiChatModel: "claude-opus-5-5", aiChatEffort: "medium",
+    deepseekAllowed: true, aiChatModel: "claude-opus-5-5", aiChatEffort: "medium",
   });
   assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "max" }).aiChatEffort, "medium");
   assert.equal(resolveAiChat({ AI_CHAT_EFFORT: "LOW", ANTHROPIC_API_KEY: " k " }).anthropicApiKey, "k");
@@ -112,4 +112,46 @@ test("the chat provider follows the configured key unless set explicitly", async
   assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a" }).aiChatProvider, "anthropic");
   assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", ANTHROPIC_API_KEY: "a", AI_CHAT_PROVIDER: "deepseek" }).aiChatProvider, "deepseek");
   assert.equal(resolveAiChat({ DEEPSEEK_BASE_URL: "https://proxy.test/" }).deepseekBaseUrl, "https://proxy.test");
+});
+
+test("SEC-04 DeepSeek stays a test provider: production needs a written opt-in", async () => {
+  const { resolveAiChat } = await import("./config.js");
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d" }, "development").deepseekAllowed, true);
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d" }, "production").deepseekAllowed, false);
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", AI_CHAT_DEEPSEEK_PRODUCTION: "true" }, "production").deepseekAllowed, false);
+  assert.equal(resolveAiChat({ DEEPSEEK_API_KEY: "d", AI_CHAT_DEEPSEEK_PRODUCTION: " 1 " }, "production").deepseekAllowed, true);
+});
+
+// MAIL-04 (audit de décembre 2026) : l'expéditeur par défaut de Docker Compose
+// était l'adresse d'essai du fournisseur.
+test("production refuses to start without a real sender address", () => {
+  assert.throws(() => resolveEmailFrom({}, "production"), /EMAIL_FROM environment variable is required in production/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "   " }, "production"), /EMAIL_FROM environment variable is required in production/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "OtaBill <onboarding@resend.dev>" }, "production"), /test address/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "onboarding@RESEND.dev" }, "production"), /test address/);
+  assert.throws(() => resolveEmailFrom({ EMAIL_FROM: "OtaBill" }, "production"), /valid sender address/);
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: " OtaBill <no-reply@mail.otabill.com> " }, "production"), "OtaBill <no-reply@mail.otabill.com>");
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: "no-reply@mail.otabill.com" }, "production"), "no-reply@mail.otabill.com");
+});
+
+test("development keeps a default sender, even when Compose passes an empty value", () => {
+  assert.equal(resolveEmailFrom({}, "development"), "OtaBill <no-reply@otabill.com>");
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: "" }, "test"), "OtaBill <no-reply@otabill.com>");
+  assert.equal(resolveEmailFrom({ EMAIL_FROM: "OtaBill <onboarding@resend.dev>" }, "development"), "OtaBill <onboarding@resend.dev>");
+});
+
+test("the commercial sender follows the system sender's domain and is never a test address in production", () => {
+  assert.equal(resolveCommercialEmailAddress("OtaBill <no-reply@mail.otabill.com>", {}, "production"), "documents@mail.otabill.com");
+  assert.equal(resolveCommercialEmailAddress("OtaBill <no-reply@mail.otabill.com>", { COMMERCIAL_EMAIL_ADDRESS: "" }, "production"), "documents@mail.otabill.com");
+  assert.equal(resolveCommercialEmailAddress("x@a.ch", { COMMERCIAL_EMAIL_ADDRESS: "devis@b.ch" }, "production"), "devis@b.ch");
+  assert.throws(() => resolveCommercialEmailAddress("x@a.ch", { COMMERCIAL_EMAIL_ADDRESS: "onboarding@resend.dev" }, "production"), /COMMERCIAL_EMAIL_ADDRESS/);
+});
+
+test("SEC-09 the admin second factor is always required in production", () => {
+  assert.equal(resolveAdminSecondFactor({}, "production"), true);
+  assert.equal(resolveAdminSecondFactor({}, "development"), true);
+  assert.equal(resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: "required" }, "production"), true);
+  assert.equal(resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: " OFF " }, "development"), false);
+  assert.throws(() => resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: "off" }, "production"), /cannot be turned off in production/);
+  assert.throws(() => resolveAdminSecondFactor({ ADMIN_SECOND_FACTOR: "maybe" }, "development"));
 });

@@ -69,4 +69,25 @@ describe("quote to invoice conversion API", () => {
     ]);
     expect(results[1]).toEqual({ devisId: "devis-2", devisNumber: "D-2026-0002", success: false, error: "Ce devis est déjà lié à une facture" });
   });
+
+  // FE-01 : l'éditeur de facture demande au serveur les devis à convertir,
+  // et chaque devis garde le lien vers sa facture et le nom de son client.
+  it("asks the server for accepted quotes without an invoice and keeps the invoice link", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({
+      items: [
+        { id: "devis-1", number: "D-2026-0001", clientId: "client-9", client: { id: "client-9", name: "Client ancien" }, status: "accepté", amount: 500, lines: [], invoice: null },
+        { id: "devis-2", number: "D-2026-0002", clientId: "client-9", client: { id: "client-9", name: "Client ancien" }, status: "accepté", amount: 700, lines: [], invoice: { id: "facture-2", number: null, status: "brouillon" } },
+      ],
+      nextCursor: null,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const page = await api.devis.listPage({ status: "accepté", uninvoiced: true, limit: 100, cursor: null });
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/devis/page?status=accept%C3%A9&uninvoiced=true&limit=100");
+    expect(page.items[0].invoice).toBe(null);
+    expect(page.items[0].clientName).toBe("Client ancien");
+    expect(page.items[1].invoice).toEqual({ id: "facture-2", number: null, status: "brouillon" });
+    expect(page.nextCursor).toBe(null);
+  });
 });

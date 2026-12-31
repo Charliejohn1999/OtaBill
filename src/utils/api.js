@@ -1,6 +1,7 @@
 import { normalizeDocumentSettings } from "./documentSettings";
 import { normalizeUnit } from "./units";
 import { streamChat } from "./sseChat";
+import { ASSISTANT_TIMEOUT_MS, SLOW_TIMEOUT_MS, discardBody, fetchWithTimeout } from "./fetchWithTimeout";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -29,9 +30,13 @@ function removeContentType(headers) {
   }
 }
 
+// `options.timeoutMs` : délai propre à un appel lent par nature. Tous les
+// autres sont annulés après 30 secondes, avec un message qui dit quoi faire
+// (voir fetchWithTimeout.js).
 async function request(path, options = {}) {
-  const headers = { ...(options.headers || {}) };
-  const hasBody = options.body !== undefined && options.body !== null;
+  const { timeoutMs, ...fetchOptions } = options;
+  const headers = { ...(fetchOptions.headers || {}) };
+  const hasBody = fetchOptions.body !== undefined && fetchOptions.body !== null;
 
   if (hasBody && !hasContentType(headers)) {
     headers["Content-Type"] = "application/json";
@@ -40,7 +45,22 @@ async function request(path, options = {}) {
     removeContentType(headers);
   }
 
-  const res = await fetch(API + path, { ...options, headers, credentials: "include" });
+  // Le corps est lu dans le délai : une réponse qui s'interrompt en route ne
+  // laisse pas l'écran en attente.
+  const { res, text } = await fetchWithTimeout(
+    API + path,
+    { ...fetchOptions, headers, credentials: "include" },
+    { timeoutMs, handle: async (response) => {
+      // Le corps d'un 401 ne sert pas, mais il est lu jusqu'au bout : laissé
+      // en suspens, il garde sa connexion ouverte et la page ne finit jamais
+      // de charger.
+      if (response.status === 401) {
+        await discardBody(response);
+        return { res: response, text: "" };
+      }
+      return { res: response, text: response.status === 204 ? "" : await response.text() };
+    } },
+  );
 
   if (res.status === 401) {
     setToken(null);
@@ -50,7 +70,6 @@ async function request(path, options = {}) {
 
   if (res.status === 204) return null;
 
-  const text = await res.text();
   let data;
   try {
     data = text ? JSON.parse(text) : null;
@@ -78,10 +97,12 @@ function sendDocument(path, payload = {}) {
   if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16) {
     return Promise.reject(new Error("Clé d'idempotence d'envoi manquante."));
   }
+  // Rendu du PDF puis remise au fournisseur d'e-mail : deux étapes lentes.
   return request(path, {
     method: "POST",
     headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify(body),
+    timeoutMs: SLOW_TIMEOUT_MS,
   });
 }
 
@@ -90,7 +111,7 @@ function financialCommand(path, payload = {}) {
   if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16) {
     return Promise.reject(new Error("Clé d'idempotence de commande manquante."));
   }
-  return request(path, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body) });
+  return request(path, { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(body), timeoutMs: SLOW_TIMEOUT_MS });
 }
 
 function pagePath(resource, params = {}) {
@@ -134,6 +155,13 @@ function mapClient(c) {
     // Logo : "site" ou "upload" quand OtaBill en a un, sinon tuile générique.
     logoSource: c.logoSource || null,
     logoDomain: c.logoDomain || "",
+    // Personne privée : jamais de recherche de site ou de logo sur le web.
+    isIndividual: Boolean(c.isIndividual),
+    // Fiche créée par un assistant connecté, à vérifier avant tout envoi
+    // depuis une connexion.
+    assistantCreatedAt: c.assistantCreatedAt || null,
+    assistantReviewedAt: c.assistantReviewedAt || null,
+    assistantName: c.assistantName || "",
     logoUpdatedAt: c.logoUpdatedAt || null,
     logoUrl: c.logoSource === "site" || c.logoSource === "upload"
       ? `${API}/clients/${c.id}/logo?v=${encodeURIComponent(c.logoUpdatedAt || "")}`
@@ -165,6 +193,8 @@ function toApiClient(c) {
     registryExternalId: c.registryExternalId || null,
     registryFetchedAt: c.registryFetchedAt || null,
     color: c.color || null,
+    // Absent d'un objet partiel : la fiche garde sa valeur.
+    ...(typeof c.isIndividual === "boolean" ? { isIndividual: c.isIndividual } : {}),
   };
 }
 
@@ -190,6 +220,13 @@ function mapDevis(d) {
     amount: d.amount,
     currency: d.currency || null,
     status: d.status,
+    // Nom du client joint par le serveur : sert quand la fiche n'est pas
+    // dans les clients chargés (listes au-delà de la première page).
+    clientName: d.client?.name || "",
+    // Facture née de ce devis, même si elle n'est pas chargée.
+    invoice: d.invoice || null,
+    // E-mail non remis (dernier envoi rejeté) : calculé par le serveur.
+    deliveryIssue: d.deliveryIssue || null,
     date: d.date || "",
     payment: d.payment || "",
     legal: d.legal || "",
@@ -199,6 +236,8 @@ function mapDevis(d) {
     showSubtitle: d.showSubtitle ?? true,
     validityMode: d.validityMode || "ONE_MONTH",
     validityDate: d.validityDate || "",
+    // Dernier jour de validité, calculé par le serveur (une seule définition).
+    validUntil: d.validUntil || null,
     lines: (d.lines || []).map(mapLine),
     attachments: d.attachments || [],
   };
@@ -209,6 +248,8 @@ function toApiDevis(d) {
     ...(d.id ? { version: d.version } : {}),
     status: d.status,
     amount: d.amount,
+    // Devise : seulement si l'écran la donne (le serveur garde sinon celle du brouillon ou du compte).
+    ...(d.currency ? { currency: d.currency } : {}),
     date: d.date || null,
     payment: d.payment || null,
     legal: d.legal || null,
@@ -235,10 +276,12 @@ function mapFacture(f) {
     id: f.id,
     version: f.version ?? 0,
     createdAt: f.createdAt || null,
-    number: f.number,
+    // Vide tant que la facture est un brouillon (numéro attribué à l'émission).
+    number: f.number || "",
     kind: f.kind || "INVOICE",
     issuedAt: f.issuedAt || null,
     relatedFactureId: f.relatedFactureId || null,
+    relatedFactureNumber: f.relatedFactureNumber || null,
     clientId: f.clientId,
     fromDevis: f.devisId || null,
     fromDevisNumber: f.devis?.number || "",
@@ -248,6 +291,8 @@ function mapFacture(f) {
     receivedAmount: f.receivedAmount,
     currency: f.currency || null,
     status: f.status,
+    clientName: f.client?.name || "",
+    deliveryIssue: f.deliveryIssue || null,
     date: f.date || "",
     due: f.due || "",
     dueDate: f.dueDate || "",
@@ -269,6 +314,7 @@ function toApiFacture(f) {
     ...(f.id ? { version: f.version } : {}),
     status: f.status,
     amount: f.amount,
+    ...(f.currency ? { currency: f.currency } : {}),
     date: f.date || null,
     due: f.due || null,
     dueDate: f.dueDate || null,
@@ -316,6 +362,7 @@ export const api = {
     create: (c) => request("/clients", { method: "POST", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     update: (c) => request(`/clients/${c.id}`, { method: "PUT", body: JSON.stringify(toApiClient(c)) }).then(mapClient),
     remove: (id) => request(`/clients/${id}`, { method: "DELETE" }),
+    review: (id) => request(`/clients/${id}/review`, { method: "POST" }).then(mapClient),
     suggestSite: ({ name, email, country, signal }) =>
       request("/clients/site-suggestion", { method: "POST", signal, body: JSON.stringify({ name, email: email || null, country: country || null }) }),
     fetchLogo: (id) => request(`/clients/${id}/logo/fetch`, { method: "POST" }).then(mapClient),
@@ -339,11 +386,13 @@ export const api = {
     create: (d) => request("/devis", { method: "POST", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     update: (d) => request(`/devis/${d.id}`, { method: "PUT", body: JSON.stringify(toApiDevis(d)) }).then(mapDevis),
     remove: (id) => request(`/devis/${id}`, { method: "DELETE" }),
+    // Rouvre un devis envoyé : brouillon à nouveau, lien du client désactivé.
+    reopen: (id, expectedVersion) => request(`/devis/${id}/reopen`, { method: "POST", body: JSON.stringify({ expectedVersion }) }).then(mapDevis),
     bulkStatus: (ids, status) => request("/devis/bulk/status", { method: "PATCH", body: JSON.stringify({ ids, status }) })
       .then((data) => ({ ...data, updated: data.updated.map(mapDevis) })),
     // Chaque facture créée passe par mapFacture, comme partout ailleurs : sans
     // cela, version, unité et taux de TVA des lignes seraient perdus côté client.
-    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }) })
+    bulkConvert: (ids) => request("/devis/bulk/convert", { method: "POST", body: JSON.stringify({ ids }), timeoutMs: SLOW_TIMEOUT_MS })
       .then((data) => ({
         ...data,
         results: data.results.map((r) => (r.facture ? { ...r, facture: mapFacture(r.facture) } : r)),
@@ -369,7 +418,13 @@ export const api = {
     get: (id) => request(`/factures/${id}`).then(mapFacture),
     create: (f) => request("/factures", { method: "POST", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
     update: (f) => request(`/factures/${f.id}`, { method: "PUT", body: JSON.stringify(toApiFacture(f)) }).then(mapFacture),
-    issue: (id) => request(`/factures/${id}/issue`, { method: "POST" }).then(mapFacture),
+    // `expectedVersion` : la version rendue par le dernier enregistrement. Le
+    // serveur refuse d'émettre un contenu modifié entre-temps (409).
+    issue: (id, expectedVersion) => request(`/factures/${id}/issue`, {
+      method: "POST",
+      timeoutMs: SLOW_TIMEOUT_MS,
+      ...(Number.isInteger(expectedVersion) ? { body: JSON.stringify({ expectedVersion }) } : {}),
+    }).then(mapFacture),
     updateStatus: (id, data) => request(`/factures/${id}/status`, { method: "PATCH", body: JSON.stringify(data) }).then(mapFacture),
     pay: (id, payload) => financialCommand(`/factures/${id}/pay`, payload)
       .then((data) => ({ ...data, facture: mapFacture(data.facture) })),
@@ -391,7 +446,7 @@ export const api = {
   },
 
   ai: {
-    draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }) }).then((data) => data.draft),
+    draftDevis: (description) => request("/ai/draft-devis", { method: "POST", body: JSON.stringify({ description }), timeoutMs: ASSISTANT_TIMEOUT_MS }).then((data) => data.draft),
     listDrafts: () => request("/ai/drafts"),
     getDraft: (id) => request(`/ai/drafts/${id}`),
     markDraftUsed: (id, devisId = null) => request(`/ai/drafts/${id}/use`, { method: "PATCH", body: JSON.stringify({ devisId }) }),
@@ -444,6 +499,22 @@ export const api = {
     user: (id) => request(`/admin/users/${id}`),
     updateUserStatus: (id, status) =>
       request(`/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+    system: () => request("/admin/system"),
+    auditLog: (params = {}) => {
+      const query = new URLSearchParams();
+      if (params.page) query.set("page", String(params.page));
+      if (params.limit) query.set("limit", String(params.limit));
+      const qs = query.toString();
+      return request("/admin/audit-log" + (qs ? "?" + qs : ""));
+    },
+    // Second facteur de l'administration (code d'une application d'authentification).
+    secondFactor: {
+      status: () => request("/admin/second-factor"),
+      setup: (password) => request("/admin/second-factor/setup", { method: "POST", body: JSON.stringify({ password }) }),
+      enable: (code) => request("/admin/second-factor/enable", { method: "POST", body: JSON.stringify({ code }) }),
+      verify: (code) => request("/admin/second-factor/verify", { method: "POST", body: JSON.stringify({ code }) }),
+      remove: (password) => request("/admin/second-factor", { method: "DELETE", body: JSON.stringify({ password }) }),
+    },
   },
 
   search: (q) => request(`/search?q=${encodeURIComponent(q)}`),

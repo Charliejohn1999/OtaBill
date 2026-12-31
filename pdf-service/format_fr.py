@@ -7,7 +7,7 @@ symbole monétaire en espace insécable (U+00A0), décimale virgule, dates JJ/MM
 """
 
 from datetime import date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 NBSP = " "  # espace insécable
 
@@ -24,13 +24,24 @@ def _to_decimal(value) -> Decimal:
     raise InvalidOperation(f"Montant invalide: {value!r}")
 
 
+def to_decimal(value) -> Decimal:
+    """Nombre du payload en décimal exact (jamais de flottant binaire)."""
+    return _to_decimal(value)
+
+
+def round_money(value, decimals: int = 2) -> Decimal:
+    """Arrondi commercial : demi-centime vers le haut (en valeur absolue),
+    comme `roundSigned` côté backend. `Decimal.quantize` arrondit « au pair »
+    par défaut (0,025 -> 0,02), ce qui décalait une ligne d'un centime."""
+    return _to_decimal(value).quantize(Decimal(10) ** -decimals, rounding=ROUND_HALF_UP)
+
+
 MONEY_SYMBOLS = {"CHF": "CHF", "EUR": "€", "USD": "$", "GBP": "£"}
 
 
 def format_money(value, *, currency: str = "EUR", decimals: int = 2) -> str:
     """1200 -> '1 200,00 €' (espaces insécables, virgule décimale)."""
-    amount = _to_decimal(value)
-    quantized = amount.quantize(Decimal(10) ** -decimals)
+    quantized = round_money(value, decimals)
     sign = "-" if quantized < 0 else ""
     digits = f"{abs(quantized):.{decimals}f}"
     int_part, _, frac_part = digits.partition(".")

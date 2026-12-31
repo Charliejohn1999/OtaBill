@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type Anthropic from "@anthropic-ai/sdk";
-import { OtarieTruncatedError, replayableContent, runOtarieTurn, type ChatEvent, type ModelTurn, type TurnRequest } from "./chat.js";
+import { anthropicTurn, OtarieTruncatedError, replayableContent, runOtarieTurn, type ChatEvent, type ModelTurn, type TurnRequest } from "./chat.js";
 import { displayMessages } from "../../routes/aiChat.js";
 
 const account = { company: "Studio Martin", currency: "CHF", country: "CH", vatRegime: "FRANCHISE", now: new Date("2026-10-09T10:00:00Z") };
@@ -86,4 +86,42 @@ test("the interface sees text and proposal cards, never tool traffic", () => {
     { role: "user", text: "Relance F-1", proposals: [] },
     { role: "assistant", text: "Je regarde.\n\nC'est prêt.", proposals: [proposal] },
   ]);
+});
+
+// IA-06 (audit 12/2026) : avec claude-fable-5-2, un refus n'était pas rejoué
+// sur le modèle de secours (modèle absent de la liste).
+test("the server-side refusal fallback is requested for every model that offers it", async () => {
+  const requests: Array<Record<string, unknown>> = [];
+  const client = { beta: { messages: { stream: (params: Record<string, unknown>) => {
+    requests.push(params);
+    return { on() {}, finalMessage: async () => ({ content: [], stop_reason: "end_turn" }) };
+  } } } } as unknown as Anthropic;
+  const turn = anthropicTurn(client);
+  const ask = (model: string) => turn({ model, effort: "medium", system: [], tools: [], messages: [] }, () => {});
+
+  for (const model of ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]) {
+    await ask(model);
+    const sent = requests.at(-1)!;
+    assert.deepEqual(sent.betas, ["server-side-fallback-2026-07-01"], model);
+    assert.equal(sent.fallbacks, "default", model);
+  }
+  // Haiku n'a pas de repli serveur : le paramètre serait refusé.
+  await ask("claude-haiku-5-5");
+  assert.equal("fallbacks" in requests.at(-1)!, false);
+  assert.equal("betas" in requests.at(-1)!, false);
+});
+
+// Audit de décembre 2026, IA-02.
+test("IA-02 the provider's usage is reported after every model call, even when the turn then fails", async () => {
+  const withUsage = (content: unknown[], stop: string, usage: Record<string, number>) => ({ ...message(content, stop), usage }) as unknown as Anthropic.Beta.BetaMessage;
+  const { turn } = scripted([
+    withUsage([{ type: "tool_use", id: "t1", name: "unknown_tool", input: {} }], "tool_use", { input_tokens: 900, output_tokens: 40 }),
+    withUsage([{ type: "tool_use", id: "t2", name: "unknown_tool", input: {} }], "max_tokens", { input_tokens: 1200, output_tokens: 16000 }),
+  ]);
+  const seen: unknown[] = [];
+  await assert.rejects(
+    runOtarieTurn({ history: [], userText: "x", model: "m", effort: "low", account, toolContext, turn, emit: () => {}, onUsage: (usage) => seen.push(usage) }),
+    OtarieTruncatedError,
+  );
+  assert.deepEqual(seen, [{ input_tokens: 900, output_tokens: 40 }, { input_tokens: 1200, output_tokens: 16000 }]);
 });

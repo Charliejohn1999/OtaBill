@@ -75,7 +75,6 @@ before(async () => {
     data: {
       userId: userB,
       clientId: clientB,
-      number: `F-2040-${runId}`,
       status: "DRAFT",
       amountCts: 20000,
       currency: "CHF",

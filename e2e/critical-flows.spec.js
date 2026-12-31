@@ -207,6 +207,32 @@ test("la fiche d'un client s'affiche depuis la liste", async ({ page }) => {
     await expect(page).toHaveURL(new RegExp(`/clients/${client.id}$`));
     await expect(page.getByRole("button", { name: "Nouveau devis" }).first()).toBeVisible();
     await expect(page.getByText("contact@fiche-visible.test")).toBeVisible();
+
+    // Sur un téléphone, la barre d'onglets recouvrait le pied des fenêtres :
+    // « Enregistrer » était hors d'atteinte. Le clic échoue si elle revient.
+    // Un particulier (audit de décembre 2026, SEC-04) : ni proposition de
+    // site pendant la saisie, ni recherche de logo une fois la fiche créée.
+    const lookups = [];
+    page.on("request", (request) => {
+      if (/\/api\/clients\/(site-suggestion|[^/]+\/logo\/fetch)/.test(request.url())) lookups.push(request.url());
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/clients");
+    await page.getByRole("button", { name: "Nouveau client" }).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("switch").click();
+    await dialog.getByLabel("Nom", { exact: true }).fill("Camille Particulier");
+    await page.waitForTimeout(1200);
+    const suggestionsWhileTyping = lookups.filter((url) => url.includes("site-suggestion")).length;
+    await dialog.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("Camille Particulier").first()).toBeVisible();
+    const saved = (await json(await ownerApi.get("/api/clients"), 200)).find((row) => row.name === "Camille Particulier");
+    expect(saved.isIndividual).toBe(true);
+    await page.waitForTimeout(1200);
+    expect(suggestionsWhileTyping).toBe(0);
+    expect(lookups.filter((url) => url.includes(`/${saved.id}/logo/fetch`))).toEqual([]);
+    expect(saved.logoSource).toBeNull();
     expect(errors).toEqual([]);
   } finally {
     await ownerApi.dispose();

@@ -33,7 +33,11 @@ Routes de la conversation (`backend/src/routes/aiChat.ts`) :
 - `GET /api/ai/chat/status` : `{ enabled }` ;
 - `POST /api/ai/chat` : un message, réponse en Server-Sent Events ;
 - `GET /api/ai/conversations`, `GET /api/ai/conversations/:id`,
-  `DELETE /api/ai/conversations/:id` (suppression logique).
+  `DELETE /api/ai/conversations/:id` : la conversation disparaît tout de
+  suite de la liste, puis elle est effacée de la base avec ses messages
+  30 jours plus tard par le ménage périodique
+  (`backend/src/services/maintenance.ts`, un passage par heure). L'écran de
+  confirmation annonce ce délai (audit de décembre 2026, IA-07).
 
 ## Frontière de données (à valider avant production)
 
@@ -56,6 +60,22 @@ documents y seraient envoyés. Choix assumé par le propriétaire du produit pou
 la phase de test ; une analyse juridique (clauses contractuelles types,
 analyse d'impact du transfert, information des utilisateurs) est requise avant
 toute utilisation avec des comptes clients réels.
+
+DeepSeek est donc **réservé aux essais** (audit de décembre 2026, SEC-04) :
+
+- hors production, il fonctionne dès que sa clé est présente ;
+- en production (`NODE_ENV=production`), Otarie reste éteinte avec ce
+  fournisseur (`GET /api/ai/chat/status` répond `enabled: false`, le chat
+  répond 503 et aucune requête ne part) tant que `.env` ne porte pas
+  `AI_CHAT_DEEPSEEK_PRODUCTION=1` ;
+- `make update`, `make deploy` et `make rebuild` s'arrêtent avant toute
+  construction quand DeepSeek est le fournisseur effectif sans cet accord
+  (`scripts/check-ai-provider.sh`) : la version en service continue de
+  tourner et le message donne les deux issues (passer à Anthropic, ou écrire
+  l'accord).
+
+L'inventaire de tout ce qui sort d'OtaBill, fournisseur par fournisseur, est
+dans [privacy-subprocessors.md](privacy-subprocessors.md).
 
 Minimisation appliquée :
 
@@ -114,7 +134,7 @@ Risques examinés et réponses :
 | Un assistant écrit sans que l'utilisateur l'ait voulu | Autorisation `otabill:write` séparée, éteinte par défaut sur l'écran de consentement et accordée seulement si la décision la nomme ; les connexions existantes ne l'obtiennent pas. C'est la confirmation explicite dans l'interface ; le client MCP demande en plus son propre accord avant un outil non marqué lecture seule |
 | Un document part chez un client ou prend une valeur légale | Statut `DRAFT` imposé par le serveur ; aucun outil d'émission, d'envoi, d'acceptation ni d'encaissement. L'émission reste `POST /:id/issue`, dans OtaBill |
 | Donnée existante abîmée | Aucun outil de modification ni de suppression ; un brouillon créé se corrige ou se supprime dans OtaBill |
-| Texte piégé dans un nom ou un libellé (injection) qui pousse l'assistant à créer | Dégât borné à des brouillons visibles et supprimables ; plafond de 30 créations par 10 minutes et par connexion ; instructions du serveur : ne créer que sur demande explicite |
+| Texte piégé dans un nom ou un libellé (injection) qui pousse l'assistant à créer | Dégât borné à des brouillons visibles et supprimables ; plafonds tenus en base, 30 écritures par 10 minutes et 300 par jour et par connexion ; instructions du serveur : ne créer que sur demande explicite |
 | Écriture chez un autre tenant | Client et devis source vérifiés par `userId` ; tests d'intégration à deux tenants |
 | Fuite de coordonnées | L'assistant peut fournir un email ou une adresse à `create_client`, mais aucun résultat ne les renvoie |
 | Doublons de clients | Nom identique refusé sauf confirmation (`allowDuplicate`) |
@@ -142,15 +162,26 @@ le principe « l'IA propose, l'utilisateur valide » est conservé.
 | Email envoyé deux fois ou au mauvais destinataire | Envoi par l'outbox existante (`documentDelivery.ts`, partagée avec les routes), clé d'idempotence `mcp-send-<id>-<version>` ; un résultat inconnu chez le fournisseur ne se rejoue pas ; destinataire = email de la fiche client, jamais un argument ; une facture ne part qu'après émission, un devis déjà envoyé ne repart pas |
 | Texte piégé qui pousse à agir | L'assistant n'a ni l'outil ni le ticket ; instructions du serveur : ne jamais dire qu'il a émis ou envoyé |
 | Autre tenant | Chaque lecture et écriture filtre par `userId` ; tests d'intégration à deux tenants |
-| Rafale | Plafond d'écriture commun (30 par 10 minutes et par connexion) |
+| Rafale | Plafonds par connexion, tenus en base (`UsageCounter`) : 30 écritures par 10 minutes, 300 par jour, et 50 émissions ou envois par jour |
+| Envoi vers une adresse choisie par l'assistant | Un client créé par `create_client` est marqué (`Client.assistantCreatedAt`). `confirm_document` refuse tout envoi vers lui tant que l'utilisateur n'a pas vérifié la fiche dans OtaBill (bandeau « Fiche à vérifier », `POST /api/clients/:id/review` ou correction de la fiche, sous session OtaBill seulement) |
+| Geste fait à l'insu de l'utilisateur | E-mail au titulaire du compte à chaque émission ou envoi confirmé depuis un aperçu : document, montant, destinataire masqué, application, et comment retirer l'accès |
 
 Risque résiduel, accepté : la couche 2 dépend de l'hôte. Un client MCP qui
 déclarerait l'extension tout en exposant au modèle les outils « vue
 seulement » **et** le `_meta` des résultats lui permettrait d'émettre ou
-d'envoyer un document du compte, dans la limite du plafond. C'est pourquoi
+d'envoyer un document du compte, dans la limite des plafonds. C'est pourquoi
 `otabill:act` est une autorisation à part, que l'utilisateur n'active que
 pour un client de confiance et révoque dans Réglages. Aucune action
 irréversible côté argent (encaissement, avoir, suppression) n'est exposée.
+
+Depuis l'audit de décembre 2026 (IA-01), ce risque est borné par le serveur
+seul, sans rien attendre de l'hôte : un tel client ne peut écrire qu'à des
+clients que l'utilisateur a créés ou vérifiés lui-même dans OtaBill, au plus
+50 fois par jour, et chaque geste est signalé au titulaire dans sa boîte,
+hors de l'hôte. Reste possible : émettre à tort une facture d'un brouillon
+existant (elle se corrige par un avoir) ou envoyer un vrai document à un vrai
+client plus tôt que voulu ; dans les deux cas l'utilisateur est prévenu
+aussitôt.
 
 Ajouter tout autre outil d'écriture (supprimer, encaisser, accepter, créer un
 avoir, modifier un document émis), en ouvrir un au modèle, ou ouvrir la
@@ -169,10 +200,13 @@ modèle.
 
 ## Fiabilité et coûts
 
-- Refus du modèle (Anthropic, modèles Opus, Sonnet et Fable) :
+- Refus du modèle (Anthropic : `claude-fable-5-2`, `claude-fable-5-1`,
+  `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5`) :
   `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) rejoue la
   demande sur le modèle de secours recommandé ; sinon, et avec DeepSeek
-  (`content_filter`), la page affiche un message neutre.
+  (`content_filter`), la page affiche un message neutre. La liste vit dans
+  `SERVER_FALLBACK_MODELS` (`backend/src/services/otarie/chat.ts`) : un modèle
+  choisi dans `AI_CHAT_MODEL` qui n'y figure pas s'arrête sur son refus.
 - Erreurs du fournisseur : clé invalide, crédit épuisé (402 DeepSeek), quota
   et indisponibilité donnent chacun un message clair, sans détail technique.
 - Cache de prompt : bloc système stable et définitions d'outils mis en cache,
@@ -182,6 +216,14 @@ modèle.
 - Limites : 4 000 caractères par message, 40 messages utilisateur par
   conversation, 8 allers-retours d'outils par réponse, 16 000 jetons de sortie,
   `AI_RATE_LIMIT_MAX` envois par minute et par tenant.
+- Budget par compte (audit de décembre 2026, IA-02) : `AI_CHAT_DAILY_LIMIT`
+  messages par jour (150), `AI_CHAT_MONTHLY_LIMIT` par mois (2 000) et un
+  budget mensuel estimé `AI_CHAT_MONTHLY_BUDGET_USD` (50 dollars). Au-delà,
+  Otarie répond par une phrase qui dit quand la limite repart ; le reste
+  d'OtaBill n'est pas touché. Les jetons et le coût estimé de chaque message
+  sont comptés à partir de l'usage renvoyé par le fournisseur, que le tour
+  réussisse ou non. Détail, alerte et suivi : `docs/observability.md`,
+  « Plafonds d'usage par compte ».
 
 ## Générateur de brief (Ollama)
 

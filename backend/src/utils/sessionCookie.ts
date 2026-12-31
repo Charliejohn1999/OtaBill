@@ -1,19 +1,22 @@
 import { config } from "../config.js";
 
 export const SESSION_COOKIE_NAME = "otabill_session";
-const SESSION_TTL_SECONDS = config.sessionTtlSeconds;
+// Durée d'un cookie neuf : la plus courte des deux échéances de la session.
+const SESSION_TTL_SECONDS = Math.min(config.sessionTtlSeconds, config.sessionMaxAgeSeconds);
 
 function secureCookiePart() {
   return config.nodeEnv === "production" ? "; Secure" : "";
 }
 
-export function createSessionCookie(token: string) {
+// `maxAgeSeconds` : ce qu'il reste à vivre à la session quand elle est
+// renouvelée ; le navigateur n'a pas à garder le cookie plus longtemps.
+export function createSessionCookie(token: string, maxAgeSeconds: number = SESSION_TTL_SECONDS) {
   return [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     "Path=/",
     "HttpOnly",
     "SameSite=Lax",
-    `Max-Age=${SESSION_TTL_SECONDS}`,
+    `Max-Age=${Math.max(1, Math.floor(maxAgeSeconds))}`,
   ].join("; ") + secureCookiePart();
 }
 

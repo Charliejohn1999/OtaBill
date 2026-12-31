@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
-import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles, ChevronDown } from "lucide-react";
+import { Plus, Trash2, CheckSquare, Square, MinusSquare, FileText, ReceiptText, Copy, Download, Sparkles, ChevronDown, Send } from "lucide-react";
 import { Button, Card } from "../design-system";
 import { EmptyState, Money } from "../components/ListFoundations";
 import { ClientLogo } from "../components/ClientLogo";
@@ -8,7 +8,7 @@ import { BulkActionBar } from "../components/BulkActionBar";
 import { ConfirmModal } from "../modals/ConfirmModal";
 import { BulkConfirmModal } from "../modals/BulkConfirmModal";
 import { PaymentModal } from "../modals/PaymentModal";
-import { money } from "../utils";
+import { documentNumber, money } from "../utils";
 import { getInvoiceDisplayStatus, isInvoicePaid, buildReminderMailto } from "../utils/invoiceActions";
 import { downloadBulkPdf } from "../utils/bulkPdf";
 import { api } from "../utils/api";
@@ -18,6 +18,8 @@ import { documentDeadline, formatListDate } from "../utils/documentDeadline";
 import { downloadDocumentPdfRouted } from "../utils/pdfRender";
 import { RowActionsMenu } from "../components/RowActionsMenu";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { RESEND_LABEL, UNDELIVERED_LABEL, undeliveredSummary } from "../utils/deliveryIssue";
+import { isQuoteInvoiced, quoteInvoice } from "../utils/quoteInvoice";
 
 // Titre du document (objet ou première prestation), puis client et numéro.
 // Le titre est un vrai bouton : la ligne entière est cliquable à la souris,
@@ -33,7 +35,13 @@ function DocTitle({ doc, client, onOpen }) {
         {more > 0 && <span className="otb-doc-title__more"> +{more}</span>}
       </button>
       <span className="otb-doc-title__meta otb-doc-truncate">
-        {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{doc.number}</span>
+        {doc.deliveryIssue && (
+          <>
+            <span className="otb-st otb-doc-undelivered" data-tone="late" title={undeliveredSummary(doc.deliveryIssue)}>{UNDELIVERED_LABEL}</span>
+            <span className="otb-doc-title__sep"> · </span>
+          </>
+        )}
+        {client}<span className="otb-doc-title__sep"> · </span><span className="otb-doc-title__number">{documentNumber(doc)}</span>
       </span>
     </span>
     </span>
@@ -83,7 +91,10 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
 
   const isDevis = kind === "devis";
   // Mêmes seuils que p1-lists.css (la liste des factures a plus de colonnes).
-  const mobile = useMediaQuery(isDevis ? "(max-width: 1023px)" : "(max-width: 1320px)");
+  // Même seuil que la feuille de style (p1-lists.css) pour les devis et les
+  // factures : au-dessus, la table ; en dessous, les cartes. Un seuil différent
+  // ici laissait la liste des factures vide entre 1024 et 1320 px de large.
+  const mobile = useMediaQuery("(max-width: 1023px)");
   const data = isDevis ? devis : factures;
   const tabs = isDevis ? ["tous", "brouillon", "envoyé", "accepté", "refusé"] : ["tous", "brouillon", "émise", "envoyée", "payée", "en retard"];
 
@@ -118,7 +129,8 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     return isDevis ? d.status === tab : getInvoiceDisplayStatus(d) === tab;
   }), [data, tab, isDevis]);
 
-  const clientName = (id) => clients.find(c => c.id === id)?.name || "—";
+  // Fiche chargée, sinon nom joint au document par le serveur.
+  const clientName = (id, doc) => clients.find(c => c.id === id)?.name || doc?.clientName || "—";
 
   const visibleIds = useMemo(() => new Set(rows.map(r => r.id)), [rows]);
   const visibleSelected = useMemo(() => {
@@ -205,10 +217,10 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
       } else if (action === "convert") {
         const warnings = [];
         const nonAccepted = selectedDocs.filter(d => d.status !== "accepté");
-        const alreadyConverted = selectedDocs.filter(d => factures.some(f => f.fromDevis === d.id));
+        const alreadyConverted = selectedDocs.filter(d => isQuoteInvoiced(d, factures));
         if (nonAccepted.length) warnings.push(`${nonAccepted.length} devis non accepté(s) seront ignorés : ${nonAccepted.map(d => d.number).join(", ")}`);
         if (alreadyConverted.length) warnings.push(`${alreadyConverted.length} devis déjà converti(s) seront ignorés : ${alreadyConverted.map(d => d.number).join(", ")}`);
-        const convertible = selectedDocs.filter(d => d.status === "accepté" && !factures.some(f => f.fromDevis === d.id));
+        const convertible = selectedDocs.filter(d => d.status === "accepté" && !isQuoteInvoiced(d, factures));
         if (convertible.length === 0) {
           toast("Aucun devis éligible à la conversion");
           return;
@@ -261,7 +273,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         if (isDevis) {
           const result = await onBulkDeleteDevis(ids);
           const msg = result.deleted > 0 ? `${result.deleted} devis supprimé${result.deleted > 1 ? "s" : ""}` : "Aucun devis supprimé";
-          if (result.skipped?.length) toast(`${msg}. ${result.skipped.length} ignoré(s) car liés à une facture.`);
+          if (result.skipped?.length) toast(`${msg}. ${result.skipped.length} conservé${result.skipped.length > 1 ? "s" : ""} : un devis envoyé, accepté ou facturé ne se supprime pas.`);
           else toast(msg);
         } else {
           const result = await onBulkDeleteFactures(ids);
@@ -397,10 +409,14 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     try { await downloadDocumentPdfRouted(kind, d); }
     catch (err) { toast("Erreur : " + (err.message || "téléchargement impossible")); }
   };
+  // E-mail rejeté : le document s'ouvre sur l'envoi, adresse à corriger.
+  const resend = (d) => go(isDevis ? "devis-edit" : "facture-edit", d.id, { openSend: true });
   const rowActions = (d) => [
+    ...(d.deliveryIssue ? [{ label: RESEND_LABEL, icon: Send, onSelect: () => resend(d) }] : []),
     ...(canDuplicate(kind, d) ? [{ label: "Dupliquer", icon: Copy, onSelect: () => duplicate(d) }] : []),
     { label: "Télécharger le PDF", icon: Download, onSelect: () => download(d) },
-    { label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(d.id) },
+    // Un devis envoyé ou accepté engage le client : il ne se supprime pas.
+    ...(isDevis && ["envoyé", "accepté"].includes(d.status) ? [] : [{ label: "Supprimer", icon: Trash2, danger: true, onSelect: () => setConfirm(d.id) }]),
   ];
 
   const statusOf = (d) => (isDevis ? d.status : getInvoiceDisplayStatus(d));
@@ -408,10 +424,12 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
   // La prochaine étape d'un document, proposée en un clic sur sa ligne.
   const nextAction = (d) => {
     const st = statusOf(d);
+    // Le client n'a rien reçu : renvoyer passe avant relancer ou encaisser.
+    if (d.deliveryIssue) return { label: "Renvoyer", tone: "late", run: () => resend(d) };
     if (d.kind === "CREDIT_NOTE") return null;
     if (isDevis) {
       if (st === "accepté") {
-        const invoice = factures.find(f => f.fromDevis === d.id);
+        const invoice = quoteInvoice(d, factures);
         return invoice
           ? { label: "Voir la facture", tone: "neutral", run: () => go("facture-edit", invoice.id) }
           : { label: "Facturer", tone: "ok", run: () => go("facture-new", null, { fromDevis: d.id }) };
@@ -499,10 +517,10 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         data-cursor={cursorId === d.id ? "true" : undefined}
         onClick={() => open(d)}
       >
-        <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+        <button onClick={(e) => { stop(e); toggleSelect(d.id); }} className="grid place-items-center" aria-label={`Sélectionner ${documentNumber(d)}`}>
           <RowCheck size={16} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
         </button>
-        <DocTitle doc={d} client={clientName(d.clientId)} onOpen={(e) => { stop(e); open(d); }} />
+        <DocTitle doc={d} client={clientName(d.clientId, d)} onOpen={(e) => { stop(e); open(d); }} />
         <Deadline kind={kind} doc={d} factures={factures} />
         <span className="otb-doc-muted">{formatListDate(d.date)}</span>
         <Money className="text-right">{money(d.amount, d.currency)}</Money>
@@ -517,7 +535,7 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
           )}
         </span>
         <span className="flex justify-end">
-          <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
+          <RowActionsMenu label={`Actions pour ${documentNumber(d)}`} actions={rowActions(d)} />
         </span>
       </div>
     );
@@ -531,11 +549,11 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
     return (
       <Card key={d.id} className="otb-doc-mobile-card" data-selected={isSelected ? "true" : undefined}>
         <div className="otb-doc-mobile-card__top">
-          <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${d.number}`}>
+          <button onClick={() => toggleSelect(d.id)} className="grid place-items-center" aria-label={`Sélectionner ${documentNumber(d)}`}>
             <RowCheck size={17} style={{ color: isSelected ? "var(--brand-fg)" : "var(--text-subtle)" }} />
           </button>
-          <DocTitle doc={d} client={clientName(d.clientId)} onOpen={() => open(d)} />
-          <RowActionsMenu label={`Actions pour ${d.number}`} actions={rowActions(d)} />
+          <DocTitle doc={d} client={clientName(d.clientId, d)} onOpen={() => open(d)} />
+          <RowActionsMenu label={`Actions pour ${documentNumber(d)}`} actions={rowActions(d)} />
         </div>
         <div className="otb-doc-mobile-card__meta">
           <div className="min-w-0 grid gap-1">
@@ -640,9 +658,6 @@ export function DocList({ kind, initialTab = null, onMergeDocs, go, devis, factu
         <BulkActionBar
           kind={kind}
           count={selected.size}
-          selected={selected}
-          rows={rows}
-          clients={clients}
           onAction={handleBulkAction}
           onClear={clearSelection}
         />

@@ -1,15 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OTARIE_TOOLS } from "../otarie/tools.js";
-import { handleMcpMessage, MCP_LATEST_PROTOCOL_VERSION, MCP_WRITE_LIMIT, mcpToolsFor, proposalLink, resetMcpWriteLimit, type McpContext } from "./server.js";
+import { config } from "../../config.js";
+import { usageCounterFake } from "../../testing/usageCounterFake.js";
+import { handleMcpMessage, MCP_LATEST_PROTOCOL_VERSION, MCP_WRITE_LIMIT, mcpToolsFor, proposalLink, type McpContext } from "./server.js";
 import { UI_RESOURCES } from "./ui.js";
 
 // Protocole seul : aucun accès base tant qu'aucun outil n'est exécuté.
 const noDatabase = new Proxy({}, { get() { throw new Error("database must not be reached"); } });
-const ctx = (scopes: McpContext["scopes"] = ["otabill:read", "otabill:propose"]): McpContext => ({
-  prisma: noDatabase as any, userId: "user-a", scopes, clientName: "Test", frontendUrl: "https://otabill.com/", serverVersion: "1.2.3",
+// Base réduite aux compteurs d'usage : les plafonds d'écriture y vivent
+// (IA-03), toute autre table reste interdite.
+const countersOnly = () => {
+  const usageCounter = usageCounterFake();
+  return new Proxy({ usageCounter } as Record<string, unknown>, {
+    get(target, key) { if (key === "usageCounter") return target.usageCounter; throw new Error("database must not be reached"); },
+  }) as any;
+};
+const NOW = new Date("2026-12-15T10:03:00Z");
+const ctx = (scopes: McpContext["scopes"] = ["otabill:read", "otabill:propose"], prisma: any = noDatabase): McpContext => ({
+  prisma, userId: "user-a", scopes, clientName: "Test", frontendUrl: "https://otabill.com/", serverVersion: "1.2.3", grantId: "grant-a", now: NOW,
 });
-const call = (message: unknown, scopes?: McpContext["scopes"]) => handleMcpMessage(message, ctx(scopes)) as Promise<any>;
+const call = (message: unknown, scopes?: McpContext["scopes"], prisma?: any, over: Partial<McpContext> = {}) =>
+  handleMcpMessage(message, { ...ctx(scopes, prisma), ...over }) as Promise<any>;
 
 test("initialize negotiates a supported protocol version and declares tools and resources", async () => {
   const same = await call({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "c", version: "1" } } });
@@ -55,28 +67,49 @@ test("tools are read-only, proposals or draft creation, and scopes filter the li
 });
 
 test("draft creation is refused without the write scope, validated before the database and capped per connection", async () => {
-  resetMcpWriteLimit();
+  const db = countersOnly();
   const args = { clientId: "c1", title: "Site", lines: [{ label: "Maquette", quantity: 1, unitPrice: 100 }] };
   const refused = await call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_quote", arguments: args } });
   assert.equal(refused.result.isError, true);
   assert.match(refused.result.content[0].text, /otabill:write/);
 
   const write: McpContext["scopes"] = ["otabill:read", "otabill:write"];
-  const invalid = await call({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "create_quote", arguments: { ...args, status: "SENT" } } }, write);
+  const invalid = await call({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "create_quote", arguments: { ...args, status: "SENT" } } }, write, db);
   assert.equal(invalid.result.isError, true);
   assert.match(invalid.result.content[0].text, /Entrée invalide/);
-  const noTarget = await call({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "create_invoice", arguments: { title: "x" } } }, write);
+  const noTarget = await call({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "create_invoice", arguments: { title: "x" } } }, write, db);
   assert.equal(noTarget.result.isError, true);
 
   // Les deux appels ci-dessus ont pris deux places ; le plafond coupe ensuite
-  // avant tout accès base.
+  // avant tout accès aux données du compte.
   for (let index = 2; index < MCP_WRITE_LIMIT.max; index += 1) {
-    await call({ jsonrpc: "2.0", id: 10 + index, method: "tools/call", params: { name: "create_invoice", arguments: {} } }, write);
+    await call({ jsonrpc: "2.0", id: 10 + index, method: "tools/call", params: { name: "create_invoice", arguments: {} } }, write, db);
   }
-  const capped = await call({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name: "create_quote", arguments: args } }, write);
+  const capped = await call({ jsonrpc: "2.0", id: 99, method: "tools/call", params: { name: "create_quote", arguments: args } }, write, db);
   assert.equal(capped.result.isError, true);
-  assert.match(capped.result.content[0].text, /Plafond atteint/);
-  resetMcpWriteLimit();
+  assert.match(capped.result.content[0].text, /Plafond atteint : 30 écritures en 10 minutes/);
+});
+
+test("IA-03 the write cap lives in the database, per connection: no process memory, a second connection keeps its own allowance", async (t) => {
+  const db = countersOnly();
+  const write: McpContext["scopes"] = ["otabill:read", "otabill:write"];
+  const attempt = (over: Partial<McpContext> = {}) =>
+    call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_invoice", arguments: {} } }, write, db, over);
+  for (let index = 0; index < MCP_WRITE_LIMIT.max; index += 1) await attempt();
+  assert.match((await attempt()).result.content[0].text, /Plafond atteint/);
+  // Le décompte est une ligne de la table, pas un état du processus : une
+  // autre instance, ou la même après un redémarrage, lit le même nombre.
+  const rows = [...db.usageCounter.rows.values()].filter((row: any) => row.kind === "mcp_write" && row.scope === "grant-a");
+  assert.deepEqual(rows.map((row: any) => row.count).sort(), [MCP_WRITE_LIMIT.max, MCP_WRITE_LIMIT.max]);
+  // Une autre connexion du même compte n'est pas touchée.
+  assert.match((await attempt({ grantId: "grant-b" })).result.content[0].text, /Entrée invalide/);
+  // Dix minutes plus tard la fenêtre courte repart, le plafond du jour reste.
+  const original = config.mcpWriteDailyLimit;
+  config.mcpWriteDailyLimit = MCP_WRITE_LIMIT.max + 1;
+  t.after(() => { config.mcpWriteDailyLimit = original; });
+  const later = { now: new Date(NOW.getTime() + 11 * 60_000) };
+  assert.match((await attempt(later)).result.content[0].text, /Entrée invalide/);
+  assert.match((await attempt(later)).result.content[0].text, /Plafond atteint : 31 écritures par jour.*repart demain/);
 });
 
 test("previews are self-contained MCP Apps resources linked from their tools", async () => {
@@ -118,19 +151,21 @@ test("view-only tools are hidden from the assistant and refused without a declar
   assert.ok(!mcpToolsFor(["otabill:read", "otabill:write"], true).some((tool) => tool.name === "confirm_document"));
   assert.ok(!mcpToolsFor(["otabill:read", "otabill:act"], true).some((tool) => tool.name === "update_draft"));
 
-  resetMcpWriteLimit();
+  const db = countersOnly();
   const args = { type: "invoice", id: "f1", version: 0, action: "issue", ticket: "x".repeat(40) };
   const noPreview = await call({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "confirm_document", arguments: args } }, EVERY_SCOPE);
   assert.equal(noPreview.result.isError, true);
   assert.match(noPreview.result.content[0].text, /réservé à l'aperçu/);
-  const withPreview = (message: unknown, scopes: McpContext["scopes"]) => handleMcpMessage(message, { ...ctx(scopes), appsUi: true }) as Promise<any>;
+  const withPreview = (message: unknown, scopes: McpContext["scopes"]) => handleMcpMessage(message, { ...ctx(scopes, db), appsUi: true }) as Promise<any>;
   const noScope = await withPreview({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "confirm_document", arguments: args } }, ["otabill:read", "otabill:write"]);
   assert.match(noScope.result.content[0].text, /otabill:act/);
-  // Ticket inventé : refus avant tout accès base.
+  // Ticket inventé : refus avant tout accès aux données du compte.
   const forged = await withPreview({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "confirm_document", arguments: args } }, EVERY_SCOPE);
   assert.equal(forged.result.isError, true);
   assert.match(forged.result.content[0].text, /plus valable/);
-  resetMcpWriteLimit();
+  // Chaque essai de confirmation compte dans le plafond des gestes du jour
+  // de la connexion (IA-01) : deviner un ticket ne se tente pas sans fin.
+  assert.equal(db.usageCounter.total("mcp_act"), 1);
 });
 
 test("initialize reports whether the client declared the preview extension", async () => {

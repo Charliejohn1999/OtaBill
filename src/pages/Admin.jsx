@@ -6,7 +6,10 @@ import {
 import { StatCard, Card, Button, Input, Select, Badge } from "../design-system";
 import { EmptyState } from "../components/ListFoundations";
 import { DialogShell } from "../components/DialogShell";
+import { AdminSecondFactorGate, AdminSecurityBar } from "../components/AdminSecondFactor";
 import { api } from "../utils/api";
+import { auditActionIsAlert, auditActionLabel } from "../utils/adminAudit";
+import { systemHealthRows } from "../utils/systemHealth";
 
 const ADMIN_CSS_ID = "otb-admin-css";
 const ADMIN_CSS = `
@@ -22,8 +25,9 @@ const ADMIN_CSS = `
 .otb-admin__table{ width:100%; border-collapse:collapse; font-size:var(--fs-body-sm); }
 .otb-admin__table th{ text-align:left; font-weight:var(--fw-medium); color:var(--text-muted);
   font-size:var(--fs-caption); text-transform:uppercase; letter-spacing:.04em;
-  padding:10px 12px; border-bottom:1px solid var(--border); white-space:nowrap; }
-.otb-admin__table td{ padding:12px; border-bottom:1px solid var(--border); color:var(--text-body); vertical-align:middle; }
+  padding:10px 8px; border-bottom:1px solid var(--border); white-space:nowrap; vertical-align:bottom; }
+.otb-admin__table th.otb-admin__wrap{ white-space:normal; }
+.otb-admin__table td{ padding:12px 8px; border-bottom:1px solid var(--border); color:var(--text-body); vertical-align:middle; }
 .otb-admin__table tr:last-child td{ border-bottom:none; }
 .otb-admin__table tbody tr:hover{ background:var(--surface-sunken); }
 .otb-admin__user{ display:flex; flex-direction:column; gap:2px; min-width:0; }
@@ -62,8 +66,165 @@ function formatDate(value) {
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
 }
 
+// Usage du compte : e-mails de documents du jour, puis messages d'Otarie du
+// mois et coût estimé en dollars. Une seule colonne, pour que le tableau
+// tienne sur un écran de 1280 px.
+function UsageCell({ usage }) {
+  const emails = usage?.emailsToday || 0;
+  const messages = usage?.aiMessagesMonth || 0;
+  if (!emails && !messages) return <span className="otb-admin__muted">—</span>;
+  const cost = usage.aiEstimatedCostUsdMonth > 0 ? ` · ${usage.aiEstimatedCostUsdMonth.toFixed(2).replace(".", ",")} $` : "";
+  return (
+    <div className="otb-admin__user">
+      <span>{emails ? `${emails} e-mail${emails > 1 ? "s" : ""} ce jour` : "Aucun e-mail ce jour"}</span>
+      {messages > 0 && <span className="otb-admin__user-email">Otarie : {messages} msg{cost}</span>}
+    </div>
+  );
+}
+
+const AUDIT_LIMIT = 20;
+const auditMoment = new Intl.DateTimeFormat("fr-CH", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+// Journal de l'administration : qui a fait quoi, sur quel compte, et d'où.
+// `reloadKey` change après une action de cette page, pour la faire apparaître.
+function AuditLog({ reloadKey }) {
+  const [data, setData] = useState(null);
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    api.admin.auditLog({ page, limit: AUDIT_LIMIT })
+      .then((result) => { if (!cancelled) setData(result); })
+      .catch((err) => { if (!cancelled) setError(err.message || "Impossible de charger le journal."); });
+    return () => { cancelled = true; };
+  }, [page, reloadKey]);
+
+  const items = data?.items || [];
+  const totalPages = data?.totalPages || 0;
+
+  return (
+    <Card className="otb-alog">
+      <div className="otb-alog__head">
+        <h3 className="otb-alog__title">Journal de l'administration</h3>
+        {data && <span className="otb-alog__count">{data.total} ligne{data.total > 1 ? "s" : ""}</span>}
+      </div>
+      {error ? (
+        <div className="otb-admin__state">{error}</div>
+      ) : !data ? (
+        <div className="otb-admin__state">Chargement…</div>
+      ) : (
+        <div className="otb-admin__table-wrap">
+          <table className="otb-admin__table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Action</th>
+                <th>Compte visé</th>
+                <th className="otb-alog__optional">Administrateur</th>
+                <th className="otb-alog__optional">Adresse IP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => {
+                const alert = auditActionIsAlert(row.action);
+                return (
+                  <tr key={row.id}>
+                    <td className="otb-alog__date">{auditMoment.format(new Date(row.createdAt))}</td>
+                    <td>
+                      <span className={"otb-alog__action" + (alert ? " otb-alog__action--alert" : "")}>
+                        {alert && <span className="otb-alog__dot" aria-hidden="true" />}
+                        {auditActionLabel(row.action)}
+                      </span>
+                    </td>
+                    <td>{row.targetEmail || <span className="otb-admin__muted">—</span>}</td>
+                    <td className="otb-alog__optional">{row.adminEmail}</td>
+                    <td className="otb-alog__optional"><span className="otb-alog__mono">{row.metadata?.ip || "—"}</span></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {totalPages > 1 && (
+        <div className="otb-admin__pager">
+          <span className="otb-admin__pager-info">Page {page} sur {totalPages}</span>
+          <div className="otb-admin__pager-controls">
+            <Button variant="ghost" size="sm" iconLeft={<ChevronLeft />} disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>
+              Précédent
+            </Button>
+            <Button variant="ghost" size="sm" iconRight={<ChevronRight />} disabled={page >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}>
+              Suivant
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// L'administration ne s'affiche qu'une fois la double authentification
+// validée sur cette session (voir AdminSecondFactor.jsx).
+// Sauvegardes et place prise par les fichiers : ce que l'administrateur lit
+// sans ouvrir de session sur le serveur. Les mêmes contrôles lui écrivent
+// par e-mail quand une sauvegarde prend du retard.
+function SystemHealth({ reloadKey }) {
+  const [system, setSystem] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setError("");
+    api.admin.system()
+      .then((data) => { if (!cancelled) setSystem(data); })
+      .catch((err) => { if (!cancelled) setError(err.message || "État du serveur indisponible."); });
+    return () => { cancelled = true; };
+  }, [reloadKey]);
+
+  const rows = system ? systemHealthRows(system) : [];
+  return (
+    <Card className="otb-asys">
+      <div className="otb-alog__head">
+        <h3 className="otb-alog__title">Sauvegardes et stockage</h3>
+      </div>
+      {error ? (
+        <div className="otb-admin__state">{error}</div>
+      ) : !system ? (
+        <div className="otb-admin__state">Chargement…</div>
+      ) : (
+        <>
+          {!system.backups.monitored && (
+            <p className="otb-asys__note">Les sauvegardes ne sont pas surveillées sur cette installation : elle ne tourne pas avec Docker Compose.</p>
+          )}
+          <ul className="otb-asys__list">
+            {rows.map((row) => (
+              <li key={row.key} className="otb-asys__row">
+                <div className="otb-asys__what">
+                  <span className="otb-asys__name">{row.name}</span>
+                  <span className="otb-asys__detail">{row.detail}</span>
+                </div>
+                <span className="otb-st" data-tone={row.tone}>{row.label}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Card>
+  );
+}
+
 export function Admin({ user, toast }) {
   useAdminCss();
+  return (
+    <AdminSecondFactorGate user={user} toast={toast}>
+      {(security) => <AdminContent user={user} toast={toast} security={security} />}
+    </AdminSecondFactorGate>
+  );
+}
+
+function AdminContent({ user, toast, security }) {
 
   const [stats, setStats] = useState(null);
   const [data, setData] = useState(null);
@@ -75,6 +236,8 @@ export function Admin({ user, toast }) {
   const [error, setError] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [acting, setActing] = useState(false);
+  const [auditKey, setAuditKey] = useState(0);
+  const refreshSecurity = security.refresh;
 
   const debounceRef = useRef(null);
 
@@ -89,11 +252,17 @@ export function Admin({ user, toast }) {
       setStats(s);
       setData(u);
     } catch (err) {
+      // Validation échue (douze heures) pendant que la page était ouverte :
+      // on revient à la saisie du code.
+      if (String(err.code || "").startsWith("ADMIN_SECOND_FACTOR")) {
+        refreshSecurity();
+        return;
+      }
       setError(err.message || "Impossible de charger les données d'administration.");
     } finally {
       setLoading(false);
     }
-  }, [page, search, status]);
+  }, [page, search, status, refreshSecurity]);
 
   // La page ne charge ses données que lorsqu'elle est affichée (montée).
   useEffect(() => { load(); }, [load]);
@@ -129,8 +298,14 @@ export function Admin({ user, toast }) {
           : `Compte de ${confirm.name} réactivé`,
       );
       setConfirm(null);
+      setAuditKey((key) => key + 1);
       await load();
     } catch (err) {
+      if (String(err.code || "").startsWith("ADMIN_SECOND_FACTOR")) {
+        setConfirm(null);
+        refreshSecurity();
+        return;
+      }
       toast("Erreur : " + (err.message || "Action impossible"));
     } finally {
       setActing(false);
@@ -171,6 +346,8 @@ export function Admin({ user, toast }) {
         </div>
       )}
 
+      <SystemHealth reloadKey={auditKey} />
+
       <Card>
         <div className="otb-admin__filters">
           <div className="otb-admin__search">
@@ -208,10 +385,11 @@ export function Admin({ user, toast }) {
                   <th>Entreprise</th>
                   <th>Statut</th>
                   <th>Inscription</th>
-                  <th>Dernière connexion</th>
+                  <th className="otb-admin__wrap">Dernière connexion</th>
                   <th className="otb-admin__num">Clients</th>
                   <th className="otb-admin__num">Devis</th>
                   <th className="otb-admin__num">Factures</th>
+                  <th title="E-mails de documents envoyés aujourd'hui, messages envoyés à Otarie ce mois-ci et coût estimé">Usage</th>
                   <th style={{ textAlign: "right" }}>Action</th>
                 </tr>
               </thead>
@@ -243,6 +421,13 @@ export function Admin({ user, toast }) {
                       <td className="otb-admin__num">{row.counts.clients}</td>
                       <td className="otb-admin__num">{row.counts.devis}</td>
                       <td className="otb-admin__num">{row.counts.factures}</td>
+                      <td
+                        title={row.usage?.aiMessagesMonth
+                          ? `Otarie : ${row.usage.aiMessagesToday} message(s) aujourd'hui · ${row.usage.webSearchesMonth} recherche(s) web ce mois`
+                          : undefined}
+                      >
+                        <UsageCell usage={row.usage} />
+                      </td>
                       <td style={{ textAlign: "right" }}>
                         <Button
                           variant={suspended ? "secondary" : "danger"}
@@ -290,6 +475,9 @@ export function Admin({ user, toast }) {
           </div>
         )}
       </Card>
+
+      <AuditLog reloadKey={auditKey} />
+      <AdminSecurityBar security={security} toast={toast} />
 
       {confirm && (
         <DialogShell

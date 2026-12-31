@@ -3,6 +3,8 @@
 // configurabilité passe par le paramètre `policy` (données), sans moteur de
 // workflow générique.
 
+import { businessDay, daysBetween } from "./calendar.js";
+
 export type ReminderTone = "CORDIAL" | "NEUTRAL" | "FIRM";
 
 export type ReminderStageConfig = {
@@ -36,8 +38,11 @@ export type ReminderEvaluation =
   | { eligible: false; reason: string; daysOverdue?: number }
   | { eligible: true; stage: number; tone: ReminderTone; daysOverdue: number };
 
+// Retard compté en jours suisses : une échéance au jour J est en retard d'un
+// jour à J+1, quelle que soit l'heure (une échéance ne tombe jamais en cours
+// de journée).
 function daysOverdueFrom(dueDate: Date, now: Date): number {
-  return Math.floor((now.getTime() - dueDate.getTime()) / (24 * 60 * 60 * 1000));
+  return daysBetween(businessDay(dueDate), businessDay(now));
 }
 
 // Détermine si une facture est éligible à une relance et, si oui, quel palier.

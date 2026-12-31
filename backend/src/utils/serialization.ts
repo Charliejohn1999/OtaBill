@@ -1,7 +1,9 @@
 import { invoiceBalance, type BalanceInvoice } from "../domain/invoiceBalance.js";
 import { fromCents, fromMilli } from "../domain/money.js";
 import { statusLabel } from "../domain/status.js";
+import { quoteValidityDay, type QuoteValidityInput } from "../domain/validity.js";
 import { computeVatTotals } from "../domain/vat.js";
+import { deliveryIssueOf, type DeliveryRelations } from "../domain/deliveryIssue.js";
 
 // Frontière API : la base stocke des entiers (centimes, millièmes) et des
 // enums de statut ; l'API expose des nombres en unités et des libellés
@@ -47,12 +49,23 @@ export function serializeAttachment<T extends { size: number; createdAt: Date }>
 }
 
 export function serializeDevis<T extends { amountCts: number; status: string; lines?: RawLine[]; attachments?: Array<{ size: number; createdAt: Date }> }>(devis: T) {
-  const { amountCts, ...rest } = devis;
+  // `emailMessages` et `events` ne servent qu'à déduire « non remis » : le
+  // journal brut ne sort pas dans les listes.
+  const { amountCts, emailMessages: _emails, events: _events, facture, ...rest } = devis as T & DeliveryRelations & {
+    facture?: { id: string; number: string | null; status: string } | null;
+  };
+  const validity = devis as Partial<QuoteValidityInput>;
   return {
     ...rest,
     status: statusLabel("devis", devis.status),
+    deliveryIssue: deliveryIssueOf("devis", devis as DeliveryRelations),
+    // Facture née de ce devis (numéro absent tant qu'elle est en brouillon).
+    invoice: facture ? { id: facture.id, number: facture.number, status: statusLabel("facture", facture.status) } : null,
     amount: fromCents(amountCts),
     totals: vatSummary(devis.lines),
+    // Dernier jour de validité (AAAA-MM-JJ), calculé une seule fois côté
+    // serveur : les listes n'ont plus à le recalculer à leur façon.
+    validUntil: typeof validity.validityMode === "string" ? quoteValidityDay(validity as QuoteValidityInput) : null,
     lines: devis.lines?.map(serializeLine),
     attachments: devis.attachments?.map(serializeAttachment),
   };
@@ -109,8 +122,12 @@ export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] 
     paymentPayloadHash: _paymentPayloadHash,
     creditRequestKey: _creditRequestKey,
     creditPayloadHash: _creditPayloadHash,
+    emailMessages: _emails,
+    events: _events,
+    relatedFacture,
     ...rest
-  } = facture as T & {
+  } = facture as T & DeliveryRelations & {
+    relatedFacture?: { number: string | null } | null;
     snapshot?: unknown;
     issuanceToken?: unknown;
     issuanceStartedAt?: unknown;
@@ -122,6 +139,9 @@ export function serializeFacture<T extends BalanceInvoice & { lines?: RawLine[] 
   return {
     ...rest,
     status: statusLabel("facture", facture.status),
+    // Avoir : numéro de la facture qu'il corrige (e-mail d'envoi, MAIL-03).
+    relatedFactureNumber: relatedFacture?.number ?? null,
+    deliveryIssue: deliveryIssueOf("facture", facture as unknown as DeliveryRelations),
     outstandingAmount: fromCents(invoiceBalance(facture).outstandingCts),
     creditedAmount: fromCents(invoiceBalance(facture).creditedCts),
     receivedAmount: fromCents(invoiceBalance(facture).receivedCts),

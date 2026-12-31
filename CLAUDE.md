@@ -20,12 +20,15 @@ SaaS de facturation / devis pour freelances et petites entreprises, avec assista
 npm run dev                  # Vite dev server
 npm run build                # Production build
 npm run test                 # Vitest
+npm run test:coverage        # Vitest + couverture V8 (mesure, sans seuil)
 npm run test:e2e             # Playwright (base PostgreSQL dediee *_e2e requise)
 npm run check:reachability   # Gate CI : aucun module runtime inaccessible
 
 # Backend (backend/)
 npm run dev              # tsx watch
 npm run test             # Node test runner (unitaires + API)
+npm run test:coverage    # Idem + couverture (mesure, sans seuil)
+npx prisma db seed       # Jeu de demonstration (compte seul en production)
 npm run test:integration # Integration PostgreSQL reelle (RUN_DB_INTEGRATION=1)
 npm run build            # tsc strict
 npm run prisma:migrate   # Prisma migrate dev
@@ -63,18 +66,19 @@ pytest tests/test_context.py
 | `docs/business-rules.md` | Numerotation, TVA, echeances, mentions |
 | `docs/authentication-and-tenancy.md` | Auth, inscription fermee, frontiere tenant V1 |
 | `docs/ai-safety.md` | Perimetre, frontiere de donnees et garde-fous d'Otarie IA |
+| `docs/privacy-subprocessors.md` | Donnees envoyees a des tiers (registre), clients particuliers, texte pour la politique de confidentialite |
 | `docs/mcp.md` | Connexion MCP : serveur, OAuth, outils exposés, activation |
 | `docs/storage.md` | Pieces jointes : validation, quotas, plan R2 |
 | `docs/email-provider-setup.md` | Provider email, webhooks signes, identite d'envoi |
 | `docs/performance-and-concurrency.md` | Pagination curseur, cache preview PDF, concurrence |
-| `docs/deployment.md` | Procedure de deploiement VPS (ordre obligatoire) |
+| `docs/deployment.md` | Procedure de deploiement VPS (ordre obligatoire), services facultatifs, retour arriere (`make rollback`), images publiees par la CI |
 | `docs/production-validation.md` | Checklist de signoff post-deploiement |
 | `docs/production-prisma-migrations.md` | Strategie migrations production (roll-forward) |
-| `docs/backups.md` | Dump/restore, copie hors site rclone, fraicheur |
+| `docs/backups.md` | Dump/restore, copie hors site chiffree et sa retention, essai de restauration, alertes de fraicheur |
 | `docs/observability.md` | Readiness, metriques, Sentry, runbook |
 | `docs/security-headers-cloudflare.md` | CSP/HSTS Nginx + regles Cloudflare |
 | `docs/tenant-v1-and-retention.md` | Retention et suppression de tenant |
-| `docs/testing-e2e.md` | Suite Playwright des parcours critiques |
+| `docs/testing-e2e.md` | Suite Playwright des parcours critiques, passage par ecran, autres controles de la CI |
 | `docs/decisions/` | ADR — une decision architecturale par fichier |
 | `docs/audits/` | Audit technique 2026 + plan et suivi de remediation |
 
@@ -99,5 +103,6 @@ pytest tests/test_context.py
 | `backend/src/domain/validity.ts` | Domaine validite devis |
 | `backend/src/utils/documentNumbers.ts` | Numerotation D-/F- transactionnelle |
 | `backend/src/integration/` | Tests d'integration PostgreSQL reelle |
-| `e2e/` | Suite Playwright des dix parcours critiques |
+| `e2e/` | Suite Playwright : dix parcours critiques, un passage par ecran (`screens-smoke.spec.js`, a completer pour tout nouvel ecran) |
+| `scripts/deploy.sh` + `scripts/rollback.sh` | Deploiement forward-only, retour automatique sans migration, etat dans `.deploy/` |
 | `OtaBill Design System/tokens/` | Tokens design UI |

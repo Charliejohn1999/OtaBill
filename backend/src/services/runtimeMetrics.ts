@@ -12,6 +12,13 @@ export function recordPdfAttempt(target: "primary" | "retry" | "backup", outcome
   pdfAttempts.set(labels, metric);
 }
 
+// Refus d'un plafond d'usage par compte (services/usage.ts), par type.
+const quotaDenied = new Map<string, number>();
+
+export function recordQuotaDenied(kind: string) {
+  quotaDenied.set(kind, (quotaDenied.get(kind) ?? 0) + 1);
+}
+
 function escapeLabel(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 }
@@ -62,6 +69,11 @@ export class RuntimeMetrics {
     for (const [labels, metric] of pdfAttempts) {
       lines.push(`otabill_pdf_render_duration_seconds_count{${labels}} ${metric.count}`);
       lines.push(`otabill_pdf_render_duration_seconds_sum{${labels}} ${metric.durationSeconds.toFixed(6)}`);
+    }
+    lines.push("# HELP otabill_usage_quota_denied_total Requests refused by a per-account usage quota.");
+    lines.push("# TYPE otabill_usage_quota_denied_total counter");
+    for (const [kind, total] of quotaDenied) {
+      lines.push(`otabill_usage_quota_denied_total{kind="${escapeLabel(kind)}"} ${total}`);
     }
     lines.push("");
     return lines.join("\n");

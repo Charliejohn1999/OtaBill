@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { after, before } from "node:test";
 import { PrismaClient } from "@prisma/client";
 import { MailerError, type Mail } from "../services/mailer.js";
-import { handleMcpMessage, resetMcpWriteLimit, type McpContext } from "../services/mcp/server.js";
+import { handleMcpMessage, type McpContext } from "../services/mcp/server.js";
 import { deleteIntegrationTenants } from "./testCleanup.js";
 
 // Aperçu modifiable et gestes confirmés (docs/mcp.md), sur PostgreSQL réel :
@@ -33,6 +33,11 @@ const ctx = (over: Partial<McpContext> = {}): McpContext => ({
 const call = async (name: string, args: unknown, over?: Partial<McpContext>) =>
   ((await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, ctx(over))) as any).result;
 const textOf = (result: any) => result.content[0].text as string;
+// Les plafonds d'écriture vivent en base, par connexion : chaque test repart de zéro.
+const resetMcpWriteLimit = () => prisma.usageCounter.deleteMany({ where: { userId: { in: [userA, userB] } } });
+// E-mails partis vers le client, et avis au titulaire du compte (IA-01).
+const toClient = () => sent.filter((mail) => mail.to === "alpha@integration.test");
+const notices = () => sent.filter((mail) => mail.to.startsWith("mcp-act-"));
 const line = (label: string, unitPrice: number, quantity = 1) => ({ label, quantity, unitPrice });
 
 before(async () => {
@@ -49,7 +54,7 @@ before(async () => {
   clientNoEmail = (await prisma.client.create({ data: { userId: userA, name: `Sans email ${runId}` } })).id;
   const clientB = await prisma.client.create({ data: { userId: userB, name: `Secret ${runId}`, email: "secret@integration.test" } });
   invoiceB = (await prisma.facture.create({
-    data: { userId: userB, clientId: clientB.id, number: `F-9-${runId}`, status: "DRAFT", amountCts: 1000, currency: "CHF", lines: { create: [{ label: "Secret", quantityMilli: 1000, unitPriceCts: 1000, unit: "flat" }] } },
+    data: { userId: userB, clientId: clientB.id, status: "DRAFT", amountCts: 1000, currency: "CHF", lines: { create: [{ label: "Secret", quantityMilli: 1000, unitPriceCts: 1000, unit: "flat" }] } },
   })).id;
 });
 
@@ -59,7 +64,7 @@ after(async () => {
 });
 
 integration("the preview only gets edit and confirm powers when declared, authorised and ticketed", async () => {
-  resetMcpWriteLimit();
+  await resetMcpWriteLimit();
   const plain = await call("create_invoice", { clientId: clientA, lines: [line("Audit", 500)] }, { appsUi: false });
   assert.equal(plain._meta, undefined, "sans aperçu déclaré, aucun pouvoir n'est remis");
   const hidden = await call("update_draft", { type: "invoice", id: plain.structuredContent.id, version: 0, lines: [line("Audit", 1)] }, { appsUi: false });
@@ -77,7 +82,7 @@ integration("the preview only gets edit and confirm powers when declared, author
 });
 
 integration("a draft is corrected from the preview with compare-and-swap, never another tenant's or an issued one", async () => {
-  resetMcpWriteLimit();
+  await resetMcpWriteLimit();
   const created = await call("create_quote", { clientId: clientA, title: "Site", lines: [line("Maquette", 800, 2)] });
   const { id, version } = created.structuredContent;
   const updated = await call("update_draft", { type: "quote", id, version, title: "Site vitrine", lines: [line("Maquette", 900, 2), { label: "Mise en ligne", description: "Nom de domaine", quantity: 1, unitPrice: 300, unit: "flat" }] });
@@ -102,7 +107,7 @@ integration("a draft is corrected from the preview with compare-and-swap, never 
 });
 
 integration("issuing and sending need the user's ticket for that exact document, version and connection", async () => {
-  resetMcpWriteLimit();
+  await resetMcpWriteLimit();
   sent.length = 0;
   const created = await call("create_invoice", { clientId: clientA, title: "Audit", lines: [line("Audit", 1200)] });
   const { id, version } = created.structuredContent;
@@ -141,24 +146,31 @@ integration("issuing and sending need the user's ticket for that exact document,
   assert.ok(stored.issuedAt);
   assert.equal(stored.amountCts, 150000);
   assert.equal(await prisma.factureArtifact.count({ where: { factureId: id } }), 1);
-  assert.equal(sent.length, 0, "émettre n'envoie rien");
+  assert.equal(toClient().length, 0, "émettre n'envoie rien au client");
+  // Le titulaire du compte, lui, est prévenu de l'émission (IA-01).
+  assert.equal(notices().length, 1);
+  assert.match(notices()[0].subject, /^Facture F-\S+ émise depuis Test$/);
   assert.equal((await call("update_draft", { type: "invoice", id, version: issued.structuredContent.version, lines: [line("Après coup", 1)] })).isError, true);
 
   const send = () => call("confirm_document", { type: "invoice", id, version: issued.structuredContent.version, action: "send", ticket: issued._meta.otabill.ticket });
   const delivered = await send();
   assert.notEqual(delivered.isError, true, textOf(delivered));
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].to, "alpha@integration.test");
+  assert.equal(toClient().length, 1);
   assert.equal((await prisma.facture.findUniqueOrThrow({ where: { id } })).status, "SENT");
   assert.deepEqual(delivered._meta?.otabill?.actions ?? [], []);
-  // Double clic ou rejeu : aucun second email.
+  assert.equal(notices().length, 2);
+  assert.match(notices()[1].subject, /^Facture F-\S+ envoyée depuis Test$/);
+  assert.match(notices()[1].text, /a•••@integration\.test/);
+  assert.doesNotMatch(notices()[1].text, /alpha@integration\.test/);
+  // Double clic ou rejeu : aucun second email, aucun second avis.
   assert.equal((await send()).isError, true);
-  assert.equal(sent.length, 1);
+  assert.equal(toClient().length, 1);
+  assert.equal(notices().length, 2);
   assert.doesNotMatch(textOf(delivered), /integration\.test/);
 });
 
 integration("a quote is sent from the preview only to a client with an email, and a failure keeps it a draft", async () => {
-  resetMcpWriteLimit();
+  await resetMcpWriteLimit();
   sent.length = 0;
   const orphan = await call("create_quote", { clientId: clientNoEmail, title: "Sans adresse", lines: [line("Conseil", 400)] });
   assert.equal(orphan._meta.otabill.recipient, null);
@@ -175,10 +187,12 @@ integration("a quote is sent from the preview only to a client with an email, an
   assert.match(textOf(down), /reste en brouillon/);
   assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: args.id } })).status, "DRAFT");
 
+  assert.equal(notices().length, 0, "un envoi en échec ne donne pas d'avis");
   const ok = await call("confirm_document", args);
   assert.notEqual(ok.isError, true, textOf(ok));
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].attachments?.length, 1);
+  assert.equal(toClient().length, 1);
+  assert.equal(toClient()[0].attachments?.length, 1);
+  assert.equal(notices().length, 1);
   assert.equal((await prisma.devis.findUniqueOrThrow({ where: { id: args.id } })).status, "SENT");
   assert.equal(ok._meta, undefined, "plus rien à confirmer une fois envoyé");
 
@@ -188,5 +202,5 @@ integration("a quote is sent from the preview only to a client with an email, an
   const lost = await call("confirm_document", doubtArgs, { mailer: { provider: "test", send: async () => { throw new Error("timeout"); } } });
   assert.match(textOf(lost), /Vérifie dans OtaBill/);
   assert.equal((await call("confirm_document", doubtArgs)).isError, true);
-  assert.equal(sent.length, 1);
+  assert.equal(toClient().length, 1);
 });

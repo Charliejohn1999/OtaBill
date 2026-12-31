@@ -1,6 +1,5 @@
-import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { isPublicAddress } from "./oauthClientMetadata.js";
+import { publicGet } from "./publicHttp.js";
 
 // Logos de clients. OtaBill retrouve le site du client (site renseigné, sinon
 // domaine de son email, sinon noms de domaine déduits du nom de l'entreprise)
@@ -75,38 +74,45 @@ function safeUrl(value: string, base?: string): URL | null {
   }
 }
 
-// GET borné : hôte public à chaque saut, redirections suivies à la main. Une
-// réponse plus longue que la limite est coupée (les icônes d'une page sont
-// déclarées dans son en-tête) ; une image doit, elle, tenir en entier.
+// GET borné : hôte public à chaque saut, redirections suivies à la main. Le
+// nom de chaque saut est résolu une fois et la connexion part vers l'adresse
+// vérifiée (voir publicHttp.ts). Une réponse plus longue que la limite est
+// coupée (les icônes d'une page sont déclarées dans son en-tête) ; une image
+// doit, elle, tenir en entier.
 async function networkGet(start: URL, maxBytes: number, accept: string): Promise<{ url: URL; body: Buffer } | null> {
   let url = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-    const addresses = await lookup(url.hostname, { all: true });
-    if (!addresses.length || !addresses.every((entry) => isPublicAddress(entry.address))) return null;
-    const response = await fetch(url, {
+    const response = await publicGet(url, {
       headers: { accept, "accept-language": "fr-CH,fr;q=0.9,en;q=0.6", "user-agent": "Mozilla/5.0 (compatible; OtaBillLogo/1.0)" },
-      redirect: "manual",
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      timeoutMs: FETCH_TIMEOUT_MS,
     });
+    if (!response) return null;
     if (response.status >= 300 && response.status < 400) {
-      const next = safeUrl(response.headers.get("location") ?? "", url.href);
-      await response.body?.cancel().catch(() => undefined);
+      const next = safeUrl(String(response.headers.location ?? ""), url.href);
+      response.body.destroy();
       if (!next) return null;
       url = next;
       continue;
     }
-    if (!response.ok || !response.body) return null;
+    if (response.status < 200 || response.status >= 300) {
+      response.body.destroy();
+      return null;
+    }
     const truncate = accept.startsWith("text/html");
     const chunks: Uint8Array[] = [];
     let size = 0;
-    for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-      size += chunk.byteLength;
-      if (size > maxBytes) {
-        if (!truncate) return null;
-        chunks.push(chunk.subarray(0, chunk.byteLength - (size - maxBytes)));
-        break;
+    try {
+      for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
+        size += chunk.byteLength;
+        if (size > maxBytes) {
+          if (!truncate) return null;
+          chunks.push(chunk.subarray(0, chunk.byteLength - (size - maxBytes)));
+          break;
+        }
+        chunks.push(chunk);
       }
-      chunks.push(chunk);
+    } finally {
+      response.body.destroy();
     }
     return { url, body: Buffer.concat(chunks) };
   }
@@ -397,7 +403,12 @@ function firstSite(candidates: Candidate[], needLogo: boolean): Promise<SiteResu
 // La chaîne complète : site renseigné, domaine de l'email, domaines déduits
 // du nom (vérifiés contre la page), puis recherche web si elle est activée.
 // `needLogo` passe au domaine suivant quand le site trouvé n'a aucune icône.
-export async function findClientSite(subject: LogoSubject, needLogo = false): Promise<FoundSite | null> {
+// `allowSearch` : appelé juste avant d'interroger le moteur de recherche,
+// seule étape payante. Un refus (plafond du compte atteint) laisse la
+// recherche se finir avec les seuls domaines déduits du nom.
+export type SiteLookupOptions = { allowSearch?: () => Promise<boolean> };
+
+export async function findClientSite(subject: LogoSubject, needLogo = false, options: SiteLookupOptions = {}): Promise<FoundSite | null> {
   const name = subject.companyName || subject.name || "";
   const known = [...new Set([hostFromWebsite(subject.website), logoDomainFromEmail(subject.email)].filter((host): host is string => Boolean(host)))];
   const guessed = guessDomains(name, subject.country).filter((domain) => !known.includes(domain));
@@ -414,7 +425,8 @@ export async function findClientSite(subject: LogoSubject, needLogo = false): Pr
     const settled = quick ?? await direct;
     if (settled.found || settled.withoutLogo || !siteSearchEnabled()) return settled.found ?? (needLogo ? null : settled.withoutLogo);
   }
-  const searched = searchedDomains(name, countryCode(subject.country)).then((domains) => firstSite(
+  const allowed = options.allowSearch ? await options.allowSearch().catch(() => false) : true;
+  const searched = (allowed ? searchedDomains(name, countryCode(subject.country)) : Promise.resolve([])).then((domains) => firstSite(
     domains.filter((domain) => !known.includes(domain) && !guessed.includes(domain))
       .map((domain) => ({ domain, accepts: (html: string) => searchResultMatches(html, name, domain) })),
     needLogo,
@@ -431,8 +443,8 @@ export async function findClientSite(subject: LogoSubject, needLogo = false): Pr
   return fromName.found ?? fromSearch.found ?? (needLogo ? null : fromName.withoutLogo ?? fromSearch.withoutLogo);
 }
 
-export async function findClientLogo(subject: LogoSubject): Promise<FoundLogo | null> {
-  const site = await findClientSite(subject, true);
+export async function findClientLogo(subject: LogoSubject, options: SiteLookupOptions = {}): Promise<FoundLogo | null> {
+  const site = await findClientSite(subject, true, options);
   return site?.logo ? { ...site.logo, domain: site.domain } : null;
 }
 
