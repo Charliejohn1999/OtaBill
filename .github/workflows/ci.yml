@@ -208,7 +208,8 @@ jobs:
           python -m pip install -r requirements.txt pytest pip-audit cyclonedx-bom
 
       - name: Audit Python dependencies
-        run: pip-audit -r requirements.txt
+        # Exceptions ciblées et datées : voir docs/dependency-audit.md.
+        run: sh ../scripts/pip-audit-gate.sh requirements.txt pip-audit-exceptions.txt
 
       - name: Generate Python SBOM locally
         run: cyclonedx-py requirements requirements.txt --output-file "$RUNNER_TEMP/otabill-pdf-sbom.json"

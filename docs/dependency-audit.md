@@ -6,9 +6,9 @@ La CI bloque toute vulnérabilité connue dans les dépendances :
 |---|---|---|
 | Frontend | `node scripts/npm-audit-gate.mjs --level high --exceptions npm-audit-exceptions.json` | haute et plus |
 | Backend | `node ../scripts/npm-audit-gate.mjs --level moderate --exceptions npm-audit-exceptions.json` | modérée et plus |
-| PDF | `pip-audit -r requirements.txt` | toute vulnérabilité |
+| PDF | `sh ../scripts/pip-audit-gate.sh requirements.txt pip-audit-exceptions.txt` | toute vulnérabilité |
 
-Le gate applique le même seuil que `npm audit --audit-level=<niveau>`, mais
+Le gate npm applique le même seuil que `npm audit --audit-level=<niveau>`, mais
 accepte des exceptions ciblées. Pour le lancer en local :
 
 ```bash
@@ -16,6 +16,9 @@ node scripts/npm-audit-gate.mjs --level high --exceptions npm-audit-exceptions.j
 cd backend
 node ../scripts/npm-audit-gate.mjs --level moderate --exceptions npm-audit-exceptions.json
 ```
+
+Le gate pip suit les mêmes règles ; ses exceptions sont dans
+`pdf-service/pip-audit-exceptions.txt`.
 
 ## Politique d'exception
 
@@ -39,7 +42,7 @@ version corrigée et vérifier la génération du client et les migrations.
 
 ## Exceptions en cours
 
-### GHSA-ggr8-5vv4-36mx — deepmerge-ts (haute), jusqu'au 2026-12-31
+### GHSA-ggr8-5vv4-36mx — deepmerge-ts (haute), jusqu'au 2027-01-31
 
 - **Chemin** : `prisma@6.19.3 > @prisma/config@6.19.3 > deepmerge-ts@7.1.5`.
   `@prisma/config` épingle exactement `deepmerge-ts` 7.1.5.
@@ -49,15 +52,26 @@ version corrigée et vérifier la génération du client et les migrations.
   configuration de la CLI Prisma (`prisma generate`, `prisma migrate deploy`),
   sur la configuration versionnée du dépôt. `@prisma/client` ne le charge pas
   et l'API ne l'importe jamais. Aucune donnée venant du réseau n'y parvient.
-- **Pourquoi pas de correctif** : aucune version stable de Prisma n'embarque
-  `deepmerge-ts` 8 (6.19.3 et 7.x épinglent 7.1.5 ; le correctif n'existe que
-  dans des préversions de Prisma 8). Le seul correctif proposé par npm est un
-  retour à `prisma` 6.12.0, qui imposerait aussi de revenir en arrière sur
-  `@prisma/client`.
+- **Pourquoi pas de correctif** : réévalué le 2027-01-01. La branche 6 de Prisma
+  reste à `deepmerge-ts` 7.1.5 (6.19.3). La 7.10.1 embarque la 8.0.2, mais c'est
+  une montée de version majeure de l'ORM et de la CLI de migration : elle se fait
+  dans un chantier dédié, pas dans une mise à jour de sécurité.
 - **Pourquoi pas d'override** : forcer `deepmerge-ts` 8 changerait de version
   majeure une dépendance épinglée de la CLI qui exécute les migrations de
   production, sans validation par Prisma.
-- **Retrait** : dès qu'une version stable de `prisma` dépend de
-  `deepmerge-ts` >= 8.0.0, mettre à jour `prisma` et `@prisma/client` ensemble,
+- **Retrait** : passer `prisma` et `@prisma/client` ensemble en 7.10.1 ou plus,
   exécuter les migrations et tests d'intégration, puis supprimer l'entrée de
   `backend/npm-audit-exceptions.json`.
+
+### GHSA-rr9w-vmjp-9cg9 — Pillow (CVE-2026-137940), jusqu'au 2027-01-31
+
+- **Chemin** : dépendance transitive de `weasyprint` dans `pdf-service`.
+- **Vulnérabilité** : une division ou un modulo `ImageMath` par `-1` sur une image
+  en mode `I` arrête le processus (déni de service).
+- **Usage réel** : ni `pdf-service`, ni WeasyPrint, ni `qrcode` n'appellent
+  `ImageMath`. Dans Pillow même, la 12.3.0 ne s'en sert que pour écrire des GIF
+  animés, sans division ni modulo, et la 13.0.0 ne s'en sert plus.
+- **Pourquoi pas de correctif** : aucune version corrigée n'est publiée (dernière
+  version : 13.0.0, touchée).
+- **Retrait** : dès qu'une version corrigée paraît, reconstruire l'image et
+  supprimer la ligne de `pdf-service/pip-audit-exceptions.txt`.

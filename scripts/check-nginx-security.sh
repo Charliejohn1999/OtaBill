@@ -44,7 +44,18 @@ printf '%s\n' "$headers" | grep -i "^Content-Security-Policy:" | grep -q "frame-
   exit 1
 }
 
+# www redirige vers l'adresse principale en gardant le chemin et les paramètres.
+www="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' -H "Host: www.otabill.com" "http://127.0.0.1:${port}/p/test?a=1")"
+[ "$www" = "301 https://otabill.com/p/test?a=1" ] || {
+  echo "www.otabill.com doit rediriger vers https://otabill.com (reçu : ${www})" >&2
+  exit 1
+}
+for host in otabill.com 127.0.0.1; do
+  code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: ${host}" "http://127.0.0.1:${port}/")"
+  [ "$code" = "200" ] || { echo "${host} doit servir l'application (reçu : ${code})" >&2; exit 1; }
+done
+
 uid="$(docker run --rm --entrypoint id otabill/frontend:local -u)"
 [ "$uid" != "0" ] || { echo "Le frontend s'exécute en root" >&2; exit 1; }
 
-echo "Nginx: runtime read-only/non-root et headers de sécurité vérifiés."
+echo "Nginx: runtime read-only/non-root, headers de sécurité et redirection www vérifiés."
