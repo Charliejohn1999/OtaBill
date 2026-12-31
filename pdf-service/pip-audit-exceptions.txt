@@ -1,0 +1,3 @@
+# Exceptions du gate pip-audit (scripts/pip-audit-gate.sh). Analyse : docs/dependency-audit.md.
+# <GHSA> <paquet> <expiration AAAA-MM-JJ>
+GHSA-rr9w-vmjp-9cg9 pillow 2027-01-31
